@@ -24,8 +24,9 @@ import { StoredValueWidget } from '../components/StoredValueWidget';
 import { HorizontalScrollView } from '../components/HorizontalScrollView';
 import { isTransferToMember } from '../lib/payment';
 import { getRollingPendingBills } from '../lib/recurring';
-import { getLocalDateYmd, getRollingMemoDueInfo, isMemoPinned, checkMemoPinQuota, isValidMerchantName, parseMemoNote, getEffectiveMemoReminderDate } from '../lib/memo';
-import { isGroupOrderMemo, computeGroupOrderSummary } from '../lib/groupOrder';
+import { getLocalDateYmd, isMemoPinned, checkMemoPinQuota, isValidMerchantName, parseMemoNote, getEffectiveMemoReminderDate } from '../lib/memo';
+import { isGroupOrderMemo } from '../lib/groupOrder';
+import { buildHeaderNoticeInfo } from '../lib/headerNotice';
 import { checkInvoiceWinning, isInvoiceClaimExpired } from '../lib/lottery';
 import { getInvoicePeriodKey } from '../lib/invoice';
 import { getRecentCloudSyncedTransactions, CloudSyncChangeFilter } from '../lib/cloudInvoiceSync';
@@ -991,99 +992,16 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
   // 上方智慧提醒狀態與搜尋列待辦角標資訊
   const headerNoticeInfo = useMemo(() => {
-    const nowYmd = getLocalDateYmd();
-    const max7DaysDate = new Date();
-    max7DaysDate.setDate(max7DaysDate.getDate() + 7);
-    const max7DaysYmd = `${max7DaysDate.getFullYear()}-${String(max7DaysDate.getMonth() + 1).padStart(2, '0')}-${String(max7DaysDate.getDate()).padStart(2, '0')}`;
-
-    const upcoming7DaysMemos = transactions
-      .filter(t => {
-        if (t.type !== 'memo' || t.is_settled) return false;
-        const effDate = getEffectiveMemoReminderDate(t);
-        return !!effDate && effDate > nowYmd && effDate <= max7DaysYmd;
-      })
-      .sort((a, b) => (getEffectiveMemoReminderDate(a) || '').localeCompare(getEffectiveMemoReminderDate(b) || ''));
-
-    const hasPendingBills = currentFilterPendingBills.length > 0;
-    const isMe =
-      filterMemberId === currentUser?.id ||
-      (!!currentUser?.display_name && members.find(m => m.id === filterMemberId)?.display_name === currentUser.display_name);
-
-    const billTitle = `待繳帳單 (${currentFilterPendingBills.length})`;
-
-    const hasOverdueMemo = pendingMemos.some(t => {
-      const effDate = getEffectiveMemoReminderDate(t);
-      return !!effDate && effDate < nowYmd;
+    return buildHeaderNoticeInfo({
+      transactions,
+      pendingMemos,
+      pendingBills: currentFilterPendingBills,
+      filterMemberId,
+      currentUser,
+      members,
+      isPrivacyMaskActive,
     });
-    const hasTodayMemo = pendingMemos.some(t => getEffectiveMemoReminderDate(t) === nowYmd);
-
-    const activeInteractiveMemos = transactions.filter(
-      t => t.type === 'memo' && !t.is_settled && isGroupOrderMemo(t.category?.name, t.note)
-    );
-    const hasInteractiveOrder = activeInteractiveMemos.length > 0;
-    let interactiveIcon = '🧋';
-    let interactiveLabel = '點餐開團中';
-
-    if (hasInteractiveOrder) {
-      const topOrder = activeInteractiveMemos[0];
-      const summary = computeGroupOrderSummary(topOrder.note || '', topOrder.category?.name);
-      if (summary.mode === 'vote') {
-        interactiveIcon = '🗳️';
-        interactiveLabel = `投票中 (${summary.totalVotes || 0}票)`;
-      } else if (summary.mode === 'grocery') {
-        interactiveIcon = '🛒';
-        interactiveLabel = `${summary.storeName && summary.storeName !== '採買賣場' ? summary.storeName : '賣場'}採買中`;
-      } else if (summary.mode === 'chore') {
-        interactiveIcon = '🧹';
-        interactiveLabel = '家事分工中';
-      } else if (summary.mode === 'parcel') {
-        interactiveIcon = '📦';
-        interactiveLabel = '包裹代領中';
-      } else {
-        interactiveIcon = '🧋';
-        interactiveLabel = `${summary.storeName && summary.storeName !== '點餐店家' ? summary.storeName : '點餐'}開團中`;
-      }
-    }
-
-    const activeMemoList = pendingMemos.length > 0 ? pendingMemos : upcoming7DaysMemos;
-    const hasPendingMemos = pendingMemos.length > 0 || upcoming7DaysMemos.length > 0;
-    const hasMemoNotice = hasInteractiveOrder || hasPendingMemos;
-    const memoCount = activeMemoList.length;
-
-    let memoPrefix = '今日待辦';
-    let chipIcon = pendingMemos.length > 0 ? '🔔' : '🗓️';
-
-    if (hasInteractiveOrder) {
-      memoPrefix = interactiveLabel;
-      chipIcon = interactiveIcon;
-    } else if (hasOverdueMemo) {
-      memoPrefix = '待辦/逾期';
-    } else if (hasTodayMemo) {
-      memoPrefix = '今日待辦';
-    } else if (upcoming7DaysMemos.length > 0) {
-      const firstDue = getRollingMemoDueInfo(getEffectiveMemoReminderDate(upcoming7DaysMemos[0]), nowYmd);
-      memoPrefix = `近期待辦 (${firstDue?.badgeText || '7天內'})`;
-    }
-
-    let memoTitle = `${memoPrefix} (${memoCount})`;
-    if (hasInteractiveOrder) {
-      memoTitle = hasPendingMemos ? `${interactiveLabel} · 待辦(${memoCount})` : interactiveLabel;
-    }
-
-    const isUrgentMemo = hasInteractiveOrder || pendingMemos.length > 0 || upcoming7DaysMemos.length > 0;
-
-    return {
-      hasPendingBills,
-      billTitle,
-      isMe,
-      hasMemoNotice,
-      hasInteractiveOrder,
-      urgentTodoCount: pendingMemos.length,
-      memoTitle,
-      chipIcon,
-      isUrgentMemo,
-    };
-  }, [transactions, currentFilterPendingBills.length, filterMemberId, currentUser, members, pendingMemos]);
+  }, [transactions, pendingMemos, currentFilterPendingBills, filterMemberId, currentUser, members, isPrivacyMaskActive]);
 
   const defaultMemberId = currentUser?.id || 'all';
   const isFiltered = filterMonth !== currentMonthYm || filterMemberId !== defaultMemberId || !!searchQuery.trim() || transactionTypeFilter !== 'all' || cloudSyncViewMode !== 'off';
@@ -1686,10 +1604,32 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                   isDark && styles.compactNoticeBillTextDark,
                 ]}
                 numberOfLines={1}
+                ellipsizeMode="tail"
                 maxFontSizeMultiplier={1.08}
               >
-                {headerNoticeInfo.billTitle}
+                {headerNoticeInfo.isSingleBillRow ? headerNoticeInfo.billSingleTitle : headerNoticeInfo.billTitle}
               </Text>
+              {headerNoticeInfo.isSingleBillRow && headerNoticeInfo.billTrailingBadge && (
+                <View
+                  style={[
+                    styles.compactNoticeTailBadge,
+                    styles.compactNoticeBillTailBadge,
+                    isDark && styles.compactNoticeBillTailBadgeDark,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.compactNoticeTailBadgeText,
+                      styles.compactNoticeBillText,
+                      isDark && styles.compactNoticeBillTextDark,
+                    ]}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.08}
+                  >
+                    {headerNoticeInfo.billTrailingBadge}
+                  </Text>
+                </View>
+              )}
               <Text
                 style={[
                   styles.compactNoticeChipArrow,
@@ -1723,10 +1663,37 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                   isDark && (headerNoticeInfo.isUrgentMemo ? styles.compactNoticeMemoTextDark : styles.compactNoticeUpcomingTextDark),
                 ]}
                 numberOfLines={1}
+                ellipsizeMode="tail"
                 maxFontSizeMultiplier={1.08}
               >
-                {headerNoticeInfo.memoTitle}
+                {headerNoticeInfo.isSingleMemoRow ? headerNoticeInfo.memoSingleTitle : headerNoticeInfo.memoTitle}
               </Text>
+              {headerNoticeInfo.isSingleMemoRow && headerNoticeInfo.memoTrailingBadge && (
+                <View
+                  style={[
+                    styles.compactNoticeTailBadge,
+                    headerNoticeInfo.isUrgentMemo
+                      ? styles.compactNoticeMemoTailBadge
+                      : styles.compactNoticeUpcomingTailBadge,
+                    isDark &&
+                      (headerNoticeInfo.isUrgentMemo
+                        ? styles.compactNoticeMemoTailBadgeDark
+                        : styles.compactNoticeUpcomingTailBadgeDark),
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.compactNoticeTailBadgeText,
+                      headerNoticeInfo.isUrgentMemo ? styles.compactNoticeMemoText : styles.compactNoticeUpcomingText,
+                      isDark && (headerNoticeInfo.isUrgentMemo ? styles.compactNoticeMemoTextDark : styles.compactNoticeUpcomingTextDark),
+                    ]}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.08}
+                  >
+                    {headerNoticeInfo.memoTrailingBadge}
+                  </Text>
+                </View>
+              )}
               <Text
                 style={[
                   styles.compactNoticeChipArrow,
@@ -3227,11 +3194,49 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontSize: 12,
       fontWeight: '600',
       flex: 1,
+      minWidth: 0,
+    },
+    compactNoticeTailBadge: {
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: 999,
+      borderWidth: 1,
+      marginLeft: 6,
+      flexShrink: 0,
+    },
+    compactNoticeTailBadgeText: {
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    compactNoticeBillTailBadge: {
+      backgroundColor: 'rgba(220, 38, 38, 0.12)',
+      borderColor: 'rgba(220, 38, 38, 0.24)',
+    },
+    compactNoticeBillTailBadgeDark: {
+      backgroundColor: 'rgba(248, 113, 113, 0.22)',
+      borderColor: 'rgba(248, 113, 113, 0.38)',
+    },
+    compactNoticeMemoTailBadge: {
+      backgroundColor: 'rgba(217, 119, 6, 0.14)',
+      borderColor: 'rgba(217, 119, 6, 0.26)',
+    },
+    compactNoticeMemoTailBadgeDark: {
+      backgroundColor: 'rgba(251, 191, 36, 0.22)',
+      borderColor: 'rgba(251, 191, 36, 0.38)',
+    },
+    compactNoticeUpcomingTailBadge: {
+      backgroundColor: 'rgba(37, 99, 235, 0.12)',
+      borderColor: 'rgba(37, 99, 235, 0.24)',
+    },
+    compactNoticeUpcomingTailBadgeDark: {
+      backgroundColor: 'rgba(96, 165, 250, 0.22)',
+      borderColor: 'rgba(96, 165, 250, 0.38)',
     },
     compactNoticeChipArrow: {
       fontSize: 13,
       fontWeight: '700',
       marginLeft: 4,
+      flexShrink: 0,
     },
     compactNoticeBillChip: {
       backgroundColor: '#FEF2F2',
