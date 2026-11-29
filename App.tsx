@@ -760,11 +760,9 @@ const AppContent: React.FC = () => {
 
   // 2. 主介面視圖
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background.canvas }]}>
-      <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={colors.background.card} translucent={true} />
-
-      {/* App 內即時溫馨動態泡泡 */}
-      <LiveToastBanner toast={liveToast} onDismiss={dismissLiveToast} />
+    <View style={styles.container}>
+      <SafeAreaView style={[styles.container, { backgroundColor: colors.background.canvas }]}>
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={colors.background.card} translucent={true} />
 
       {/* 頂部導航列 (溫馨雙行品牌架構) */}
       <View style={[styles.topBar, { backgroundColor: colors.background.card, borderBottomColor: colors.border.default }]}>
@@ -1352,29 +1350,6 @@ const AppContent: React.FC = () => {
         }}
       />
 
-      <MemoTodoModal
-        visible={memoTodoModalVisible && !completingMemo && !modalVisible && !editingTransaction}
-        focusMemoId={memoTodoFocusMemoId}
-        onClose={() => {
-          setMemoTodoModalVisible(false);
-          setMemoTodoFocusMemoId(null);
-        }}
-        onEditMemo={(tx) => setEditingTransaction(tx)}
-        onAddMemo={() => {
-          setMemoTodoModalVisible(false);
-          setMemoTodoFocusMemoId(null);
-          setModalDefaultPayerId(undefined);
-          setModalDefaultNote(undefined);
-          setModalLinkedMemoId(undefined);
-          setModalLinkedCompletionNote(undefined);
-          setModalResetKey(prev => prev + 1);
-          setModalMode('memo');
-          setModalRecipientId(undefined);
-          setModalVisible(true);
-        }}
-        onCompleteMemo={handleOpenMemoCompletion}
-      />
-
       <MemoCompletionModal
         visible={!!completingMemo && !modalVisible}
         memo={completingMemo}
@@ -1632,7 +1607,35 @@ const AppContent: React.FC = () => {
 
       {/* 🔐 全域生物辨識 / PIN 碼安全防護鎖 */}
       <AppLockOverlay />
-    </SafeAreaView>
+      </SafeAreaView>
+
+      <MemoTodoModal
+        visible={memoTodoModalVisible}
+        isCovered={Boolean(completingMemo || modalVisible || editingTransaction)}
+        focusMemoId={memoTodoFocusMemoId}
+        onClose={() => {
+          setMemoTodoModalVisible(false);
+          setMemoTodoFocusMemoId(null);
+        }}
+        onEditMemo={(tx) => setEditingTransaction(tx)}
+        onAddMemo={() => {
+          setMemoTodoModalVisible(false);
+          setMemoTodoFocusMemoId(null);
+          setModalDefaultPayerId(undefined);
+          setModalDefaultNote(undefined);
+          setModalLinkedMemoId(undefined);
+          setModalLinkedCompletionNote(undefined);
+          setModalResetKey(prev => prev + 1);
+          setModalMode('memo');
+          setModalRecipientId(undefined);
+          setModalVisible(true);
+        }}
+        onCompleteMemo={handleOpenMemoCompletion}
+      />
+
+      {/* App 內即時溫馨動態泡泡（置於覆蓋層之上） */}
+      <LiveToastBanner toast={liveToast} onDismiss={dismissLiveToast} />
+    </View>
   );
 };
 

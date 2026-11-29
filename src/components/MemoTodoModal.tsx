@@ -1,13 +1,13 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import {
   View,
-  Modal,
   StyleSheet,
   TouchableOpacity,
   ScrollView,
   Platform,
   Linking,
   Animated,
+  BackHandler,
 } from 'react-native';
 import { Text } from './common/Text';
 import { showAlert } from '../lib/alert';
@@ -42,6 +42,7 @@ type TodoScope = 'all' | 'mine';
 
 interface MemoTodoModalProps {
   visible: boolean;
+  isCovered?: boolean;
   onClose: () => void;
   onEditMemo: (tx: Transaction) => void;
   onAddMemo: () => void;
@@ -51,6 +52,7 @@ interface MemoTodoModalProps {
 
 export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
   visible,
+  isCovered = false,
   onClose,
   onEditMemo,
   onAddMemo,
@@ -73,7 +75,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
   const [isGroupOrderCounterOpen, setIsGroupOrderCounterOpen] = useState(false);
   const [replyingTarget, setReplyingTarget] = useState<{ tx: Transaction; item: MemoChecklistItem } | null>(null);
 
-  // 剛才查看高光聚焦錨點（記住最後點開編輯的記事項目，保留 6 秒溫和高光藍框與標籤）
+  // 剛才查看高光聚焦錨點（記住最後點開編輯的記事項目，回到總覽後保留 6 秒溫和高光藍框與標籤）
   const [lastViewedMemoId, setLastViewedMemoId] = useState<string | null>(null);
   const lastViewedMemoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -82,6 +84,25 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
   const [scrollPillOpacity] = useState(() => new Animated.Value(0));
   const scrollPillTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // 覆蓋層登場滑入與淡入動畫
+  const [entryAnim] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    if (visible) {
+      entryAnim.setValue(0);
+      Animated.timing(entryAnim, {
+        toValue: 1,
+        duration: 180,
+        useNativeDriver: true,
+      }).start();
+    } else {
+      setActiveTab('all');
+      setScopeFilter('all');
+      setLastViewedMemoId(null);
+      setScrollPillText('');
+    }
+  }, [visible, entryAnim]);
+
   useEffect(() => {
     if (visible && focusMemoId) {
       setLastViewedMemoId(focusMemoId);
@@ -89,13 +110,17 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
   }, [visible, focusMemoId]);
 
   useEffect(() => {
-    if (lastViewedMemoId) {
-      if (lastViewedMemoTimer.current) clearTimeout(lastViewedMemoTimer.current);
-      lastViewedMemoTimer.current = setTimeout(() => {
-        setLastViewedMemoId(null);
-      }, 6000);
+    if (lastViewedMemoTimer.current) {
+      clearTimeout(lastViewedMemoTimer.current);
+      lastViewedMemoTimer.current = null;
     }
-  }, [lastViewedMemoId]);
+    if (!lastViewedMemoId || !visible || isCovered) {
+      return;
+    }
+    lastViewedMemoTimer.current = setTimeout(() => {
+      setLastViewedMemoId(null);
+    }, 6000);
+  }, [lastViewedMemoId, visible, isCovered]);
 
   useEffect(() => {
     return () => {
@@ -116,13 +141,27 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
 
-  // 顯式關閉彈窗時歸零分頁、視角與捲動位置
-  const handleExplicitClose = () => {
+  // 顯式關閉彈窗時歸零分頁、視角、高光錨點與捲動位置
+  const handleExplicitClose = useCallback(() => {
     setActiveTab('all');
     setScopeFilter('all');
+    setLastViewedMemoId(null);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
     onClose();
-  };
+  }, [onClose]);
+
+  // Android 硬體返回鍵攔截：僅當待辦總覽位於最上層且無子彈窗開啟時關閉總覽
+  useEffect(() => {
+    if (!visible) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!isCovered && !isGroupOrderAppendOpen && !isGroupOrderCounterOpen && !replyingTarget) {
+        handleExplicitClose();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [visible, isCovered, isGroupOrderAppendOpen, isGroupOrderCounterOpen, replyingTarget, handleExplicitClose]);
 
   // 每次開啟彈窗或交易更新時，精準取得本地最新日期 (避免空依賴緩存或 UTC 時區差)
   const todayYmd = useMemo(() => getLocalDateYmd(), [visible, transactions]);
@@ -342,15 +381,26 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
     });
   };
 
+  if (!visible) return null;
+
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={handleExplicitClose}
-    >
+    <Animated.View style={[styles.fullscreenOverlayRoot, { opacity: entryAnim }]}>
       <View style={styles.overlay}>
-        <View style={styles.modalCard}>
+        <Animated.View
+          style={[
+            styles.modalCard,
+            {
+              transform: [
+                {
+                  translateY: entryAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [32, 0],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
           {/* 頂部標題列 */}
           <View style={styles.header}>
             <View style={{ flex: 1, marginRight: 8 }}>
@@ -1016,7 +1066,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
               </Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </Animated.View>
       </View>
 
       {liveActiveGroupOrderTx && (
@@ -1254,11 +1304,20 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
           }}
         />
       )}
-    </Modal>
+    </Animated.View>
   );
 };
 
 const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
+  fullscreenOverlayRoot: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 1000,
+    elevation: 15,
+  },
   overlay: {
     flex: 1,
     backgroundColor: isDark ? 'rgba(0, 0, 0, 0.75)' : 'rgba(0, 0, 0, 0.45)',
