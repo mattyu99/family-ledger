@@ -83,6 +83,7 @@ import {
   cleanBusinessName,
   ParsedInvoiceData,
 } from '../lib/invoice';
+import { inferScannedInvoiceCategoryId } from '../lib/cloudInvoiceSync';
 import { checkInvoiceWinning } from '../lib/lottery';
 import { DatePickerModal } from './DatePickerModal';
 import { InvoiceScannerModal } from './InvoiceScannerModal';
@@ -681,29 +682,30 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
             const cleanName = cleanBusinessName(onlineInfo.name);
             setMerchant(prev => (prev ? prev : cleanName));
             recordTaxIdMerchant(targetTaxId, cleanName);
-            if (onlineInfo.defaultCategoryName && type === 'expense') {
-              const matchedCat = categories.find(
-                c =>
-                  c.type === 'expense' &&
-                  (c.name === onlineInfo.defaultCategoryName ||
-                    c.name.includes(onlineInfo.defaultCategoryName!) ||
-                    onlineInfo.defaultCategoryName!.includes(c.name))
+            if (type === 'expense') {
+              const inferredOnlineCatId = inferScannedInvoiceCategoryId(
+                {
+                  merchantName: cleanName,
+                  sellerTaxId: targetTaxId,
+                  defaultCategoryName: onlineInfo.defaultCategoryName,
+                  items: parsed.items,
+                  itemsNote: parsed.itemsNote,
+                },
+                transactions,
+                categories
               );
-              if (matchedCat) {
-                setSelectedCategoryId(matchedCat.id);
+              if (inferredOnlineCatId) {
+                setSelectedCategoryId(inferredOnlineCatId);
               }
             }
           }
         })
         .catch(() => {});
     }
-    if (parsed.defaultCategoryName && type === 'expense') {
-      const catName = parsed.defaultCategoryName;
-      const matchedCat = categories.find(
-        c => c.type === 'expense' && (c.name === catName || c.name.includes(catName) || catName.includes(c.name))
-      );
-      if (matchedCat) {
-        setSelectedCategoryId(matchedCat.id);
+    if (type === 'expense') {
+      const inferredCatId = inferScannedInvoiceCategoryId(parsed, transactions, categories);
+      if (inferredCatId) {
+        setSelectedCategoryId(inferredCatId);
       }
     }
     if (parsed.itemsNote) {
@@ -747,7 +749,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         return `${cleanPrev}\n${newItemsNote}`;
       });
     }
-  }, [type, categories, recordTaxIdMerchant]);
+  }, [type, categories, transactions, recordTaxIdMerchant]);
 
   const handleInvoiceInput = (text: string) => {
     const parsed = parseTaiwanInvoiceQRCode(text, taxIdMerchantMap);

@@ -1093,6 +1093,11 @@ export const parseTaiwanInvoiceQRCode = (
         totalItemsCount = leftTailRes.totalItemsCount;
       }
 
+      const itemsText = items && items.length > 0 ? items.map(i => i.name).filter(Boolean).join(' ') : undefined;
+      const defaultCategoryName =
+        matchedSeller?.defaultCategoryName ||
+        inferCategoryFromIndustry(undefined, matchedSeller?.name, itemsText);
+
       return {
         invoiceNumber: formatInvoiceNumber(rawNum),
         rawInvoiceNumber: rawNum,
@@ -1105,7 +1110,7 @@ export const parseTaiwanInvoiceQRCode = (
         buyerTaxId: buyerTaxId === '00000000' ? undefined : buyerTaxId,
         sellerTaxId: cleanSellerTaxId,
         merchantName: matchedSeller?.name,
-        defaultCategoryName: matchedSeller?.defaultCategoryName,
+        defaultCategoryName,
         items,
         itemsNote,
         recordedItemsCount,

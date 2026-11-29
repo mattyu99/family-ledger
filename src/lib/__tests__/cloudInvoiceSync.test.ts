@@ -6,7 +6,7 @@ import {
   formatCloudInvoiceItemsToNote,
   getRecentCloudSyncedTransactions,
   inferCloudInvoiceCategoryId,
-  normalizeCardNumber,
+  inferScannedInvoiceCategoryId,
   parseMofInvoiceCsv,
   processCloudInvoicesSync,
   shouldRecordMerchantToHistory,
@@ -1176,6 +1176,150 @@ D|XX99999999|100|測試項目|
       expect(syncRes.updatedTransactions[0].updates.category_id).toBeUndefined();
       expect(syncRes.updatedTransactions[0].original.category_id).toBe('cat_fun');
       expect(syncRes.newTransactions[0].data.category_id).toBe('cat_kids');
+    });
+
+    it('重複匯入曾同步過的發票時，若原交易尚缺換行明細應自動補齊；已附過明細則應略過', () => {
+      const invoice: CloudInvoiceItem = {
+        invoiceNumber: 'EF-21608064',
+        invoiceDate: '2026-11-05',
+        sellerName: '全家便利商店 忠孝店',
+        amount: 45,
+        carrierType: '1K0001',
+        carrierNo: '1000419002328227',
+        items: [{ name: '大杯拿鐵', quantity: 1, unit_price: 45, amount: 45 }],
+      };
+
+      const prevSyncedMissingItemsNote: Transaction[] = [
+        {
+          id: 'tx_prev_synced_no_items',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_dining',
+          amount: 45,
+          type: 'expense',
+          paid_by: 'user_dad',
+          account_id: 'acc_easycard_dad',
+          merchant: '全家',
+          note: '買咖啡 [🧾 EF-21608064|2026-12||pending|0||matched_cloud|2026-11-28T10:00:00Z|智市民卡]',
+          invoice_number: 'EF-21608064',
+          invoice_sync_status: 'matched_cloud',
+          cloud_synced_at: '2026-11-28T10:00:00.000Z',
+          transacted_at: '2026-11-05T08:30:00.000Z',
+          is_settled: false,
+          created_at: '2026-11-05T08:30:00.000Z',
+        },
+      ];
+
+      const backfillResult = processCloudInvoicesSync(
+        [invoice],
+        prevSyncedMissingItemsNote,
+        mockAccounts,
+        mockMembers,
+        'user_dad',
+        'ledger_1',
+        'cat_dining',
+        [],
+        mockCategories
+      );
+
+      expect(backfillResult.stats.updatedCount).toBe(1);
+      expect(backfillResult.stats.alreadySyncedCount).toBe(0);
+      expect(backfillResult.updatedTransactions[0].isAlreadySynced).toBe(false);
+      expect(backfillResult.updatedTransactions[0].updates.note).toBe('買咖啡\n發票明細：大杯拿鐵 $45');
+      expect(backfillResult.updatedTransactions[0].changedFields).toContain('品項備註');
+
+      // 再次重複匯入已含明細者應安全略過
+      const alreadyWithItemsNote: Transaction[] = [
+        {
+          ...prevSyncedMissingItemsNote[0],
+          note: '買咖啡\n發票明細：大杯拿鐵 $45 [🧾 EF-21608064|2026-12||pending|0||matched_cloud|2026-11-28T10:00:00Z|智市民卡]',
+        },
+      ];
+
+      const secondResult = processCloudInvoicesSync(
+        [invoice],
+        alreadyWithItemsNote,
+        mockAccounts,
+        mockMembers,
+        'user_dad',
+        'ledger_1',
+        'cat_dining',
+        [],
+        mockCategories
+      );
+
+      expect(secondResult.stats.updatedCount).toBe(0);
+      expect(secondResult.stats.alreadySyncedCount).toBe(1);
+      expect(secondResult.updatedTransactions[0].isAlreadySynced).toBe(true);
+    });
+
+    it('inferScannedInvoiceCategoryId 單張掃描推斷應整合歷史自學習、明細關鍵字與稅籍分類', () => {
+      const historyTxs: Transaction[] = [
+        {
+          id: 'tx_hist_local',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_kids',
+          amount: 500,
+          type: 'expense',
+          paid_by: 'user_dad',
+          merchant: '巷口小舖',
+          transacted_at: '2026-11-01T10:00:00.000Z',
+          is_settled: false,
+          created_at: '2026-11-01T10:00:00.000Z',
+        },
+      ];
+
+      // (a) 優先採納帳本歷史自學習
+      expect(
+        inferScannedInvoiceCategoryId({ merchantName: '巷口小舖' }, historyTxs, mockCategories)
+      ).toBe('cat_kids');
+
+      // (b) 未知店家但商品明細 (items / itemsNote) 含關鍵字
+      expect(
+        inferScannedInvoiceCategoryId(
+          {
+            merchantName: '陌生商號',
+            items: [{ name: '無線藍牙耳機', quantity: 1, unitPrice: 990, amount: 990 }],
+          },
+          [],
+          mockCategories
+        )
+      ).toBe('cat_3c');
+      expect(
+        inferScannedInvoiceCategoryId(
+          {
+            merchantName: '陌生商號',
+            itemsNote: '95無鉛汽油 $150',
+          },
+          [],
+          mockCategories
+        )
+      ).toBe('cat_traffic');
+
+      // (c) 線上稅籍建議分類作為備援
+      expect(
+        inferScannedInvoiceCategoryId(
+          {
+            merchantName: '誠信實業',
+            defaultCategoryName: '居家水電',
+          },
+          [],
+          mockCategories
+        )
+      ).toBe('cat_utility');
+
+      // (d) 皆無法推斷時回傳 undefined
+      expect(
+        inferScannedInvoiceCategoryId(
+          {
+            merchantName: '完全未知小店',
+            itemsNote: '雜項',
+          },
+          [],
+          mockCategories
+        )
+      ).toBeUndefined();
     });
   });
 });

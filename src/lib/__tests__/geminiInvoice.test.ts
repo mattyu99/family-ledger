@@ -57,4 +57,26 @@ describe('geminiInvoice', () => {
   it('confirms AI availability based on environment', () => {
     expect(typeof isGeminiAIAvailable()).toBe('boolean');
   });
+
+  it('infers defaultCategoryName from itemsSummary even when merchantName is generic or missing', () => {
+    const aiResult = {
+      invoiceNumber: 'AA-12345678',
+      invoiceDate: '2026-11-29',
+      totalAmount: 180,
+      merchantName: '桃園市中壢區巷口小店',
+      itemsSummary: '排骨便當 $120、紅茶 $60',
+    };
+
+    const transformed = transformGeminiResultToInvoice(aiResult);
+    expect(transformed?.defaultCategoryName).toBe('餐飲伙食');
+
+    const noMerchantResult = transformGeminiResultToInvoice({
+      invoiceNumber: 'BB-12345678',
+      invoiceDate: '2026-11-29',
+      totalAmount: 550,
+      merchantName: null,
+      itemsSummary: '95無鉛汽油 $550',
+    });
+    expect(noMerchantResult?.defaultCategoryName).toBe('交通出行');
+  });
 });

@@ -111,6 +111,23 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
     }
   }, [visible, currentLedger?.id]);
 
+  // 取消或關閉彈窗時清空未匯入之解析預覽與暫存提示（保留 lastImportSession 供點擊明細返回）
+  const resetPendingDraftState = () => {
+    setParsedInvoices(null);
+    setSyncResult(null);
+    setRawCsvText('');
+    setStatusBanner(null);
+    setShowRawTextInput(false);
+    setQuickBindCarrier(null);
+    setChangingRuleTarget(null);
+    setIsEditingBarcode(false);
+  };
+
+  const handleRequestClose = () => {
+    resetPendingDraftState();
+    onClose();
+  };
+
   // 彙整集中檢視之雲端同步異動清單（本次匯入優先，否則顯示帳本近期雲端同步紀錄）
   const syncedChangeListState = useMemo(() => {
     const allRecent = getRecentCloudSyncedTransactions(transactions);
@@ -244,10 +261,18 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
       );
 
       setSyncResult(preview);
-      setStatusBanner({
-        type: 'success',
-        message: `✅ 已自【${sourceLabel}】成功解析 ${preview.stats.totalInvoices} 筆發票，總額 NT$ ${preview.stats.totalAmount.toLocaleString()}！請檢視分流預覽並確認匯入。`,
-      });
+      const pendingCount = preview.stats.newCount + preview.stats.updatedCount;
+      setStatusBanner(
+        pendingCount === 0
+          ? {
+              type: 'info',
+              message: `ℹ️ 已自【${sourceLabel}】解析 ${preview.stats.totalInvoices} 筆發票，全數皆已同步過，無需重複匯入。`,
+            }
+          : {
+              type: 'success',
+              message: `✅ 已自【${sourceLabel}】成功解析 ${preview.stats.totalInvoices} 筆發票，總額 NT$ ${preview.stats.totalAmount.toLocaleString()}！請檢視分流預覽並確認匯入。`,
+            }
+      );
     } catch (err: any) {
       setStatusBanner({
         type: 'error',
@@ -787,7 +812,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
   if (!visible) return null;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={handleRequestClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
         style={styles.modalOverlay}
@@ -819,7 +844,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                 消費發票 CSV 匯入 · 依卡號與網購載具自動分流家庭成員
               </Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn} activeOpacity={0.7}>
+            <TouchableOpacity onPress={handleRequestClose} style={styles.closeBtn} activeOpacity={0.7}>
               <Text style={{ fontSize: 18, color: colors.text.secondary }} maxFontSizeMultiplier={1.15}>✕</Text>
             </TouchableOpacity>
           </View>
@@ -1154,23 +1179,42 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                 })}
 
                 {/* 確認執行匯入按鈕 */}
-                <TouchableOpacity
-                  style={[styles.confirmImportBtn, isExecutingImport && { opacity: 0.7 }]}
-                  onPress={handleExecuteImport}
-                  disabled={isExecutingImport}
-                  activeOpacity={0.85}
-                >
-                  {isExecutingImport ? (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                      <ActivityIndicator color="#FFFFFF" size="small" />
-                      <Text style={styles.confirmImportBtnText}>正在同步寫入帳本資料庫...</Text>
-                    </View>
-                  ) : (
-                    <Text style={styles.confirmImportBtnText}>
-                      ✅ 確認匯入並同步至帳本 (共 {syncResult.stats.newCount + syncResult.stats.updatedCount} 筆更新)
-                    </Text>
-                  )}
-                </TouchableOpacity>
+                {(() => {
+                  const pendingImportCount = syncResult.stats.newCount + syncResult.stats.updatedCount;
+                  const isNoPending = pendingImportCount === 0;
+                  return (
+                    <TouchableOpacity
+                      style={[
+                        styles.confirmImportBtn,
+                        isNoPending && {
+                          backgroundColor: isDark ? '#334155' : '#CBD5E1',
+                        },
+                        isExecutingImport && { opacity: 0.7 },
+                      ]}
+                      onPress={handleExecuteImport}
+                      disabled={isExecutingImport || isNoPending}
+                      activeOpacity={0.85}
+                    >
+                      {isExecutingImport ? (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <ActivityIndicator color="#FFFFFF" size="small" />
+                          <Text style={styles.confirmImportBtnText}>正在同步寫入帳本資料庫...</Text>
+                        </View>
+                      ) : (
+                        <Text
+                          style={[
+                            styles.confirmImportBtnText,
+                            isNoPending && { color: isDark ? '#94A3B8' : '#475569' },
+                          ]}
+                        >
+                          {isNoPending
+                            ? '✅ 全部發票均已同步，無需匯入'
+                            : `✅ 確認匯入並同步至帳本 (共 ${pendingImportCount} 筆更新)`}
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })()}
               </View>
             )}
 
@@ -1444,7 +1488,10 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                         borderColor: isDark ? 'rgba(56, 189, 248, 0.45)' : '#7DD3FC',
                       },
                     ]}
-                    onPress={() => onOpenAllCloudSyncedInLedger(syncHistoryTab)}
+                    onPress={() => {
+                      resetPendingDraftState();
+                      onOpenAllCloudSyncedInLedger(syncHistoryTab);
+                    }}
                     activeOpacity={0.8}
                   >
                     <Text

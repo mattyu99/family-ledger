@@ -75,13 +75,16 @@ export const transformGeminiResultToInvoice = (
   }
   const { periodKey, periodLabel } = getInvoicePeriodKey(invoiceDate);
 
-  // 店家名稱清理與分類推導
+  // 店家名稱清理與分類推導（同時結合品項摘要關鍵字）
   let merchantName: string | undefined = undefined;
-  let defaultCategoryName: string | undefined = undefined;
   if (parsedAI.merchantName) {
     merchantName = cleanBusinessName(parsedAI.merchantName);
-    defaultCategoryName = inferCategoryFromIndustry(undefined, merchantName);
   }
+  const defaultCategoryName = inferCategoryFromIndustry(
+    undefined,
+    merchantName,
+    parsedAI.itemsSummary || undefined
+  );
 
   const result: ParsedInvoiceData = {
     invoiceNumber: rawNum.length === 10 ? formatInvoiceNumber(rawNum) : rawNum,

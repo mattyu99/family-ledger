@@ -435,7 +435,8 @@ export const inferCloudInvoiceCategoryId = (
   invoice: CloudInvoiceItem,
   existingTransactions: Transaction[],
   categories: Category[] = [],
-  defaultCategoryId: string = ''
+  defaultCategoryId: string = '',
+  fallbackCategoryName?: string
 ): string => {
   const expenseCategories = categories.filter(c => c.type === 'expense');
   if (expenseCategories.length === 0) return defaultCategoryId;
@@ -550,8 +551,59 @@ export const inferCloudInvoiceCategoryId = (
   const inferredId = resolveCategoryIdByName(inferredName);
   if (inferredId) return inferredId;
 
+  // 第 3.5 層：外部稅籍／行業名稱對應建議分類
+  if (fallbackCategoryName) {
+    const fallbackCatId = resolveCategoryIdByName(fallbackCategoryName);
+    if (fallbackCatId) return fallbackCatId;
+  }
+
   // 第 4 層：保底回退
   return defaultCategoryId;
+};
+
+/**
+ * 供單張發票掃描與 AI 辨識共用的支出分類推斷入口（整合歷史自學習、統編庫與商品明細）
+ */
+export const inferScannedInvoiceCategoryId = (
+  parsed: {
+    merchantName?: string;
+    sellerTaxId?: string;
+    defaultCategoryName?: string;
+    items?: { name: string; quantity?: number; unitPrice?: number; amount?: number }[];
+    itemsNote?: string;
+  },
+  existingTransactions: Transaction[],
+  categories: Category[] = []
+): string | undefined => {
+  const items: CloudInvoiceItem['items'] =
+    parsed.items && parsed.items.length > 0
+      ? parsed.items.map(i => ({
+          name: i.name,
+          quantity: i.quantity ?? 1,
+          unit_price: i.unitPrice ?? i.amount ?? 0,
+          amount: i.amount ?? 0,
+        }))
+      : parsed.itemsNote
+      ? [{ name: parsed.itemsNote, quantity: 1, unit_price: 0, amount: 0 }]
+      : undefined;
+
+  const syntheticInvoice: CloudInvoiceItem = {
+    invoiceNumber: '',
+    invoiceDate: '',
+    sellerName: parsed.merchantName || '',
+    sellerTaxId: parsed.sellerTaxId,
+    amount: 0,
+    items,
+  };
+
+  const inferred = inferCloudInvoiceCategoryId(
+    syntheticInvoice,
+    existingTransactions,
+    categories,
+    '',
+    parsed.defaultCategoryName
+  );
+  return inferred || undefined;
 };
 
 /**
@@ -631,11 +683,19 @@ export const processCloudInvoicesSync = (
       // 既有交易無條件自動補齊
       alreadyMatchedTxIds.add(matchedTx.id);
 
-      const isAlreadySynced = !!(
+      const wasPreviouslySynced = !!(
         matchedTx.invoice_sync_status === 'cloud_imported' ||
         (normalizeInvoiceNumber(matchedTx.invoice_number) === normalizeInvoiceNumber(inv.invoiceNumber) &&
           (matchedTx.cloud_synced_at || matchedTx.invoice_sync_status === 'matched_cloud'))
       );
+
+      const hasMerchantFill = !matchedTx.merchant && Boolean(cleanedSellerName);
+      const hasAccountFill = !matchedTx.account_id && Boolean(effectiveAcc);
+      const formattedItemsNote = formatCloudInvoiceItemsToNote(inv.items);
+      const appendedNote = appendInvoiceItemsToNote(matchedTx.note, formattedItemsNote);
+      const hasNoteFill = appendedNote.changed && Boolean(appendedNote.nextNote);
+      const hasSubstantiveBackfill = hasMerchantFill || hasAccountFill || hasNoteFill;
+      const isAlreadySynced = wasPreviouslySynced && !hasSubstantiveBackfill;
 
       const updates: Partial<Transaction> = {
         invoice_number: inv.invoiceNumber,
@@ -655,24 +715,27 @@ export const processCloudInvoicesSync = (
       }
 
       // 若手動記帳未填店家名稱，以去贅字後之發票營業人名稱補齊
-      if (!matchedTx.merchant && cleanedSellerName) {
+      if (hasMerchantFill) {
         updates.merchant = cleanedSellerName;
         changedFields.push('店家名稱');
       }
 
       // 若原交易未設定帳戶且已比對到卡片，自動關聯帳戶
-      if (!matchedTx.account_id && effectiveAcc) {
+      if (hasAccountFill && effectiveAcc) {
         updates.account_id = effectiveAcc.id;
         changedFields.push('扣款卡片');
       }
 
-      if (inv.items && inv.items.length > 0 && (!matchedTx.invoice_items || matchedTx.invoice_items.length === 0)) {
+      if (
+        (!wasPreviouslySynced || hasSubstantiveBackfill) &&
+        inv.items &&
+        inv.items.length > 0 &&
+        (!matchedTx.invoice_items || matchedTx.invoice_items.length === 0)
+      ) {
         changedFields.push('商品明細');
       }
 
-      const formattedItemsNote = formatCloudInvoiceItemsToNote(inv.items);
-      const appendedNote = appendInvoiceItemsToNote(matchedTx.note, formattedItemsNote);
-      if (appendedNote.changed && appendedNote.nextNote) {
+      if (hasNoteFill && appendedNote.nextNote) {
         updates.note = appendedNote.nextNote;
         changedFields.push('品項備註');
       }
