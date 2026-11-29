@@ -48,6 +48,7 @@ import {
   SWEETHOME_LEDGER_ID,
   SWEETHOME_INVITE_CODE,
   SWEETHOME_LEDGER,
+  SWEETHOME_CATEGORIES,
   SWEETHOME_MEMBERS,
   SWEETHOME_ACCOUNTS,
   getSweethomeInitialTransactions,
@@ -69,6 +70,11 @@ import {
   isDemoMemberProfile,
   isRealAuthEmail,
 } from '../lib/ledgerUtils';
+import {
+  deduplicateCategories,
+  normalizeCategoryKey,
+  resolveCategoryById,
+} from '../lib/categoryUtils';
 import { recordDemoTryoutSafely } from '../lib/demoAnalytics';
 import {
   resolveLatestVisitedIso,
@@ -604,6 +610,17 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [rawMembers, setRawMembers] = useState<Profile[]>([]);
   const [memberAliasMap, setMemberAliasMap] = useState<Record<string, Profile>>({});
   const [categories, setCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
+  const [categoryAliasMap, setCategoryAliasMap] = useState<Record<string, string>>({});
+
+  const applyCategoriesList = React.useCallback(
+    (rows: Category[], ledgerId?: string | null): Category[] => {
+      const { categories: cleanRows, aliasMap } = deduplicateCategories(rows, ledgerId);
+      setCategories(cleanRows);
+      setCategoryAliasMap(aliasMap);
+      return cleanRows;
+    },
+    []
+  );
   const [transactions, setTransactions] = useState<Transaction[]>(() => INITIAL_TRANSACTIONS.map(hydrateTransactionWithInvoice));
   const [currentUser, setCurrentUser] = useState<Profile>(DEFAULT_MEMBERS[0]);
   const [isCloudSynced, setIsCloudSynced] = useState<boolean>(false);
@@ -850,34 +867,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const getCategoryById = React.useCallback(
-    (categoryId?: string, fallbackCategory?: Category): Category => {
-      if (!categoryId) return fallbackCategory || categories[0] || DEFAULT_CATEGORIES[0];
-      const fromState = categories.find(c => c.id === categoryId);
-      if (fromState) return fromState;
-      if (fallbackCategory) return fallbackCategory;
-      const fromDefault = DEFAULT_CATEGORIES.find(c => c.id === categoryId);
-      if (fromDefault) return fromDefault;
-      const fromKnown = KNOWN_CATEGORY_UUIDS[categoryId];
-      if (fromKnown) {
-        return {
-          id: categoryId,
-          name: fromKnown.name || '生活雜支',
-          icon: fromKnown.icon || '📦',
-          color: fromKnown.color || '#6B7280',
-          type: (fromKnown.type as any) || 'expense',
-          sort_order: 999,
-        };
-      }
-      return {
-        id: categoryId,
-        name: '生活雜支',
-        icon: '📦',
-        color: '#6B7280',
-        type: 'expense',
-        sort_order: 999,
-      };
-    },
-    [categories]
+    (categoryId?: string, fallbackCategory?: Category): Category =>
+      resolveCategoryById(categoryId, categories, categoryAliasMap, fallbackCategory),
+    [categories, categoryAliasMap]
   );
 
   const channelRef = useRef<any>(null);
@@ -1171,8 +1163,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 const bonusCat = DEFAULT_CATEGORIES.find(c => c.name === '獎金回饋');
                 if (bonusCat) parsed.push(bonusCat);
               }
-              activeCategories = parsed;
-              setCategories(parsed);
+              const { categories: cleanParsed, aliasMap: parsedAliasMap } = deduplicateCategories(parsed);
+              activeCategories = cleanParsed;
+              setCategories(cleanParsed);
+              setCategoryAliasMap(parsedAliasMap);
             }
           } catch {}
         }
@@ -2307,9 +2301,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
 
             if (catRows && catRows.length > 0) {
-              setCategories(catRows);
-              AsyncStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(catRows));
-              AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${ledgerId}`, JSON.stringify(catRows));
+              const cleanRows = applyCategoriesList(catRows, ledgerId);
+              AsyncStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(cleanRows));
+              AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${ledgerId}`, JSON.stringify(cleanRows));
             }
           } catch (err) {
             console.warn('Realtime 刷新分類失敗:', err);
@@ -2878,94 +2872,132 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     // (B) 載入分類表
-    let activeCatRows: Category[] = (!catRes?.error && catRes?.data && catRes.data.length > 0) ? catRes.data : [];
+    if (isDemoLedgerId(targetLedger.id)) {
+      const demoCats =
+        targetLedger.id === SWEETHOME_LEDGER_ID ? SWEETHOME_CATEGORIES : DEFAULT_CATEGORIES;
+      const cleanDemoCats = applyCategoriesList(demoCats, targetLedger.id);
+      await AsyncStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(cleanDemoCats));
+      await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${targetLedger.id}`, JSON.stringify(cleanDemoCats));
+    } else {
+      let activeCatRows: Category[] = (!catRes?.error && catRes?.data && catRes.data.length > 0) ? catRes.data : [];
 
-    // 服務權杖穿透雙軌韌性備援：若客戶端因 RLS 權限受限拉取為 0 筆，無縫啟用服務權杖穿透拉取
-    if (activeCatRows.length === 0 && !isDemoLedgerId(targetLedger.id)) {
-      try {
-        const token = getStorageServiceToken();
-        const res = await fetch(
-          `${SUPABASE_URL}/rest/v1/categories?or=(ledger_id.eq.${targetLedger.id},ledger_id.is.null)&select=*&order=sort_order.asc`,
-          {
-            headers: {
-              apikey: token,
-              Authorization: `Bearer ${token}`,
-            },
+      // 服務權杖穿透雙軌韌性備援：若客戶端因 RLS 權限受限拉取為 0 筆，無縫啟用穿透拉取
+      if (activeCatRows.length === 0) {
+        try {
+          const token = getStorageServiceToken();
+          const res = await fetch(
+            `${SUPABASE_URL}/rest/v1/categories?or=(ledger_id.eq.${targetLedger.id},ledger_id.is.null)&select=*&order=sort_order.asc`,
+            {
+              headers: {
+                apikey: token,
+                Authorization: `Bearer ${token}`,
+              },
+            }
+          );
+          if (res.ok) {
+            const d = await res.json();
+            if (Array.isArray(d) && d.length > 0) {
+              activeCatRows = d;
+            }
           }
-        );
-        if (res.ok) {
-          const d = await res.json();
-          if (Array.isArray(d) && d.length > 0) {
-            activeCatRows = d;
+        } catch (fallbackErr) {
+          console.warn('穿透拉取分類失敗:', fallbackErr);
+        }
+      }
+
+      if (activeCatRows.length > 0) {
+        let finalCats = applyCategoriesList(activeCatRows, targetLedger.id);
+        let appendedCat = false;
+        const canAutoSyncMissingDefaults = Boolean(!catRes?.error && isConfigured);
+
+        const hasAllowance = finalCats.some(c => c.type === 'income' && (c.name.includes('零用') || c.name === '零用錢'));
+        if (!hasAllowance && canAutoSyncMissingDefaults) {
+          const allowanceCat = {
+            id: generateUUID(),
+            ledger_id: targetLedger.id,
+            name: '零用錢',
+            icon: '💵',
+            color: '#10B981',
+            type: 'income' as CategoryType,
+            sort_order: (finalCats[finalCats.length - 1]?.sort_order || 9) + 1,
+          };
+          try {
+            supabase.from('categories').insert(allowanceCat).then(({ error }) => {
+              if (error) console.warn('自動同步零用錢分類失敗:', error.message);
+            });
+            finalCats.push(allowanceCat);
+            appendedCat = true;
+          } catch {}
+        } else if (!hasAllowance) {
+          const defaultAllowance = DEFAULT_CATEGORIES.find(c => c.name === '零用錢');
+          if (defaultAllowance) {
+            finalCats.push(defaultAllowance);
+            appendedCat = true;
           }
         }
-      } catch (fallbackErr) {
-        console.warn('服務權杖穿透拉取分類失敗:', fallbackErr);
-      }
-    }
 
-    if (activeCatRows.length > 0) {
-      let finalCats = [...activeCatRows];
-      const hasAllowance = finalCats.some(c => c.type === 'income' && (c.name.includes('零用') || c.name === '零用錢'));
-      if (!hasAllowance && isConfigured && !isDemoLedgerId(targetLedger.id)) {
-        const allowanceCat = {
-          id: generateUUID(),
-          ledger_id: targetLedger.id,
-          name: '零用錢',
-          icon: '💵',
-          color: '#10B981',
-          type: 'income' as CategoryType,
-          sort_order: (finalCats[finalCats.length - 1]?.sort_order || 9) + 1,
-        };
-        try {
-          supabase.from('categories').insert(allowanceCat).then(({ error }) => {
-            if (error) console.warn('自動同步零用錢分類失敗:', error.message);
-          });
-          finalCats.push(allowanceCat);
-        } catch {}
-      } else if (!hasAllowance) {
-        const defaultAllowance = DEFAULT_CATEGORIES.find(c => c.name === '零用錢');
-        if (defaultAllowance) finalCats.push(defaultAllowance);
-      }
+        const hasBonusRebate = finalCats.some(c => c.type === 'income' && (c.name === '獎金回饋' || c.name.includes('獎金') || c.name.includes('回饋')));
+        if (!hasBonusRebate && canAutoSyncMissingDefaults) {
+          const bonusCat = {
+            id: generateUUID(),
+            ledger_id: targetLedger.id,
+            name: '獎金回饋',
+            icon: '🎁',
+            color: '#F59E0B',
+            type: 'income' as CategoryType,
+            sort_order: (finalCats[finalCats.length - 1]?.sort_order || 10) + 1,
+          };
+          try {
+            supabase.from('categories').insert(bonusCat).then(({ error }) => {
+              if (error) console.warn('自動同步獎金回饋分類失敗:', error.message);
+            });
+            finalCats.push(bonusCat);
+            appendedCat = true;
+          } catch {}
+        } else if (!hasBonusRebate) {
+          const defaultBonus = DEFAULT_CATEGORIES.find(c => c.name === '獎金回饋');
+          if (defaultBonus) {
+            finalCats.push(defaultBonus);
+            appendedCat = true;
+          }
+        }
 
-      const hasBonusRebate = finalCats.some(c => c.type === 'income' && (c.name === '獎金回饋' || c.name.includes('獎金') || c.name.includes('回饋')));
-      if (!hasBonusRebate && isConfigured && !isDemoLedgerId(targetLedger.id)) {
-        const bonusCat = {
-          id: generateUUID(),
-          ledger_id: targetLedger.id,
-          name: '獎金回饋',
-          icon: '🎁',
-          color: '#F59E0B',
-          type: 'income' as CategoryType,
-          sort_order: (finalCats[finalCats.length - 1]?.sort_order || 10) + 1,
-        };
+        if (appendedCat) {
+          finalCats = applyCategoriesList(finalCats, targetLedger.id);
+        }
+        await AsyncStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(finalCats));
+        await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${targetLedger.id}`, JSON.stringify(finalCats));
+      } else {
+        // 查詢為空或失敗時絕不擅自往雲端補插預設分類，避免產生重複項目；優先保留本機快取
+        console.warn('雲端分類查詢為空或發生錯誤，改以本機快取安全保留顯示:', {
+          ledgerId: targetLedger.id,
+          error: catRes?.error?.message || catRes?.error || null,
+        });
+        let cachedCats: Category[] = [];
         try {
-          supabase.from('categories').insert(bonusCat).then(({ error }) => {
-            if (error) console.warn('自動同步獎金回饋分類失敗:', error.message);
-          });
-          finalCats.push(bonusCat);
+          const ledgerCatStr = await AsyncStorage.getItem(`${STORAGE_KEYS.CATEGORIES}_${targetLedger.id}`);
+          if (ledgerCatStr) {
+            const parsed = JSON.parse(ledgerCatStr);
+            if (Array.isArray(parsed) && parsed.length > 0) cachedCats = parsed;
+          }
+          if (cachedCats.length === 0) {
+            const globalCatStr = await AsyncStorage.getItem(STORAGE_KEYS.CATEGORIES);
+            if (globalCatStr) {
+              const parsed = JSON.parse(globalCatStr);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                const scoped = parsed.filter((c: any) => c?.ledger_id === targetLedger.id);
+                if (scoped.length > 0) cachedCats = scoped;
+              }
+            }
+          }
         } catch {}
-      } else if (!hasBonusRebate) {
-        const defaultBonus = DEFAULT_CATEGORIES.find(c => c.name === '獎金回饋');
-        if (defaultBonus) finalCats.push(defaultBonus);
+
+        if (cachedCats.length > 0) {
+          applyCategoriesList(cachedCats, targetLedger.id);
+        } else {
+          applyCategoriesList(DEFAULT_CATEGORIES, targetLedger.id);
+        }
       }
-      setCategories(finalCats);
-      await AsyncStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(finalCats));
-      await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${targetLedger.id}`, JSON.stringify(finalCats));
-    } else {
-      const catsToInsert = DEFAULT_CATEGORIES.map(c => ({
-        id: generateUUID(),
-        ledger_id: targetLedger.id,
-        name: c.name,
-        icon: c.icon,
-        color: c.color,
-        type: c.type,
-        sort_order: c.sort_order,
-      }));
-      await supabase.from('categories').insert(catsToInsert);
-      setCategories(catsToInsert);
-      await AsyncStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(catsToInsert));
-      await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${targetLedger.id}`, JSON.stringify(catsToInsert));
     }
 
     // (C) 載入全體家庭成員
@@ -6531,8 +6563,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       await AsyncStorage.setItem(`${STORAGE_KEYS.PAYMENT_METHODS}_${newLedger.id}`, JSON.stringify(DEFAULT_PAYMENT_METHODS));
       await AsyncStorage.setItem(STORAGE_KEYS.PAYMENT_METHODS, JSON.stringify(DEFAULT_PAYMENT_METHODS));
 
-      setCategories(catsToInsert);
-      await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${newLedger.id}`, JSON.stringify(catsToInsert));
+      const cleanNewCats = applyCategoriesList(catsToInsert, newLedger.id);
+      await AsyncStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(cleanNewCats));
+      await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${newLedger.id}`, JSON.stringify(cleanNewCats));
 
       const updatedMe: Profile = {
         id: creatorProfileId,
@@ -9979,6 +10012,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const trimmedName = data.name.trim();
       if (!trimmedName) return false;
 
+      const targetKey = normalizeCategoryKey(data.type, trimmedName);
+      if (categories.some(c => normalizeCategoryKey(c.type, c.name) === targetKey)) {
+        return false;
+      }
+
       const newCatId = generateUUID();
       const newCat: Category = {
         id: newCatId,
@@ -9990,8 +10028,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         sort_order: categories.length + 1,
       };
 
-      const updated = [...categories, newCat];
-      setCategories(updated);
+      const updated = applyCategoriesList([...categories, newCat], currentLedger.id);
       await AsyncStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(updated));
       await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${currentLedger.id}`, JSON.stringify(updated));
 
@@ -10007,10 +10044,15 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         };
         let { error } = await supabase.from('categories').insert(catPayload);
         if (error) {
-          const { error: adminErr } = await supabaseAdmin.from('categories').insert(catPayload);
-          if (adminErr) {
-            console.warn('雲端新增分類失敗 (Admin 備援亦未通過):', adminErr.message);
-            return false;
+          const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_add_category', {
+            p_category: catPayload,
+          });
+          if (rpcErr || !rpcRes || rpcRes.success === false) {
+            const { error: adminErr } = await supabaseAdmin.from('categories').insert(catPayload);
+            if (adminErr) {
+              console.warn('雲端新增分類失敗 (RPC 與 Admin 備援皆未通過):', adminErr.message);
+              return false;
+            }
           }
         }
       }

@@ -17,6 +17,7 @@ import { APP_FULL_VERSION } from '../constants/version';
 import { STORAGE_KEYS, isValidUUID } from '../constants/ledgerDefaults';
 import { isDemoLedgerId } from '../constants/sweethomeDemo';
 import { hydrateTransactionWithInvoice, deduplicateMembers, buildMemberAliasMap } from '../lib/ledgerUtils';
+import { deduplicateCategories, normalizeCategoryKey } from '../lib/categoryUtils';
 import { encodeMemoMerchantTag, decodeMemoMerchantTag, isMemoRelayEnabled, getMemoRelayOffsetDays } from '../lib/memo';
 import { loadCarrierRules, persistCarrierRules } from '../lib/carrierRules';
 import { DEFAULT_PAYMENT_METHODS } from '../lib/payment';
@@ -691,7 +692,23 @@ export const executeLedgerRestore = async ({
     }
 
     // 2. 還原/合併 自訂分類
-    let nextCategories = [...categories];
+    let referenceCategories: Category[] = [...categories];
+    if (isRealCloud && currentLedger?.id) {
+      try {
+        const { data: cloudCats, error: cloudCatErr } = await supabase
+          .from('categories')
+          .select('*')
+          .eq('ledger_id', currentLedger.id);
+        if (!cloudCatErr && Array.isArray(cloudCats) && cloudCats.length > 0) {
+          referenceCategories = deduplicateCategories(
+            [...cloudCats, ...categories],
+            currentLedger.id
+          ).categories;
+        }
+      } catch {}
+    }
+
+    let nextCategories = [...referenceCategories];
     const categoryIdMap: Record<string, string> = {};
 
     nextCategories.forEach(c => {
@@ -699,24 +716,37 @@ export const executeLedgerRestore = async ({
     });
 
     if (Array.isArray(backup.categories) && backup.categories.length > 0) {
+      const findExistingByKey = (cat: any, pool: Category[]): Category | undefined => {
+        const key = normalizeCategoryKey(cat?.type, cat?.name);
+        return (
+          pool.find(
+            c =>
+              normalizeCategoryKey(c.type, c.name) === key &&
+              isValidUUID(c.id) &&
+              !c.id.startsWith('30000000')
+          ) ||
+          pool.find(c => normalizeCategoryKey(c.type, c.name) === key) ||
+          (cat?.id ? pool.find(c => c.id === cat.id) : undefined)
+        );
+      };
+
       if (mode === 'overwrite') {
         const validBackupCats = backup.categories.filter((c: any) => c && c.name && c.id);
         if (validBackupCats.length > 0) {
           nextCategories = validBackupCats.map((bc: any) => {
-            const existingSameName = categories.find(
-              c => c.name === bc.name && (c.type || 'expense') === (bc.type || 'expense') && isValidUUID(c.id) && !c.id.startsWith('30000000')
-            );
+            const existingSame = findExistingByKey(bc, referenceCategories);
             const isDemoConst = bc.id?.startsWith('30000000');
-            const targetId = existingSameName
-              ? existingSameName.id
-              : (bc.id && isValidUUID(bc.id) && !isCrossLedgerRestore && (!isRealCloud || !isDemoConst))
-                ? bc.id
-                : generateUUID();
+            const targetId =
+              existingSame && isValidUUID(existingSame.id) && !existingSame.id.startsWith('30000000')
+                ? existingSame.id
+                : (bc.id && isValidUUID(bc.id) && !isCrossLedgerRestore && (!isRealCloud || !isDemoConst))
+                  ? bc.id
+                  : generateUUID();
             if (bc.id) categoryIdMap[bc.id] = targetId;
             return {
               id: targetId,
               ledger_id: currentLedger?.id,
-              name: bc.name,
+              name: bc.name.trim(),
               icon: bc.icon || '📝',
               color: bc.color || '#6B7280',
               type: bc.type || 'expense',
@@ -727,7 +757,7 @@ export const executeLedgerRestore = async ({
       } else {
         backup.categories.forEach((bc: any) => {
           if (!bc || !bc.name) return;
-          const existing = nextCategories.find(c => c.id === bc.id || c.name === bc.name);
+          const existing = findExistingByKey(bc, nextCategories);
           if (existing) {
             if (bc.id) categoryIdMap[bc.id] = existing.id;
           } else {
@@ -738,7 +768,7 @@ export const executeLedgerRestore = async ({
             const newCat = {
               id: targetId,
               ledger_id: currentLedger?.id,
-              name: bc.name,
+              name: bc.name.trim(),
               icon: bc.icon || '📝',
               color: bc.color || '#6B7280',
               type: bc.type || 'expense',
@@ -749,6 +779,23 @@ export const executeLedgerRestore = async ({
           }
         });
       }
+
+      const { categories: cleanNextCategories, aliasMap: dedupAliasMap } = deduplicateCategories(
+        nextCategories,
+        currentLedger?.id
+      );
+      nextCategories = cleanNextCategories;
+      Object.entries(categoryIdMap).forEach(([srcId, mappedId]) => {
+        if (dedupAliasMap[mappedId]) {
+          categoryIdMap[srcId] = dedupAliasMap[mappedId];
+        }
+      });
+      Object.entries(dedupAliasMap).forEach(([dupId, canonicalId]) => {
+        if (!categoryIdMap[dupId]) {
+          categoryIdMap[dupId] = canonicalId;
+        }
+      });
+
       setCategories(nextCategories);
       await AsyncStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(nextCategories));
       if (currentLedger?.id) {

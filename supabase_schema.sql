@@ -2086,15 +2086,56 @@ $$ LANGUAGE plpgsql SECURITY DEFINER;
 
 GRANT EXECUTE ON FUNCTION public.secure_delete_payment_account(UUID) TO anon, authenticated;
 
--- 11. 安全新增記帳分類
+ALTER TABLE public.categories
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now());
+
+-- 11. 安全新增記帳分類（含同帳本同名同類型防重）
 CREATE OR REPLACE FUNCTION public.secure_add_category(
     p_category JSONB
 )
 RETURNS JSONB AS $$
 DECLARE
     v_id UUID;
+    v_ledger_id UUID;
+    v_name TEXT;
+    v_icon TEXT;
+    v_color TEXT;
+    v_sort_order INT;
+    v_type TEXT;
+    v_existing_id UUID;
 BEGIN
     v_id := COALESCE(NULLIF(p_category->>'id', '')::UUID, uuid_generate_v4());
+    v_ledger_id := NULLIF(p_category->>'ledger_id', '')::UUID;
+    v_name := COALESCE(NULLIF(TRIM(p_category->>'name'), ''), '新分類');
+    v_icon := COALESCE(NULLIF(p_category->>'icon', ''), '🏷️');
+    v_color := COALESCE(NULLIF(p_category->>'color', ''), '#6B7280');
+    v_sort_order := COALESCE(NULLIF(p_category->>'sort_order', '')::INT, 0);
+    v_type := CASE WHEN (p_category->>'type') = 'income' THEN 'income' ELSE 'expense' END;
+
+    IF v_ledger_id IS NOT NULL THEN
+        SELECT id INTO v_existing_id
+        FROM public.categories
+        WHERE ledger_id = v_ledger_id
+          AND type = v_type
+          AND TRIM(name) = v_name
+        ORDER BY created_at ASC, id ASC
+        LIMIT 1;
+
+        IF v_existing_id IS NOT NULL THEN
+            UPDATE public.categories
+            SET icon = v_icon,
+                color = v_color,
+                sort_order = v_sort_order,
+                updated_at = NOW()
+            WHERE id = v_existing_id;
+
+            RETURN jsonb_build_object(
+                'success', true,
+                'id', v_existing_id,
+                'deduplicated', true
+            );
+        END IF;
+    END IF;
 
     INSERT INTO public.categories (
         id,
@@ -2108,12 +2149,12 @@ BEGIN
         updated_at
     ) VALUES (
         v_id,
-        (p_category->>'ledger_id')::UUID,
-        COALESCE(p_category->>'name', '新分類'),
-        COALESCE(p_category->>'icon', '🏷️'),
-        COALESCE(p_category->>'color', '#6B7280'),
-        COALESCE(NULLIF(p_category->>'sort_order', '')::INT, 0),
-        COALESCE(p_category->>'type', 'expense'),
+        v_ledger_id,
+        v_name,
+        v_icon,
+        v_color,
+        v_sort_order,
+        v_type,
         COALESCE(NULLIF(p_category->>'created_at', '')::TIMESTAMPTZ, NOW()),
         NOW()
     )
@@ -2132,6 +2173,97 @@ END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
 GRANT EXECUTE ON FUNCTION public.secure_add_category(JSONB) TO anon, authenticated;
+
+-- 11.1 安全合併清理指定帳本的重複分類
+CREATE OR REPLACE FUNCTION public.secure_deduplicate_ledger_categories(
+    p_ledger_id UUID
+)
+RETURNS JSONB AS $$
+DECLARE
+    v_group RECORD;
+    v_keep_id UUID;
+    v_dup_ids UUID[];
+    v_moved_tx INT := 0;
+    v_moved_rules INT := 0;
+    v_deleted_cats INT := 0;
+    v_step_rows INT := 0;
+BEGIN
+    IF p_ledger_id IS NULL THEN
+        RETURN jsonb_build_object('success', false, 'error', 'ledger_id_required');
+    END IF;
+
+    FOR v_group IN
+        SELECT type, TRIM(name) AS norm_name
+        FROM public.categories
+        WHERE ledger_id = p_ledger_id
+        GROUP BY type, TRIM(name)
+        HAVING COUNT(*) > 1
+    LOOP
+        SELECT c.id INTO v_keep_id
+        FROM public.categories c
+        LEFT JOIN (
+            SELECT category_id, COUNT(*)::INT AS cnt
+            FROM public.transactions
+            WHERE ledger_id = p_ledger_id AND category_id IS NOT NULL
+            GROUP BY category_id
+        ) tx_cnt ON tx_cnt.category_id = c.id
+        LEFT JOIN (
+            SELECT category_id, COUNT(*)::INT AS cnt
+            FROM public.recurring_rules
+            WHERE ledger_id = p_ledger_id AND category_id IS NOT NULL
+            GROUP BY category_id
+        ) rr_cnt ON rr_cnt.category_id = c.id
+        WHERE c.ledger_id = p_ledger_id
+          AND c.type = v_group.type
+          AND TRIM(c.name) = v_group.norm_name
+        ORDER BY (COALESCE(tx_cnt.cnt, 0) + COALESCE(rr_cnt.cnt, 0)) DESC,
+                 c.created_at ASC,
+                 c.id ASC
+        LIMIT 1;
+
+        SELECT ARRAY_AGG(id) INTO v_dup_ids
+        FROM public.categories
+        WHERE ledger_id = p_ledger_id
+          AND type = v_group.type
+          AND TRIM(name) = v_group.norm_name
+          AND id <> v_keep_id;
+
+        IF v_keep_id IS NOT NULL AND v_dup_ids IS NOT NULL AND array_length(v_dup_ids, 1) > 0 THEN
+            UPDATE public.transactions
+            SET category_id = v_keep_id
+            WHERE ledger_id = p_ledger_id
+              AND category_id = ANY(v_dup_ids);
+            GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+            v_moved_tx := v_moved_tx + v_step_rows;
+
+            UPDATE public.recurring_rules
+            SET category_id = v_keep_id
+            WHERE ledger_id = p_ledger_id
+              AND category_id = ANY(v_dup_ids);
+            GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+            v_moved_rules := v_moved_rules + v_step_rows;
+
+            DELETE FROM public.categories
+            WHERE ledger_id = p_ledger_id
+              AND id = ANY(v_dup_ids);
+            GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+            v_deleted_cats := v_deleted_cats + v_step_rows;
+        END IF;
+    END LOOP;
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'ledger_id', p_ledger_id,
+        'moved_transactions', v_moved_tx,
+        'moved_recurring_rules', v_moved_rules,
+        'deleted_categories', v_deleted_cats
+    );
+EXCEPTION WHEN OTHERS THEN
+    RETURN jsonb_build_object('success', false, 'error', SQLERRM);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+GRANT EXECUTE ON FUNCTION public.secure_deduplicate_ledger_categories(UUID) TO anon, authenticated;
 
 -- 12. 安全更新管理員 PIN 碼
 CREATE OR REPLACE FUNCTION public.secure_set_admin_pin(

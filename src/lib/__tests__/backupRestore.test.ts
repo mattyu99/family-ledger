@@ -1291,6 +1291,7 @@ const SQL_TABLE_COLUMN_POLICIES: Record<string, Record<string, FieldPolicy>> = {
     type: 'backup',
     sort_order: 'backup',
     created_at: 'excluded_meta',
+    updated_at: 'excluded_meta',
   },
   transactions: {
     id: 'backup',

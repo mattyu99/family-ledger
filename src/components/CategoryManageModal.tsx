@@ -18,6 +18,7 @@ import { Text, TextInput } from './common/Text';
 import { useLedger } from '../context/LedgerContext';
 import { Category, CategoryType } from '../types/database';
 import { getCategoryIcon } from '../lib/icons';
+import { normalizeCategoryKey } from '../lib/categoryUtils';
 
 const PRESET_ICONS = [
   '🍲', '🛒', '💡', '🚗', '🎬', '💊', '👶', '💰', '📈', '🐾',
@@ -170,6 +171,17 @@ export const CategoryManageModal: React.FC<CategoryManageModalProps> = ({ visibl
     const trimmed = name.trim();
     if (!trimmed) {
       showAlert('請輸入名稱', '請輸入分類名稱');
+      return;
+    }
+
+    const targetKey = normalizeCategoryKey(categoryType, trimmed);
+    const hasDuplicate = categories.some(
+      (c) =>
+        normalizeCategoryKey(c.type, c.name) === targetKey &&
+        (!editingCategory || c.id !== editingCategory.id)
+    );
+    if (hasDuplicate) {
+      showAlert('名稱重複', '相同收支類型下已存在此分類名稱');
       return;
     }
 

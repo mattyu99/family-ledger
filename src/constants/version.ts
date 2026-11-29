@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.18';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.18 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 55;
+export const APP_BUILD_REVISION = 56;
 
-// 完整版本字串 (例如 "1.0.18.55")
+// 完整版本字串 (例如 "1.0.18.56")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -20,9 +20,10 @@ export interface ChangelogItem {
 export const CHANGELOG_HISTORY: ChangelogItem[] = [
   {
     version: '1.0.18',
-    date: '2026-11-23 ~ 2026-11-27',
+    date: '2026-11-23 ~ 2026-11-29',
     title: '四大主頁全面清爽改版、LINE 雙軌日報、桌面待辦直達與 3D 黏土圖示',
     highlights: [
+      '🏷️ 收支分類重複防護與還原對齊：修復網路不穩或開啟帳本時誤建重複分類的問題，並於新增與備份還原自動對齊既有分類，確保清單乾淨不重複。',
       '📄 收支與記事憑證支援 PDF 檔案：附加收據與生活記事時新增選擇 PDF 檔案功能，可直接歸檔電子稅單與保固書，並支援點擊檢視與離線附件庫一鍵下載。',
       '🔴 跨帳本新記帳紅點精準修復：離開帳本或記帳時自動記錄最新已讀時間，精準辨識各帳本本人身分並排除他人私密與日常記事，消除久未開啟帳本誤亮紅點。',
       '🛡️ 備份還原安全升級與自動防漏守護：匯出備份全面移除管理員密碼與邀請碼防外洩，修復還原時各項資料同步缺漏，並建立欄位變動自動檢查機制確保未來不漏備份。',
