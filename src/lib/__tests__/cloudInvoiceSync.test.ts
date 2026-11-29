@@ -1,14 +1,17 @@
 import {
+  appendInvoiceItemsToNote,
   findExistingCarrierAccount,
   findMatchingAccount,
   findMatchingTransaction,
   formatCloudInvoiceItemsToNote,
   getRecentCloudSyncedTransactions,
+  inferCloudInvoiceCategoryId,
   normalizeCardNumber,
   parseMofInvoiceCsv,
   processCloudInvoicesSync,
+  shouldRecordMerchantToHistory,
 } from '../cloudInvoiceSync';
-import { CloudInvoiceItem, PaymentAccount, Profile, Transaction, CarrierRule } from '../../types/database';
+import { Category, CloudInvoiceItem, PaymentAccount, Profile, Transaction, CarrierRule } from '../../types/database';
 
 describe('cloudInvoiceSync 智慧比對引擎測試', () => {
   const mockAccounts: PaymentAccount[] = [
@@ -289,19 +292,21 @@ describe('cloudInvoiceSync 智慧比對引擎測試', () => {
       expect(result.stats.updatedCount).toBe(1);
       expect(result.stats.newCount).toBe(1);
 
-      // 驗證更新的交易：保留原本手寫備註與分類，填入發票號碼與標籤
+      // 驗證更新的交易：保留原本手寫備註並換行附加發票明細，保留分類，填入發票號碼與標籤
       const updated = result.updatedTransactions[0];
       expect(updated.transactionId).toBe('tx_coffee');
       expect(updated.updates.invoice_number).toBe('EF-21608064');
       expect(updated.updates.invoice_sync_status).toBe('matched_cloud');
       expect(updated.updates.cloud_carrier_name).toBe('智市民卡');
-      expect(updated.updates.note).toBeUndefined();
+      expect(updated.updates.note).toBe('手動記帳備註\n發票明細：大杯拿鐵 $45');
+      expect(updated.changedFields).toContain('品項備註');
       expect(updated.original.note).toBe('手動記帳備註');
       expect(updated.original.category_id).toBe('cat_dining');
 
-      // 驗證新建立的交易：自動指派給雅媽，並於備註寫入帶金額之品項文字
+      // 驗證新建立的交易：自動指派給雅媽、店家去贅字為全聯，並於備註寫入帶金額之品項文字
       const newTx = result.newTransactions[0];
       expect(newTx.data.invoice_number).toBe('EF-59301284');
+      expect(newTx.data.merchant).toBe('全聯');
       expect(newTx.data.paid_by).toBe('user_mom'); // 核心需求：依卡片來源歸給雅媽！
       expect(newTx.data.account_id).toBe('acc_cc_mom');
       expect(newTx.data.invoice_sync_status).toBe('cloud_imported');
@@ -381,8 +386,9 @@ describe('cloudInvoiceSync 智慧比對引擎測試', () => {
 
       expect(emptyUpdated?.updates.note).toBe('鮮乳 $92、洗選紅蛋 $68');
       expect(emptyUpdated?.changedFields).toContain('品項備註');
-      expect(manualUpdated?.updates.note).toBeUndefined();
-      expect(manualUpdated?.changedFields).not.toContain('品項備註');
+      expect(manualUpdated?.updates.note).toBe('請同事喝咖啡\n發票明細：拿鐵 x2 $90');
+      expect(manualUpdated?.changedFields).toContain('品項備註');
+      expect(manualUpdated?.original.note).toBe('請同事喝咖啡');
 
       expect(formatCloudInvoiceItemsToNote([
         { name: '拿鐵', quantity: 2, unit_price: 45, amount: 90 },
@@ -891,6 +897,285 @@ D|XX99999999|100|測試項目|
     it('空字串應回傳空陣列', () => {
       expect(parseMofInvoiceCsv('')).toEqual([]);
       expect(parseMofInvoiceCsv('   ')).toEqual([]);
+    });
+  });
+
+  describe('店家名稱去贅字、備註換行附加與常用店家過濾', () => {
+    it('雲端新增與補齊交易時，應套用 cleanBusinessName 去除公司與門市贅字', () => {
+      const existingTransactions: Transaction[] = [
+        {
+          id: 'tx_no_merchant',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_dining',
+          amount: 180,
+          type: 'expense',
+          paid_by: 'user_dad',
+          transacted_at: '2026-11-12T09:00:00.000Z',
+          is_settled: false,
+          created_at: '2026-11-12T09:00:00.000Z',
+        },
+      ];
+
+      const invoices: CloudInvoiceItem[] = [
+        {
+          invoiceNumber: 'AB-10000001',
+          invoiceDate: '2026-11-12',
+          sellerName: '統一超商股份有限公司桃園市第九十三門市',
+          amount: 180,
+          carrierNo: '/ABC+123',
+        },
+        {
+          invoiceNumber: 'AB-10000002',
+          invoiceDate: '2026-11-12',
+          sellerName: '全聯實業股份有限公司大溪文化分公司',
+          amount: 320,
+          carrierNo: '/ABC+123',
+        },
+        {
+          invoiceNumber: 'AB-10000003',
+          invoiceDate: '2026-11-12',
+          sellerName: '某某手作烘焙股份有限公司中山營業所',
+          amount: 210,
+          carrierNo: '/ABC+123',
+        },
+      ];
+
+      const result = processCloudInvoicesSync(
+        invoices,
+        existingTransactions,
+        mockAccounts,
+        mockMembers,
+        'user_dad',
+        'ledger_1',
+        'cat_general'
+      );
+
+      expect(result.updatedTransactions[0].updates.merchant).toBe('7-ELEVEN');
+      expect(result.newTransactions[0].data.merchant).toBe('全聯');
+      expect(result.newTransactions[1].data.merchant).toBe('某某手作烘焙');
+    });
+
+    it('appendInvoiceItemsToNote 應支援無備註直填、已有備註換行附加與防重複附加', () => {
+      expect(appendInvoiceItemsToNote(undefined, '拿鐵 $45')).toEqual({
+        nextNote: '拿鐵 $45',
+        changed: true,
+      });
+
+      expect(appendInvoiceItemsToNote('早餐外帶', '拿鐵 $45')).toEqual({
+        nextNote: '早餐外帶\n發票明細：拿鐵 $45',
+        changed: true,
+      });
+
+      // 已附帶相同發票明細時不應重複附加
+      expect(
+        appendInvoiceItemsToNote(
+          '早餐外帶\n發票明細：拿鐵 $45 [🧾 AB-12345678|2026-12||pending|0|]',
+          '拿鐵 $45'
+        )
+      ).toEqual({
+        changed: false,
+      });
+    });
+
+    it('shouldRecordMerchantToHistory 應阻擋雲端同步與公司長全名寫入常用店家，保留一般手動輸入', () => {
+      expect(
+        shouldRecordMerchantToHistory('全聯', { syncStatus: 'cloud_imported' })
+      ).toBe(false);
+      expect(
+        shouldRecordMerchantToHistory('7-ELEVEN', { syncStatus: 'matched_cloud' })
+      ).toBe(false);
+      expect(
+        shouldRecordMerchantToHistory('全家', { skipRecordMerchant: true })
+      ).toBe(false);
+      expect(
+        shouldRecordMerchantToHistory('全聯', {
+          note: '鮮乳 $92 [🧾 EF-59301284|2026-12||pending|0||cloud_imported|2026-11-29T12:00:00Z|載具]',
+        })
+      ).toBe(false);
+      expect(
+        shouldRecordMerchantToHistory('統一超商股份有限公司桃園市第九十三門市')
+      ).toBe(false);
+
+      expect(shouldRecordMerchantToHistory('巷口麵店')).toBe(true);
+      expect(shouldRecordMerchantToHistory('全家')).toBe(true);
+    });
+  });
+
+  describe('inferCloudInvoiceCategoryId 4 層支出分類推斷', () => {
+    const mockCategories: Category[] = [
+      { id: 'cat_dining', name: '餐飲伙食', icon: '🍲', color: '#EF4444', type: 'expense', sort_order: 1 },
+      { id: 'cat_grocery', name: '生鮮超市', icon: '🛒', color: '#F59E0B', type: 'expense', sort_order: 2 },
+      { id: 'cat_utility', name: '居家水電', icon: '💡', color: '#3B82F6', type: 'expense', sort_order: 3 },
+      { id: 'cat_traffic', name: '交通出行', icon: '🚗', color: '#10B981', type: 'expense', sort_order: 4 },
+      { id: 'cat_fun', name: '休閒娛樂', icon: '🎬', color: '#8B5CF6', type: 'expense', sort_order: 5 },
+      { id: 'cat_medical', name: '醫療保健', icon: '💊', color: '#EC4899', type: 'expense', sort_order: 6 },
+      { id: 'cat_kids', name: '育兒教育', icon: '👶', color: '#06B6D4', type: 'expense', sort_order: 7 },
+      { id: 'cat_beauty', name: '衣飾美容', icon: '👕', color: '#8B5CF6', type: 'expense', sort_order: 8 },
+      { id: 'cat_3c', name: '數位３Ｃ', icon: '💻', color: '#6B7280', type: 'expense', sort_order: 9 },
+      { id: 'cat_income', name: '薪資收入', icon: '💰', color: '#059669', type: 'income', sort_order: 10 },
+    ];
+
+    it('第 1 層：應優先從自家非 cloud_imported 歷史交易自學習店家分類', () => {
+      const historyTxs: Transaction[] = [
+        // 舊的雲端匯入誤歸類為餐飲伙食（應被手動紀錄優先覆過）
+        {
+          id: 'tx_cloud_old_1',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_dining',
+          amount: 100,
+          type: 'expense',
+          paid_by: 'user_dad',
+          merchant: '寶雅',
+          invoice_sync_status: 'cloud_imported',
+          transacted_at: '2026-11-01T10:00:00.000Z',
+          is_settled: false,
+          created_at: '2026-11-01T10:00:00.000Z',
+        },
+        {
+          id: 'tx_cloud_old_2',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_dining',
+          amount: 200,
+          type: 'expense',
+          paid_by: 'user_dad',
+          merchant: '寶雅',
+          invoice_sync_status: 'cloud_imported',
+          transacted_at: '2026-11-02T10:00:00.000Z',
+          is_settled: false,
+          created_at: '2026-11-02T10:00:00.000Z',
+        },
+        // 手動記帳紀錄「寶雅」歸為醫療保健
+        {
+          id: 'tx_manual_poya',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_mom',
+          category_id: 'cat_medical',
+          amount: 350,
+          type: 'expense',
+          paid_by: 'user_mom',
+          merchant: '寶雅',
+          transacted_at: '2026-11-03T10:00:00.000Z',
+          is_settled: false,
+          created_at: '2026-11-03T10:00:00.000Z',
+        },
+      ];
+
+      const inv: CloudInvoiceItem = {
+        invoiceNumber: 'PO-11223344',
+        invoiceDate: '2026-11-20',
+        sellerName: '寶雅國際股份有限公司中壢門市',
+        sellerTaxId: '97151664',
+        amount: 420,
+      };
+
+      expect(
+        inferCloudInvoiceCategoryId(inv, historyTxs, mockCategories, 'cat_dining')
+      ).toBe('cat_medical');
+    });
+
+    it('第 2 層：應能依賣方 8 碼統編對應分類，並於綜合電商依商品明細細分', () => {
+      const pxmartInv: CloudInvoiceItem = {
+        invoiceNumber: 'PX-11112222',
+        invoiceDate: '2026-11-20',
+        sellerName: '全聯實業股份有限公司',
+        sellerTaxId: '16740494',
+        amount: 450,
+      };
+      expect(
+        inferCloudInvoiceCategoryId(pxmartInv, [], mockCategories, 'cat_dining')
+      ).toBe('cat_grocery');
+
+      const cpcInv: CloudInvoiceItem = {
+        invoiceNumber: 'CP-11112222',
+        invoiceDate: '2026-11-20',
+        sellerName: '台灣中油股份有限公司',
+        sellerTaxId: '03707901',
+        amount: 600,
+      };
+      expect(
+        inferCloudInvoiceCategoryId(cpcInv, [], mockCategories, 'cat_dining')
+      ).toBe('cat_traffic');
+
+      // 蝦皮綜合電商買無線滑鼠應依商品明細細分為數位３Ｃ
+      const shopee3CInv: CloudInvoiceItem = {
+        invoiceNumber: 'SP-99887766',
+        invoiceDate: '2026-11-20',
+        sellerName: '樂購蝦皮股份有限公司',
+        sellerTaxId: '24941832',
+        amount: 790,
+        items: [{ name: '羅技無線滑鼠', quantity: 1, unit_price: 790, amount: 790 }],
+      };
+      expect(
+        inferCloudInvoiceCategoryId(shopee3CInv, [], mockCategories, 'cat_dining')
+      ).toBe('cat_3c');
+    });
+
+    it('第 3 與第 4 層：未知統編應依店名與明細關鍵字推斷，無法推斷則回退預設分類且補齊不覆蓋原分類', () => {
+      const fuelInv: CloudInvoiceItem = {
+        invoiceNumber: 'XX-10000001',
+        invoiceDate: '2026-11-20',
+        sellerName: '永安加盟站',
+        sellerTaxId: '99999991',
+        amount: 150,
+        items: [{ name: '95無鉛汽油', quantity: 1, unit_price: 150, amount: 150 }],
+      };
+      expect(inferCloudInvoiceCategoryId(fuelInv, [], mockCategories, 'cat_dining')).toBe('cat_traffic');
+
+      const diaperInv: CloudInvoiceItem = {
+        invoiceNumber: 'XX-10000002',
+        invoiceDate: '2026-11-20',
+        sellerName: '幸福商行',
+        sellerTaxId: '99999992',
+        amount: 880,
+        items: [{ name: '幫寶適紙尿褲箱購', quantity: 1, unit_price: 880, amount: 880 }],
+      };
+      expect(inferCloudInvoiceCategoryId(diaperInv, [], mockCategories, 'cat_dining')).toBe('cat_kids');
+
+      const unknownInv: CloudInvoiceItem = {
+        invoiceNumber: 'XX-10000003',
+        invoiceDate: '2026-11-20',
+        sellerName: '神秘小舖',
+        sellerTaxId: '99999993',
+        amount: 250,
+        items: [{ name: '雜項物品', quantity: 1, unit_price: 250, amount: 250 }],
+      };
+      expect(inferCloudInvoiceCategoryId(unknownInv, [], mockCategories, 'cat_dining')).toBe('cat_dining');
+
+      // 驗證 processCloudInvoicesSync 整合：補齊交易不覆蓋原分類，新增交易套用推斷分類
+      const existingManual: Transaction[] = [
+        {
+          id: 'tx_existing_custom_cat',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_fun', // 使用者故意手動歸為休閒娛樂
+          amount: 150,
+          type: 'expense',
+          paid_by: 'user_dad',
+          merchant: '永安加盟站',
+          transacted_at: '2026-11-20T10:00:00.000Z',
+          is_settled: false,
+          created_at: '2026-11-20T10:00:00.000Z',
+        },
+      ];
+
+      const syncRes = processCloudInvoicesSync(
+        [fuelInv, diaperInv],
+        existingManual,
+        mockAccounts,
+        mockMembers,
+        'user_dad',
+        'ledger_1',
+        'cat_dining',
+        [],
+        mockCategories
+      );
+
+      expect(syncRes.updatedTransactions[0].updates.category_id).toBeUndefined();
+      expect(syncRes.updatedTransactions[0].original.category_id).toBe('cat_fun');
+      expect(syncRes.newTransactions[0].data.category_id).toBe('cat_kids');
     });
   });
 });

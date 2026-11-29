@@ -239,7 +239,8 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
         defaultPayerId,
         ledgerId,
         defaultCategory?.id || '',
-        activeRules
+        activeRules,
+        categories
       );
 
       setSyncResult(preview);
@@ -369,7 +370,10 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
       // 1. 執行更新媒合成功的既有手動交易 (排除已完全同步過無變更者)
       for (const item of syncResult.updatedTransactions) {
         if (!item.isAlreadySynced) {
-          await updateTransaction(item.transactionId, item.updates);
+          await updateTransaction(item.transactionId, {
+            ...item.updates,
+            skipRecordMerchant: true,
+          });
           updatedItems.push({
             id: item.transactionId,
             changedFields: item.changedFields || ['發票號碼'],
@@ -396,6 +400,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
           cloud_synced_at: item.data.cloud_synced_at,
           cloud_carrier_name: item.data.cloud_carrier_name,
           invoice_items: item.data.invoice_items,
+          skipRecordMerchant: true,
         });
         if (createdId) createdIds.push(createdId);
         newCount++;
@@ -716,7 +721,8 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
         defaultPayerId,
         ledgerId,
         defaultCategory?.id || '',
-        carrierRules
+        carrierRules,
+        categories
       );
 
       const updatedItems: { id: string; changedFields: string[] }[] = [];
@@ -724,7 +730,10 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
 
       for (const item of result.updatedTransactions) {
         if (!item.isAlreadySynced) {
-          await updateTransaction(item.transactionId, item.updates);
+          await updateTransaction(item.transactionId, {
+            ...item.updates,
+            skipRecordMerchant: true,
+          });
           updatedItems.push({
             id: item.transactionId,
             changedFields: item.changedFields || ['發票號碼'],
@@ -749,6 +758,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
           cloud_synced_at: item.data.cloud_synced_at,
           cloud_carrier_name: item.data.cloud_carrier_name,
           invoice_items: item.data.invoice_items,
+          skipRecordMerchant: true,
         });
         if (createdId) createdIds.push(createdId);
       }
@@ -1052,6 +1062,21 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                     inv.items && inv.items.length > 0
                       ? inv.items.map(i => `${i.name} ($${i.amount})`).join('、')
                       : '無明細清單';
+                  const matchedNew = syncResult.newTransactions.find(
+                    t => t.invoice.invoiceNumber === inv.invoiceNumber
+                  );
+                  const matchedUpdated = syncResult.updatedTransactions.find(
+                    t => t.invoice.invoiceNumber === inv.invoiceNumber
+                  );
+                  const displayMerchant =
+                    matchedNew?.data.merchant ||
+                    matchedUpdated?.updates.merchant ||
+                    matchedUpdated?.original.merchant ||
+                    inv.sellerName ||
+                    '商店';
+                  const inferredCat = matchedNew
+                    ? categories.find(c => c.id === matchedNew.data.category_id)
+                    : undefined;
                   return (
                     <View
                       key={inv.invoiceNumber}
@@ -1064,21 +1089,58 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                       ]}
                     >
                       <View style={styles.previewInvoiceTopRow}>
-                        <Text style={[styles.previewInvoiceMerchant, { color: colors.text.primary }]}>
-                          {inv.sellerName || '商店'}
+                        <Text style={[styles.previewInvoiceMerchant, { color: colors.text.primary }]} numberOfLines={1}>
+                          {displayMerchant}
                         </Text>
                         <Text style={styles.previewInvoiceAmount}>
                           NT$ {inv.amount.toLocaleString()}
                         </Text>
                       </View>
-                      <View style={styles.previewInvoiceMetaRow}>
+                      <View style={[styles.previewInvoiceMetaRow, { flexWrap: 'wrap', gap: 6 }]}>
                         <Text style={styles.previewInvoiceDate}>
                           📅 {inv.invoiceDate} · 發票 {inv.invoiceNumber}
                         </Text>
-                        <View style={styles.previewCarrierBadge}>
-                          <Text style={styles.previewCarrierBadgeText}>
-                            {inv.carrierName || (inv.carrierNo?.startsWith('/') ? '手機條碼' : '載具')}
-                          </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                          {inferredCat ? (
+                            <View
+                              style={[
+                                styles.previewCarrierBadge,
+                                { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5' },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.previewCarrierBadgeText,
+                                  { color: isDark ? '#6EE7B7' : '#047857' },
+                                ]}
+                                maxFontSizeMultiplier={1.08}
+                              >
+                                🏷️ {inferredCat.icon ? `${inferredCat.icon} ` : ''}{inferredCat.name}
+                              </Text>
+                            </View>
+                          ) : matchedUpdated ? (
+                            <View
+                              style={[
+                                styles.previewCarrierBadge,
+                                { backgroundColor: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7' },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.previewCarrierBadgeText,
+                                  { color: isDark ? '#FCD34D' : '#B45309' },
+                                ]}
+                                maxFontSizeMultiplier={1.08}
+                              >
+                                ✏️ 補齊既有
+                              </Text>
+                            </View>
+                          ) : null}
+                          <View style={styles.previewCarrierBadge}>
+                            <Text style={styles.previewCarrierBadgeText} maxFontSizeMultiplier={1.08}>
+                              {inv.carrierName || (inv.carrierNo?.startsWith('/') ? '手機條碼' : '載具')}
+                            </Text>
+                          </View>
                         </View>
                       </View>
                       <Text
@@ -1270,6 +1332,9 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                       : '成員';
                     const dateLabel = tx.transacted_at ? tx.transacted_at.slice(0, 10) : '';
                     const carrierLabel = tx.cloud_carrier_name || '';
+                    const inferredCat = !isMatched
+                      ? (categories.find(c => c.id === tx.category_id) || tx.category)
+                      : undefined;
                     return (
                       <TouchableOpacity
                         key={tx.id}
@@ -1348,7 +1413,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                           </Text>
                         </View>
 
-                        {isMatched && (
+                        {isMatched ? (
                           <Text
                             style={[styles.syncChangeDiffHint, { color: isDark ? '#FBBF24' : '#B45309' }]}
                             numberOfLines={1}
@@ -1356,7 +1421,15 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                           >
                             已補齊：{item.changedFields && item.changedFields.length > 0 ? item.changedFields.join('、') : '官方發票號碼與明細'}
                           </Text>
-                        )}
+                        ) : inferredCat ? (
+                          <Text
+                            style={[styles.syncChangeDiffHint, { color: isDark ? '#34D399' : '#047857' }]}
+                            numberOfLines={1}
+                            maxFontSizeMultiplier={1.08}
+                          >
+                            自動分類：{inferredCat.icon ? `${inferredCat.icon} ` : ''}{inferredCat.name}
+                          </Text>
+                        ) : null}
                       </TouchableOpacity>
                     );
                   })

@@ -334,44 +334,92 @@ export const cleanBusinessName = (rawName: string, hqBan?: string): string => {
 };
 
 /**
- * 依據經濟部/財政部行業名稱與營業人名稱推導最合適的支出分類
+ * 依據關鍵字文本推導最合適的 9 大預設支出分類名稱
  */
-export const inferCategoryFromIndustry = (
-  industryNm?: string,
-  businessNm?: string
-): string | undefined => {
-  const text = `${industryNm || ''} ${businessNm || ''}`;
-  if (/超級市場|量販|好市多|全聯|家樂福|大潤發|生鮮|蔬果|肉品|水產/.test(text)) {
+const matchCategoryKeywords = (text: string): string | undefined => {
+  if (!text || !text.trim()) return undefined;
+  const normalized = toHalfWidth(text);
+
+  if (
+    /超級市場|量販|好市多|全聯|家樂福|大潤發|美廉社|生鮮|蔬果|肉品|水產|鮮乳|鮮奶|洗選蛋|雞蛋|高麗菜|雞腿|豬肉|衛生紙|洗衣精|洗碗精|清潔劑/.test(
+      normalized
+    )
+  ) {
     return '生鮮超市';
   }
   if (
-    /速食|餐館|餐廳|便當|咖啡|飲料|茶飲|早餐|小吃|麵包|烘焙|便利商店|超商|7-ELEVEN|全家|萊爾富|OK|麥當勞|肯德基|摩斯|漢堡|壽司|爭鮮|八方雲集|星巴克|路易莎/.test(
-      text
+    /速食|餐館|餐廳|便當|咖啡|拿鐵|飲料|茶飲|手搖|早餐|小吃|麵包|烘焙|便利商店|超商|7-ELEVEN|7-11|全家|萊爾富|OK|麥當勞|肯德基|必勝客|摩斯|漢堡|壽司|爭鮮|八方雲集|鍋貼|水餃|拉麵|牛肉麵|星巴克|路易莎|飯糰|茶葉蛋|奶茶|炸雞|火鍋|燒肉/.test(
+      normalized
     )
   ) {
     return '餐飲伙食';
   }
   if (
-    /汽油|加油站|中油|台塑|鐵路|高鐵|臺鐵|捷運|計程車|大車隊|客運|運輸|停車場|悠遊卡|車票|公車/.test(
-      text
+    /汽油|無鉛|柴油|加油站|中油|台塑|鐵路|高鐵|臺鐵|台鐵|捷運|計程車|大車隊|Uber|客運|運輸|停車場|停車費|悠遊卡|一卡通|車票|公車|過路費|ETC|洗車|機車行|輪胎/i.test(
+      normalized
     )
   ) {
     return '交通出行';
   }
-  if (/西藥|藥局|藥品|醫療|診所|醫院|屈臣氏|康是美|大樹|杏一|丁丁|健保/.test(text)) {
+  if (
+    /西藥|藥局|藥品|醫療|診所|醫院|牙醫|中醫|眼科|屈臣氏|康是美|大樹|杏一|丁丁|健保|掛號|口罩|維他命|葉黃素|益生菌|保健|眼藥水|止痛|感冒/.test(
+      normalized
+    )
+  ) {
     return '醫療保健';
   }
   if (
-    /電力|自來水|用水|電信|通信|中華電信|台灣大哥大|遠傳|瓦斯|天然氣|網路費|水電/.test(
-      text
+    /電力|台電|自來水|台水|北水處|用水|電信|通信|中華電信|台灣大哥大|遠傳|瓦斯|天然氣|網路費|寬頻|水電|特力屋|小北百貨|IKEA|宜家家居|五金|燈泡|延長線|衛浴|收納|修繕/i.test(
+      normalized
     )
   ) {
     return '居家水電';
   }
   if (
-    /電影|影城|KTV|娛樂|遊樂|運動|健身|書店|文教|觀光|旅宿|飯店|民宿/.test(text)
+    /幼教|幼兒園|托嬰|安親|補習|補教|文具|書局|光南|九乘九|尿布|紙尿褲|奶粉|童裝|玩具|母嬰|學費|課輔|教材|參考書|奶瓶|奶嘴|濕紙巾/.test(
+      normalized
+    )
+  ) {
+    return '育兒教育';
+  }
+  if (
+    /服飾|衣著|鞋|皮鞋|球鞋|UNIQLO|優衣庫|GU|ZARA|NET|H&M|迪卡儂|理髮|美髮|剪髮|沙龍|美容|美甲|化妝品|保養品|護膚|洗髮精|沐浴乳|面膜|防曬/i.test(
+      normalized
+    )
+  ) {
+    return '衣飾美容';
+  }
+  if (
+    /3C|電腦|筆電|手機|通訊行|蘋果|Apple|App Store|Google Play|燦坤|順發|全國電子|原價屋|三井|充電線|充電器|行動電源|滑鼠|鍵盤|耳機|保護貼|保護殼|記憶卡|隨身碟|硬碟|網通|路由器|OpenAI|Claude|軟體|雲端空間/i.test(
+      normalized
+    )
+  ) {
+    return '數位３Ｃ';
+  }
+  if (
+    /電影|影城|威秀|秀泰|國賓|KTV|娛樂|遊樂|運動|健身|書店|誠品|博客來|文教|觀光|旅宿|飯店|民宿|門票|遊樂園|PSN|Sony Interactive|Nintendo|Steam|Netflix|Spotify|YouTube|Disney/i.test(
+      normalized
+    )
   ) {
     return '休閒娛樂';
+  }
+  return undefined;
+};
+
+/**
+ * 依據經濟部/財政部行業名稱、營業人名稱與商品明細推導最合適的支出分類
+ */
+export const inferCategoryFromIndustry = (
+  industryNm?: string,
+  businessNm?: string,
+  itemsText?: string
+): string | undefined => {
+  const merchantText = `${industryNm || ''} ${businessNm || ''}`.trim();
+  const matchedByMerchant = matchCategoryKeywords(merchantText);
+  if (matchedByMerchant) return matchedByMerchant;
+
+  if (itemsText && itemsText.trim()) {
+    return matchCategoryKeywords(itemsText);
   }
   return undefined;
 };

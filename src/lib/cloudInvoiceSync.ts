@@ -1,5 +1,13 @@
-import { CarrierRule, CloudInvoiceItem, PaymentAccount, Profile, Transaction } from '../types/database';
-import { formatInvoiceItemsToNote, stripInvoiceTag } from './invoice';
+import { CarrierRule, Category, CloudInvoiceItem, PaymentAccount, Profile, Transaction } from '../types/database';
+import {
+  cleanBusinessName,
+  decodeInvoiceTag,
+  formatInvoiceItemsToNote,
+  inferCategoryFromIndustry,
+  lookupMerchantByTaxId,
+  stripInvoiceTag,
+  toHalfWidth,
+} from './invoice';
 
 /**
  * 將雲端發票商品明細格式化為精簡帶金額備註文字（與 QR Code 掃描格式一致）
@@ -193,11 +201,15 @@ export const findMatchingTransaction = (
       score += 40;
     }
 
-    // 店家名稱模糊吻合加分
+    // 店家名稱模糊吻合加分（同時支援原始與去贅字簡稱比對，例如 7-11 vs 統一超商股份有限公司）
     if (tx.merchant && invoice.sellerName) {
-      const txM = tx.merchant.toLowerCase().replace(/[\s·-]/g, '');
-      const invM = invoice.sellerName.toLowerCase().replace(/[\s·-]/g, '');
-      if (txM && (invM.includes(txM) || txM.includes(invM))) {
+      const normalizeName = (s: string) => s.toLowerCase().replace(/[\s·-]/g, '');
+      const txNames = [normalizeName(tx.merchant), normalizeName(cleanBusinessName(tx.merchant))].filter(Boolean);
+      const invNames = [normalizeName(invoice.sellerName), normalizeName(cleanBusinessName(invoice.sellerName))].filter(Boolean);
+      const isMerchantMatch = txNames.some(txM =>
+        invNames.some(invM => txM === invM || (txM.length >= 2 && invM.length >= 2 && (invM.includes(txM) || txM.includes(invM))))
+      );
+      if (isMerchantMatch) {
         score += 30;
       }
     }
@@ -343,6 +355,205 @@ export const parseMofInvoiceCsv = (csvText: string): CloudInvoiceItem[] => {
   return invoiceOrder.map(num => invoiceMap.get(num)!).filter(Boolean);
 };
 
+const normalizeMerchantKey = (raw?: string): string => {
+  if (!raw) return '';
+  return toHalfWidth(raw)
+    .toLowerCase()
+    .replace(/[\s·\-_.,()（）]/g, '');
+};
+
+const ECOMMERCE_TAX_IDS = new Set(['27365925', '16606102', '24941832', '91002999']);
+
+/**
+ * 判斷此筆交易的店家名稱是否應寫入「常用店家」歷史清單
+ * 排除雲端發票匯入／補齊以及含公司登記長串字樣之名稱，避免污染手動記帳選單
+ */
+export const shouldRecordMerchantToHistory = (
+  merchant: string | undefined,
+  options?: {
+    syncStatus?: Transaction['invoice_sync_status'];
+    note?: string;
+    skipRecordMerchant?: boolean;
+  }
+): boolean => {
+  const trimmed = (merchant || '').trim();
+  if (!trimmed) return false;
+  if (options?.skipRecordMerchant) return false;
+  if (options?.syncStatus === 'cloud_imported' || options?.syncStatus === 'matched_cloud') {
+    return false;
+  }
+  if (options?.note) {
+    const decoded = decodeInvoiceTag(options.note);
+    if (decoded?.syncStatus === 'cloud_imported') {
+      return false;
+    }
+  }
+  if (/(股份有限公司|有限公司|分公司|營業所|第[一二三四五六七八九十百千0-9]+門市|分處|服務處)/.test(trimmed)) {
+    return false;
+  }
+  return true;
+};
+
+/**
+ * 補齊既有交易備註時，保留原有手寫備註並於換行後附加發票明細（具備防重複檢查）
+ */
+export const appendInvoiceItemsToNote = (
+  existingNote: string | undefined,
+  formattedItemsNote: string
+): { nextNote?: string; changed: boolean } => {
+  const cleanItems = (formattedItemsNote || '').trim();
+  if (!cleanItems) return { changed: false };
+
+  const existingCleanNote = stripInvoiceTag(existingNote).trim();
+  if (!existingCleanNote) {
+    return { nextNote: cleanItems, changed: true };
+  }
+
+  const normalizeForDedup = (s: string) => s.replace(/\s+/g, ' ').trim();
+  const normExisting = normalizeForDedup(existingCleanNote);
+  const normItems = normalizeForDedup(cleanItems);
+  const normPrefixed = normalizeForDedup(`發票明細：${cleanItems}`);
+
+  if (normExisting.includes(normPrefixed) || normExisting.includes(normItems)) {
+    return { changed: false };
+  }
+
+  return {
+    nextNote: `${existingCleanNote}\n發票明細：${cleanItems}`,
+    changed: true,
+  };
+};
+
+/**
+ * 雲端新增交易 4 層本地支出分類推斷：
+ * 1. 帳本歷史同店家交易自學習（優先採用非 cloud_imported 紀錄）
+ * 2. 賣方 8 碼統編對照庫（綜合電商優先參考商品明細）
+ * 3. 營業人名稱 + 商品明細關鍵字推斷
+ * 4. 保底回退 defaultCategoryId
+ */
+export const inferCloudInvoiceCategoryId = (
+  invoice: CloudInvoiceItem,
+  existingTransactions: Transaction[],
+  categories: Category[] = [],
+  defaultCategoryId: string = ''
+): string => {
+  const expenseCategories = categories.filter(c => c.type === 'expense');
+  if (expenseCategories.length === 0) return defaultCategoryId;
+
+  const expenseCategoryIds = new Set(expenseCategories.map(c => c.id));
+  const normalizeCatName = (s: string) => toHalfWidth(s).trim().toLowerCase();
+
+  const resolveCategoryIdByName = (name?: string): string | undefined => {
+    if (!name) return undefined;
+    const target = normalizeCatName(name);
+    if (!target) return undefined;
+
+    const exact = expenseCategories.find(c => normalizeCatName(c.name) === target);
+    if (exact) return exact.id;
+
+    if (target.length >= 2) {
+      const fuzzy = expenseCategories.find(c => {
+        const cand = normalizeCatName(c.name);
+        return cand.length >= 2 && (cand.includes(target) || target.includes(cand));
+      });
+      if (fuzzy) return fuzzy.id;
+    }
+    return undefined;
+  };
+
+  const itemsText = (invoice.items || [])
+    .map(item => item.name)
+    .filter(Boolean)
+    .join(' ');
+  const cleanedSeller = cleanBusinessName(invoice.sellerName || '');
+
+  // 第 1 層：帳本歷史交易自學習
+  const merchantKeys = Array.from(
+    new Set(
+      [normalizeMerchantKey(cleanedSeller), normalizeMerchantKey(invoice.sellerName)].filter(Boolean)
+    )
+  );
+
+  if (merchantKeys.length > 0 && Array.isArray(existingTransactions) && existingTransactions.length > 0) {
+    const pickBestFromPool = (pool: Transaction[]): string | undefined => {
+      const stats = new Map<string, { count: number; latestMs: number }>();
+
+      for (const tx of pool) {
+        if (!tx || tx.type !== 'expense' || !tx.merchant || !tx.category_id) continue;
+        if (!expenseCategoryIds.has(tx.category_id)) continue;
+
+        const txKeys = [
+          normalizeMerchantKey(tx.merchant),
+          normalizeMerchantKey(cleanBusinessName(tx.merchant)),
+        ].filter(Boolean);
+
+        const matched = txKeys.some(txKey =>
+          merchantKeys.some(
+            mKey =>
+              txKey === mKey ||
+              (txKey.length >= 2 && mKey.length >= 2 && (txKey.includes(mKey) || mKey.includes(txKey)))
+          )
+        );
+        if (!matched) continue;
+
+        const ts = tx.transacted_at ? new Date(tx.transacted_at).getTime() : 0;
+        const latestMs = Number.isFinite(ts) ? ts : 0;
+        const prev = stats.get(tx.category_id) || { count: 0, latestMs: 0 };
+        stats.set(tx.category_id, {
+          count: prev.count + 1,
+          latestMs: Math.max(prev.latestMs, latestMs),
+        });
+      }
+
+      if (stats.size === 0) return undefined;
+
+      let bestId: string | undefined;
+      let bestCount = -1;
+      let bestMs = -1;
+      for (const [catId, info] of stats.entries()) {
+        if (info.count > bestCount || (info.count === bestCount && info.latestMs > bestMs)) {
+          bestId = catId;
+          bestCount = info.count;
+          bestMs = info.latestMs;
+        }
+      }
+      return bestId;
+    };
+
+    const nonCloudPool = existingTransactions.filter(tx => tx.invoice_sync_status !== 'cloud_imported');
+    const learnedFromManual = pickBestFromPool(nonCloudPool);
+    if (learnedFromManual) return learnedFromManual;
+
+    const learnedFromAll = pickBestFromPool(existingTransactions);
+    if (learnedFromAll) return learnedFromAll;
+  }
+
+  // 第 2 層：賣方 8 碼統編對照庫
+  const cleanTaxId = (invoice.sellerTaxId || '').trim();
+  const taxMatch = cleanTaxId ? lookupMerchantByTaxId(cleanTaxId) : null;
+  if (taxMatch?.defaultCategoryName) {
+    if (ECOMMERCE_TAX_IDS.has(cleanTaxId) && itemsText) {
+      const itemCatName = inferCategoryFromIndustry(undefined, undefined, itemsText);
+      const itemCatId = resolveCategoryIdByName(itemCatName);
+      if (itemCatId) return itemCatId;
+    }
+    const taxCatId = resolveCategoryIdByName(taxMatch.defaultCategoryName);
+    if (taxCatId) return taxCatId;
+  }
+
+  // 第 3 層：營業人名稱 + 商品明細關鍵字推斷
+  const inferredName = inferCategoryFromIndustry(
+    undefined,
+    `${invoice.sellerName || ''} ${cleanedSeller}`.trim(),
+    itemsText
+  );
+  const inferredId = resolveCategoryIdByName(inferredName);
+  if (inferredId) return inferredId;
+
+  // 第 4 層：保底回退
+  return defaultCategoryId;
+};
+
 /**
  * 執行雲端發票整批智慧同步處理
  */
@@ -354,7 +565,8 @@ export const processCloudInvoicesSync = (
   defaultPayerId: string,
   ledgerId: string,
   defaultCategoryId: string,
-  carrierRules: CarrierRule[] = []
+  carrierRules: CarrierRule[] = [],
+  categories: Category[] = []
 ): SyncProcessResult => {
   const updatedTransactions: SyncProcessResult['updatedTransactions'] = [];
   const newTransactions: SyncProcessResult['newTransactions'] = [];
@@ -364,6 +576,8 @@ export const processCloudInvoicesSync = (
   const nowIso = new Date().toISOString();
 
   for (const inv of invoices) {
+    const cleanedSellerName = cleanBusinessName(inv.sellerName || '') || (inv.sellerName || '').trim();
+
     // 1. 卡號比對：優先比對所有支付帳戶與載具卡（含悠遊卡、信用卡、網購會員載具 type === 'carrier'）
     const matchedAcc = findMatchingAccount(inv.carrierNo, inv.carrierType, accounts);
 
@@ -440,9 +654,9 @@ export const processCloudInvoicesSync = (
         changedFields.push('發票號碼');
       }
 
-      // 若手動記帳未填店家名稱，以發票官方營業人名稱補齊
-      if (!matchedTx.merchant && inv.sellerName) {
-        updates.merchant = inv.sellerName;
+      // 若手動記帳未填店家名稱，以去贅字後之發票營業人名稱補齊
+      if (!matchedTx.merchant && cleanedSellerName) {
+        updates.merchant = cleanedSellerName;
         changedFields.push('店家名稱');
       }
 
@@ -457,9 +671,9 @@ export const processCloudInvoicesSync = (
       }
 
       const formattedItemsNote = formatCloudInvoiceItemsToNote(inv.items);
-      const existingCleanNote = stripInvoiceTag(matchedTx.note).trim();
-      if (!existingCleanNote && formattedItemsNote) {
-        updates.note = formattedItemsNote;
+      const appendedNote = appendInvoiceItemsToNote(matchedTx.note, formattedItemsNote);
+      if (appendedNote.changed && appendedNote.nextNote) {
+        updates.note = appendedNote.nextNote;
         changedFields.push('品項備註');
       }
 
@@ -482,16 +696,22 @@ export const processCloudInvoicesSync = (
         matchedAcc?.user_id || matchedCarrierRule?.user_id || defaultPayerId;
 
       const formattedItemsNote = formatCloudInvoiceItemsToNote(inv.items);
+      const inferredCategoryId = inferCloudInvoiceCategoryId(
+        inv,
+        existingTransactions,
+        categories,
+        defaultCategoryId
+      );
 
       const newTxData: Omit<Transaction, 'id' | 'created_at'> = {
         ledger_id: ledgerId,
         creator_id: defaultPayerId,
-        category_id: defaultCategoryId,
+        category_id: inferredCategoryId,
         amount: inv.amount,
         type: 'expense',
         paid_by: targetPayerId,
         transacted_at: `${inv.invoiceDate}T${inv.invoiceTime || '12:00:00'}.000Z`,
-        merchant: inv.sellerName,
+        merchant: cleanedSellerName,
         payment_method:
           effectiveAcc?.type === 'credit_card'
             ? 'credit_card'

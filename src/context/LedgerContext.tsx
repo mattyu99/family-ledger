@@ -12,6 +12,7 @@ import { DEFAULT_RECURRING_PRESETS, getCurrentPeriodKey, getBillPeriodLabel, get
 import { parseMemoNote, encodeMemoMerchantTag, decodeMemoMerchantTag, DEFAULT_MEMO_QUICK_TAGS, extractMemoTag, toggleChecklistItem, isChecklistOnlyChange, stripMemoInternalTag, isValidMerchantName, computeNextRelayReminderDate, isMemoActionTag, isMemoRelayEnabled, getMemoRelayOffsetDays } from '../lib/memo';
 import { CalendarSystem, MemoRepeatFrequency, getNextMemoReminderDate, formatMemoReminderBadge } from '../lib/lunar';
 import { formatInvoiceNumber, getInvoicePeriodKey, encodeInvoiceTag, decodeInvoiceTag, stripInvoiceTag } from '../lib/invoice';
+import { shouldRecordMerchantToHistory } from '../lib/cloudInvoiceSync';
 import { checkInvoiceWinning, syncLotteryDrawsAsync } from '../lib/lottery';
 import { APP_FULL_VERSION } from '../constants/version';
 import { getDeviceId, getDeviceName, getDevicePlatform } from '../lib/device';
@@ -275,6 +276,7 @@ interface LedgerContextType {
     invoice_items?: { name: string; quantity: number; unit_price: number; amount: number }[];
     cloud_carrier_name?: string;
     splitWithIds?: string[];
+    skipRecordMerchant?: boolean;
   }) => Promise<string>;
   updateTransaction: (
     id: string,
@@ -325,6 +327,7 @@ interface LedgerContextType {
         specs?: string;
         price?: number;
       };
+      skipRecordMerchant?: boolean;
     }
   ) => Promise<boolean>;
   claimInvoicePrize: (transactionId: string) => Promise<boolean>;
@@ -1567,7 +1570,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               reminderRelay = true;
               reminderRelayOffset = undefined;
             }
-          } else if (parsedMerchant) {
+          } else if (
+            parsedMerchant &&
+            shouldRecordMerchantToHistory(parsedMerchant, { note: parsedNote || newRow.note })
+          ) {
             recordMerchant(parsedMerchant);
           }
 
@@ -1702,7 +1708,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               reminderRelay = true;
               reminderRelayOffset = undefined;
             }
-          } else if (parsedMerchant) {
+          } else if (
+            parsedMerchant &&
+            shouldRecordMerchantToHistory(parsedMerchant, { note: parsedNote || updatedRow.note })
+          ) {
             recordMerchant(parsedMerchant);
           }
 
@@ -3453,7 +3462,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           reminderRelay = true;
           reminderRelayOffset = undefined;
         }
-      } else if (parsedMerchant && isValidMerchantName(parsedMerchant)) {
+      } else if (
+        parsedMerchant &&
+        isValidMerchantName(parsedMerchant) &&
+        shouldRecordMerchantToHistory(parsedMerchant, { note: parsedNote || t.note })
+      ) {
         recordMerchant(parsedMerchant);
       }
 
@@ -7722,6 +7735,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     invoice_items?: { name: string; quantity: number; unit_price: number; amount: number }[];
     cloud_carrier_name?: string;
     splitWithIds?: string[];
+    skipRecordMerchant?: boolean;
   }): Promise<string> => {
     if (currentLedger.is_read_only) {
       safeAlert('🔒 唯讀帳本保護中', `「${currentLedger.name}」已開啟唯讀封存保護，無法新增記帳。\n若需記帳，請先至「切換帳本」解除唯讀鎖定。`);
@@ -7770,7 +7784,14 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const memoTag = extractMemoTag(data.note);
         if (memoTag) recordMemoTag(memoTag);
       }
-    } else if (cleanMerchant) {
+    } else if (
+      cleanMerchant &&
+      shouldRecordMerchantToHistory(cleanMerchant, {
+        syncStatus: data.invoice_sync_status,
+        note: data.note,
+        skipRecordMerchant: data.skipRecordMerchant,
+      })
+    ) {
       recordMerchant(cleanMerchant);
     }
 
@@ -8799,6 +8820,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         price?: number;
       };
       isChecklistToggle?: boolean;
+      skipRecordMerchant?: boolean;
     }
   ): Promise<boolean> => {
     if (currentLedger.is_read_only) {
@@ -8905,7 +8927,14 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const memoTag = extractMemoTag(currentMemoNote);
           if (memoTag) recordMemoTag(memoTag);
         }
-      } else if (cleanMerchant) {
+      } else if (
+        cleanMerchant &&
+        shouldRecordMerchantToHistory(cleanMerchant, {
+          syncStatus: data.invoice_sync_status,
+          note: data.note,
+          skipRecordMerchant: data.skipRecordMerchant,
+        })
+      ) {
         recordMerchant(cleanMerchant);
       }
 
