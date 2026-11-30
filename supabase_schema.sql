@@ -1587,7 +1587,7 @@ END $$;
 -- 0. 確保資料庫必要欄位齊全 (防止因缺少欄位導致 RPC 執行失敗)
 ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
 
--- 1. 安全刪除交易明細 (含分帳、墓碑表記錄，徹底杜絕殭屍復活)
+-- 1. 安全刪除交易明細 (含分帳、墓碑表記錄，補上成員權限閉環)
 CREATE OR REPLACE FUNCTION public.secure_delete_transaction(
     p_tx_id UUID,
     p_ledger_id UUID
@@ -1596,12 +1596,24 @@ RETURNS JSONB AS $$
 DECLARE
     v_deleted_count INT := 0;
     v_actual_ledger_id UUID;
+    v_target_ledger_id UUID;
 BEGIN
     SELECT ledger_id INTO v_actual_ledger_id
     FROM public.transactions
     WHERE id = p_tx_id;
 
-    IF COALESCE(v_actual_ledger_id, p_ledger_id) = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
+    v_target_ledger_id := COALESCE(v_actual_ledger_id, p_ledger_id);
+
+    IF v_target_ledger_id IS NULL THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'error', 'ledger_id_required',
+            'message', '缺少帳本識別碼，無法刪除交易',
+            'id', p_tx_id
+        );
+    END IF;
+
+    IF v_target_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
         RETURN jsonb_build_object(
             'success', false,
             'error', 'demo_ledger_read_only',
@@ -1610,18 +1622,30 @@ BEGIN
         );
     END IF;
 
+    IF coalesce(auth.role(), '') <> 'service_role'
+       AND NOT public.is_ledger_member(v_target_ledger_id)
+    THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'error', 'unauthorized',
+            'message', '您不是此帳本的成員，無權限刪除此筆交易',
+            'id', p_tx_id
+        );
+    END IF;
+
     -- 1.1 刪除分帳明細
     DELETE FROM public.transaction_splits WHERE transaction_id = p_tx_id;
 
     -- 1.2 寫入墓碑表以防舊裝置復活 (僅在 ledger 存在時記錄，防止外鍵違規)
-    IF p_ledger_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.ledgers WHERE id = p_ledger_id) THEN
+    IF EXISTS (SELECT 1 FROM public.ledgers WHERE id = v_target_ledger_id) THEN
         INSERT INTO public.deleted_transactions (id, ledger_id)
-        VALUES (p_tx_id, p_ledger_id)
+        VALUES (p_tx_id, v_target_ledger_id)
         ON CONFLICT (id) DO NOTHING;
     END IF;
 
     -- 1.3 刪除主交易記錄
-    DELETE FROM public.transactions WHERE id = p_tx_id;
+    DELETE FROM public.transactions
+    WHERE id = p_tx_id AND ledger_id = v_target_ledger_id;
     GET DIAGNOSTICS v_deleted_count = ROW_COUNT;
 
     RETURN jsonb_build_object(
@@ -1638,9 +1662,10 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.secure_delete_transaction(UUID, UUID) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.secure_delete_transaction(UUID, UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.secure_delete_transaction(UUID, UUID) TO authenticated, service_role;
 
--- 2. 安全更新交易明細 (純 PL/pgSQL 流程控制，徹底杜絕 CASE WHEN 語法混淆)
+-- 2. 安全更新交易明細 (純 PL/pgSQL 流程控制，補上成員權限閉環)
 CREATE OR REPLACE FUNCTION public.secure_update_transaction(
     p_tx_id UUID,
     p_payload JSONB
@@ -1650,7 +1675,6 @@ DECLARE
     v_updated_count INT := 0;
     v_existing RECORD;
 BEGIN
-    -- 若交易不存在則直接返回
     SELECT id, ledger_id, note INTO v_existing
     FROM public.transactions
     WHERE id = p_tx_id;
@@ -1671,6 +1695,15 @@ BEGIN
                 'id', p_tx_id
             );
         END IF;
+    ELSIF coalesce(auth.role(), '') <> 'service_role'
+       AND NOT public.is_ledger_member(v_existing.ledger_id)
+    THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'error', 'unauthorized',
+            'message', '您不是此帳本的成員，無權限修改此筆交易',
+            'id', p_tx_id
+        );
     END IF;
 
     -- 針對各欄位進行純淨個別更新
@@ -1788,9 +1821,10 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.secure_update_transaction(UUID, JSONB) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.secure_update_transaction(UUID, JSONB) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.secure_update_transaction(UUID, JSONB) TO authenticated, service_role;
 
--- 3. 安全更新卡片帳戶餘額 (支援儲值卡、信用卡餘額即時校正)
+-- 3. 安全更新卡片帳戶餘額 (支援儲值卡、信用卡餘額即時校正，補上成員權限閉環)
 CREATE OR REPLACE FUNCTION public.secure_update_account_balance(
     p_account_id UUID,
     p_balance NUMERIC
@@ -1801,11 +1835,26 @@ DECLARE
     v_ledger_id UUID;
 BEGIN
     SELECT ledger_id INTO v_ledger_id FROM public.payment_accounts WHERE id = p_account_id;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('success', true, 'rows_affected', 0, 'id', p_account_id);
+    END IF;
+
     IF v_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
         RETURN jsonb_build_object(
             'success', false,
             'error', 'demo_ledger_read_only',
             'message', '官方示範帳本帳戶受保護，不可修改餘額',
+            'id', p_account_id
+        );
+    END IF;
+
+    IF coalesce(auth.role(), '') <> 'service_role'
+       AND NOT public.is_ledger_member(v_ledger_id)
+    THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'error', 'unauthorized',
+            'message', '您不是此帳本的成員，無權限調整帳戶餘額',
             'id', p_account_id
         );
     END IF;
@@ -1830,9 +1879,10 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.secure_update_account_balance(UUID, NUMERIC) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.secure_update_account_balance(UUID, NUMERIC) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.secure_update_account_balance(UUID, NUMERIC) TO authenticated, service_role;
 
--- 4. 安全批量新增交易 (例如全家零用錢批量發放、免登入連動待辦寫入)
+-- 4. 安全批量新增交易 (補上成員權限閉環與跨帳本衝突阻斷)
 CREATE OR REPLACE FUNCTION public.secure_batch_add_transactions(
     p_transactions JSONB
 )
@@ -1843,24 +1893,30 @@ DECLARE
     v_item_id UUID;
     v_item_ledger_id UUID;
     v_existing RECORD;
+    v_is_existing BOOLEAN := FALSE;
 BEGIN
     FOR item IN SELECT * FROM jsonb_array_elements(p_transactions)
     LOOP
         v_item_id := COALESCE(NULLIF(item->>'id', '')::UUID, uuid_generate_v4());
-        v_item_ledger_id := (item->>'ledger_id')::UUID;
+        v_item_ledger_id := NULLIF(item->>'ledger_id', '')::UUID;
+
+        IF v_item_ledger_id IS NULL THEN
+            RETURN jsonb_build_object('success', false, 'error', 'ledger_id_required', 'message', '交易缺少帳本識別碼');
+        END IF;
 
         SELECT id, ledger_id, note INTO v_existing
         FROM public.transactions
         WHERE id = v_item_id;
+        v_is_existing := FOUND;
 
         IF v_item_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid
-           OR (FOUND AND v_existing.ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid)
+           OR (v_is_existing AND v_existing.ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid)
         THEN
             IF NOT (
                 COALESCE(item->>'type', 'expense') = 'memo'
                 AND COALESCE(item->>'note', '') LIKE '%#訪客留言%'
                 AND (
-                    NOT FOUND
+                    NOT v_is_existing
                     OR v_existing.id = 'ee400000-0000-4000-8000-000000000037'::uuid
                     OR COALESCE(v_existing.note, '') LIKE '%#訪客留言%'
                 )
@@ -1869,6 +1925,22 @@ BEGIN
                     'success', false,
                     'error', 'demo_ledger_read_only',
                     'message', '官方示範帳本僅允許訪客留言板互動，日常記帳請於本機試玩'
+                );
+            END IF;
+        ELSIF coalesce(auth.role(), '') <> 'service_role' THEN
+            IF NOT public.is_ledger_member(v_item_ledger_id) THEN
+                RETURN jsonb_build_object(
+                    'success', false,
+                    'error', 'unauthorized',
+                    'message', '您不是此帳本的成員，無權限寫入交易明細'
+                );
+            END IF;
+
+            IF v_is_existing AND v_existing.ledger_id <> v_item_ledger_id THEN
+                RETURN jsonb_build_object(
+                    'success', false,
+                    'error', 'cross_ledger_conflict',
+                    'message', '偵測到跨帳本交易識別碼衝突，已拒絕寫入'
                 );
             END IF;
         END IF;
@@ -1935,7 +2007,8 @@ BEGIN
             reminder_date = COALESCE(EXCLUDED.reminder_date, transactions.reminder_date),
             reminder_target = COALESCE(EXCLUDED.reminder_target, transactions.reminder_target),
             linked_transaction_id = COALESCE(EXCLUDED.linked_transaction_id, transactions.linked_transaction_id),
-            updated_at = NOW();
+            updated_at = NOW()
+        WHERE transactions.ledger_id = EXCLUDED.ledger_id;
 
         v_inserted_count := v_inserted_count + 1;
     END LOOP;
@@ -1952,9 +2025,10 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.secure_batch_add_transactions(JSONB) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.secure_batch_add_transactions(JSONB) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.secure_batch_add_transactions(JSONB) TO authenticated, service_role;
 
--- 5. 安全更新或刪除記帳分類
+-- 5. 安全更新或刪除記帳分類（補上成員權限閉環並保護系統預設分類）
 CREATE OR REPLACE FUNCTION public.secure_update_category(
     p_cat_id UUID,
     p_payload JSONB
@@ -1971,6 +2045,16 @@ BEGIN
 
     IF v_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
         RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本分類受保護，不可修改', 'id', p_cat_id);
+    END IF;
+
+    IF coalesce(auth.role(), '') <> 'service_role' THEN
+        IF v_ledger_id IS NULL THEN
+            RETURN jsonb_build_object('success', false, 'error', 'system_category_protected', 'message', '系統預設分類受保護，不可修改', 'id', p_cat_id);
+        END IF;
+
+        IF NOT public.is_ledger_member(v_ledger_id) THEN
+            RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '您不是此帳本的成員，無權限修改分類', 'id', p_cat_id);
+        END IF;
     END IF;
 
     IF p_payload ? 'name' AND NULLIF(p_payload->>'name', '') IS NOT NULL THEN
@@ -1993,6 +2077,7 @@ BEGIN
         UPDATE public.categories SET "type" = (p_payload->>'type') WHERE id = p_cat_id;
     END IF;
 
+    UPDATE public.categories SET updated_at = NOW() WHERE id = p_cat_id;
     GET DIAGNOSTICS v_updated_count = ROW_COUNT;
 
     RETURN jsonb_build_object(
@@ -2009,7 +2094,8 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.secure_update_category(UUID, JSONB) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.secure_update_category(UUID, JSONB) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.secure_update_category(UUID, JSONB) TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.secure_delete_category(
     p_cat_id UUID
@@ -2020,8 +2106,22 @@ DECLARE
     v_ledger_id UUID;
 BEGIN
     SELECT ledger_id INTO v_ledger_id FROM public.categories WHERE id = p_cat_id;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('success', true, 'rows_affected', 0, 'id', p_cat_id);
+    END IF;
+
     IF v_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
         RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本分類受保護，不可刪除', 'id', p_cat_id);
+    END IF;
+
+    IF coalesce(auth.role(), '') <> 'service_role' THEN
+        IF v_ledger_id IS NULL THEN
+            RETURN jsonb_build_object('success', false, 'error', 'system_category_protected', 'message', '系統預設分類受保護，不可刪除', 'id', p_cat_id);
+        END IF;
+
+        IF NOT public.is_ledger_member(v_ledger_id) THEN
+            RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '您不是此帳本的成員，無權限刪除分類', 'id', p_cat_id);
+        END IF;
     END IF;
 
     DELETE FROM public.categories WHERE id = p_cat_id;
@@ -2041,9 +2141,10 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.secure_delete_category(UUID) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.secure_delete_category(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.secure_delete_category(UUID) TO authenticated, service_role;
 
--- 6. 安全更新與刪除週期扣款規則 (相容 default_amount, due_day, amount_type 等欄位)
+-- 6. 安全更新與刪除週期扣款規則 (補上成員權限閉環)
 CREATE OR REPLACE FUNCTION public.secure_update_recurring_rule(
     p_rule_id UUID,
     p_payload JSONB
@@ -2060,6 +2161,12 @@ BEGIN
 
     IF v_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
         RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本週期規則受保護，不可修改', 'id', p_rule_id);
+    END IF;
+
+    IF coalesce(auth.role(), '') <> 'service_role'
+       AND NOT public.is_ledger_member(v_ledger_id)
+    THEN
+        RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '您不是此帳本的成員，無權限修改週期規則', 'id', p_rule_id);
     END IF;
 
     IF p_payload ? 'name' AND NULLIF(p_payload->>'name', '') IS NOT NULL THEN
@@ -2169,7 +2276,8 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.secure_update_recurring_rule(UUID, JSONB) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.secure_update_recurring_rule(UUID, JSONB) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.secure_update_recurring_rule(UUID, JSONB) TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.secure_delete_recurring_rule(
     p_rule_id UUID
@@ -2180,8 +2288,18 @@ DECLARE
     v_ledger_id UUID;
 BEGIN
     SELECT ledger_id INTO v_ledger_id FROM public.recurring_rules WHERE id = p_rule_id;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('success', true, 'rows_affected', 0, 'id', p_rule_id);
+    END IF;
+
     IF v_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
         RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本週期規則受保護，不可刪除', 'id', p_rule_id);
+    END IF;
+
+    IF coalesce(auth.role(), '') <> 'service_role'
+       AND NOT public.is_ledger_member(v_ledger_id)
+    THEN
+        RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '您不是此帳本的成員，無權限刪除週期規則', 'id', p_rule_id);
     END IF;
 
     DELETE FROM public.recurring_rules WHERE id = p_rule_id;
@@ -2201,14 +2319,53 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.secure_delete_recurring_rule(UUID) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.secure_delete_recurring_rule(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.secure_delete_recurring_rule(UUID) TO authenticated, service_role;
 
--- 7. 安全解除成員 Google 綁定與清空認領碼
+-- 7. 安全解除成員 Google 綁定與清空認領碼（僅限本人或所屬帳本管理員）
 CREATE OR REPLACE FUNCTION public.secure_unlink_profile(
     p_profile_id UUID
 )
 RETURNS JSONB AS $$
+DECLARE
+    v_target_email TEXT;
+    v_verified_email TEXT;
+    v_is_authorized BOOLEAN := FALSE;
 BEGIN
+    IF p_profile_id IS NULL THEN
+        RETURN jsonb_build_object('success', false, 'error', 'invalid_profile_id', 'message', '無效的成員識別碼');
+    END IF;
+
+    SELECT lower(trim(auth_email)) INTO v_target_email
+    FROM public.profiles
+    WHERE id = p_profile_id;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('success', false, 'error', 'profile_not_found', 'message', '找不到指定的成員檔案');
+    END IF;
+
+    IF coalesce(auth.role(), '') = 'service_role' THEN
+        v_is_authorized := TRUE;
+    ELSIF auth.uid() IS NOT NULL THEN
+        v_verified_email := public.get_verified_session_email();
+        IF p_profile_id = auth.uid() THEN
+            v_is_authorized := TRUE;
+        ELSIF v_target_email IS NOT NULL AND v_verified_email IS NOT NULL AND v_target_email = v_verified_email THEN
+            v_is_authorized := TRUE;
+        ELSIF EXISTS (
+            SELECT 1 FROM public.ledger_members lm
+            WHERE lm.user_id = p_profile_id
+              AND lm.ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+              AND public.is_ledger_admin(lm.ledger_id)
+        ) THEN
+            v_is_authorized := TRUE;
+        END IF;
+    END IF;
+
+    IF NOT v_is_authorized THEN
+        RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '只有本人或所屬帳本管理員才能解除 Google 身分鎖定');
+    END IF;
+
     UPDATE public.profiles
     SET
         auth_email = NULL,
@@ -2225,9 +2382,10 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.secure_unlink_profile(UUID) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.secure_unlink_profile(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.secure_unlink_profile(UUID) TO authenticated, service_role;
 
--- 8. 安全新增付款卡片
+-- 8. 安全新增付款卡片（補上成員權限閉環與跨帳本衝突防護）
 CREATE OR REPLACE FUNCTION public.secure_add_payment_account(
     p_account JSONB
 )
@@ -2238,13 +2396,27 @@ DECLARE
     v_existing_ledger_id UUID;
 BEGIN
     v_id := COALESCE(NULLIF(p_account->>'id', '')::UUID, uuid_generate_v4());
-    v_ledger_id := (p_account->>'ledger_id')::UUID;
+    v_ledger_id := NULLIF(p_account->>'ledger_id', '')::UUID;
+
+    IF v_ledger_id IS NULL THEN
+        RETURN jsonb_build_object('success', false, 'error', 'ledger_id_required', 'message', '缺少帳本識別碼');
+    END IF;
 
     SELECT ledger_id INTO v_existing_ledger_id FROM public.payment_accounts WHERE id = v_id;
     IF v_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid
        OR v_existing_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid
     THEN
         RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本帳戶受保護，不可新增或修改');
+    END IF;
+
+    IF coalesce(auth.role(), '') <> 'service_role' THEN
+        IF NOT public.is_ledger_member(v_ledger_id) THEN
+            RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '您不是此帳本的成員，無權限新增或修改帳戶');
+        END IF;
+
+        IF v_existing_ledger_id IS NOT NULL AND v_existing_ledger_id <> v_ledger_id THEN
+            RETURN jsonb_build_object('success', false, 'error', 'cross_ledger_conflict', 'message', '偵測到跨帳本帳戶識別碼衝突，已拒絕寫入');
+        END IF;
     END IF;
     
     INSERT INTO public.payment_accounts (
@@ -2309,9 +2481,10 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.secure_add_payment_account(JSONB) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.secure_add_payment_account(JSONB) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.secure_add_payment_account(JSONB) TO authenticated, service_role;
 
--- 9. 安全更新付款卡片
+-- 9. 安全更新付款卡片（補上成員權限閉環）
 CREATE OR REPLACE FUNCTION public.secure_update_payment_account(
     p_account_id UUID,
     p_payload JSONB
@@ -2334,6 +2507,12 @@ BEGIN
 
     IF v_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
         RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本帳戶受保護，不可修改', 'id', p_account_id);
+    END IF;
+
+    IF coalesce(auth.role(), '') <> 'service_role'
+       AND NOT public.is_ledger_member(v_ledger_id)
+    THEN
+        RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '您不是此帳本的成員，無權限修改帳戶', 'id', p_account_id);
     END IF;
 
     IF p_payload ? 'name' AND NULLIF(p_payload->>'name', '') IS NOT NULL THEN
@@ -2415,9 +2594,10 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.secure_update_payment_account(UUID, JSONB) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.secure_update_payment_account(UUID, JSONB) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.secure_update_payment_account(UUID, JSONB) TO authenticated, service_role;
 
--- 10. 安全刪除付款卡片
+-- 10. 安全刪除付款卡片（補上成員權限閉環）
 CREATE OR REPLACE FUNCTION public.secure_delete_payment_account(
     p_account_id UUID
 )
@@ -2427,8 +2607,18 @@ DECLARE
     v_ledger_id UUID;
 BEGIN
     SELECT ledger_id INTO v_ledger_id FROM public.payment_accounts WHERE id = p_account_id;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('success', true, 'rows_affected', 0, 'id', p_account_id);
+    END IF;
+
     IF v_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
         RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本帳戶受保護，不可刪除', 'id', p_account_id);
+    END IF;
+
+    IF coalesce(auth.role(), '') <> 'service_role'
+       AND NOT public.is_ledger_member(v_ledger_id)
+    THEN
+        RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '您不是此帳本的成員，無權限刪除帳戶', 'id', p_account_id);
     END IF;
 
     DELETE FROM public.payment_accounts WHERE id = p_account_id;
@@ -2448,12 +2638,13 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.secure_delete_payment_account(UUID) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.secure_delete_payment_account(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.secure_delete_payment_account(UUID) TO authenticated, service_role;
 
 ALTER TABLE public.categories
     ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now());
 
--- 11. 安全新增記帳分類（含同帳本同名同類型防重）
+-- 11. 安全新增記帳分類（含同帳本同名同類型防重、成員權限閉環與系統分類保護）
 CREATE OR REPLACE FUNCTION public.secure_add_category(
     p_category JSONB
 )
@@ -2462,6 +2653,7 @@ DECLARE
     v_id UUID;
     v_ledger_id UUID;
     v_existing_ledger_id UUID;
+    v_is_existing BOOLEAN := FALSE;
     v_name TEXT;
     v_icon TEXT;
     v_color TEXT;
@@ -2473,10 +2665,26 @@ BEGIN
     v_ledger_id := NULLIF(p_category->>'ledger_id', '')::UUID;
 
     SELECT ledger_id INTO v_existing_ledger_id FROM public.categories WHERE id = v_id;
+    v_is_existing := FOUND;
+
     IF v_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid
        OR v_existing_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid
     THEN
         RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本分類受保護，不可新增或修改');
+    END IF;
+
+    IF coalesce(auth.role(), '') <> 'service_role' THEN
+        IF v_ledger_id IS NULL THEN
+            RETURN jsonb_build_object('success', false, 'error', 'system_category_protected', 'message', '不可新增或修改系統預設分類');
+        END IF;
+
+        IF NOT public.is_ledger_member(v_ledger_id) THEN
+            RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '您不是此帳本的成員，無權限管理分類');
+        END IF;
+
+        IF v_is_existing AND (v_existing_ledger_id IS NULL OR v_existing_ledger_id <> v_ledger_id) THEN
+            RETURN jsonb_build_object('success', false, 'error', 'cross_ledger_conflict', 'message', '偵測到跨帳本或系統分類識別碼衝突，已拒絕寫入');
+        END IF;
     END IF;
     v_name := COALESCE(NULLIF(TRIM(p_category->>'name'), ''), '新分類');
     v_icon := COALESCE(NULLIF(p_category->>'icon', ''), '🏷️');
@@ -2536,7 +2744,8 @@ BEGIN
         color = EXCLUDED.color,
         sort_order = EXCLUDED.sort_order,
         type = EXCLUDED.type,
-        updated_at = NOW();
+        updated_at = NOW()
+    WHERE categories.ledger_id IS NOT DISTINCT FROM EXCLUDED.ledger_id;
 
     RETURN jsonb_build_object('success', true, 'id', v_id);
 EXCEPTION WHEN OTHERS THEN
@@ -2544,9 +2753,10 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.secure_add_category(JSONB) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.secure_add_category(JSONB) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.secure_add_category(JSONB) TO authenticated, service_role;
 
--- 11.1 安全合併清理指定帳本的重複分類
+-- 11.1 安全合併清理指定帳本的重複分類（補上成員權限閉環）
 CREATE OR REPLACE FUNCTION public.secure_deduplicate_ledger_categories(
     p_ledger_id UUID
 )
@@ -2566,6 +2776,12 @@ BEGIN
 
     IF p_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
         RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本分類受保護，不可清理異動');
+    END IF;
+
+    IF coalesce(auth.role(), '') <> 'service_role'
+       AND NOT public.is_ledger_member(p_ledger_id)
+    THEN
+        RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '您不是此帳本的成員，無權限清理重複分類');
     END IF;
 
     FOR v_group IN
@@ -2639,21 +2855,38 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.secure_deduplicate_ledger_categories(UUID) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.secure_deduplicate_ledger_categories(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.secure_deduplicate_ledger_categories(UUID) TO authenticated, service_role;
 
--- 12. 安全更新管理員 PIN 碼
+-- 12. 安全更新管理員 PIN 碼（僅限帳本管理員，強制 4~8 碼長度驗證）
 CREATE OR REPLACE FUNCTION public.secure_set_admin_pin(
     p_ledger_id UUID,
     p_admin_pin TEXT
 )
 RETURNS JSONB AS $$
+DECLARE
+    v_clean_pin TEXT := TRIM(COALESCE(p_admin_pin, ''));
 BEGIN
+    IF p_ledger_id IS NULL THEN
+        RETURN jsonb_build_object('success', false, 'error', 'ledger_id_required', 'message', '帳本 ID 不得為空');
+    END IF;
+
     IF p_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
         RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本受保護，不可變更安全碼');
     END IF;
 
+    IF coalesce(auth.role(), '') <> 'service_role'
+       AND NOT public.is_ledger_admin(p_ledger_id)
+    THEN
+        RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '只有帳本管理員才能修改管理員安全 PIN 碼');
+    END IF;
+
+    IF length(v_clean_pin) < 4 OR length(v_clean_pin) > 8 THEN
+        RETURN jsonb_build_object('success', false, 'error', 'invalid_pin_length', 'message', 'PIN 碼長度需在 4 至 8 碼之間');
+    END IF;
+
     UPDATE public.ledgers 
-    SET admin_pin = NULLIF(p_admin_pin, ''), updated_at = NOW()
+    SET admin_pin = v_clean_pin, updated_at = NOW()
     WHERE id = p_ledger_id;
 
     RETURN jsonb_build_object('success', true, 'ledger_id', p_ledger_id);
@@ -2662,7 +2895,52 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.secure_set_admin_pin(UUID, TEXT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.secure_set_admin_pin(UUID, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.secure_set_admin_pin(UUID, TEXT) TO authenticated, service_role;
+
+-- 12.1 雲端驗證管理員安全 PIN 碼專用 RPC（僅回傳 verified 布林值，不外洩密碼本身）
+CREATE OR REPLACE FUNCTION public.verify_admin_pin(
+    p_ledger_id UUID,
+    p_pin TEXT
+)
+RETURNS JSONB AS $$
+DECLARE
+    v_input_pin TEXT := TRIM(COALESCE(p_pin, ''));
+    v_stored_pin TEXT;
+    v_verified BOOLEAN := FALSE;
+BEGIN
+    IF p_ledger_id IS NULL OR v_input_pin = '' THEN
+        RETURN jsonb_build_object('success', true, 'verified', false);
+    END IF;
+
+    IF coalesce(auth.role(), '') <> 'service_role'
+       AND NOT public.is_ledger_member(p_ledger_id)
+    THEN
+        RETURN jsonb_build_object('success', false, 'verified', false, 'error', 'unauthorized', 'message', '您不是此帳本的成員');
+    END IF;
+
+    SELECT COALESCE(NULLIF(TRIM(admin_pin), ''), '8888')
+    INTO v_stored_pin
+    FROM public.ledgers
+    WHERE id = p_ledger_id;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('success', false, 'verified', false, 'error', 'ledger_not_found', 'message', '找不到指定的帳本');
+    END IF;
+
+    v_verified := (v_input_pin = v_stored_pin);
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'verified', v_verified
+    );
+EXCEPTION WHEN OTHERS THEN
+    RETURN jsonb_build_object('success', false, 'verified', false, 'error', SQLERRM);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
+
+REVOKE ALL ON FUNCTION public.verify_admin_pin(UUID, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.verify_admin_pin(UUID, TEXT) TO authenticated, service_role;
 
 -- 13. 安全更新帳本設定 (名稱、唯讀鎖、門禁安全鎖、貨幣、描述)
 CREATE OR REPLACE FUNCTION public.secure_update_ledger(
@@ -3119,7 +3397,10 @@ BEGIN
             l.currency,
             l.created_at,
             l.updated_at,
-            l.admin_pin,
+            CASE
+                WHEN l.created_by = p.id OR lm.role IN ('owner', 'admin') THEN l.admin_pin
+                ELSE NULL
+            END AS admin_pin,
             l.is_read_only,
             l.allow_new_members,
             l.created_by,
@@ -3687,5 +3968,6 @@ VALUES
     ('20261127_add_recurring_rules_quarterly', '擴充 recurring_rules.frequency 支援每季 (quarterly) 週期帳單'),
     ('20261129_deduplicate_categories_and_guard', '強化記帳分類防重複保護並新增安全無損合併清理重複分類預存程序'),
     ('20261130_phase1_security_hardening', '第一波資料庫安全無痛加固：鎖定幽靈帳本清理與示範帳本 RPC 擋板、移除孤兒帳本保底、收緊內部表公開政策、補齊 auth_provider 約束與全站函式 search_path 防護'),
-    ('20261130_phase2_auth_and_rls_hardening', '第二波資料庫安全加固：封堵通行證與授權帳本冒領側門、落實雲端帳本總管總管白名單與成員隔離、收緊邀請碼與成員檔權限及防奪舍觸發器')
+    ('20261130_phase2_auth_and_rls_hardening', '第二波資料庫安全加固：封堵通行證與授權帳本冒領側門、落實雲端帳本總管總管白名單與成員隔離、收緊邀請碼與成員檔權限及防奪舍觸發器'),
+    ('20261130_phase3_rpc_auth_and_pin_hardening', '第三波資料庫安全加固：15 支寫入型 RPC 全面補上成員與管理員權限閉環、保護系統預設分類、限制管理員 PIN 僅管理員可見並新增 verify_admin_pin 雲端驗證')
 ON CONFLICT (version) DO UPDATE SET applied_at = NOW();

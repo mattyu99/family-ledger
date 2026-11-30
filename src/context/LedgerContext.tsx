@@ -501,13 +501,14 @@ interface LedgerContextType {
   realUserRole: 'owner' | 'admin' | 'member';
   isAdminMode: boolean;
   setIsAdminMode: (enabled: boolean) => void;
-  enableAdminMode: (pin: string) => { success: boolean; message?: string };
+  verifyAdminPin: (pin: string, targetLedgerId?: string) => Promise<boolean>;
+  enableAdminMode: (pin: string) => Promise<{ success: boolean; message?: string }>;
   enableAdminModeWithBiometrics: () => Promise<{ success: boolean; fallbackToPin?: boolean; message?: string }>;
   disableAdminMode: () => void;
   requireAdminAuth: (actionDesc?: string, onFallbackToPin?: () => void) => Promise<boolean>;
   isAdminUnlocked: boolean;
   setIsAdminUnlocked: (unlocked: boolean) => void;
-  unlockAdmin: (pin: string) => { success: boolean; message?: string };
+  unlockAdmin: (pin: string) => Promise<{ success: boolean; message?: string }>;
   lockAdmin: () => void;
   memberDevices: MemberDevice[];
   currentDeviceId: string;
@@ -897,6 +898,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setAdminPin,
     isAdminMode,
     setIsAdminMode,
+    verifyAdminPin,
     enableAdminMode,
     enableAdminModeWithBiometrics,
     disableAdminMode,
@@ -10291,7 +10293,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         realUserRole: userRole,
         isAdminMode,
         setIsAdminMode,
-        enableAdminMode,
+        verifyAdminPin,
+    enableAdminMode,
         enableAdminModeWithBiometrics,
         disableAdminMode,
         requireAdminAuth,

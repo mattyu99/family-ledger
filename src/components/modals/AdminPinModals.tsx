@@ -207,8 +207,8 @@ export const AdminModeModal: React.FC<AdminModeModalProps> = ({ visible, onClose
 
   const [pin, setPin] = useState('');
 
-  const handleSubmit = () => {
-    const res = enableAdminMode(pin);
+  const handleSubmit = async () => {
+    const res = await enableAdminMode(pin);
     if (!res.success) {
       showAlert('PIN 碼驗證失敗', res.message || '管理員安全 PIN 碼錯誤，請重新輸入！');
       return;

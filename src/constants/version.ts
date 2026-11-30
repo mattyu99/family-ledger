@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.18';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.18 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 64;
+export const APP_BUILD_REVISION = 65;
 
-// 完整版本字串 (例如 "1.0.18.64")
+// 完整版本字串 (例如 "1.0.18.65")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,7 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-11-23 ~ 2026-11-30',
     title: '四大主頁全面清爽改版、LINE 雙軌日報、桌面待辦直達與 3D 黏土圖示',
     highlights: [
-      '🔐 雲端資料與身分安全防線全面加固：嚴格驗證 Google 登入與一次性認領碼防冒領，實現各家庭帳本與邀請碼完全隔離，並強化示範家庭唯讀防篡改與空帳本安全清理守護。',
+      '🔐 雲端資料與身分安全防線全面加固：嚴格驗證 Google 登入、一次性認領碼與管理員安全碼，實現各家庭帳務與邀請碼完全隔離，並強化示範家庭唯讀防篡改守護。',
       '📋 生活備忘與待辦編輯不迷路：從待辦總覽點入編輯或辦妥記事時，背景穩留原清單不再跳回明細頁，返回後原位停留不跳回第一筆，剛才查看的高光標記也更清晰好找。',
       '🔔 首頁待繳與待辦橫條智慧展開：僅有待繳帳單或待辦事項單獨顯示時，自動展開最急帳單、到期日、金額與協作進度摘要，雙邊並排時維持精簡俐落。',
       '🏷️ 收支分類重複防護與還原對齊：修復網路不穩或開啟帳本時誤建重複分類的問題，並於新增與備份還原自動對齊既有分類，確保清單乾淨不重複。',

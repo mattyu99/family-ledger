@@ -17,7 +17,7 @@ import { showAlert } from '../lib/alert';
 export const AppLockOverlay: React.FC = () => {
   const { isAppLocked, unlockApp, forceUnlockApp, capability } = usePrivacy();
   const { colors, isDark } = useTheme();
-  const { adminPin } = useLedger();
+  const { adminPin, verifyAdminPin } = useLedger();
 
   const [showPinInput, setShowPinInput] = useState(false);
   const [pinCode, setPinCode] = useState('');
@@ -34,9 +34,12 @@ export const AppLockOverlay: React.FC = () => {
 
   if (!isAppLocked) return null;
 
-  const handlePinUnlock = () => {
-    const effectiveTargetPin = adminPin || '8888';
-    if (pinCode.trim() === effectiveTargetPin) {
+  const handlePinUnlock = async () => {
+    const clean = pinCode.trim();
+    const ok = verifyAdminPin
+      ? await verifyAdminPin(clean)
+      : clean === (adminPin || '8888');
+    if (ok) {
       setPinCode('');
       setShowPinInput(false);
       forceUnlockApp();

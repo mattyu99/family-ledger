@@ -71,15 +71,41 @@ export function useDeviceAuth({
     setPreviewMember(null);
   }, []);
 
-  const enableAdminMode = useCallback((inputPin: string): { success: boolean; message?: string } => {
+  // 雲端優先驗證管理員安全 PIN 碼（透過 verify_admin_pin RPC 不外洩密碼明文，離線或舊雲端自動安全降級本機比對）
+  const verifyAdminPin = useCallback(async (inputPin: string, targetLedgerId?: string): Promise<boolean> => {
     const clean = (inputPin || '').trim();
+    if (!clean) return false;
+
+    const ledgerId = targetLedgerId || currentLedger?.id;
+    const isDemo = isDemoLedgerId(ledgerId);
+
+    if (isConfigured && ledgerId && !isDemo) {
+      try {
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc('verify_admin_pin', {
+          p_ledger_id: ledgerId,
+          p_pin: clean,
+        });
+        if (!rpcErr && rpcRes && rpcRes.success === true && typeof rpcRes.verified === 'boolean') {
+          return rpcRes.verified;
+        }
+      } catch (err) {
+        console.warn('雲端驗證管理員 PIN 碼異常，降級本機比對:', err);
+      }
+    }
+
     const expected = (((currentLedger as any)?.admin_pin || adminPin || '8888') as string).trim();
-    if (!clean || clean !== expected) {
+    return clean === expected;
+  }, [currentLedger, adminPin, isConfigured, supabase]);
+
+  const enableAdminMode = useCallback(async (inputPin: string): Promise<{ success: boolean; message?: string }> => {
+    const clean = (inputPin || '').trim();
+    const ok = await verifyAdminPin(clean);
+    if (!ok) {
       return { success: false, message: '管理員安全 PIN 碼錯誤，請重新輸入！' };
     }
     setIsAdminMode(true);
     return { success: true };
-  }, [currentLedger, adminPin]);
+  }, [verifyAdminPin]);
 
   // 🛡️ 現代化生物辨識管理員提權：僅限雲端核准之管理員，經指紋/Face ID 本人驗證後秒開特權
   const enableAdminModeWithBiometrics = useCallback(async (customPrompt?: string): Promise<{ success: boolean; fallbackToPin?: boolean; message?: string }> => {
@@ -189,10 +215,14 @@ export function useDeviceAuth({
     }
     if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
       try {
-        await supabase.rpc('secure_set_admin_pin', {
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_set_admin_pin', {
           p_ledger_id: currentLedger.id,
           p_admin_pin: clean,
         });
+        if (rpcErr || (rpcRes && rpcRes.success === false)) {
+          safeAlert('雲端更新失敗', rpcRes?.message || rpcErr?.message || '只有帳本管理員才能修改管理員安全 PIN 碼');
+          return false;
+        }
       } catch (err) {
         console.warn('雲端更新管理員 PIN 碼失敗:', err);
       }
@@ -865,8 +895,8 @@ export function useDeviceAuth({
 
       if (!isDemo && !currentIsAdmin && targetIsAdmin) {
         const clean = (inputPin || '').trim();
-        const expected = ((currentLedger as any)?.admin_pin || adminPin || '8888').trim();
-        if (!clean || clean !== expected) {
+        const ok = await verifyAdminPin(clean);
+        if (!ok) {
           return { success: false, message: '管理員安全 PIN 碼錯誤，無法切換至管理員身分！' };
         }
       }
@@ -904,7 +934,7 @@ export function useDeviceAuth({
       console.error('switchCurrentUser 異常:', err);
       return { success: false, message: err?.message || '切換身分失敗' };
     }
-  }, [currentLedger, userRole, currentUser.auth_email, adminPin, setCurrentUser, setLedgers, registerDevice]);
+  }, [currentLedger, userRole, currentUser.auth_email, verifyAdminPin, setCurrentUser, setLedgers, registerDevice]);
 
   const bindDeviceToMember = useCallback(async (member: Profile) => {
     await switchCurrentUser(member);
@@ -986,8 +1016,8 @@ export function useDeviceAuth({
 
   const claimAdminRoleWithPin = useCallback(async (inputPin: string): Promise<{ success: boolean; message?: string }> => {
     const clean = inputPin.trim();
-    const expected = (currentLedger as any)?.admin_pin || adminPin || '8888';
-    if (!clean || clean !== expected.trim()) {
+    const ok = await verifyAdminPin(clean);
+    if (!ok) {
       return { success: false, message: '管理員安全 PIN 碼錯誤，無法取得管理員權限！' };
     }
 
@@ -1061,7 +1091,7 @@ export function useDeviceAuth({
       }
     }
     return { success: true };
-  }, [adminPin, currentLedger, currentUser, isConfigured, members, setMembers, supabase]);
+  }, [verifyAdminPin, currentLedger, currentUser, isConfigured, members, setMembers, supabase]);
 
   return {
     memberDevices,
@@ -1076,6 +1106,7 @@ export function useDeviceAuth({
     setAdminPin,
     isAdminMode,
     setIsAdminMode,
+    verifyAdminPin,
     enableAdminMode,
     enableAdminModeWithBiometrics,
     disableAdminMode,
