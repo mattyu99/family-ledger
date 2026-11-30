@@ -1302,10 +1302,9 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         style={[
           styles.summaryCard,
           isDark && {
-            backgroundColor: '#1E293B',
-            borderColor: '#334155',
+            borderColor: colors.brand.primaryBorder,
             borderWidth: 1,
-            shadowOpacity: 0.1,
+            shadowOpacity: 0.15,
           },
           !isSummaryExpanded && styles.summaryCardCollapsed,
         ]}

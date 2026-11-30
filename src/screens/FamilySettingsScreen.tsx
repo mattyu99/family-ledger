@@ -1096,8 +1096,8 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
               style={[
                 styles.claimAdminBanner,
                 {
-                  backgroundColor: isDark ? '#1E293B' : '#FEF2F2',
-                  borderColor: isDark ? '#334155' : '#FCA5A5',
+                  backgroundColor: isDark ? colors.background.cardSubtle : '#FEF2F2',
+                  borderColor: isDark ? colors.border.default : '#FCA5A5',
                 },
                 !members.some((m) => m.role === 'owner' || m.role === 'admin') && {
                   borderColor: '#EF4444',

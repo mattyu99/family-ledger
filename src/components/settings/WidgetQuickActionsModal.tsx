@@ -58,12 +58,12 @@ export const WidgetQuickActionsModal: React.FC<WidgetQuickActionsModalProps> = (
       {/* 桌面小工具即時快照預覽 */}
       <View
         style={{
-          backgroundColor: isDark ? '#1E293B' : '#F8FAFC',
+          backgroundColor: colors.background.cardSubtle,
           borderRadius: 12,
           padding: 14,
           marginBottom: 12,
           borderWidth: 1,
-          borderColor: isDark ? '#334155' : '#E2E8F0',
+          borderColor: colors.border.default,
         }}
       >
         <View
@@ -85,7 +85,7 @@ export const WidgetQuickActionsModal: React.FC<WidgetQuickActionsModalProps> = (
           </View>
           <TouchableOpacity
             style={{
-              backgroundColor: isSyncingWidget ? (isDark ? '#334155' : '#E2E8F0') : '#4F46E5',
+              backgroundColor: isSyncingWidget ? colors.border.default : colors.brand.primary,
               paddingHorizontal: 10,
               paddingVertical: 6,
               borderRadius: 6,
@@ -95,7 +95,7 @@ export const WidgetQuickActionsModal: React.FC<WidgetQuickActionsModalProps> = (
             disabled={isSyncingWidget}
             activeOpacity={0.7}
           >
-            <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '600' }}>
+            <Text style={{ color: isSyncingWidget ? colors.text.secondary : colors.brand.onPrimary, fontSize: 11, fontWeight: '600' }}>
               {isSyncingWidget ? '同步中...' : '🔄 立即同步'}
             </Text>
           </TouchableOpacity>
@@ -119,12 +119,12 @@ export const WidgetQuickActionsModal: React.FC<WidgetQuickActionsModalProps> = (
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  backgroundColor: isDark ? '#0F172A' : '#FFFFFF',
+                  backgroundColor: colors.background.card,
                   paddingHorizontal: 10,
                   paddingVertical: 6,
                   borderRadius: 6,
                   borderWidth: 1,
-                  borderColor: memo.isOverdue ? '#FCA5A5' : isDark ? '#334155' : '#E2E8F0',
+                  borderColor: memo.isOverdue ? '#FCA5A5' : colors.border.default,
                 }}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, minWidth: 0, marginRight: 8 }}>
@@ -167,7 +167,7 @@ export const WidgetQuickActionsModal: React.FC<WidgetQuickActionsModalProps> = (
             justifyContent: 'space-between',
             paddingTop: 8,
             borderTopWidth: 1,
-            borderTopColor: isDark ? '#334155' : '#E2E8F0',
+            borderTopColor: colors.border.default,
           }}
         >
           <Text style={{ fontSize: 11, color: colors.text.secondary }}>
