@@ -12,6 +12,7 @@ import { Text } from '../components/common/Text';
 import { useFontSize, FONT_SIZE_OPTIONS } from '../theme/FontSizeContext';
 import { useLedger } from '../context/LedgerContext';
 import { useTheme } from '../theme/ThemeContext';
+import { THEME_PRESET_OPTIONS } from '../theme/colors';
 import { usePrivacy } from '../context/PrivacyContext';
 import { MemberAvatar } from '../components/MemberAvatar';
 import { showAlert, showConfirm, copyToClipboard } from '../lib/alert';
@@ -1210,7 +1211,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
           <SettingsRowItem
             icon="🎨"
             title="佈景主題與外觀"
-            subtitle="5 套精選色票與明暗模式，長按頂部明暗鈕也可速開"
+            subtitle={`${THEME_PRESET_OPTIONS.length} 套精選色票與明暗模式，長按頂部明暗鈕也可速開`}
             badgeText={`${themePresetOption.shortLabel} · ${
               themeMode === 'dark' ? '深色' : themeMode === 'light' ? '淺色' : '系統'
             }`}

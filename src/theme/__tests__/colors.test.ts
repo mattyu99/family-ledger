@@ -10,6 +10,18 @@ import {
   lightColors,
 } from '../colors';
 
+const ALL_PRESETS: ThemePreset[] = [
+  'indigo',
+  'sakura',
+  'latte',
+  'matcha',
+  'ocean',
+  'lavender',
+  'sunset',
+  'obsidian',
+  'berry',
+];
+
 const collectStringValues = (obj: Record<string, unknown>): string[] => {
   const values: string[] = [];
   for (const val of Object.values(obj)) {
@@ -23,10 +35,10 @@ const collectStringValues = (obj: Record<string, unknown>): string[] => {
 };
 
 describe('佈景主題色票系統 (theme/colors)', () => {
-  it('應定義完整的五套精選佈景主題選項且預設為 indigo', () => {
+  it('應定義完整的九套精選佈景主題選項且預設為 indigo', () => {
     expect(DEFAULT_THEME_PRESET).toBe('indigo');
     const ids = THEME_PRESET_OPTIONS.map((o) => o.id);
-    expect(ids).toEqual(['indigo', 'sakura', 'latte', 'matcha', 'ocean']);
+    expect(ids).toEqual(ALL_PRESETS);
 
     for (const opt of THEME_PRESET_OPTIONS) {
       expect(opt.label.length).toBeGreaterThan(0);
@@ -42,10 +54,9 @@ describe('佈景主題色票系統 (theme/colors)', () => {
   });
 
   it('每套主題在淺色與深色模式下皆須具備完整且非空的色票欄位', () => {
-    const presets: ThemePreset[] = ['indigo', 'sakura', 'latte', 'matcha', 'ocean'];
-    const referenceKeys = Object.keys(lightColors) as Array<keyof ThemeColors>;
+    const referenceKeys = Object.keys(lightColors) as (keyof ThemeColors)[];
 
-    for (const preset of presets) {
+    for (const preset of ALL_PRESETS) {
       for (const isDark of [false, true]) {
         const theme = getThemeColors(preset, isDark);
         expect(Object.keys(theme)).toEqual(referenceKeys);
@@ -64,11 +75,9 @@ describe('佈景主題色票系統 (theme/colors)', () => {
   });
 
   it('應正確驗證合法與非法的 ThemePreset 並提供安全回退', () => {
-    expect(isValidThemePreset('indigo')).toBe(true);
-    expect(isValidThemePreset('sakura')).toBe(true);
-    expect(isValidThemePreset('latte')).toBe(true);
-    expect(isValidThemePreset('matcha')).toBe(true);
-    expect(isValidThemePreset('ocean')).toBe(true);
+    for (const preset of ALL_PRESETS) {
+      expect(isValidThemePreset(preset)).toBe(true);
+    }
 
     expect(isValidThemePreset('unknown')).toBe(false);
     expect(isValidThemePreset(null)).toBe(false);
@@ -80,18 +89,14 @@ describe('佈景主題色票系統 (theme/colors)', () => {
     expect(getThemeColors('unknown' as ThemePreset, true)).toEqual(darkColors);
   });
 
-  it('五套主題在淺色與深色模式下的畫布與主色應彼此區隔', () => {
+  it('九套主題在淺色與深色模式下的畫布底色應彼此區隔', () => {
     const lightCanvases = new Set(
-      (['indigo', 'sakura', 'latte', 'matcha', 'ocean'] as ThemePreset[]).map(
-        (p) => getThemeColors(p, false).background.canvas
-      )
+      ALL_PRESETS.map((p) => getThemeColors(p, false).background.canvas)
     );
     const darkCanvases = new Set(
-      (['indigo', 'sakura', 'latte', 'matcha', 'ocean'] as ThemePreset[]).map(
-        (p) => getThemeColors(p, true).background.canvas
-      )
+      ALL_PRESETS.map((p) => getThemeColors(p, true).background.canvas)
     );
-    expect(lightCanvases.size).toBe(5);
-    expect(darkCanvases.size).toBe(5);
+    expect(lightCanvases.size).toBe(ALL_PRESETS.length);
+    expect(darkCanvases.size).toBe(ALL_PRESETS.length);
   });
 });

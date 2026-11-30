@@ -1,4 +1,13 @@
-export type ThemePreset = 'indigo' | 'sakura' | 'latte' | 'matcha' | 'ocean';
+export type ThemePreset =
+  | 'indigo'
+  | 'sakura'
+  | 'latte'
+  | 'matcha'
+  | 'ocean'
+  | 'lavender'
+  | 'sunset'
+  | 'obsidian'
+  | 'berry';
 
 export const DEFAULT_THEME_PRESET: ThemePreset = 'indigo';
 
@@ -70,6 +79,50 @@ export const THEME_PRESET_OPTIONS: ThemePresetOption[] = [
       dark: { canvas: '#0B1520', hero: '#0C4A6E', primary: '#38BDF8' },
     },
   },
+  {
+    id: 'lavender',
+    label: '薰衣草紫',
+    shortLabel: '薰衣草',
+    icon: '💜',
+    description: '淡雅霧紫底色搭配典雅紫羅蘭，溫柔夢幻有氣質',
+    preview: {
+      light: { canvas: '#F8F5FF', hero: '#6D28D9', primary: '#7C3AED' },
+      dark: { canvas: '#130E20', hero: '#4C1D95', primary: '#8B5CF6' },
+    },
+  },
+  {
+    id: 'sunset',
+    label: '暖陽橘柚',
+    shortLabel: '橘柚',
+    icon: '🍊',
+    description: '淡杏桃奶底搭配溫暖活力橘柚，明亮朝氣好心情',
+    preview: {
+      light: { canvas: '#FFF8F1', hero: '#C2410C', primary: '#C2410C' },
+      dark: { canvas: '#191009', hero: '#7C2D12', primary: '#EA580C' },
+    },
+  },
+  {
+    id: 'obsidian',
+    label: '極簡曜黑',
+    shortLabel: '曜黑',
+    icon: '🖤',
+    description: '淺色極簡石墨、深色純黑 OLED 護眼底，數字最聚焦',
+    preview: {
+      light: { canvas: '#F5F5F7', hero: '#1F2329', primary: '#27272A' },
+      dark: { canvas: '#000000', hero: '#1C1F26', primary: '#52525B' },
+    },
+  },
+  {
+    id: 'berry',
+    label: '玫瑰紅酒',
+    shortLabel: '紅酒',
+    icon: '🌹',
+    description: '醇厚勃根地酒紅配淡玫白底色，典雅沉穩質感',
+    preview: {
+      light: { canvas: '#FDF4F5', hero: '#881337', primary: '#9F1239' },
+      dark: { canvas: '#170B0E', hero: '#6B102B', primary: '#E11D48' },
+    },
+  },
 ];
 
 export const isValidThemePreset = (value: unknown): value is ThemePreset =>
@@ -77,7 +130,11 @@ export const isValidThemePreset = (value: unknown): value is ThemePreset =>
   value === 'sakura' ||
   value === 'latte' ||
   value === 'matcha' ||
-  value === 'ocean';
+  value === 'ocean' ||
+  value === 'lavender' ||
+  value === 'sunset' ||
+  value === 'obsidian' ||
+  value === 'berry';
 
 export interface ThemeColors {
   background: {
@@ -481,6 +538,270 @@ export const THEME_PALETTES: Record<ThemePreset, { light: ThemeColors; dark: The
         primaryBorder: 'rgba(56, 189, 248, 0.42)',
         heroBg: '#0C4A6E',
         heroSubtext: '#BAE6FD',
+        onPrimary: '#FFFFFF',
+      },
+      status: { ...darkStatusColors },
+    },
+  },
+  lavender: {
+    light: {
+      background: {
+        canvas: '#F8F5FF',
+        card: '#FFFFFF',
+        cardSubtle: '#EDE9FE',
+        input: '#FFFFFF',
+        modal: '#FFFFFF',
+        overlay: 'rgba(24, 14, 42, 0.45)',
+        root: '#F3EEFF',
+      },
+      text: {
+        primary: '#23173B',
+        secondary: '#5B4B7A',
+        muted: '#8E7EAD',
+        inverse: '#FFFFFF',
+      },
+      border: {
+        default: '#DDD6FE',
+        subtle: '#EDE9FE',
+        strong: '#C4B5FD',
+      },
+      brand: {
+        primary: '#7C3AED',
+        primaryText: '#6D28D9',
+        primarySubtle: '#F5F3FF',
+        primaryBorder: '#C4B5FD',
+        heroBg: '#6D28D9',
+        heroSubtext: '#EDE9FE',
+        onPrimary: '#FFFFFF',
+      },
+      status: { ...lightStatusColors },
+    },
+    dark: {
+      background: {
+        canvas: '#130E20',
+        card: '#1E1633',
+        cardSubtle: '#2A1F47',
+        input: '#0D0917',
+        modal: '#1E1633',
+        overlay: 'rgba(0, 0, 0, 0.75)',
+        root: '#0B0814',
+      },
+      text: {
+        primary: '#F5F3FF',
+        secondary: '#C4B5E0',
+        muted: '#8C7BAE',
+        inverse: '#130E20',
+      },
+      border: {
+        default: '#3B2D61',
+        subtle: '#2A1F47',
+        strong: '#524082',
+      },
+      brand: {
+        primary: '#8B5CF6',
+        primaryText: '#C4B5FD',
+        primarySubtle: 'rgba(139, 92, 246, 0.22)',
+        primaryBorder: 'rgba(167, 139, 250, 0.44)',
+        heroBg: '#4C1D95',
+        heroSubtext: '#DDD6FE',
+        onPrimary: '#FFFFFF',
+      },
+      status: { ...darkStatusColors },
+    },
+  },
+  sunset: {
+    light: {
+      background: {
+        canvas: '#FFF8F1',
+        card: '#FFFFFF',
+        cardSubtle: '#FFEDD5',
+        input: '#FFFFFF',
+        modal: '#FFFFFF',
+        overlay: 'rgba(34, 18, 6, 0.45)',
+        root: '#FEF2E6',
+      },
+      text: {
+        primary: '#331B0B',
+        secondary: '#784B2A',
+        muted: '#AB7E5C',
+        inverse: '#FFFFFF',
+      },
+      border: {
+        default: '#FAD8B8',
+        subtle: '#FFEDD5',
+        strong: '#F5BA86',
+      },
+      brand: {
+        primary: '#C2410C',
+        primaryText: '#9A3412',
+        primarySubtle: '#FFF7ED',
+        primaryBorder: '#FDBA74',
+        heroBg: '#C2410C',
+        heroSubtext: '#FFEDD5',
+        onPrimary: '#FFFFFF',
+      },
+      status: { ...lightStatusColors },
+    },
+    dark: {
+      background: {
+        canvas: '#191009',
+        card: '#26180E',
+        cardSubtle: '#342114',
+        input: '#120B06',
+        modal: '#26180E',
+        overlay: 'rgba(0, 0, 0, 0.75)',
+        root: '#110A05',
+      },
+      text: {
+        primary: '#FFF7ED',
+        secondary: '#DEC0A6',
+        muted: '#A38266',
+        inverse: '#191009',
+      },
+      border: {
+        default: '#4A301D',
+        subtle: '#342114',
+        strong: '#69452B',
+      },
+      brand: {
+        primary: '#EA580C',
+        primaryText: '#FDBA74',
+        primarySubtle: 'rgba(234, 88, 12, 0.22)',
+        primaryBorder: 'rgba(251, 146, 60, 0.44)',
+        heroBg: '#7C2D12',
+        heroSubtext: '#FFEDD5',
+        onPrimary: '#FFFFFF',
+      },
+      status: { ...darkStatusColors },
+    },
+  },
+  obsidian: {
+    light: {
+      background: {
+        canvas: '#F5F5F7',
+        card: '#FFFFFF',
+        cardSubtle: '#EAECEF',
+        input: '#FFFFFF',
+        modal: '#FFFFFF',
+        overlay: 'rgba(0, 0, 0, 0.45)',
+        root: '#ECEEF1',
+      },
+      text: {
+        primary: '#111318',
+        secondary: '#4B5160',
+        muted: '#868D9E',
+        inverse: '#FFFFFF',
+      },
+      border: {
+        default: '#D8DCE3',
+        subtle: '#EAECEF',
+        strong: '#B9C0CC',
+      },
+      brand: {
+        primary: '#27272A',
+        primaryText: '#18181B',
+        primarySubtle: '#ECEEF2',
+        primaryBorder: '#CBD0D8',
+        heroBg: '#1F2329',
+        heroSubtext: '#D4D8DF',
+        onPrimary: '#FFFFFF',
+      },
+      status: { ...lightStatusColors },
+    },
+    dark: {
+      background: {
+        canvas: '#000000',
+        card: '#121418',
+        cardSubtle: '#1C1F26',
+        input: '#08090B',
+        modal: '#121418',
+        overlay: 'rgba(0, 0, 0, 0.82)',
+        root: '#000000',
+      },
+      text: {
+        primary: '#FAFAFA',
+        secondary: '#A1A1AA',
+        muted: '#71717A',
+        inverse: '#000000',
+      },
+      border: {
+        default: '#272A33',
+        subtle: '#1C1F26',
+        strong: '#3F4452',
+      },
+      brand: {
+        primary: '#52525B',
+        primaryText: '#E4E4E7',
+        primarySubtle: 'rgba(228, 228, 231, 0.14)',
+        primaryBorder: 'rgba(228, 228, 231, 0.34)',
+        heroBg: '#1C1F26',
+        heroSubtext: '#D4D4D8',
+        onPrimary: '#FFFFFF',
+      },
+      status: { ...darkStatusColors },
+    },
+  },
+  berry: {
+    light: {
+      background: {
+        canvas: '#FDF4F5',
+        card: '#FFFFFF',
+        cardSubtle: '#F9E6E9',
+        input: '#FFFFFF',
+        modal: '#FFFFFF',
+        overlay: 'rgba(34, 10, 16, 0.45)',
+        root: '#FAECEE',
+      },
+      text: {
+        primary: '#2F131A',
+        secondary: '#6E3E4A',
+        muted: '#A37480',
+        inverse: '#FFFFFF',
+      },
+      border: {
+        default: '#F0CDD4',
+        subtle: '#F9E6E9',
+        strong: '#E3AAB6',
+      },
+      brand: {
+        primary: '#9F1239',
+        primaryText: '#881337',
+        primarySubtle: '#FFF1F2',
+        primaryBorder: '#FECDD3',
+        heroBg: '#881337',
+        heroSubtext: '#FFE4E6',
+        onPrimary: '#FFFFFF',
+      },
+      status: { ...lightStatusColors },
+    },
+    dark: {
+      background: {
+        canvas: '#170B0E',
+        card: '#251217',
+        cardSubtle: '#321920',
+        input: '#12080A',
+        modal: '#251217',
+        overlay: 'rgba(0, 0, 0, 0.75)',
+        root: '#100709',
+      },
+      text: {
+        primary: '#FFF1F2',
+        secondary: '#DFB8C0',
+        muted: '#A67983',
+        inverse: '#170B0E',
+      },
+      border: {
+        default: '#4A232D',
+        subtle: '#321920',
+        strong: '#693441',
+      },
+      brand: {
+        primary: '#E11D48',
+        primaryText: '#FDA4AF',
+        primarySubtle: 'rgba(225, 29, 72, 0.22)',
+        primaryBorder: 'rgba(251, 113, 133, 0.44)',
+        heroBg: '#6B102B',
+        heroSubtext: '#FECDD3',
         onPrimary: '#FFFFFF',
       },
       status: { ...darkStatusColors },
