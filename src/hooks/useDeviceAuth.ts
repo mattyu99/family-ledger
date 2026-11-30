@@ -663,6 +663,22 @@ export function useDeviceAuth({
         return { success: false, message: '雲端資料庫未連線，無法認領身分' };
       }
 
+      const { data: { session: curSession } } = await supabase.auth.getSession();
+      const currentAuthUserId = curSession?.user?.id;
+      const verifiedSessionEmail = (curSession?.user?.email && !curSession.user.is_anonymous && isRealAuthEmail(curSession.user.email))
+        ? curSession.user.email.trim().toLowerCase()
+        : '';
+
+      // 安全防線：以 Email 認領受保護身分時，必須已透過相同 Google 帳號完成真實 OAuth 登入，禁止僅輸入他人 Email 冒領
+      if (clean.includes('@')) {
+        if (!verifiedSessionEmail || verifiedSessionEmail !== clean.toLowerCase()) {
+          return {
+            success: false,
+            message: '為保護家庭成員身分，請點擊「以 Google 帳號直接解鎖認領」完成本人登入驗證，或輸入由原裝置產生的 6 位數認領驗證碼。',
+          };
+        }
+      }
+
       let query = supabase.from('profiles').select('*').eq('is_locked', true);
       if (clean.includes('@')) {
         query = query.eq('auth_email', clean.toLowerCase());
@@ -690,22 +706,28 @@ export function useDeviceAuth({
         }
       }
 
-      await registerDevice(matched.id, currentLedger.id);
-
       // 跨裝置 Google 授權與 RLS 權限鏈接：
-      // 僅將當前連線 Session UID 寫入獨立通行證表 auth_session_links，絕不把裝置 UID 插入家庭成員名冊 ledger_members
-      const { data: { session: curSession } } = await supabase.auth.getSession();
-      const currentAuthUserId = curSession?.user?.id;
+      // 透過資料庫端驗證（Google OAuth JWT 或 6 位數一次性 claim_code 原子核銷）寫入獨立通行證表 auth_session_links
       if (currentAuthUserId && isRealAuthEmail(matched.auth_email)) {
         try {
-          await supabase.rpc('link_session_to_email', {
+          const { data: linkRes, error: linkErr } = await supabase.rpc('link_session_to_email', {
             p_email: matched.auth_email!.trim().toLowerCase(),
             p_session_uid: currentAuthUserId,
+            p_claim_code: clean.includes('@') ? null : clean,
           });
+          if (linkErr || (linkRes && linkRes.success === false)) {
+            return {
+              success: false,
+              message: linkRes?.message || linkErr?.message || '身分驗證未通過，請重新透過 Google 登入或獲取新的驗證碼',
+            };
+          }
         } catch (linkErr) {
           console.warn('建立 Google 授權連線通行證失敗:', linkErr);
+          return { success: false, message: '連線驗證失敗，請稍後再試' };
         }
       }
+
+      await registerDevice(matched.id, currentLedger.id);
 
       if (!clean.includes('@')) {
         try {

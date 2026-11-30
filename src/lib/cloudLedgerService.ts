@@ -1,4 +1,3 @@
-import { Platform } from 'react-native';
 import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from './supabase';
 import { isRealAuthEmail } from './ledgerUtils';
 
@@ -155,98 +154,7 @@ export function deduplicateCloudMembers(
 }
 
 /**
- * 內部輔助函式：自原始資料陣列重構出帳本摘要清單
- */
-function buildSummariesFromRaw(
-  rawLedgers: any[],
-  rawMembers: any[],
-  rawTxs: any[],
-  rawInvites: any[],
-  profileMap?: Map<string, any>
-): { ledgers: CloudLedgerSummary[]; quota: CloudDatabaseQuota } {
-  const inviteMap = new Map<string, string>();
-  for (const inv of rawInvites) {
-    if (inv && inv.ledger_id && inv.invite_code && !inviteMap.has(inv.ledger_id)) {
-      inviteMap.set(inv.ledger_id, inv.invite_code);
-    }
-  }
-
-  const txGroup = new Map<string, { count: number; latestDate?: string }>();
-  for (const t of rawTxs) {
-    if (!t || !t.ledger_id) continue;
-    const prev = txGroup.get(t.ledger_id);
-    if (!prev) {
-      txGroup.set(t.ledger_id, {
-        count: 1,
-        latestDate: t.transacted_at ? t.transacted_at.slice(0, 10) : undefined,
-      });
-    } else {
-      prev.count += 1;
-    }
-  }
-
-  const memberGroup = new Map<string, CloudLedgerMemberInfo[]>();
-  for (const m of rawMembers) {
-    if (!m || !m.ledger_id) continue;
-    const list = memberGroup.get(m.ledger_id) || [];
-    const prof = Array.isArray(m.profiles) ? m.profiles[0] : m.profiles;
-    list.push({
-      userId: m.user_id,
-      displayName: (m.custom_name || '').trim() || prof?.display_name || '未命名',
-      avatarUrl: (m.custom_avatar || '').trim() || prof?.avatar_url || '👤',
-      role: m.role || 'member',
-      email: prof?.email,
-      authEmail: prof?.auth_email,
-      isLocked: Boolean(prof?.is_locked),
-    });
-    memberGroup.set(m.ledger_id, list);
-  }
-
-  const summaries: CloudLedgerSummary[] = rawLedgers.map(l => {
-    const rawMems = memberGroup.get(l.id) || [];
-    const mems = deduplicateCloudMembers(rawMems, profileMap, l.created_by);
-    const txInfo = txGroup.get(l.id);
-    const txCount = txInfo?.count || 0;
-    const isGhost = mems.length === 0 && txCount === 0;
-    const isTest = !isGhost && txCount === 0 && mems.length <= 1;
-
-    return {
-      id: l.id,
-      name: l.name || '未命名帳本',
-      description: l.description,
-      createdAt: l.created_at ? l.created_at.slice(0, 10) : '未知',
-      createdBy: l.created_by,
-      inviteCode: inviteMap.get(l.id),
-      memberCount: mems.length,
-      members: mems,
-      txCount,
-      latestTxDate: txInfo?.latestDate,
-      isGhost,
-      isTest,
-    };
-  });
-
-  const ghostCount = summaries.filter(s => s.isGhost).length;
-  const activeCount = summaries.filter(s => s.txCount > 0).length;
-
-  const quota: CloudDatabaseQuota = {
-    dbMaxMb: 500,
-    dbUsedMb: 35,
-    dbUsedPercent: 7,
-    storageMaxMb: 1024,
-    storageUsedMb: 0.67,
-    storageUsedPercent: 0.07,
-    totalLedgers: summaries.length,
-    ghostLedgers: ghostCount,
-    activeLedgers: activeCount,
-  };
-
-  return { ledgers: summaries, quota };
-}
-
-/**
- * 網頁版 (Web) 專屬保底穿透解析（不依賴 sb_secret_，避開瀏覽器 User-Agent 阻擋）
- * 透過公開可讀的 ledger_invites + get_ledger_invite_preview + 本地 knownLedgers + member_devices 全面反查全體帳本
+ * 保底解析：透過本機已知帳本與已授權查詢組裝摘要
  */
 async function fetchWebFallbackSummaries(
   knownLedgers: any[] = [],
@@ -543,41 +451,7 @@ export async function fetchCloudLedgersSummary(knownLedgers: any[] = []): Promis
     console.log('RPC get_all_cloud_ledgers_summary 尚未建立，進入環境備援解析');
   }
 
-  // 2. 原生手機環境 (Android / iOS) 備援：使用 anon 權杖查詢公開帳本表
-  if (Platform.OS !== 'web') {
-    try {
-      const headers = {
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-      };
-
-      const [ledgersRes, membersRes, txsRes, invitesRes] = await Promise.all([
-        fetch(`${SUPABASE_URL}/rest/v1/ledgers?select=*&order=created_at.asc`, { headers }),
-        fetch(`${SUPABASE_URL}/rest/v1/ledger_members?select=ledger_id,user_id,role,custom_name,custom_avatar,profiles(display_name,avatar_url,email,auth_email,is_locked)`, { headers })
-          .then(async r => {
-            if (!r.ok) {
-              return fetch(`${SUPABASE_URL}/rest/v1/ledger_members?select=ledger_id,user_id,role,profiles(display_name,avatar_url,email,auth_email,is_locked)`, { headers });
-            }
-            return r;
-          }),
-        fetch(`${SUPABASE_URL}/rest/v1/transactions?select=id,ledger_id,transacted_at&order=transacted_at.desc`, { headers }),
-        fetch(`${SUPABASE_URL}/rest/v1/ledger_invites?select=ledger_id,invite_code&order=created_at.desc`, { headers }),
-      ]);
-
-      if (ledgersRes.ok) {
-        const rawLedgers: any[] = await ledgersRes.json();
-        const rawMembers: any[] = membersRes.ok ? await membersRes.json() : [];
-        const rawTxs: any[] = txsRes.ok ? await txsRes.json() : [];
-        const rawInvites: any[] = invitesRes.ok ? await invitesRes.json() : [];
-
-        return buildSummariesFromRaw(rawLedgers, rawMembers, rawTxs, rawInvites, profileMap);
-      }
-    } catch (e) {
-      console.warn('原生端 anon 查詢異常:', e);
-    }
-  }
-
-  // 3. 網頁版 (Web) 專屬保底解析：利用公開邀請碼預覽 + 本地已知帳本 + 裝置感應反查
+  // 2. 保底解析：利用本機已知帳本與已授權查詢組裝摘要（已全面關閉全域 anon 裸查以守護跨家庭隱私）
   return await fetchWebFallbackSummaries(knownLedgers, profileMap);
 }
 

@@ -359,22 +359,175 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 
 GRANT EXECUTE ON FUNCTION public.is_ledger_admin(UUID) TO anon, authenticated, service_role;
 
--- Profiles 規則：任何人可讀取個人公開資訊，已認證成員可新增與修改
+-- 可信身分解析與系統總管白名單輔助函式 (Phase 2)
+CREATE OR REPLACE FUNCTION public.get_verified_session_email()
+RETURNS TEXT AS $$
+DECLARE
+    v_email TEXT;
+BEGIN
+    v_email := lower(trim(coalesce(auth.jwt() ->> 'email', '')));
+    IF v_email <> ''
+       AND position('@' in v_email) > 0
+       AND right(v_email, 13) <> '@family.local'
+       AND v_email NOT LIKE '%anonymous%'
+    THEN
+        RETURN v_email;
+    END IF;
+
+    IF auth.uid() IS NULL THEN
+        RETURN NULL;
+    END IF;
+
+    SELECT lower(trim(auth_email)) INTO v_email
+    FROM public.auth_session_links
+    WHERE session_uid = auth.uid()
+    LIMIT 1;
+
+    IF v_email IS NOT NULL
+       AND v_email <> ''
+       AND position('@' in v_email) > 0
+       AND right(v_email, 13) <> '@family.local'
+       AND v_email NOT LIKE '%anonymous%'
+    THEN
+        RETURN v_email;
+    END IF;
+
+    SELECT lower(trim(auth_email)) INTO v_email
+    FROM public.profiles
+    WHERE id = auth.uid()
+      AND auth_email IS NOT NULL
+      AND is_locked = TRUE
+    LIMIT 1;
+
+    IF v_email IS NOT NULL
+       AND v_email <> ''
+       AND position('@' in v_email) > 0
+       AND right(v_email, 13) <> '@family.local'
+       AND v_email NOT LIKE '%anonymous%'
+    THEN
+        RETURN v_email;
+    END IF;
+
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
+
+REVOKE ALL ON FUNCTION public.get_verified_session_email() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_verified_session_email() TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.is_system_super_admin()
+RETURNS BOOLEAN AS $$
+DECLARE
+    v_email TEXT;
+BEGIN
+    IF coalesce(auth.role(), '') = 'service_role' THEN
+        RETURN TRUE;
+    END IF;
+
+    v_email := public.get_verified_session_email();
+    IF v_email IS NULL THEN
+        RETURN FALSE;
+    END IF;
+
+    RETURN v_email IN ('mattyu09@gmail.com');
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
+
+REVOKE ALL ON FUNCTION public.is_system_super_admin() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_system_super_admin() TO authenticated, service_role;
+
+-- Profiles 規則：任何人可讀取個人公開資訊，已建立連線之成員可新增，僅本人或同帳本成員可維護未加鎖成員
 DROP POLICY IF EXISTS "Public profiles are viewable by everyone" ON public.profiles;
 CREATE POLICY "Public profiles are viewable by everyone" ON public.profiles FOR SELECT USING (true);
 
 DROP POLICY IF EXISTS "Users can insert own profile" ON public.profiles;
 DROP POLICY IF EXISTS "Anyone can insert profiles" ON public.profiles;
-CREATE POLICY "Anyone can insert profiles" ON public.profiles FOR INSERT WITH CHECK (true);
+DROP POLICY IF EXISTS "Authenticated users can insert profiles" ON public.profiles;
+CREATE POLICY "Authenticated users can insert profiles" ON public.profiles
+  FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
 
 DROP POLICY IF EXISTS "Users can update own profile" ON public.profiles;
 DROP POLICY IF EXISTS "Anyone can update profiles" ON public.profiles;
-CREATE POLICY "Anyone can update profiles" ON public.profiles 
+DROP POLICY IF EXISTS "Authorized users can update profiles" ON public.profiles;
+CREATE POLICY "Authorized users can update profiles" ON public.profiles 
   FOR UPDATE USING (
     id = auth.uid() 
-    OR (auth_email IS NOT NULL AND lower(auth_email) = lower(coalesce(auth.jwt() ->> 'email', '')))
-    OR NOT is_locked
+    OR (
+      auth_email IS NOT NULL
+      AND lower(trim(auth_email)) = public.get_verified_session_email()
+    )
+    OR (
+      NOT COALESCE(is_locked, FALSE)
+      AND auth.uid() IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM public.ledger_members lm
+        WHERE lm.user_id = profiles.id
+          AND public.is_ledger_member(lm.ledger_id)
+      )
+    )
   );
+
+-- 防奪舍觸發器：一般連線新增或異動 auth_email / 加解鎖 is_locked 時，必須由真實 Google OAuth JWT 或本人驗證背書
+CREATE OR REPLACE FUNCTION public.guard_profile_lock_changes()
+RETURNS TRIGGER AS $$
+DECLARE
+    v_jwt_email TEXT;
+    v_verified_email TEXT;
+BEGIN
+    IF current_user IN ('postgres', 'supabase_admin', 'service_role')
+       OR coalesce(auth.role(), '') = 'service_role'
+    THEN
+        RETURN NEW;
+    END IF;
+
+    v_jwt_email := lower(trim(coalesce(auth.jwt() ->> 'email', '')));
+    v_verified_email := public.get_verified_session_email();
+
+    IF TG_OP = 'INSERT' THEN
+        IF NULLIF(trim(coalesce(NEW.auth_email, '')), '') IS NOT NULL
+           OR COALESCE(NEW.is_locked, FALSE) = TRUE
+        THEN
+            IF v_jwt_email = ''
+               OR position('@' in v_jwt_email) = 0
+               OR right(v_jwt_email, 13) = '@family.local'
+               OR v_jwt_email LIKE '%anonymous%'
+               OR lower(trim(coalesce(NEW.auth_email, ''))) <> v_jwt_email
+            THEN
+                RAISE EXCEPTION 'Inserting locked profile or auth_email requires a matching verified Google OAuth session';
+            END IF;
+        END IF;
+        RETURN NEW;
+    END IF;
+
+    IF COALESCE(OLD.is_locked, FALSE) = TRUE THEN
+        IF (NEW.auth_email IS DISTINCT FROM OLD.auth_email OR COALESCE(NEW.is_locked, FALSE) IS DISTINCT FROM TRUE) THEN
+            IF v_verified_email IS NULL OR v_verified_email <> lower(trim(coalesce(OLD.auth_email, ''))) THEN
+                RAISE EXCEPTION 'Unauthorized modification of locked profile security fields';
+            END IF;
+        END IF;
+    END IF;
+
+    IF (NEW.auth_email IS DISTINCT FROM OLD.auth_email AND NULLIF(trim(coalesce(NEW.auth_email, '')), '') IS NOT NULL)
+       OR (COALESCE(NEW.is_locked, FALSE) = TRUE AND COALESCE(OLD.is_locked, FALSE) = FALSE)
+    THEN
+        IF v_jwt_email = ''
+           OR position('@' in v_jwt_email) = 0
+           OR right(v_jwt_email, 13) = '@family.local'
+           OR v_jwt_email LIKE '%anonymous%'
+           OR lower(trim(coalesce(NEW.auth_email, ''))) <> v_jwt_email
+        THEN
+            RAISE EXCEPTION 'Binding or locking auth_email requires a matching verified Google OAuth session';
+        END IF;
+    END IF;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SET search_path = public, extensions, pg_temp;
+
+DROP TRIGGER IF EXISTS tr_guard_profile_lock_changes ON public.profiles;
+CREATE TRIGGER tr_guard_profile_lock_changes
+    BEFORE INSERT OR UPDATE ON public.profiles
+    FOR EACH ROW EXECUTE FUNCTION public.guard_profile_lock_changes();
 
 -- Ledgers 規則：只有成員與建立者能看自己參與的帳本
 DROP POLICY IF EXISTS "Members can view their ledgers" ON public.ledgers;
@@ -479,15 +632,15 @@ DROP POLICY IF EXISTS "Members can manage splits" ON public.transaction_splits;
 CREATE POLICY "Members can manage splits" ON public.transaction_splits FOR ALL 
   USING (EXISTS (SELECT 1 FROM public.transactions t WHERE t.id = transaction_splits.transaction_id AND public.is_ledger_member(t.ledger_id)));
 
--- Invites 規則 (允許持有邀請碼的家人驗證邀請碼)
-DROP POLICY IF EXISTS "Members can view ledger invites" ON public.ledger_invites;
+-- Invites 規則 (僅所屬帳本成員可檢視自家邀請碼，新訪客統一走 get_ledger_invite_preview / join_ledger_by_invite RPC)
 DROP POLICY IF EXISTS "Anyone can verify invite code" ON public.ledger_invites;
-CREATE POLICY "Anyone can verify invite code" ON public.ledger_invites FOR SELECT 
-  USING (true);
+DROP POLICY IF EXISTS "Members can view ledger invites" ON public.ledger_invites;
+CREATE POLICY "Members can view ledger invites" ON public.ledger_invites FOR SELECT 
+  USING (public.is_ledger_member(ledger_id));
 
 DROP POLICY IF EXISTS "Admins can manage invites" ON public.ledger_invites;
 CREATE POLICY "Admins can manage invites" ON public.ledger_invites FOR ALL 
-  USING (EXISTS (SELECT 1 FROM public.ledger_members lm WHERE lm.ledger_id = ledger_invites.ledger_id AND lm.user_id = auth.uid() AND lm.role IN ('owner', 'admin')));
+  USING (public.is_ledger_admin(ledger_id));
 
 -- 家人透過邀請碼加入帳本的 RPC 函式 (SECURITY DEFINER 確保安全並自動完成關聯)
 DROP FUNCTION IF EXISTS public.join_ledger_by_invite(TEXT);
@@ -1128,19 +1281,38 @@ DROP POLICY IF EXISTS "Members can view their ledgers" ON public.ledgers;
 CREATE POLICY "Members can view their ledgers" ON public.ledgers FOR SELECT 
   USING (public.is_ledger_member(id));
 
--- 10.2 高效能盤點全體雲端帳本現況與用量統計之 SECURITY DEFINER 函式
+-- 10.2 高效能盤點雲端帳本現況與用量統計之 SECURITY DEFINER 函式（系統總管白名單可檢視全庫，一般使用者僅見所屬帳本）
 CREATE OR REPLACE FUNCTION public.get_all_cloud_ledgers_summary()
 RETURNS JSONB AS $$
 DECLARE
     result JSONB;
+    v_is_super_admin BOOLEAN := FALSE;
 BEGIN
-    WITH ledger_tx_summary AS (
+    IF auth.uid() IS NULL AND coalesce(auth.role(), '') <> 'service_role' THEN
+        RETURN jsonb_build_object(
+            'ledgers', '[]'::jsonb,
+            'totalCount', 0,
+            'ghostCount', 0,
+            'activeCount', 0,
+            'scope', 'unauthorized'
+        );
+    END IF;
+
+    v_is_super_admin := public.is_system_super_admin();
+
+    WITH visible_ledgers AS (
+        SELECT l.*
+        FROM public.ledgers l
+        WHERE v_is_super_admin OR public.is_ledger_member(l.id)
+    ),
+    ledger_tx_summary AS (
         SELECT 
-            ledger_id, 
+            t.ledger_id, 
             COUNT(*)::INT AS tx_count,
-            MAX(transacted_at) AS latest_tx_date
-        FROM public.transactions
-        GROUP BY ledger_id
+            MAX(t.transacted_at) AS latest_tx_date
+        FROM public.transactions t
+        JOIN visible_ledgers vl ON vl.id = t.ledger_id
+        GROUP BY t.ledger_id
     ),
     ledger_mem_summary AS (
         SELECT 
@@ -1150,23 +1322,25 @@ BEGIN
                 jsonb_agg(
                     jsonb_build_object(
                         'userId', lm.user_id,
-                        'displayName', COALESCE(p.display_name, '未命名'),
-                        'avatarUrl', COALESCE(p.avatar_url, '👤'),
+                        'displayName', COALESCE(NULLIF(trim(lm.custom_name), ''), p.display_name, '未命名'),
+                        'avatarUrl', COALESCE(NULLIF(trim(lm.custom_avatar), ''), p.avatar_url, '👤'),
                         'role', lm.role
                     )
                 ) FILTER (WHERE lm.user_id IS NOT NULL),
                 '[]'::jsonb
             ) AS members
         FROM public.ledger_members lm
+        JOIN visible_ledgers vl ON vl.id = lm.ledger_id
         LEFT JOIN public.profiles p ON p.id = lm.user_id
         GROUP BY lm.ledger_id
     ),
     ledger_inv_summary AS (
-        SELECT DISTINCT ON (ledger_id)
-            ledger_id,
-            invite_code
-        FROM public.ledger_invites
-        ORDER BY ledger_id, created_at DESC
+        SELECT DISTINCT ON (inv.ledger_id)
+            inv.ledger_id,
+            inv.invite_code
+        FROM public.ledger_invites inv
+        JOIN visible_ledgers vl ON vl.id = inv.ledger_id
+        ORDER BY inv.ledger_id, inv.created_at DESC
     ),
     full_ledgers AS (
         SELECT 
@@ -1176,14 +1350,17 @@ BEGIN
             l.created_at,
             l.created_by,
             COALESCE(l.allow_new_members, TRUE) AS allow_new_members,
-            COALESCE(inv.invite_code, '') AS invite_code,
+            CASE
+                WHEN v_is_super_admin OR public.is_ledger_admin(l.id) THEN COALESCE(inv.invite_code, '')
+                ELSE ''
+            END AS invite_code,
             COALESCE(m.member_count, 0) AS member_count,
             COALESCE(m.members, '[]'::jsonb) AS members,
             COALESCE(t.tx_count, 0) AS tx_count,
             t.latest_tx_date,
             (COALESCE(m.member_count, 0) = 0 AND COALESCE(t.tx_count, 0) = 0) AS is_ghost,
             (COALESCE(t.tx_count, 0) = 0 AND COALESCE(m.member_count, 0) <= 1) AS is_test
-        FROM public.ledgers l
+        FROM visible_ledgers l
         LEFT JOIN ledger_tx_summary t ON t.ledger_id = l.id
         LEFT JOIN ledger_mem_summary m ON m.ledger_id = l.id
         LEFT JOIN ledger_inv_summary inv ON inv.ledger_id = l.id
@@ -1193,7 +1370,8 @@ BEGIN
         'ledgers', COALESCE(jsonb_agg(row_to_json(fl)), '[]'::jsonb),
         'totalCount', COUNT(*)::INT,
         'ghostCount', COUNT(*) FILTER (WHERE fl.is_ghost)::INT,
-        'activeCount', COUNT(*) FILTER (WHERE fl.tx_count > 0)::INT
+        'activeCount', COUNT(*) FILTER (WHERE fl.tx_count > 0)::INT,
+        'scope', CASE WHEN v_is_super_admin THEN 'super_admin' ELSE 'member_only' END
     ) INTO result
     FROM full_ledgers fl;
 
@@ -1201,7 +1379,8 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.get_all_cloud_ledgers_summary() TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.get_all_cloud_ledgers_summary() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_all_cloud_ledgers_summary() TO authenticated, service_role;
 
 -- 10.3 管理員自雲端抹除指定帳本之 RPC 函式 (CASCADE 級聯刪除關聯成員與明細，嚴格限制建立者或 owner 管理員)
 DROP FUNCTION IF EXISTS public.delete_cloud_ledger_admin(UUID);
@@ -1252,13 +1431,14 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 
 GRANT EXECUTE ON FUNCTION public.delete_cloud_ledger_admin(UUID, TEXT) TO anon, authenticated;
 
--- 10.4 管理員一鍵批量清理 0 成員 0 交易之無用幽靈帳本之 RPC 函式（僅限已登入授權且強制驗證真幽靈）
+-- 10.4 管理員一鍵批量清理 0 成員 0 交易之無用幽靈帳本之 RPC 函式（限定系統總管或建立者，且強制驗證真幽靈）
 CREATE OR REPLACE FUNCTION public.batch_purge_ghost_ledgers_admin(ghost_ledger_ids UUID[])
 RETURNS JSONB AS $$
 DECLARE
     deleted_count INT := 0;
+    v_is_super_admin BOOLEAN := FALSE;
 BEGIN
-    IF auth.uid() IS NULL THEN
+    IF auth.uid() IS NULL AND coalesce(auth.role(), '') <> 'service_role' THEN
         RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '需登入授權後才能執行幽靈帳本清理');
     END IF;
 
@@ -1266,9 +1446,12 @@ BEGIN
         RETURN jsonb_build_object('success', true, 'count', 0);
     END IF;
 
+    v_is_super_admin := public.is_system_super_admin();
+
     DELETE FROM public.ledgers l
     WHERE l.id = ANY(ghost_ledger_ids)
       AND l.id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+      AND (v_is_super_admin OR l.created_by = auth.uid())
       AND NOT EXISTS (
           SELECT 1 FROM public.ledger_members lm WHERE lm.ledger_id = l.id
       )
@@ -2757,39 +2940,94 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 
 GRANT EXECUTE ON FUNCTION public.secure_remove_member(UUID, UUID, UUID, UUID, TEXT) TO anon, authenticated, service_role;
 
--- 16. 連結當前連線至已認證信箱之通行證 RPC (防分身專用)
+-- 16. 連結當前連線至已認證信箱之通行證 RPC (防分身專用，僅接受 OAuth JWT / 一次性驗證碼 / 本人已鎖定檔案)
+DROP FUNCTION IF EXISTS public.link_session_to_email(TEXT, UUID);
+DROP FUNCTION IF EXISTS public.link_session_to_email(TEXT, UUID, TEXT);
+
 CREATE OR REPLACE FUNCTION public.link_session_to_email(
     p_email TEXT,
-    p_session_uid UUID DEFAULT NULL
+    p_session_uid UUID DEFAULT NULL,
+    p_claim_code TEXT DEFAULT NULL
 )
 RETURNS JSONB AS $$
 DECLARE
     v_clean_email TEXT;
+    v_jwt_email TEXT;
     v_uid UUID;
+    v_clean_code TEXT;
+    v_is_verified BOOLEAN := FALSE;
+    v_matched_profile_id UUID;
 BEGIN
+    IF auth.uid() IS NULL THEN
+        RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '需先建立有效連線後才可核發通行證');
+    END IF;
+
+    IF p_session_uid IS NOT NULL AND p_session_uid <> auth.uid() THEN
+        RETURN jsonb_build_object('success', false, 'error', 'session_mismatch', 'message', '無權限替其他裝置連線建立通行證');
+    END IF;
+
+    v_uid := auth.uid();
     v_clean_email := lower(trim(coalesce(p_email, '')));
-    v_uid := COALESCE(p_session_uid, auth.uid());
 
     IF v_clean_email = ''
        OR position('@' in v_clean_email) = 0
        OR right(v_clean_email, 13) = '@family.local'
        OR v_clean_email LIKE '%anonymous%'
     THEN
-        RETURN jsonb_build_object('success', false, 'message', '未提供有效的認證信箱');
+        RETURN jsonb_build_object('success', false, 'error', 'invalid_email', 'message', '未提供有效的認證信箱');
     END IF;
 
-    IF v_uid IS NULL THEN
-        RETURN jsonb_build_object('success', false, 'message', '未提供有效的連線 Session ID');
-    END IF;
-
-    -- 驗證該信箱確實為已受保護的真實成員身分，避免任意未授權信箱鏈接
     IF NOT EXISTS (
         SELECT 1 FROM public.profiles
         WHERE auth_email IS NOT NULL
           AND lower(trim(auth_email)) = v_clean_email
-          AND is_locked = true
+          AND is_locked = TRUE
     ) THEN
-        RETURN jsonb_build_object('success', false, 'message', '找不到受保護的對應 Google 身分');
+        RETURN jsonb_build_object('success', false, 'error', 'profile_not_found', 'message', '找不到受保護的對應 Google 身分');
+    END IF;
+
+    v_jwt_email := lower(trim(coalesce(auth.jwt() ->> 'email', '')));
+    IF v_jwt_email = v_clean_email THEN
+        v_is_verified := TRUE;
+    END IF;
+
+    v_clean_code := NULLIF(trim(coalesce(p_claim_code, '')), '');
+    IF NOT v_is_verified AND v_clean_code IS NOT NULL THEN
+        SELECT id INTO v_matched_profile_id
+        FROM public.profiles
+        WHERE auth_email IS NOT NULL
+          AND lower(trim(auth_email)) = v_clean_email
+          AND is_locked = TRUE
+          AND claim_code = v_clean_code
+          AND (claim_code_expires_at IS NULL OR claim_code_expires_at > NOW())
+        LIMIT 1;
+
+        IF v_matched_profile_id IS NOT NULL THEN
+            UPDATE public.profiles
+            SET claim_code = NULL,
+                claim_code_expires_at = NULL,
+                updated_at = NOW()
+            WHERE id = v_matched_profile_id;
+            v_is_verified := TRUE;
+        END IF;
+    END IF;
+
+    IF NOT v_is_verified THEN
+        v_is_verified := EXISTS (
+            SELECT 1 FROM public.profiles
+            WHERE id = v_uid
+              AND auth_email IS NOT NULL
+              AND lower(trim(auth_email)) = v_clean_email
+              AND is_locked = TRUE
+        );
+    END IF;
+
+    IF NOT v_is_verified THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'error', 'verification_required',
+            'message', '身分驗證未通過：請透過 Google 登入或輸入有效的 6 位數認領驗證碼'
+        );
     END IF;
 
     INSERT INTO public.auth_session_links (session_uid, auth_email, linked_at)
@@ -2808,44 +3046,50 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.link_session_to_email(TEXT, UUID) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.link_session_to_email(TEXT, UUID, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.link_session_to_email(TEXT, UUID, TEXT) TO authenticated, service_role;
 
--- 17. 取得使用者已授權之家庭公帳清單 (支援獨立通行證與停止虛擬成員寫入名冊)
+-- 17. 取得使用者已授權之家庭公帳清單 (嚴格僅認已驗證之可信身分來源，禁止外部傳入任意信箱冒領)
 CREATE OR REPLACE FUNCTION public.get_user_authorized_ledgers(
     p_email TEXT DEFAULT NULL,
     p_link_user_id UUID DEFAULT NULL
 )
 RETURNS JSONB AS $$
 DECLARE
+    v_requested_email TEXT;
+    v_jwt_email TEXT;
     v_clean_email TEXT;
     v_ledgers JSONB;
 BEGIN
-    -- 1. 解析目標 Email（p_email -> auth_session_links -> profiles -> auth.jwt）
-    v_clean_email := lower(trim(coalesce(p_email, '')));
-
-    IF v_clean_email = '' AND auth.uid() IS NOT NULL THEN
-        SELECT lower(trim(auth_email)) INTO v_clean_email
-        FROM public.auth_session_links
-        WHERE session_uid = auth.uid()
-        LIMIT 1;
+    IF auth.uid() IS NULL AND coalesce(auth.role(), '') <> 'service_role' THEN
+        RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '需登入後才可查詢授權公帳清單');
     END IF;
 
-    IF v_clean_email = '' AND auth.uid() IS NOT NULL THEN
-        SELECT lower(trim(auth_email)) INTO v_clean_email
-        FROM public.profiles
-        WHERE id = auth.uid() AND auth_email IS NOT NULL
-        LIMIT 1;
+    v_requested_email := lower(trim(coalesce(p_email, '')));
+    v_jwt_email := lower(trim(coalesce(auth.jwt() ->> 'email', '')));
+
+    IF coalesce(auth.role(), '') = 'service_role' AND v_requested_email <> '' THEN
+        v_clean_email := v_requested_email;
+    ELSE
+        v_clean_email := public.get_verified_session_email();
     END IF;
 
-    IF v_clean_email = '' THEN
-        v_clean_email := lower(trim(coalesce(auth.jwt() ->> 'email', '')));
+    IF v_clean_email IS NULL OR v_clean_email = '' THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'error', 'unverified_session',
+            'message', '請先透過 Google 登入驗證身分後再載入名下公帳'
+        );
     END IF;
 
-    IF v_clean_email = '' THEN
-        RETURN jsonb_build_object('success', false, 'message', '未提供有效的認證信箱');
+    IF v_requested_email <> '' AND v_requested_email <> v_clean_email THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'error', 'email_mismatch',
+            'message', '查詢信箱與目前驗證身分不符，已拒絕存取'
+        );
     END IF;
 
-    -- 2. 安全驗證：確認此 Email 在 profiles 中確實存在 (防止惡意列舉他人帳本)
     IF NOT EXISTS (
         SELECT 1 FROM public.profiles
         WHERE auth_email IS NOT NULL AND lower(trim(auth_email)) = v_clean_email
@@ -2853,20 +3097,19 @@ BEGIN
         RETURN jsonb_build_object('success', false, 'message', '此信箱尚未關聯任何家庭公帳');
     END IF;
 
-    -- 3. 僅寫入獨立通行證表 auth_session_links，絕不把裝置 UID 插入家庭成員名冊 ledger_members
-    IF p_link_user_id IS NOT NULL
+    IF auth.uid() IS NOT NULL
+       AND v_jwt_email = v_clean_email
        AND position('@' in v_clean_email) > 0
        AND right(v_clean_email, 13) <> '@family.local'
        AND v_clean_email NOT LIKE '%anonymous%'
     THEN
         INSERT INTO public.auth_session_links (session_uid, auth_email, linked_at)
-        VALUES (p_link_user_id, v_clean_email, NOW())
+        VALUES (auth.uid(), v_clean_email, NOW())
         ON CONFLICT (session_uid) DO UPDATE
         SET auth_email = EXCLUDED.auth_email,
             linked_at = NOW();
     END IF;
 
-    -- 4. 取得該 Email 關聯的所有家庭公帳完整清單
     SELECT jsonb_agg(sub) INTO v_ledgers
     FROM (
         SELECT DISTINCT ON (l.id)
@@ -2906,7 +3149,8 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.get_user_authorized_ledgers(TEXT, UUID) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.get_user_authorized_ledgers(TEXT, UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_user_authorized_ledgers(TEXT, UUID) TO authenticated, service_role;
 
 -- 18. LINE 個人自主訂閱與家庭群組雙軌日報資料表及安全 RPC (20261123)
 CREATE TABLE IF NOT EXISTS public.line_user_bindings (
@@ -3442,5 +3686,6 @@ VALUES
     ('20261123_add_line_subscriptions', '新增 LINE 個人自主訂閱與家庭群組雙軌日報資料表與安全 RPC'),
     ('20261127_add_recurring_rules_quarterly', '擴充 recurring_rules.frequency 支援每季 (quarterly) 週期帳單'),
     ('20261129_deduplicate_categories_and_guard', '強化記帳分類防重複保護並新增安全無損合併清理重複分類預存程序'),
-    ('20261130_phase1_security_hardening', '第一波資料庫安全無痛加固：鎖定幽靈帳本清理與示範帳本 RPC 擋板、移除孤兒帳本保底、收緊內部表公開政策、補齊 auth_provider 約束與全站函式 search_path 防護')
+    ('20261130_phase1_security_hardening', '第一波資料庫安全無痛加固：鎖定幽靈帳本清理與示範帳本 RPC 擋板、移除孤兒帳本保底、收緊內部表公開政策、補齊 auth_provider 約束與全站函式 search_path 防護'),
+    ('20261130_phase2_auth_and_rls_hardening', '第二波資料庫安全加固：封堵通行證與授權帳本冒領側門、落實雲端帳本總管總管白名單與成員隔離、收緊邀請碼與成員檔權限及防奪舍觸發器')
 ON CONFLICT (version) DO UPDATE SET applied_at = NOW();
