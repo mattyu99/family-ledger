@@ -183,16 +183,16 @@ export const SettingsRowItem: React.FC<SettingsRowItemProps> = ({
         };
       case 'brand':
         return {
-          bg: isDark ? 'rgba(244, 63, 94, 0.22)' : '#FFE4E6',
-          text: isDark ? '#FDA4AF' : '#E11D48',
+          bg: colors.brand.primarySubtle,
+          text: colors.brand.primaryText,
         };
       default:
         return {
-          bg: isDark ? '#334155' : '#F1F5F9',
-          text: isDark ? '#CBD5E1' : '#475569',
+          bg: colors.background.cardSubtle,
+          text: colors.text.secondary,
         };
     }
-  }, [badgeTone, isDark]);
+  }, [badgeTone, isDark, colors]);
 
   return (
     <TouchableOpacity
@@ -314,7 +314,7 @@ const getSheetStyles = (isDark: boolean, colors: ThemeColors) =>
       width: 32,
       height: 32,
       borderRadius: 16,
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
+      backgroundColor: colors.background.cardSubtle,
       alignItems: 'center',
       justifyContent: 'center',
       flexShrink: 0,

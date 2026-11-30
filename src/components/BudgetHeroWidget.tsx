@@ -211,13 +211,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.12)' : '#EEF2FF',
+      backgroundColor: colors.brand.primarySubtle,
       borderRadius: 14,
       paddingVertical: 10,
       paddingHorizontal: 14,
       marginBottom: 12,
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(79, 70, 229, 0.25)' : '#C7D2FE',
+      borderColor: colors.brand.primaryBorder,
     },
     unconfiguredLeft: {
       flexDirection: 'row',
@@ -232,7 +232,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     unconfiguredTitle: {
       fontSize: 13,
       fontWeight: '700',
-      color: isDark ? '#A5B4FC' : '#4F46E5',
+      color: colors.brand.primaryText,
     },
     unconfiguredSubtitle: {
       fontSize: 11,
@@ -240,18 +240,18 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginTop: 1,
     },
     setupPill: {
-      backgroundColor: '#4F46E5',
+      backgroundColor: colors.brand.primary,
       paddingHorizontal: 10,
       paddingVertical: 5,
       borderRadius: 8,
     },
     setupPillText: {
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontSize: 11,
       fontWeight: '700',
     },
     container: {
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       borderRadius: 16,
       padding: 14,
       marginBottom: 12,
@@ -315,7 +315,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     settingsLinkText: {
       fontSize: 11.5,
-      color: isDark ? '#818CF8' : '#4F46E5',
+      color: colors.brand.primaryText,
       fontWeight: '600',
     },
     amountsRow: {

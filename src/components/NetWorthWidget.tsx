@@ -293,7 +293,7 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
 const getStyles = (isDark: boolean, colors: ThemeColors) =>
   StyleSheet.create({
     container: {
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       borderRadius: 16,
       borderWidth: 1,
       borderColor: colors.border.default,
@@ -329,7 +329,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.text.muted,
     },
     eyeBtn: {
-      backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : '#F1F5F9',
+      backgroundColor: colors.background.cardSubtle,
       paddingHorizontal: 7,
       paddingVertical: 1.5,
       borderRadius: 6,
@@ -342,7 +342,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.text.secondary,
     },
     expandTag: {
-      backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9',
+      backgroundColor: colors.background.cardSubtle,
       paddingHorizontal: 6,
       paddingVertical: 1,
       borderRadius: 4,
@@ -412,7 +412,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     gridCard: {
       flex: 1,
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+      backgroundColor: colors.background.cardSubtle,
       borderRadius: 10,
       padding: 10,
       borderWidth: 1,
@@ -462,7 +462,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingHorizontal: 16,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.03)' : '#F9FAFB',
+      backgroundColor: colors.background.cardSubtle,
       borderRadius: 10,
       borderWidth: 1,
       borderColor: colors.border.default,
@@ -507,20 +507,20 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     transferBtn: {
       flex: 2,
-      backgroundColor: '#4F46E5',
+      backgroundColor: colors.brand.primary,
       paddingVertical: 9,
       borderRadius: 10,
       alignItems: 'center',
       justifyContent: 'center',
     },
     transferBtnText: {
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontSize: 12,
       fontWeight: '700',
     },
     manageBtn: {
       flex: 1,
-      backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+      backgroundColor: colors.background.cardSubtle,
       paddingVertical: 9,
       borderRadius: 10,
       alignItems: 'center',

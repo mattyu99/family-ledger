@@ -699,9 +699,7 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
                         ? isDark
                           ? 'rgba(16, 185, 129, 0.18)'
                           : '#F0FDF4'
-                        : isDark
-                        ? 'rgba(148, 163, 184, 0.16)'
-                        : '#F1F5F9',
+                        : colors.background.cardSubtle,
                   },
                 ]}
               >
@@ -764,9 +762,7 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
                         ? isDark
                           ? 'rgba(245, 158, 11, 0.18)'
                           : '#FFFBEB'
-                        : isDark
-                        ? 'rgba(148, 163, 184, 0.16)'
-                        : '#F1F5F9',
+                        : colors.background.cardSubtle,
                   },
                 ]}
               >
@@ -1073,7 +1069,7 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
                               width: `${Math.min(100, Math.max(3, item.percentage))}%`,
                               backgroundColor:
                                 item.color ||
-                                (analyticsCategoryType === 'income' ? '#10B981' : '#4F46E5'),
+                                (analyticsCategoryType === 'income' ? colors.status.income : colors.brand.primary),
                             },
                           ]}
                         />
@@ -1090,12 +1086,8 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
                               styles.catBudgetBadge,
                               {
                                 backgroundColor: isOverBudget
-                                  ? isDark
-                                    ? 'rgba(239, 68, 68, 0.2)'
-                                    : '#FEE2E2'
-                                  : isDark
-                                  ? 'rgba(79, 70, 229, 0.2)'
-                                  : '#EEF2FF',
+                                  ? colors.status.expenseBg
+                                  : colors.brand.primarySubtle,
                               },
                             ]}
                           >
@@ -1104,12 +1096,8 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
                                 styles.catBudgetBadgeText,
                                 {
                                   color: isOverBudget
-                                    ? isDark
-                                      ? '#FCA5A5'
-                                      : '#DC2626'
-                                    : isDark
-                                    ? '#A5B4FC'
-                                    : '#4F46E5',
+                                    ? colors.status.expense
+                                    : colors.brand.primaryText,
                                 },
                               ]}
                             >
@@ -1197,7 +1185,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingBottom: 90,
     },
     analyticsFilterBox: {
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       borderRadius: 16,
       padding: 12,
       marginBottom: 14,
@@ -1212,7 +1200,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     scopeToggleRow: {
       flexDirection: 'row',
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+      backgroundColor: colors.background.cardSubtle,
       borderRadius: 12,
       padding: 3,
       gap: 4,
@@ -1226,7 +1214,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       justifyContent: 'center',
     },
     scopeTabActive: {
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       shadowColor: '#0F172A',
       shadowOffset: { width: 0, height: 1 },
       shadowOpacity: 0.08,
@@ -1240,7 +1228,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     scopeTabTextActive: {
       fontWeight: '800',
-      color: isDark ? '#818CF8' : '#4F46E5',
+      color: colors.brand.primaryText,
     },
     analyticsFilterScroll: {
       flexDirection: 'row',
@@ -1252,10 +1240,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingHorizontal: 13,
       paddingVertical: 7,
       borderRadius: 20,
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+      backgroundColor: colors.background.cardSubtle,
     },
     analyticsFilterChipActive: {
-      backgroundColor: '#4F46E5',
+      backgroundColor: colors.brand.primary,
     },
     analyticsFilterText: {
       fontSize: 12.5,
@@ -1263,21 +1251,21 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.text.muted,
     },
     analyticsFilterTextActive: {
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontWeight: '700',
     },
     analyticsFilterSelectMoreChip: {
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.15)' : '#EEF2FF',
+      backgroundColor: colors.brand.primarySubtle,
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(79, 70, 229, 0.35)' : '#C7D2FE',
+      borderColor: colors.brand.primaryBorder,
     },
     analyticsFilterSelectMoreText: {
       fontSize: 12.5,
       fontWeight: '700',
-      color: isDark ? '#818CF8' : '#4F46E5',
+      color: colors.brand.primaryText,
     },
     analyticsOverviewCard: {
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       borderRadius: 18,
       padding: 16,
       marginBottom: 14,
@@ -1307,9 +1295,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       maxWidth: '100%',
     },
     analyticsOverviewBadge: {
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.18)' : '#EEF2FF',
+      backgroundColor: colors.brand.primarySubtle,
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(99, 102, 241, 0.35)' : '#C7D2FE',
+      borderColor: colors.brand.primaryBorder,
       paddingVertical: 4,
       paddingHorizontal: 10,
       borderRadius: 10,
@@ -1318,7 +1306,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     analyticsOverviewBadgeText: {
       fontSize: 11.5,
       fontWeight: '700',
-      color: isDark ? '#A5B4FC' : '#4F46E5',
+      color: colors.brand.primaryText,
     },
     overviewRow: {
       flexDirection: 'row',
@@ -1327,7 +1315,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     analyticsOverviewItem: {
       flex: 1,
       minWidth: 0,
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+      backgroundColor: colors.background.cardSubtle,
       borderRadius: 12,
       padding: 11,
       borderWidth: 1,
@@ -1369,7 +1357,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: isDark ? '#F87171' : '#DC2626',
     },
     cardSection: {
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       borderRadius: 18,
       padding: 16,
       marginBottom: 14,
@@ -1406,7 +1394,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       gap: 10,
     },
     memberPayCard: {
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+      backgroundColor: colors.background.cardSubtle,
       padding: 12,
       borderRadius: 14,
       borderWidth: 1,
@@ -1448,7 +1436,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flexShrink: 1,
     },
     meBadge: {
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.22)' : '#EEF2FF',
+      backgroundColor: colors.brand.primarySubtle,
       paddingHorizontal: 5,
       paddingVertical: 1,
       borderRadius: 6,
@@ -1458,7 +1446,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     meBadgeText: {
       fontSize: 10,
       fontWeight: '700',
-      color: isDark ? '#A5B4FC' : '#4F46E5',
+      color: colors.brand.primaryText,
     },
     memberAmount: {
       fontSize: 14.5,
@@ -1518,7 +1506,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     typeToggleContainer: {
       flexDirection: 'row',
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+      backgroundColor: colors.background.cardSubtle,
       borderRadius: 12,
       padding: 3,
       alignItems: 'center',
@@ -1562,7 +1550,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderRadius: 12,
       borderWidth: 1,
       borderColor: colors.border.default,
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+      backgroundColor: colors.background.cardSubtle,
       overflow: 'hidden',
     },
     categoryStatRow: {
@@ -1648,7 +1636,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderRadius: 10,
       borderWidth: 1,
       borderColor: colors.border.default,
-      backgroundColor: isDark ? colors.background.modal : '#FFFFFF',
+      backgroundColor: colors.background.modal,
       overflow: 'hidden',
     },
     topTxRow: {
@@ -1699,13 +1687,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderRadius: 10,
       borderWidth: 1,
       borderColor: colors.border.default,
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+      backgroundColor: colors.background.cardSubtle,
       alignItems: 'center',
       justifyContent: 'center',
     },
     expandToggleBtnText: {
       fontSize: 12,
       fontWeight: '700',
-      color: isDark ? '#93C5FD' : '#2563EB',
+      color: colors.brand.primaryText,
     },
   });

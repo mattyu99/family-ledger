@@ -63,7 +63,8 @@ export const TrendChartsWidget: React.FC<TrendChartsWidgetProps> = ({
   scopeLabel,
 }) => {
   const { getSixMonthTrend, getMoMComparison } = useLedger();
-  const { isDark, colors } = useTheme();
+  const { isDark, colors, themePreset } = useTheme();
+  const expenseChartColor = themePreset === 'matcha' ? colors.status.expense : colors.brand.primary;
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
 
   const chartData = useMemo<TrendMonthDatum[]>(
@@ -128,11 +129,11 @@ export const TrendChartsWidget: React.FC<TrendChartsWidgetProps> = ({
         {/* 圖例說明 */}
         <View style={styles.legendWrap}>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: '#10B981' }]} />
+            <View style={[styles.legendDot, { backgroundColor: colors.status.income }]} />
             <Text style={styles.legendText}>收入</Text>
           </View>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: '#4F46E5' }]} />
+            <View style={[styles.legendDot, { backgroundColor: expenseChartColor }]} />
             <Text style={styles.legendText}>支出</Text>
           </View>
         </View>
@@ -185,6 +186,7 @@ export const TrendChartsWidget: React.FC<TrendChartsWidgetProps> = ({
                       styles.bar,
                       compact && styles.barCompact,
                       styles.expenseBar,
+                      { backgroundColor: expenseChartColor },
                       item.isFuture && item.expense === 0 && styles.futureBar,
                       { height: item.expense > 0 ? expenseHeight : 2 },
                     ]}
@@ -264,7 +266,7 @@ export const TrendChartsWidget: React.FC<TrendChartsWidgetProps> = ({
 const getStyles = (isDark: boolean, colors: ThemeColors) =>
   StyleSheet.create({
     container: {
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       borderRadius: 16,
       padding: 16,
       marginBottom: 14,
@@ -328,7 +330,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       justifyContent: 'space-between',
       paddingVertical: 10,
       paddingHorizontal: 4,
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+      backgroundColor: colors.background.cardSubtle,
       borderRadius: 12,
       borderWidth: 1,
       borderColor: colors.border.default,
@@ -347,7 +349,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingHorizontal: 0,
     },
     monthColSelected: {
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.2)' : '#EEF2FF',
+      backgroundColor: colors.brand.primarySubtle,
     },
     barsArea: {
       flexDirection: 'row',
@@ -378,10 +380,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderRadius: 2.5,
     },
     incomeBar: {
-      backgroundColor: '#10B981',
+      backgroundColor: colors.status.income,
     },
     expenseBar: {
-      backgroundColor: '#4F46E5',
+      backgroundColor: colors.brand.primary,
     },
     futureBar: {
       opacity: 0.25,
@@ -400,7 +402,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       alignItems: 'center',
     },
     monthBadgeSelected: {
-      backgroundColor: '#4F46E5',
+      backgroundColor: colors.brand.primary,
     },
     monthLabel: {
       fontSize: 10.5,

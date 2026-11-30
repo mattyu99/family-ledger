@@ -33,8 +33,8 @@ export const PrivacyLockModal: React.FC<PrivacyLockModalProps> = ({
       style={[
         styles.roleBadge,
         capability.isSupported
-          ? { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#ECFDF5' }
-          : { backgroundColor: isDark ? '#334155' : '#F1F5F9' },
+          ? { backgroundColor: colors.status.incomeBg }
+          : { backgroundColor: colors.background.cardSubtle },
       ]}
     >
       <Text

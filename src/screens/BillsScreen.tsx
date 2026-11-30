@@ -422,11 +422,11 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
                 : null;
 
               const badgeBg = isCard
-                ? isDark ? 'rgba(99, 102, 241, 0.22)' : '#EEF2FF'
-                : isDark ? 'rgba(16, 185, 129, 0.2)' : '#ECFDF5';
+                ? colors.brand.primarySubtle
+                : colors.status.incomeBg;
               const badgeColor = isCard
-                ? isDark ? '#A5B4FC' : '#4F46E5'
-                : isDark ? '#34D399' : '#047857';
+                ? colors.brand.primaryText
+                : colors.status.income;
 
               return (
                 <TouchableOpacity
@@ -535,7 +535,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingBottom: 90,
     },
     billsHeroCard: {
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       borderRadius: 16,
       padding: 14,
       marginBottom: 14,
@@ -562,7 +562,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       maxWidth: '100%',
     },
     billsHeroSummaryChip: {
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+      backgroundColor: colors.background.cardSubtle,
       borderWidth: 1,
       borderColor: colors.border.default,
       borderRadius: 20,
@@ -577,7 +577,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     billsScopeToggleRow: {
       flexDirection: 'row',
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+      backgroundColor: colors.background.cardSubtle,
       borderRadius: 12,
       padding: 3,
       gap: 4,
@@ -590,7 +590,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       justifyContent: 'center',
     },
     billsScopeTabActive: {
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       shadowColor: '#0F172A',
       shadowOffset: { width: 0, height: 1 },
       shadowOpacity: 0.08,
@@ -604,10 +604,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     billsScopeTabTextActive: {
       fontWeight: '800',
-      color: isDark ? '#818CF8' : '#4F46E5',
+      color: colors.brand.primaryText,
     },
     cardSection: {
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       borderRadius: 16,
       padding: 16,
       marginBottom: 16,
@@ -650,20 +650,20 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingHorizontal: 10,
       paddingVertical: 6,
       borderRadius: 8,
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.18)' : '#EEF2FF',
+      backgroundColor: colors.brand.primarySubtle,
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(99, 102, 241, 0.4)' : '#C7D2FE',
+      borderColor: colors.brand.primaryBorder,
     },
     actionBtnText: {
       fontSize: 12,
       fontWeight: '600',
-      color: isDark ? '#A5B4FC' : '#4F46E5',
+      color: colors.brand.primaryText,
     },
     listContainer: {
       borderRadius: 12,
       borderWidth: 1,
       borderColor: colors.border.default,
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+      backgroundColor: colors.background.cardSubtle,
       overflow: 'hidden',
     },
     listRow: {
@@ -729,12 +729,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       justifyContent: 'center',
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.border.default,
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.03)' : '#FFFFFF',
+      backgroundColor: colors.background.card,
     },
     expandToggleBtnText: {
       fontSize: 12,
       fontWeight: '700',
-      color: isDark ? '#93C5FD' : '#2563EB',
+      color: colors.brand.primaryText,
     },
     emptyActionGroup: {
       gap: 8,
@@ -746,7 +746,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderWidth: 1,
       borderStyle: 'dashed',
       borderColor: colors.border.strong,
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+      backgroundColor: colors.background.cardSubtle,
       alignItems: 'center',
     },
     emptyDashedBtnText: {
@@ -760,14 +760,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingHorizontal: 14,
       borderRadius: 12,
       borderWidth: 1,
-      borderColor: isDark ? '#4F46E5' : '#C7D2FE',
-      backgroundColor: isDark ? 'rgba(99, 102, 241, 0.14)' : '#EEF2FF',
+      borderColor: colors.brand.primaryBorder,
+      backgroundColor: colors.brand.primarySubtle,
       alignItems: 'center',
     },
     switchToAllBtnText: {
       fontSize: 12.5,
       fontWeight: '700',
-      color: isDark ? '#A5B4FC' : '#4F46E5',
+      color: colors.brand.primaryText,
       textAlign: 'center',
     },
   });

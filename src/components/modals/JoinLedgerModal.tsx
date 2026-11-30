@@ -264,7 +264,7 @@ export const JoinLedgerModal: React.FC<JoinLedgerModalProps> = ({
 
             {isLoadingPreview && (
               <View style={{ paddingVertical: 20, alignItems: 'center' }}>
-                <Text style={{ fontSize: 14, color: '#6366F1', fontWeight: '600' }}>🔍 正在載入帳本與成員資訊...</Text>
+                <Text style={{ fontSize: 14, color: colors.brand.primaryText, fontWeight: '600' }}>🔍 正在載入帳本與成員資訊...</Text>
               </View>
             )}
 
@@ -502,7 +502,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginBottom: 10,
     },
     input: {
-      backgroundColor: isDark ? colors.background.input : '#F9FAFB',
+      backgroundColor: colors.background.input,
       borderRadius: 10,
       borderWidth: 1,
       borderColor: colors.border.default,
@@ -520,14 +520,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginTop: 4,
     },
     queryPreviewBtn: {
-      backgroundColor: '#4F46E5',
+      backgroundColor: colors.brand.primary,
       paddingHorizontal: 16,
       borderRadius: 10,
       justifyContent: 'center',
       alignItems: 'center',
     },
     queryPreviewBtnText: {
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontWeight: '700',
       fontSize: 14,
     },
@@ -551,10 +551,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       padding: 12,
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.15)' : '#EEF2FF',
+      backgroundColor: colors.brand.primarySubtle,
       borderRadius: 12,
       borderWidth: 1.5,
-      borderColor: isDark ? '#6366F1' : '#C7D2FE',
+      borderColor: colors.brand.primaryBorder,
       marginBottom: 12,
       gap: 10,
     },
@@ -562,14 +562,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       width: 42,
       height: 42,
       borderRadius: 21,
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       alignItems: 'center',
       justifyContent: 'center',
     },
     invitePreviewLedgerName: {
       fontSize: 15,
       fontWeight: '800',
-      color: isDark ? '#A5B4FC' : '#4338CA',
+      color: colors.brand.primaryText,
     },
     invitePreviewCodeText: {
       fontSize: 12,
@@ -579,7 +579,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     changeCodeBtn: {
       paddingHorizontal: 10,
       paddingVertical: 6,
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       borderRadius: 8,
       borderWidth: 1,
       borderColor: colors.border.default,
@@ -608,15 +608,15 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       padding: 10,
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F9FAFB',
+      backgroundColor: colors.background.cardSubtle,
       borderRadius: 10,
       borderWidth: 1.5,
       borderColor: colors.border.default,
       gap: 8,
     },
     claimMemberCardActive: {
-      borderColor: '#4F46E5',
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.2)' : '#EEF2FF',
+      borderColor: colors.brand.primary,
+      backgroundColor: colors.brand.primarySubtle,
     },
     claimMemberAvatar: {
       fontSize: 20,
@@ -627,7 +627,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.text.primary,
     },
     claimMemberNameActive: {
-      color: isDark ? '#A5B4FC' : '#4F46E5',
+      color: colors.brand.primaryText,
     },
     claimMemberRoleText: {
       fontSize: 11,
@@ -635,13 +635,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginTop: 2,
     },
     claimCheckedBadge: {
-      backgroundColor: '#4F46E5',
+      backgroundColor: colors.brand.primary,
       paddingHorizontal: 8,
       paddingVertical: 4,
       borderRadius: 6,
     },
     claimCheckedText: {
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontSize: 11,
       fontWeight: '700',
     },
@@ -707,7 +707,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: '700',
     },
     submitBtn: {
-      backgroundColor: '#4F46E5',
+      backgroundColor: colors.brand.primary,
       borderRadius: 12,
       paddingVertical: 12,
       alignItems: 'center',
@@ -715,7 +715,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginTop: 10,
     },
     submitBtnText: {
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontSize: 14,
       fontWeight: '700',
     },
@@ -738,7 +738,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     switchCreateMemberBtn: {
       paddingVertical: 10,
       borderRadius: 10,
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F3F4F6',
+      backgroundColor: colors.background.cardSubtle,
       borderWidth: 1,
       borderColor: colors.border.default,
       alignItems: 'center',
@@ -754,7 +754,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     backToClaimBtnText: {
       fontSize: 13,
-      color: isDark ? '#818CF8' : '#4F46E5',
+      color: colors.brand.primaryText,
       fontWeight: '600',
     },
   });

@@ -185,14 +185,19 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
           activeOpacity={0.7}
           style={[
           styles.memoCard,
-          isCompleted && styles.memoCardCompleted,
-          isPinned && !isCompleted && styles.memoCardPinned,
-          isDark && {
-            backgroundColor: isCompleted ? colors.background.card : (isPinned ? 'rgba(245, 158, 11, 0.12)' : '#272218'),
-            borderColor: isCompleted ? colors.border.default : (isPinned ? '#F59E0B' : '#78350F'),
-            borderLeftColor: isCompleted ? colors.status.income : '#F59E0B',
+          isCompleted && {
+            backgroundColor: colors.background.card,
+            borderColor: colors.border.default,
+            borderLeftColor: colors.status.income,
+            opacity: 0.72,
           },
-          isLastViewed && styles.memoCardLastViewed,
+          isPinned && !isCompleted && styles.memoCardPinned,
+          isDark && !isCompleted && {
+            backgroundColor: isPinned ? 'rgba(245, 158, 11, 0.12)' : '#272218',
+            borderColor: isPinned ? '#F59E0B' : '#78350F',
+            borderLeftColor: '#F59E0B',
+          },
+          isLastViewed && [styles.memoCardLastViewed, { borderColor: colors.brand.primary, shadowColor: colors.brand.primary }],
         ]}
         onPress={() => onPress?.(transaction)}
         onLongPress={() => onTogglePinMemo?.(transaction)}
@@ -230,8 +235,8 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
             <Text
               style={[
                 styles.memoTitleText,
+                { color: isCompleted ? colors.text.muted : colors.text.primary },
                 isCompleted && styles.memoTitleTextCompleted,
-                isDark && { color: colors.text.primary },
               ]}
               allowFontScaling={false}
               maxFontSizeMultiplier={1.08}
@@ -239,8 +244,8 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
               {memoData.title}
             </Text>
             {isLastViewed && (
-              <View style={[styles.lastViewedBadge, isDark && styles.lastViewedBadgeDark]}>
-                <Text style={[styles.lastViewedBadgeText, isDark && styles.lastViewedBadgeTextDark]} maxFontSizeMultiplier={1.08}>
+              <View style={[styles.lastViewedBadge, { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder }]}>
+                <Text style={[styles.lastViewedBadgeText, { color: colors.brand.primaryText }]} maxFontSizeMultiplier={1.08}>
                   👁️ 剛才查看
                 </Text>
               </View>
@@ -638,7 +643,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
               style={[
                 styles.memoLinkedExpenseBadge,
                 linkedTarget.type === 'income' && { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ECFDF5', borderColor: isDark ? 'rgba(16, 185, 129, 0.35)' : '#A7F3D0' },
-                linkedTarget.type === 'transfer' && { backgroundColor: isDark ? 'rgba(99, 102, 241, 0.15)' : '#EEF2FF', borderColor: isDark ? 'rgba(99, 102, 241, 0.35)' : '#C7D2FE' },
+                linkedTarget.type === 'transfer' && { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder },
                 linkedTarget.type === 'memo' && { backgroundColor: isDark ? 'rgba(168, 85, 247, 0.15)' : '#F5F3FF', borderColor: isDark ? 'rgba(168, 85, 247, 0.35)' : '#DDD6FE' },
               ]}
               activeOpacity={0.7}
@@ -651,7 +656,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                 style={[
                   styles.memoLinkedExpenseBadgeText,
                   linkedTarget.type === 'income' && { color: isDark ? '#6EE7B7' : '#059669' },
-                  linkedTarget.type === 'transfer' && { color: isDark ? '#A5B4FC' : '#4F46E5' },
+                  linkedTarget.type === 'transfer' && { color: colors.brand.primaryText },
                   linkedTarget.type === 'memo' && { color: isDark ? '#C4B5FD' : '#7C3AED' },
                 ]}
                 allowFontScaling={false}
@@ -1175,13 +1180,15 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
       activeOpacity={0.7}
       style={[
         styles.card,
-        isDark && {
+        {
           backgroundColor: colors.background.card,
           borderColor: colors.border.default,
           borderWidth: 1,
+        },
+        isDark && {
           shadowOpacity: 0.15,
         },
-        isLastViewed && styles.cardLastViewed,
+        isLastViewed && [styles.cardLastViewed, { borderColor: colors.brand.primary, shadowColor: colors.brand.primary }],
       ]}
       onPress={() => onPress?.(transaction)}
     >
@@ -1194,10 +1201,10 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
               backgroundColor: isTransferIn && !isSelfTransfer
                 ? (isDark ? 'rgba(16, 185, 129, 0.18)' : '#ECFDF5')
                 : isTransfer
-                ? (isDark ? 'rgba(99, 102, 241, 0.18)' : '#EEF2FF')
+                ? colors.brand.primarySubtle
                 : category
                 ? `${category.color}25`
-                : (isDark ? colors.background.cardSubtle : '#F3F4F6'),
+                : colors.background.cardSubtle,
             },
           ]}
         >
@@ -1212,7 +1219,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
           </Text>
         </View>
         {isLastViewed && (
-          <View style={[styles.lastViewedCornerBadge, isDark && styles.lastViewedCornerBadgeDark]}>
+          <View style={[styles.lastViewedCornerBadge, { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder }]}>
             <Text style={styles.lastViewedCornerText} disableScaling>👁️</Text>
           </View>
         )}
@@ -1223,7 +1230,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
         {/* 第 1 行（主角列）：左側店名／類別名稱，右側 [狀態/發票徽章] + [折抵或轉帳徽章] + 金額 */}
         <View style={styles.topRow}>
           <Text
-            style={[styles.categoryName, isDark && { color: colors.text.primary }]}
+            style={[styles.categoryName, { color: colors.text.primary }]}
             numberOfLines={1}
             ellipsizeMode="tail"
             maxFontSizeMultiplier={1.2}
@@ -1236,13 +1243,13 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
               <View
                 style={[
                   styles.transferBadge,
+                  {
+                    backgroundColor: colors.brand.primarySubtle,
+                    borderColor: colors.brand.primaryBorder,
+                  },
                   isTransferIn && !isSelfTransfer && styles.transferInBadge,
                   isTransferOut && styles.transferOutBadge,
                   isSelfTransfer && styles.transferSelfBadge,
-                  isDark && {
-                    backgroundColor: 'rgba(99, 102, 241, 0.18)',
-                    borderColor: 'rgba(99, 102, 241, 0.4)',
-                  },
                   isDark && isTransferIn && !isSelfTransfer && {
                     backgroundColor: 'rgba(16, 185, 129, 0.18)',
                     borderColor: 'rgba(16, 185, 129, 0.4)',
@@ -1260,10 +1267,10 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                 <Text
                   style={[
                     styles.transferBadgeText,
+                    { color: colors.brand.primaryText },
                     isTransferIn && !isSelfTransfer && styles.transferInBadgeText,
                     isTransferOut && styles.transferOutBadgeText,
                     isSelfTransfer && styles.transferSelfBadgeText,
-                    isDark && { color: '#A5B4FC' },
                     isDark && isTransferIn && !isSelfTransfer && { color: '#6EE7B7' },
                     isDark && isTransferOut && { color: '#C4B5FD' },
                     isDark && isSelfTransfer && { color: '#7DD3FC' },
@@ -1286,14 +1293,14 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
               style={[
                 styles.amountText,
                 isExpense
-                  ? [styles.expenseColor, isDark && { color: colors.status.expense }]
+                  ? [styles.expenseColor, { color: colors.status.expense }]
                   : isTransferIn && !isSelfTransfer
-                  ? [styles.incomeColor, isDark && { color: colors.status.income }]
+                  ? [styles.incomeColor, { color: colors.status.income }]
                   : isTransferOut
-                  ? [styles.transferColor, isDark && { color: '#A5B4FC' }]
+                  ? [styles.transferColor, { color: colors.brand.primaryText }]
                   : isTransfer
-                  ? [styles.transferColor, isDark && { color: '#A5B4FC' }]
-                  : [styles.incomeColor, isDark && { color: colors.status.income }],
+                  ? [styles.transferColor, { color: colors.brand.primaryText }]
+                  : [styles.incomeColor, { color: colors.status.income }],
               ]}
               maxFontSizeMultiplier={1.2}
             >
@@ -1313,7 +1320,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
         <View style={[styles.bottomRow, !hasNote && styles.bottomRowAlignEnd]}>
           {hasNote && (
             <Text
-              style={[styles.noteText, isDark && { color: colors.text.secondary }]}
+              style={[styles.noteText, { color: colors.text.secondary }]}
               numberOfLines={1}
               ellipsizeMode="tail"
               maxFontSizeMultiplier={1.2}
@@ -1338,7 +1345,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
             <Text
               style={[
                 styles.payerTag,
-                isDark && {
+                {
                   backgroundColor: colors.background.cardSubtle,
                   color: colors.text.secondary,
                 },
@@ -1351,7 +1358,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
             </Text>
             {!hideDateInCard && (
               <Text
-                style={[styles.dateText, isDark && { color: colors.text.muted }]}
+                style={[styles.dateText, { color: colors.text.muted }]}
                 maxFontSizeMultiplier={1.2}
               >
                 {formattedDate}

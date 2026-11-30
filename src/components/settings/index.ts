@@ -4,6 +4,7 @@ export * from './LocalNotificationsModal';
 export * from './LineDailyReportModal';
 export * from './PrivacyLockModal';
 export * from './DisplayFontModal';
+export * from './AppearanceThemeModal';
 export * from './WidgetQuickActionsModal';
 export * from './BackupAndDataModal';
 export * from './SystemMaintenanceModal';

@@ -372,7 +372,7 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
                   <Text
                     style={[
                       styles.googleCardTitle,
-                      { color: isGoogleAuthenticated ? '#15803D' : '#FFFFFF' },
+                      { color: isGoogleAuthenticated ? '#15803D' : colors.brand.onPrimary },
                     ]}
                   >
                     {isSyncingLedgers
@@ -384,7 +384,7 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
                   <Text
                     style={[
                       styles.googleCardDesc,
-                      { color: isGoogleAuthenticated ? '#166534' : '#E0E7FF' },
+                      { color: isGoogleAuthenticated ? '#166534' : colors.brand.heroSubtext },
                     ]}
                   >
                     {isSyncingLedgers
@@ -486,7 +486,7 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
                             <Text
                               style={[
                                 styles.ledgerTitleText,
-                                isCurrent && { color: '#4F46E5' },
+                                isCurrent && { color: colors.brand.primaryText },
                               ]}
                               numberOfLines={1}
                             >
@@ -792,7 +792,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       width: 32,
       height: 32,
       borderRadius: 16,
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
+      backgroundColor: colors.background.cardSubtle,
       alignItems: 'center',
       justifyContent: 'center',
       flexShrink: 0,
@@ -820,8 +820,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderColor: isDark ? '#22C55E' : '#86EFAC',
     },
     googleCardUnauth: {
-      backgroundColor: '#4F46E5',
-      borderColor: '#4338CA',
+      backgroundColor: colors.brand.primary,
+      borderColor: colors.brand.primaryBorder,
     },
     googleCardContent: {
       flexDirection: 'row',
@@ -840,7 +840,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     pinVerifyCard: {
       marginBottom: 16,
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F9FAFB',
+      backgroundColor: colors.background.cardSubtle,
       borderRadius: 12,
       padding: 12,
       borderWidth: 1,
@@ -856,7 +856,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flex: 1,
       minWidth: 0,
       width: '100%',
-      backgroundColor: isDark ? colors.background.input : '#FFFFFF',
+      backgroundColor: colors.background.input,
       borderWidth: 1.5,
       borderColor: colors.border.default,
       borderRadius: 8,
@@ -891,7 +891,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     ledgerItemCard: {
       flexDirection: 'column',
       alignItems: 'stretch',
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F9FAFB',
+      backgroundColor: colors.background.cardSubtle,
       borderColor: colors.border.default,
       borderWidth: 1,
       borderRadius: 12,
@@ -899,8 +899,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginBottom: 10,
     },
     ledgerItemCardActive: {
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.2)' : '#EEF2FF',
-      borderColor: '#4F46E5',
+      backgroundColor: colors.brand.primarySubtle,
+      borderColor: colors.brand.primary,
       borderWidth: 2,
     },
     ledgerCardMain: {
@@ -926,8 +926,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flexShrink: 1,
     },
     currentBadge: {
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.3)' : '#EEF2FF',
-      borderColor: '#6366F1',
+      backgroundColor: colors.brand.primarySubtle,
+      borderColor: colors.brand.primaryBorder,
       borderWidth: 1,
       paddingHorizontal: 6,
       paddingVertical: 1,
@@ -936,7 +936,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     currentBadgeText: {
       fontSize: 10,
       fontWeight: '700',
-      color: isDark ? '#A5B4FC' : '#4F46E5',
+      color: colors.brand.primaryText,
     },
     demoBadge: {
       backgroundColor: isDark ? 'rgba(236, 72, 153, 0.2)' : '#FDF2F8',
@@ -1126,7 +1126,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginBottom: 10,
     },
     input: {
-      backgroundColor: isDark ? colors.background.input : '#F9FAFB',
+      backgroundColor: colors.background.input,
       borderRadius: 10,
       borderWidth: 1,
       borderColor: colors.border.default,
@@ -1137,7 +1137,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginBottom: 10,
     },
     submitBtn: {
-      backgroundColor: '#4F46E5',
+      backgroundColor: colors.brand.primary,
       borderRadius: 12,
       paddingVertical: 12,
       alignItems: 'center',
@@ -1145,7 +1145,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginTop: 4,
     },
     submitBtnText: {
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontSize: 14,
       fontWeight: '700',
     },

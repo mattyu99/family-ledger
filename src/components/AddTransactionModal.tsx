@@ -5191,7 +5191,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   typeSelector: {
     flexDirection: 'row',
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F3F4F6',
+    backgroundColor: colors.background.cardSubtle,
     borderRadius: 10,
     padding: 3,
     marginBottom: 10,
@@ -5566,17 +5566,17 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   methodChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F3F4F6',
+    backgroundColor: colors.background.cardSubtle,
     paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#E5E7EB',
+    borderColor: colors.border.default,
     gap: 4,
   },
   methodChipActive: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.25)' : '#EEF2FF',
-    borderColor: isDark ? '#818CF8' : '#4F46E5',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   methodChipIcon: {
     fontSize: 13,
@@ -5584,24 +5584,24 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   methodChipText: {
     fontSize: 12,
     fontWeight: '500',
-    color: isDark ? colors.text.secondary : '#4B5563',
+    color: colors.text.secondary,
   },
   methodChipTextActive: {
-    color: isDark ? '#A5B4FC' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   subCardContainer: {
-    backgroundColor: isDark ? colors.background.input : '#F8FAFC',
+    backgroundColor: colors.background.cardSubtle,
     borderRadius: 12,
     padding: 10,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#E2E8F0',
+    borderColor: colors.border.default,
   },
   subCardLabel: {
     fontSize: 11,
     fontWeight: '600',
-    color: isDark ? colors.text.muted : '#64748B',
+    color: colors.text.muted,
     marginBottom: 8,
   },
   cardScroll: {
@@ -5611,12 +5611,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   cardChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+    backgroundColor: colors.background.card,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#CBD5E1',
+    borderColor: colors.border.default,
     gap: 6,
   },
   cardChipIcon: {
@@ -6980,9 +6980,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: isDark ? '#F3F4F6' : '#374151',
   },
   schoolQuickBuilderBox: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.12)' : '#EEF2FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(99, 102, 241, 0.35)' : '#C7D2FE',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 12,
     padding: 10,
     marginTop: 8,
@@ -6999,16 +6999,16 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   schoolQuickBuilderTitle: {
     fontSize: 12.5,
     fontWeight: '700',
-    color: isDark ? '#A5B4FC' : '#4338CA',
+    color: colors.brand.primaryText,
   },
   schoolQuickBuilderSubtitle: {
     fontSize: 11,
-    color: isDark ? '#9CA3AF' : '#6B7280',
+    color: colors.text.muted,
   },
   schoolQuickRowLabel: {
     fontSize: 11,
     fontWeight: '600',
-    color: isDark ? '#C7D2FE' : '#4F46E5',
+    color: colors.brand.primaryText,
     marginBottom: 4,
   },
   schoolQuickChipsRow: {
@@ -7018,24 +7018,24 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     gap: 6,
   },
   schoolSubjectChip: {
-    backgroundColor: isDark ? '#1F2937' : '#FFFFFF',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? '#4B5563' : '#D1D5DB',
+    borderColor: colors.border.default,
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 8,
   },
   schoolSubjectChipActive: {
-    backgroundColor: isDark ? '#4F46E5' : '#4F46E5',
-    borderColor: isDark ? '#818CF8' : '#4338CA',
+    backgroundColor: colors.brand.primary,
+    borderColor: colors.brand.primary,
   },
   schoolSubjectChipText: {
     fontSize: 11.5,
     fontWeight: '600',
-    color: isDark ? '#E5E7EB' : '#374151',
+    color: colors.text.primary,
   },
   schoolSubjectChipTextActive: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontWeight: '700',
   },
   schoolActionChip: {
@@ -7065,27 +7065,27 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: isDark ? '#6EE7B7' : '#065F46',
   },
   quickBuilderToggleBtn: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.16)' : '#EEF2FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(99, 102, 241, 0.45)' : '#A5B4FC',
+    borderColor: colors.brand.primaryBorder,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
   },
   quickBuilderToggleBtnActive: {
-    backgroundColor: isDark ? '#4F46E5' : '#4F46E5',
-    borderColor: isDark ? '#818CF8' : '#4338CA',
+    backgroundColor: colors.brand.primary,
+    borderColor: colors.brand.primary,
   },
   quickBuilderToggleBtnText: {
     fontSize: 12,
     fontWeight: '700',
-    color: isDark ? '#A5B4FC' : '#4338CA',
+    color: colors.brand.primaryText,
   },
   quickBuilderToggleBtnTextActive: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
   },
   schoolQuickCollapseBtn: {
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#E0E7FF',
+    backgroundColor: colors.background.cardSubtle,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
@@ -7093,7 +7093,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   schoolQuickCollapseBtnText: {
     fontSize: 11,
     fontWeight: '700',
-    color: isDark ? '#C7D2FE' : '#4338CA',
+    color: colors.brand.primaryText,
   },
   memoDrawerOverlay: {
     ...StyleSheet.absoluteFill,
@@ -7108,11 +7108,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flex: 1,
   },
   memoDrawerCard: {
-    backgroundColor: isDark ? '#1E293B' : '#FFFFFF',
+    backgroundColor: colors.background.modal,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     borderTopWidth: 1,
-    borderTopColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#E2E8F0',
+    borderTopColor: colors.border.default,
     paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: Platform.OS === 'ios' ? 32 : 16,
@@ -7173,7 +7173,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: isDark ? '#94A3B8' : '#64748B',
   },
   memoDrawerDoneBtn: {
-    backgroundColor: isDark ? '#4F46E5' : '#4F46E5',
+    backgroundColor: colors.brand.primary,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 8,
@@ -7181,7 +7181,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   memoDrawerDoneBtnText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
   },
   memoDrawerScrollBody: {
     maxHeight: 460,
@@ -7380,16 +7380,16 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   categoryMoreHeaderLink: {
     fontSize: 11,
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontWeight: '600',
   },
   categoryMoreChip: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.15)' : '#EEF2FF',
-    borderColor: isDark ? 'rgba(99, 102, 241, 0.4)' : '#C7D2FE',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
   },
   categoryMoreChipText: {
     fontSize: 12,
-    color: isDark ? '#A5B4FC' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   attachmentToolbarRow: {
@@ -7407,14 +7407,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     height: 32,
     paddingHorizontal: 10,
     borderRadius: 8,
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#F1F5F9',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#CBD5E1',
+    borderColor: colors.border.default,
     gap: 4,
   },
   attachmentToolbarBtnActive: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.2)' : '#EEF2FF',
-    borderColor: isDark ? '#818CF8' : '#6366F1',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   attachmentToolbarBtnCompact: {
     flexDirection: 'row',
@@ -7423,9 +7423,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     height: 32,
     paddingHorizontal: 8,
     borderRadius: 8,
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#F1F5F9',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#CBD5E1',
+    borderColor: colors.border.default,
     gap: 3,
   },
   attachmentToolbarBtnIcon: {
@@ -7434,10 +7434,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   attachmentToolbarBtnText: {
     fontSize: 12,
     fontWeight: '600',
-    color: isDark ? '#E2E8F0' : '#475569',
+    color: colors.text.secondary,
   },
   attachmentToolbarBtnTextActive: {
-    color: isDark ? '#A5B4FC' : '#4338CA',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   attachmentToolbarBtnCamera: {
@@ -7498,10 +7498,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: isDark ? colors.text.primary : '#334155',
   },
   payerMethodCard: {
-    backgroundColor: isDark ? 'rgba(30, 41, 59, 0.4)' : '#F8FAFC',
+    backgroundColor: colors.background.cardSubtle,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(51, 65, 85, 0.6)' : '#E2E8F0',
+    borderColor: colors.border.default,
     padding: 8,
     marginTop: 4,
     marginBottom: 8,
@@ -7514,7 +7514,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   payerMethodLabel: {
     fontSize: 12,
     fontWeight: '600',
-    color: isDark ? '#94A3B8' : '#64748B',
+    color: colors.text.secondary,
     width: 68,
     flexShrink: 0,
     includeFontPadding: false,
@@ -7535,13 +7535,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
-    backgroundColor: isDark ? '#1E293B' : '#FFFFFF',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? '#334155' : '#E2E8F0',
+    borderColor: colors.border.default,
   },
   payerChipCompactActive: {
-    backgroundColor: '#4F46E5',
-    borderColor: '#4F46E5',
+    backgroundColor: colors.brand.primary,
+    borderColor: colors.brand.primary,
   },
   payerAvatarCompact: {
     fontSize: 13,
@@ -7549,15 +7549,15 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   payerNameCompact: {
     fontSize: 12,
     fontWeight: '500',
-    color: isDark ? '#E2E8F0' : '#1E293B',
+    color: colors.text.primary,
   },
   payerNameCompactActive: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontWeight: '700',
   },
   payerMethodDivider: {
     height: 1,
-    backgroundColor: isDark ? 'rgba(51, 65, 85, 0.5)' : '#E2E8F0',
+    backgroundColor: colors.border.default,
     marginVertical: 6,
   },
   methodChipCompact: {
@@ -7567,9 +7567,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
-    backgroundColor: isDark ? '#1E293B' : '#FFFFFF',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? '#334155' : '#E2E8F0',
+    borderColor: colors.border.default,
   },
   methodChipIconCompact: {
     fontSize: 13,
@@ -7577,7 +7577,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   methodChipTextCompact: {
     fontSize: 12,
     fontWeight: '500',
-    color: isDark ? '#E2E8F0' : '#1E293B',
+    color: colors.text.primary,
   },
   dateInlineContainer: {
     flexDirection: 'row',
@@ -7660,9 +7660,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   storeInputInner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: isDark ? '#0F172A' : '#FFFFFF',
+    backgroundColor: colors.background.input,
     borderWidth: 1,
-    borderColor: isDark ? '#334155' : '#CBD5E1',
+    borderColor: colors.border.default,
     borderRadius: 8,
     paddingHorizontal: 8,
     height: 38,
@@ -7674,15 +7674,15 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   storeTextInput: {
     flex: 1,
     fontSize: 12.5,
-    color: isDark ? '#F1F5F9' : '#0F172A',
+    color: colors.text.primary,
     paddingVertical: 0,
   },
   noteInputInner: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: isDark ? '#0F172A' : '#FFFFFF',
+    backgroundColor: colors.background.input,
     borderWidth: 1,
-    borderColor: isDark ? '#334155' : '#CBD5E1',
+    borderColor: colors.border.default,
     borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 8,
@@ -7697,7 +7697,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flex: 1,
     fontSize: 12.5,
     lineHeight: 20,
-    color: isDark ? '#F1F5F9' : '#0F172A',
+    color: colors.text.primary,
     paddingTop: 0,
     paddingBottom: 0,
     paddingVertical: 0,

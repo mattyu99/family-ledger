@@ -1,42 +1,68 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ThemeColors, lightColors, darkColors } from './colors';
+import {
+  ThemeColors,
+  ThemePreset,
+  ThemePresetOption,
+  DEFAULT_THEME_PRESET,
+  THEME_PRESET_OPTIONS,
+  isValidThemePreset,
+  getThemeColors,
+  lightColors,
+} from './colors';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
 const THEME_STORAGE_KEY = '@family_ledger_theme_mode';
+const THEME_PRESET_STORAGE_KEY = '@family_ledger_theme_preset';
 
 interface ThemeContextValue {
   themeMode: ThemeMode;
+  themePreset: ThemePreset;
+  themePresetOption: ThemePresetOption;
   isDark: boolean;
   isLoaded: boolean;
   colors: ThemeColors;
   setThemeMode: (mode: ThemeMode) => Promise<void>;
+  setThemePreset: (preset: ThemePreset) => Promise<void>;
   toggleTheme: () => Promise<void>;
 }
 
+const DEFAULT_PRESET_OPTION =
+  THEME_PRESET_OPTIONS.find((opt) => opt.id === DEFAULT_THEME_PRESET) || THEME_PRESET_OPTIONS[0];
+
 const ThemeContext = createContext<ThemeContextValue>({
   themeMode: 'system',
+  themePreset: DEFAULT_THEME_PRESET,
+  themePresetOption: DEFAULT_PRESET_OPTION,
   isDark: false,
   isLoaded: false,
   colors: lightColors,
   setThemeMode: async () => {},
+  setThemePreset: async () => {},
   toggleTheme: async () => {},
 });
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const systemColorScheme = useColorScheme();
   const [themeMode, setThemeModeState] = useState<ThemeMode>('system');
+  const [themePreset, setThemePresetState] = useState<ThemePreset>(DEFAULT_THEME_PRESET);
   const [isLoaded, setIsLoaded] = useState<boolean>(false);
 
-  // 初始化時讀取本機偏好
+  // 初始化時並行讀取本機明暗模式與佈景主題偏好
   useEffect(() => {
     const loadThemePreference = async () => {
       try {
-        const saved = await AsyncStorage.getItem(THEME_STORAGE_KEY);
-        if (saved === 'light' || saved === 'dark' || saved === 'system') {
-          setThemeModeState(saved);
+        const [savedMode, savedPreset] = await Promise.all([
+          AsyncStorage.getItem(THEME_STORAGE_KEY),
+          AsyncStorage.getItem(THEME_PRESET_STORAGE_KEY),
+        ]);
+        if (savedMode === 'light' || savedMode === 'dark' || savedMode === 'system') {
+          setThemeModeState(savedMode);
+        }
+        if (isValidThemePreset(savedPreset)) {
+          setThemePresetState(savedPreset);
         }
       } catch (err) {
         console.warn('[Theme] 讀取外觀偏好失敗:', err);
@@ -54,13 +80,24 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return systemColorScheme === 'dark';
   }, [themeMode, systemColorScheme]);
 
-  // 切換主題並持久化儲存
+  // 切換明暗模式並持久化儲存
   const setThemeMode = useCallback(async (mode: ThemeMode) => {
     setThemeModeState(mode);
     try {
       await AsyncStorage.setItem(THEME_STORAGE_KEY, mode);
     } catch (err) {
-      console.warn('[Theme] 儲存外觀偏好失敗:', err);
+      console.warn('[Theme] 儲存明暗偏好失敗:', err);
+    }
+  }, []);
+
+  // 切換佈景主題並持久化儲存
+  const setThemePreset = useCallback(async (preset: ThemePreset) => {
+    const safePreset = isValidThemePreset(preset) ? preset : DEFAULT_THEME_PRESET;
+    setThemePresetState(safePreset);
+    try {
+      await AsyncStorage.setItem(THEME_PRESET_STORAGE_KEY, safePreset);
+    } catch (err) {
+      console.warn('[Theme] 儲存佈景主題偏好失敗:', err);
     }
   }, []);
 
@@ -77,18 +114,37 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     await setThemeMode(nextMode);
   }, [themeMode, setThemeMode]);
 
-  const colors = isDark ? darkColors : lightColors;
+  const colors = useMemo(() => getThemeColors(themePreset, isDark), [themePreset, isDark]);
+
+  const themePresetOption = useMemo(
+    () =>
+      THEME_PRESET_OPTIONS.find((opt) => opt.id === themePreset) || DEFAULT_PRESET_OPTION,
+    [themePreset]
+  );
 
   const value = useMemo(
     () => ({
       themeMode,
+      themePreset,
+      themePresetOption,
       isDark,
       isLoaded,
       colors,
       setThemeMode,
+      setThemePreset,
       toggleTheme,
     }),
-    [themeMode, isDark, isLoaded, colors, setThemeMode, toggleTheme]
+    [
+      themeMode,
+      themePreset,
+      themePresetOption,
+      isDark,
+      isLoaded,
+      colors,
+      setThemeMode,
+      setThemePreset,
+      toggleTheme,
+    ]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

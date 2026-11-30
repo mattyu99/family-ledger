@@ -880,7 +880,7 @@ export const StoredValueWidget: React.FC<StoredValueWidgetProps> = ({
 
 const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   container: {
-    backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+    backgroundColor: colors.background.card,
     borderRadius: 16,
     paddingVertical: 12,
     paddingHorizontal: 14,
@@ -928,14 +928,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   creditReconcileLinkText: {
     fontSize: 11.5,
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontWeight: '700',
-    backgroundColor: isDark ? 'rgba(79, 70, 229, 0.15)' : '#EEF2FF',
+    backgroundColor: colors.brand.primarySubtle,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(79, 70, 229, 0.3)' : '#E0E7FF',
+    borderColor: colors.brand.primaryBorder,
   },
   scrollContent: {
     flexDirection: 'row',
@@ -944,7 +944,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   cardItem: {
     width: 215,
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+    backgroundColor: colors.background.cardSubtle,
     borderRadius: 12,
     padding: 10,
     borderWidth: 1.5,
@@ -992,7 +992,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   cardNumBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#F1F5F9',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
     borderColor: colors.border.default,
     borderRadius: 6,
@@ -1050,7 +1050,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '700',
   },
   adjustBtn: {
-    backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
     borderColor: colors.border.default,
     paddingHorizontal: 6,
@@ -1206,7 +1206,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderWidth: 1.5,
     borderColor: colors.border.default,
     borderRadius: 10,
-    backgroundColor: isDark ? colors.background.input : '#F8FAFC',
+    backgroundColor: colors.background.input,
     paddingHorizontal: 12,
     marginBottom: 8,
   },
@@ -1263,13 +1263,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 5,
     borderRadius: 8,
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#F1F5F9',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1,
     borderColor: colors.border.default,
   },
   payerChipActive: {
-    backgroundColor: isDark ? 'rgba(79, 70, 229, 0.15)' : '#EEF2FF',
-    borderColor: '#4F46E5',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   payerChipAvatar: {
     fontSize: 12,
@@ -1280,7 +1280,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.secondary,
   },
   payerChipNameActive: {
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   toggleRow: {
@@ -1299,7 +1299,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.secondary,
   },
   subAccountSection: {
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+    backgroundColor: colors.background.cardSubtle,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: colors.border.default,

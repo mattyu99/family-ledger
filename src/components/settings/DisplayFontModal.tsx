@@ -25,13 +25,13 @@ export const DisplayFontModal: React.FC<DisplayFontModalProps> = ({ visible, onC
     <View
       style={[
         styles.roleBadge,
-        { backgroundColor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#EFF6FF' },
+        { backgroundColor: colors.brand.primarySubtle },
       ]}
     >
       <Text
         style={[
           styles.roleBadgeText,
-          { color: isDark ? '#60A5FA' : '#1D4ED8' },
+          { color: colors.brand.primaryText },
         ]}
       >
         {followSystemFont
@@ -62,13 +62,9 @@ export const DisplayFontModal: React.FC<DisplayFontModalProps> = ({ visible, onC
                 styles.fontSizeChip,
                 {
                   backgroundColor: isSelected
-                    ? isDark
-                      ? 'rgba(244, 63, 94, 0.25)'
-                      : '#FFE4E6'
-                    : isDark
-                    ? colors.background.cardSubtle
-                    : '#F1F5F9',
-                  borderColor: isSelected ? '#F43F5E' : colors.border.default,
+                    ? colors.brand.primarySubtle
+                    : colors.background.cardSubtle,
+                  borderColor: isSelected ? colors.brand.primary : colors.border.default,
                 },
               ]}
               onPress={() => setFontSizeLevel(opt.level)}
@@ -78,7 +74,7 @@ export const DisplayFontModal: React.FC<DisplayFontModalProps> = ({ visible, onC
                 style={[
                   styles.fontSizeChipText,
                   {
-                    color: isSelected ? (isDark ? '#FDA4AF' : '#E11D48') : colors.text.primary,
+                    color: isSelected ? colors.brand.primaryText : colors.text.primary,
                     fontWeight: isSelected ? '700' : '600',
                   },
                 ]}
@@ -88,7 +84,7 @@ export const DisplayFontModal: React.FC<DisplayFontModalProps> = ({ visible, onC
               <Text
                 style={[
                   styles.fontSizeChipPercent,
-                  { color: isSelected ? (isDark ? '#FDA4AF' : '#E11D48') : colors.text.muted },
+                  { color: isSelected ? colors.brand.primaryText : colors.text.muted },
                 ]}
               >
                 {Math.round(opt.scale * 100)}%
@@ -124,7 +120,7 @@ export const DisplayFontModal: React.FC<DisplayFontModalProps> = ({ visible, onC
           <Text style={[styles.fontSizePreviewTag, { color: colors.text.muted }]}>
             即時排版效果預覽
           </Text>
-          <Text style={[styles.fontSizePreviewScale, { color: '#F43F5E' }]}>
+          <Text style={[styles.fontSizePreviewScale, { color: colors.brand.primaryText }]}>
             ×{fontScale.toFixed(2)}
           </Text>
         </View>

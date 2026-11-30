@@ -97,6 +97,7 @@ interface FamilySettingsScreenProps {
   onOpenProductGuideModal: () => void;
   onOpenChangelogModal: () => void;
   onOpenAdminModeModal?: () => void;
+  onOpenAppearanceModal?: () => void;
   onCheckForUpdates: () => void;
   isCheckingUpdate: boolean;
   onTriggerLiveToastDemo?: () => void;
@@ -118,12 +119,13 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
   onOpenCloudLedgerManager,
   onOpenProductGuideModal,
   onOpenChangelogModal,
+  onOpenAppearanceModal,
   onCheckForUpdates,
   isCheckingUpdate,
   onTriggerLiveToastDemo,
   onOpenCloudInvoiceModal,
 }) => {
-  const { colors, isDark } = useTheme();
+  const { colors, isDark, themeMode, themePresetOption } = useTheme();
   const { fontSizeLevel, fontScale, followSystemFont } = useFontSize();
   const { width: windowWidth } = useWindowDimensions();
   const isCompactTopBar = fontScale >= 1.12 && windowWidth < 385;
@@ -819,8 +821,8 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
             >
               甜心記帳本
             </Text>
-            <View style={styles.topVersionBadge}>
-              <Text style={styles.topVersionBadgeText} numberOfLines={1}>v{APP_VERSION} 📜</Text>
+            <View style={[styles.topVersionBadge, { backgroundColor: colors.brand.primary }]}>
+              <Text style={[styles.topVersionBadgeText, { color: colors.brand.onPrimary }]} numberOfLines={1}>v{APP_VERSION} 📜</Text>
             </View>
           </TouchableOpacity>
 
@@ -828,6 +830,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
             <TouchableOpacity
               style={[
                 styles.topCheckUpdateBtn,
+                { backgroundColor: colors.brand.primary },
                 isCompactTopBar && styles.topActionBtnCompact,
                 isCheckingUpdate && styles.topCheckUpdateBtnDisabled,
               ]}
@@ -835,7 +838,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
               disabled={isCheckingUpdate}
               activeOpacity={0.7}
             >
-              <Text style={styles.topCheckUpdateBtnText} numberOfLines={1}>
+              <Text style={[styles.topCheckUpdateBtnText, { color: colors.brand.onPrimary }]} numberOfLines={1}>
                 {isCheckingUpdate ? '⏳ 檢查中' : '🔄 檢查更新'}
               </Text>
             </TouchableOpacity>
@@ -939,7 +942,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
             </Text>
             {realIsOwner && (
               <TouchableOpacity
-                style={styles.addMemberBtn}
+                style={[styles.addMemberBtn, { backgroundColor: colors.brand.primary }]}
                 onPress={() => {
                   if (!isAdminMode) {
                     showAlert(
@@ -952,7 +955,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
                 }}
                 activeOpacity={0.7}
               >
-                <Text style={styles.addMemberBtnText}>＋ 新增成員</Text>
+                <Text style={[styles.addMemberBtnText, { color: colors.brand.onPrimary }]}>＋ 新增成員</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -980,8 +983,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
                   style={[
                     styles.userChip,
                     { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
-                    isCurrent && styles.userChipActive,
-                    isCurrent && isDark && { backgroundColor: 'rgba(59, 130, 246, 0.18)', borderColor: '#60A5FA' },
+                    isCurrent && { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primary },
                   ]}
                   activeOpacity={0.7}
                   onPress={() => onOpenEditMemberModal(member)}
@@ -990,9 +992,8 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
                   <Text
                     style={[
                       styles.userTitle,
-                      { color: colors.text.primary },
+                      { color: isCurrent ? colors.brand.primaryText : colors.text.primary },
                       isCurrent && styles.userTitleActive,
-                      isCurrent && isDark && { color: '#93C5FD' },
                     ]}
                     numberOfLines={1}
                     ellipsizeMode="tail"
@@ -1030,14 +1031,14 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
                     <View
                       style={[
                         styles.memberDeviceCountBadge,
-                        isDark && {
-                          backgroundColor: 'rgba(99, 102, 241, 0.18)',
+                        {
+                          backgroundColor: colors.brand.primarySubtle,
                           borderWidth: 1,
-                          borderColor: 'rgba(129, 140, 248, 0.35)',
+                          borderColor: colors.brand.primaryBorder,
                         },
                       ]}
                     >
-                      <Text style={[styles.memberDeviceCountBadgeText, isDark && { color: '#A5B4FC' }]}>📱 {memberDevList.length}</Text>
+                      <Text style={[styles.memberDeviceCountBadgeText, { color: colors.brand.primaryText }]}>📱 {memberDevList.length}</Text>
                     </View>
                   )}
                   {member.is_locked ? (
@@ -1076,7 +1077,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
                     <Text
                       style={[
                         styles.activeTag,
-                        isDark && { backgroundColor: 'rgba(59, 130, 246, 0.2)', color: '#93C5FD' },
+                        { backgroundColor: colors.brand.primarySubtle, color: colors.brand.primaryText },
                       ]}
                     >
                       我
@@ -1206,6 +1207,16 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
 
         {/* ==================== 區塊 3：👤 個人偏好與裝置 ==================== */}
         <SettingsGroupCard title="👤 個人偏好與裝置" caption="僅影響本機">
+          <SettingsRowItem
+            icon="🎨"
+            title="佈景主題與外觀"
+            subtitle="5 套精選色票與明暗模式，長按頂部明暗鈕也可速開"
+            badgeText={`${themePresetOption.shortLabel} · ${
+              themeMode === 'dark' ? '深色' : themeMode === 'light' ? '淺色' : '系統'
+            }`}
+            badgeTone="brand"
+            onPress={() => onOpenAppearanceModal?.()}
+          />
           <SettingsRowItem
             icon="🔐"
             title="生物辨識與財務隱私鎖"

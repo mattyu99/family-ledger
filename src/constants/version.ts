@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.18';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.18 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 66;
+export const APP_BUILD_REVISION = 67;
 
-// 完整版本字串 (例如 "1.0.18.66")
+// 完整版本字串 (例如 "1.0.18.67")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-11-23 ~ 2026-11-30',
     title: '四大主頁全面清爽改版、LINE 雙軌日報、桌面待辦直達與 3D 黏土圖示',
     highlights: [
+      '🎨 全新五款精選佈景主題上線：新增經典靛藍、甜心櫻粉、奶茶暖棕、抹茶森綠與海洋晴空，每套皆配專屬淺深色調，可於設定切換或長按頂部明暗按鈕隨時換色。',
       '🔐 雲端資料與身分安全防線全面加固：嚴格驗證 Google 登入、安全碼防連續猜測與雲端憑證檔案存取防線，落實各家庭帳務、名冊與邀請碼完全隔離並強化示範家庭唯讀守護。',
       '📋 生活備忘與待辦編輯不迷路：從待辦總覽點入編輯或辦妥記事時，背景穩留原清單不再跳回明細頁，返回後原位停留不跳回第一筆，剛才查看的高光標記也更清晰好找。',
       '🔔 首頁待繳與待辦橫條智慧展開：僅有待繳帳單或待辦事項單獨顯示時，自動展開最急帳單、到期日、金額與協作進度摘要，雙邊並排時維持精簡俐落。',

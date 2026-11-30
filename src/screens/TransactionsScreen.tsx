@@ -1203,8 +1203,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           <RefreshControl
             refreshing={isRefreshing}
             onRefresh={handleRefresh}
-            colors={['#4F46E5']}
-            tintColor="#4F46E5"
+            colors={[colors.brand.primary]}
+            tintColor={colors.brand.primary}
           />
         }
         onScroll={({ nativeEvent }) => {
@@ -1857,14 +1857,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 style={[
                   styles.merchantFilterChip,
                   isSelected && styles.merchantFilterChipActive,
-                  isDark && {
-                    backgroundColor: colors.background.card,
-                    borderColor: colors.border.default,
-                  },
-                  isDark && isSelected && {
-                    backgroundColor: 'rgba(99, 102, 241, 0.25)',
-                    borderColor: '#818CF8',
-                  },
                 ]}
                 onPress={() => setSearchQuery(isSelected ? '' : mName)}
                 activeOpacity={0.7}
@@ -1873,8 +1865,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                   style={[
                     styles.merchantFilterChipText,
                     isSelected && styles.merchantFilterChipTextActive,
-                    isDark && { color: colors.text.secondary },
-                    isDark && isSelected && { color: '#C7D2FE' },
                   ]}
                   maxFontSizeMultiplier={1.08}
                 >
@@ -1888,9 +1878,9 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
       {/* 🔍 選項 B：搜尋即時統計橫條 */}
       {!!searchQuery.trim() && (
-        <View style={[styles.searchStatsBar, isDark && styles.searchStatsBarDark]}>
+        <View style={styles.searchStatsBar}>
           <Text
-            style={[styles.searchStatsText, isDark && styles.searchStatsTextDark]}
+            style={styles.searchStatsText}
             numberOfLines={2}
             maxFontSizeMultiplier={1.1}
           >
@@ -1904,12 +1894,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           </Text>
           {filterMonth !== 'all' && (
             <TouchableOpacity
-              style={[styles.searchStatsAllMonthBtn, isDark && styles.searchStatsAllMonthBtnDark]}
+              style={styles.searchStatsAllMonthBtn}
               onPress={() => setFilterMonth('all')}
               activeOpacity={0.7}
             >
               <Text
-                style={[styles.searchStatsAllMonthText, isDark && styles.searchStatsAllMonthTextDark]}
+                style={styles.searchStatsAllMonthText}
                 maxFontSizeMultiplier={1.08}
               >
                 查全部月份
@@ -1932,14 +1922,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             style={[
               styles.monthStepperGroup,
               filterMonth !== currentMonthYm && styles.filterChipActive,
-              isDark && {
-                backgroundColor: colors.background.card,
-                borderColor: colors.border.default,
-              },
-              isDark && filterMonth !== currentMonthYm && {
-                backgroundColor: 'rgba(99, 102, 241, 0.25)',
-                borderColor: '#818CF8',
-              },
             ]}
           >
             <TouchableOpacity
@@ -1952,8 +1934,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 style={[
                   styles.monthStepperArrowText,
                   filterMonth !== currentMonthYm && styles.filterChipTextActive,
-                  isDark && { color: colors.text.secondary },
-                  isDark && filterMonth !== currentMonthYm && { color: '#C7D2FE' },
                 ]}
                 maxFontSizeMultiplier={1.08}
               >
@@ -1971,8 +1951,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 style={[
                   styles.filterChipText,
                   filterMonth !== currentMonthYm && styles.filterChipTextActive,
-                  isDark && { color: colors.text.secondary },
-                  isDark && filterMonth !== currentMonthYm && { color: '#C7D2FE' },
                 ]}
                 numberOfLines={1}
                 maxFontSizeMultiplier={1.1}
@@ -1985,8 +1963,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 style={[
                   styles.filterChipArrow,
                   filterMonth !== currentMonthYm && styles.filterChipArrowActive,
-                  isDark && { color: colors.text.muted },
-                  isDark && filterMonth !== currentMonthYm && { color: '#818CF8' },
                 ]}
               >
                 ▾
@@ -2004,8 +1980,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 style={[
                   styles.monthStepperArrowText,
                   filterMonth !== currentMonthYm && styles.filterChipTextActive,
-                  isDark && { color: colors.text.secondary },
-                  isDark && filterMonth !== currentMonthYm && { color: '#C7D2FE' },
                 ]}
                 maxFontSizeMultiplier={1.08}
               >
@@ -2019,14 +1993,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             style={[
               styles.filterChip,
               filterMonth !== currentMonthYm && styles.filterChipActive,
-              isDark && {
-                backgroundColor: colors.background.card,
-                borderColor: colors.border.default,
-              },
-              isDark && filterMonth !== currentMonthYm && {
-                backgroundColor: 'rgba(99, 102, 241, 0.25)',
-                borderColor: '#818CF8',
-              },
             ]}
             onPress={() => onOpenFilterModal('month')}
           >
@@ -2037,8 +2003,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               style={[
                 styles.filterChipText,
                 filterMonth !== currentMonthYm && styles.filterChipTextActive,
-                isDark && { color: colors.text.secondary },
-                isDark && filterMonth !== currentMonthYm && { color: '#C7D2FE' },
               ]}
               numberOfLines={1}
               maxFontSizeMultiplier={1.1}
@@ -2051,8 +2015,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               style={[
                 styles.filterChipArrow,
                 filterMonth !== currentMonthYm && styles.filterChipArrowActive,
-                isDark && { color: colors.text.muted },
-                isDark && filterMonth !== currentMonthYm && { color: '#818CF8' },
               ]}
             >
               ▾
@@ -2066,14 +2028,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           style={[
             styles.filterChip,
             filterMemberId !== defaultMemberId && styles.filterChipActive,
-            isDark && {
-              backgroundColor: colors.background.card,
-              borderColor: colors.border.default,
-            },
-            isDark && filterMemberId !== defaultMemberId && {
-              backgroundColor: 'rgba(99, 102, 241, 0.25)',
-              borderColor: '#818CF8',
-            },
           ]}
           onPress={() => onOpenFilterModal('member')}
         >
@@ -2086,8 +2040,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             style={[
               styles.filterChipText,
               filterMemberId !== defaultMemberId && styles.filterChipTextActive,
-              isDark && { color: colors.text.secondary },
-              isDark && filterMemberId !== defaultMemberId && { color: '#C7D2FE' },
             ]}
             numberOfLines={1}
             maxFontSizeMultiplier={1.1}
@@ -2101,24 +2053,18 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 })()
               : (selectedMember?.display_name || '指定成員')}
           </Text>
-          <Text style={[styles.filterChipArrow, filterMemberId !== defaultMemberId && styles.filterChipArrowActive, isDark && { color: colors.text.muted }, isDark && filterMemberId !== defaultMemberId && { color: '#818CF8' }]}>▾</Text>
+          <Text style={[styles.filterChipArrow, filterMemberId !== defaultMemberId && styles.filterChipArrowActive]}>▾</Text>
         </TouchableOpacity>
 
         {/* 一鍵快切：看全家 / 只看我 */}
         {members.length > 1 && !!currentUser?.id && (
           <TouchableOpacity
             activeOpacity={0.7}
-            style={[
-              styles.filterQuickToggleChip,
-              isDark && {
-                backgroundColor: colors.background.card,
-                borderColor: colors.border.default,
-              },
-            ]}
+            style={styles.filterQuickToggleChip}
             onPress={() => setFilterMemberId(filterMemberId === 'all' ? currentUser.id : 'all')}
           >
             <Text
-              style={[styles.filterQuickToggleText, isDark && { color: colors.text.secondary }]}
+              style={styles.filterQuickToggleText}
               numberOfLines={1}
               maxFontSizeMultiplier={1.08}
             >
@@ -2134,10 +2080,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             style={[
               styles.filterQuickToggleChip,
               cloudSyncViewMode === 'all' && styles.filterCloudToggleChipActive,
-              isDark && {
-                backgroundColor: colors.background.card,
-                borderColor: colors.border.default,
-              },
               isDark && cloudSyncViewMode === 'all' && {
                 backgroundColor: 'rgba(14, 165, 233, 0.22)',
                 borderColor: '#38BDF8',
@@ -2157,7 +2099,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               style={[
                 styles.filterQuickToggleText,
                 cloudSyncViewMode === 'all' && styles.filterCloudToggleTextActive,
-                isDark && { color: colors.text.secondary },
                 isDark && cloudSyncViewMode === 'all' && { color: '#7DD3FC' },
               ]}
               numberOfLines={1}
@@ -2171,16 +2112,10 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         {isFiltered && (
           <TouchableOpacity
             activeOpacity={0.7}
-            style={[
-              styles.filterResetChip,
-              isDark && {
-                backgroundColor: 'rgba(99, 102, 241, 0.2)',
-                borderColor: 'rgba(99, 102, 241, 0.4)',
-              },
-            ]}
+            style={styles.filterResetChip}
             onPress={resetFilters}
           >
-            <Text style={[styles.filterResetText, isDark && { color: '#A5B4FC' }]} maxFontSizeMultiplier={1.08}>清除篩選 ↺</Text>
+            <Text style={styles.filterResetText} maxFontSizeMultiplier={1.08}>清除篩選 ↺</Text>
           </TouchableOpacity>
         )}
       </HorizontalScrollView>
@@ -2377,17 +2312,13 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         </View>
 
         {/* 緊湊三態切換膠囊 */}
-        <View style={[styles.typeFilterInlineContainer, isDark && { backgroundColor: colors.background.cardSubtle }]}>
+        <View style={[styles.typeFilterInlineContainer, { backgroundColor: colors.background.cardSubtle }]}>
           {cloudSyncViewMode === 'off' ? (
             <>
               <TouchableOpacity
                 style={[
                   styles.typeFilterInlineTab,
                   transactionTypeFilter === 'all' && styles.typeFilterInlineTabActiveAll,
-                  isDark && transactionTypeFilter === 'all' && {
-                    backgroundColor: colors.background.card,
-                    borderColor: colors.border.strong,
-                  },
                 ]}
                 onPress={() => setTransactionTypeFilter('all')}
                 activeOpacity={0.7}
@@ -2396,8 +2327,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                   style={[
                     styles.typeFilterInlineTabText,
                     transactionTypeFilter === 'all' && styles.typeFilterInlineTabTextActiveAll,
-                    isDark && { color: colors.text.secondary },
-                    isDark && transactionTypeFilter === 'all' && { color: '#A5B4FC' },
                   ]}
                   numberOfLines={1}
                   maxFontSizeMultiplier={1.06}
@@ -2627,16 +2556,10 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             )}
             {cloudSyncViewMode === 'off' && searchQuery.trim() && filterMonth !== 'all' && (
               <TouchableOpacity
-                style={[
-                  styles.filterEmptyResetBtn,
-                  {
-                    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.18)' : '#EEF2FF',
-                    borderColor: isDark ? '#818CF8' : '#6366F1',
-                  },
-                ]}
+                style={styles.filterEmptyResetBtn}
                 onPress={() => setFilterMonth('all')}
               >
-                <Text style={[styles.filterEmptyResetText, { color: isDark ? '#A5B4FC' : '#4F46E5' }]}>🗓️ 改查全部月份</Text>
+                <Text style={styles.filterEmptyResetText}>🗓️ 改查全部月份</Text>
               </TouchableOpacity>
             )}
             <TouchableOpacity style={styles.filterEmptyResetBtn} onPress={resetFilters}>
@@ -2937,11 +2860,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: '700',
     },
     summaryCard: {
-      backgroundColor: '#4F46E5',
+      backgroundColor: colors.brand.heroBg,
       borderRadius: 18,
       padding: 14,
       marginBottom: 8,
-      shadowColor: '#4F46E5',
+      shadowColor: colors.brand.heroBg,
       shadowOffset: { width: 0, height: 6 },
       shadowOpacity: 0.25,
       shadowRadius: 10,
@@ -2978,7 +2901,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     summaryCollapseBtnText: {
       fontSize: 11,
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontWeight: '700',
     },
     summaryCollapsedBar: {
@@ -2989,7 +2912,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     summaryCollapsedText: {
       fontSize: 12,
-      color: '#E0E7FF',
+      color: colors.brand.heroSubtext,
       fontWeight: '600',
       flex: 1,
       minWidth: 0,
@@ -3000,7 +2923,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     summaryCollapsedHint: {
       fontSize: 11,
-      color: '#C7D2FE',
+      color: colors.brand.heroSubtext,
       fontWeight: '600',
       flexShrink: 0,
       marginLeft: 6,
@@ -3008,7 +2931,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     summaryTitle: {
       fontSize: 15,
       fontWeight: '600',
-      color: '#E0E7FF',
+      color: colors.brand.heroSubtext,
     },
     summaryAllowanceBtn: {
       backgroundColor: 'rgba(255, 255, 255, 0.2)',
@@ -3018,7 +2941,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     summaryAllowanceBtnText: {
       fontSize: 12,
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontWeight: '700',
     },
     summaryGrid: {
@@ -3037,13 +2960,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     summaryLabel: {
       fontSize: 12,
-      color: '#C7D2FE',
+      color: colors.brand.heroSubtext,
       marginBottom: 4,
     },
     summaryVal: {
       fontSize: 16,
       fontWeight: '800',
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
     },
     summaryValLargeFont: {
       fontSize: 14,
@@ -3070,7 +2993,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     summaryTransferHintText: {
       fontSize: 11,
-      color: '#E0E7FF',
+      color: colors.brand.heroSubtext,
       fontWeight: '600',
     },
     summaryNetWorthInlineBtn: {
@@ -3088,7 +3011,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     summaryNetWorthInlineText: {
       fontSize: 11,
       fontWeight: '700',
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
     },
     summaryNetWorthStoredBadge: {
       backgroundColor: 'rgba(255, 255, 255, 0.22)',
@@ -3099,12 +3022,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     summaryNetWorthStoredText: {
       fontSize: 10,
       fontWeight: '700',
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
     },
     summaryNetWorthInlineArrow: {
       fontSize: 10,
       fontWeight: '700',
-      color: '#C7D2FE',
+      color: colors.brand.heroSubtext,
     },
     expandedAssetContentStandalone: {
       marginBottom: 10,
@@ -3122,7 +3045,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     summaryBudgetUnconfiguredText: {
       fontSize: 12,
-      color: '#E0E7FF',
+      color: colors.brand.heroSubtext,
       fontWeight: '600',
     },
     summaryBudgetBarWrap: {
@@ -3136,7 +3059,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     summaryBudgetLabel: {
       fontSize: 12,
       fontWeight: '600',
-      color: '#E0E7FF',
+      color: colors.brand.heroSubtext,
       flex: 1,
       marginRight: 8,
     },
@@ -3158,7 +3081,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     summaryBudgetArrow: {
       fontSize: 13,
-      color: '#C7D2FE',
+      color: colors.brand.heroSubtext,
       fontWeight: '700',
     },
     summaryBudgetTrack: {
@@ -3282,7 +3205,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     dismissKeyboardText: {
       fontSize: 11,
-      color: '#4F46E5',
+      color: colors.brand.primaryText,
       fontWeight: '700',
     },
     sectionHeaderInlineRow: {
@@ -3308,7 +3231,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       flexShrink: 0,
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+      backgroundColor: colors.background.cardSubtle,
       borderRadius: 10,
       padding: 2,
       gap: 2,
@@ -3321,10 +3244,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       justifyContent: 'center',
     },
     typeFilterInlineTabActiveAll: {
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
-      borderColor: colors.border.default,
+      backgroundColor: colors.background.card,
+      borderColor: colors.brand.primaryBorder,
       borderWidth: 1,
-      shadowColor: '#4F46E5',
+      shadowColor: colors.brand.primary,
       shadowOffset: { width: 0, height: 1 },
       shadowOpacity: 0.08,
       shadowRadius: 2,
@@ -3356,7 +3279,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.text.muted,
     },
     typeFilterInlineTabTextActiveAll: {
-      color: isDark ? '#818CF8' : '#4F46E5',
+      color: colors.brand.primaryText,
       fontWeight: '800',
     },
     typeFilterInlineTabTextActiveFinancial: {
@@ -3377,7 +3300,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flex: 1,
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       borderRadius: 12,
       borderWidth: 1,
       borderColor: colors.border.default,
@@ -3395,13 +3318,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingHorizontal: 6,
       paddingVertical: 3,
       borderRadius: 6,
-      backgroundColor: isDark ? 'rgba(99, 102, 241, 0.2)' : '#EEF2FF',
+      backgroundColor: colors.brand.primarySubtle,
     },
     memoShortcutBtn: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       borderRadius: 12,
       borderWidth: 1,
       borderColor: colors.border.default,
@@ -3418,7 +3341,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       borderRadius: 12,
       borderWidth: 1,
       borderColor: colors.border.default,
@@ -3443,8 +3366,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      backgroundColor: '#EEF2FF',
-      borderColor: '#C7D2FE',
+      backgroundColor: colors.brand.primarySubtle,
+      borderColor: colors.brand.primaryBorder,
       borderWidth: 1,
       borderRadius: 10,
       paddingHorizontal: 10,
@@ -3452,39 +3375,25 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginBottom: 8,
       gap: 8,
     },
-    searchStatsBarDark: {
-      backgroundColor: 'rgba(99, 102, 241, 0.16)',
-      borderColor: 'rgba(99, 102, 241, 0.4)',
-    },
     searchStatsText: {
       flex: 1,
       fontSize: 12,
       fontWeight: '700',
-      color: '#4338CA',
-    },
-    searchStatsTextDark: {
-      color: '#C7D2FE',
+      color: colors.brand.primaryText,
     },
     searchStatsAllMonthBtn: {
-      backgroundColor: '#FFFFFF',
-      borderColor: '#818CF8',
+      backgroundColor: colors.background.card,
+      borderColor: colors.brand.primaryBorder,
       borderWidth: 1,
       borderRadius: 8,
       paddingHorizontal: 8,
       paddingVertical: 3,
       flexShrink: 0,
     },
-    searchStatsAllMonthBtnDark: {
-      backgroundColor: 'rgba(99, 102, 241, 0.25)',
-      borderColor: '#818CF8',
-    },
     searchStatsAllMonthText: {
       fontSize: 11,
       fontWeight: '700',
-      color: '#4F46E5',
-    },
-    searchStatsAllMonthTextDark: {
-      color: '#A5B4FC',
+      color: colors.brand.primaryText,
     },
     searchBarIcon: {
       fontSize: 14,
@@ -3512,7 +3421,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingHorizontal: 2,
     },
     merchantFilterChip: {
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+      backgroundColor: colors.background.cardSubtle,
       paddingVertical: 5,
       paddingHorizontal: 11,
       borderRadius: 16,
@@ -3520,8 +3429,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderColor: colors.border.default,
     },
     merchantFilterChipActive: {
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.15)' : '#EEF2FF',
-      borderColor: '#6366F1',
+      backgroundColor: colors.brand.primarySubtle,
+      borderColor: colors.brand.primary,
     },
     merchantFilterChipText: {
       fontSize: 12,
@@ -3529,7 +3438,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: '500',
     },
     merchantFilterChipTextActive: {
-      color: isDark ? '#818CF8' : '#4F46E5',
+      color: colors.brand.primaryText,
       fontWeight: '700',
     },
     filterToolbarWrapper: {
@@ -3544,7 +3453,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     monthStepperGroup: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       borderRadius: 18,
       borderWidth: 1,
       borderColor: colors.border.default,
@@ -3579,7 +3488,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     filterQuickToggleChip: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       paddingVertical: 6,
       paddingHorizontal: 11,
       borderRadius: 18,
@@ -3628,7 +3537,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     dayGroupTitle: {
       fontSize: 12.5,
       fontWeight: '700',
-      color: '#64748B',
+      color: colors.text.secondary,
     },
     dayGroupTitleDark: {
       color: '#94A3B8',
@@ -3658,7 +3567,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     filterChip: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       paddingVertical: 6,
       paddingHorizontal: 12,
       borderRadius: 18,
@@ -3672,8 +3581,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       gap: 5,
     },
     filterChipActive: {
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.15)' : '#EEF2FF',
-      borderColor: '#6366F1',
+      backgroundColor: colors.brand.primarySubtle,
+      borderColor: colors.brand.primary,
     },
     filterChipIcon: {
       fontSize: 13,
@@ -3684,7 +3593,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.text.secondary,
     },
     filterChipTextActive: {
-      color: isDark ? '#818CF8' : '#4338CA',
+      color: colors.brand.primaryText,
       fontWeight: '700',
     },
     filterChipArrow: {
@@ -3693,7 +3602,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginLeft: 2,
     },
     filterChipArrowActive: {
-      color: isDark ? '#818CF8' : '#6366F1',
+      color: colors.brand.primary,
     },
     filterResetChip: {
       flexDirection: 'row',
@@ -3701,28 +3610,28 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingVertical: 6,
       paddingHorizontal: 12,
       borderRadius: 16,
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.15)' : '#EEF2FF',
+      backgroundColor: colors.brand.primarySubtle,
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(79, 70, 229, 0.35)' : '#C7D2FE',
+      borderColor: colors.brand.primaryBorder,
     },
     filterResetText: {
       fontSize: 12,
       fontWeight: '700',
-      color: isDark ? '#818CF8' : '#4F46E5',
+      color: colors.brand.primaryText,
     },
     filterEmptyResetBtn: {
       marginTop: 12,
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.15)' : '#EEF2FF',
+      backgroundColor: colors.brand.primarySubtle,
       paddingVertical: 8,
       paddingHorizontal: 16,
       borderRadius: 10,
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(79, 70, 229, 0.35)' : '#C7D2FE',
+      borderColor: colors.brand.primaryBorder,
     },
     filterEmptyResetText: {
       fontSize: 13,
       fontWeight: '600',
-      color: isDark ? '#818CF8' : '#4F46E5',
+      color: colors.brand.primaryText,
     },
     emptyBox: {
       alignItems: 'center',
@@ -3750,7 +3659,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     loadMoreBtn: {
       width: '100%',
-      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+      backgroundColor: colors.background.card,
       borderWidth: 1.5,
       borderColor: colors.border.default,
       borderRadius: 14,
@@ -3766,7 +3675,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     loadMoreBtnText: {
       fontSize: 14,
       fontWeight: '700',
-      color: isDark ? '#818CF8' : '#4F46E5',
+      color: colors.brand.primaryText,
     },
     loadMoreSubtext: {
       fontSize: 11,
@@ -3883,7 +3792,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: '#0369A1',
     },
     cloudSyncFocusBtnActive: {
-      backgroundColor: '#FFFFFF',
+      backgroundColor: colors.background.card,
       borderWidth: 1,
       borderColor: '#0284C7',
     },

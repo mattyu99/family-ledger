@@ -227,7 +227,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginTop: 8,
     },
     input: {
-      backgroundColor: isDark ? colors.background.input : '#F9FAFB',
+      backgroundColor: colors.background.input,
       borderRadius: 10,
       borderWidth: 1,
       borderColor: colors.border.default,
@@ -242,7 +242,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       alignItems: 'center',
       marginVertical: 14,
       padding: 12,
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F9FAFB',
+      backgroundColor: colors.background.cardSubtle,
       borderRadius: 12,
       borderWidth: 1.5,
       borderColor: colors.border.default,
@@ -269,7 +269,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginTop: 2,
     },
     submitBtn: {
-      backgroundColor: '#4F46E5',
+      backgroundColor: colors.brand.primary,
       borderRadius: 12,
       paddingVertical: 12,
       alignItems: 'center',
@@ -278,7 +278,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginBottom: 6,
     },
     submitBtnText: {
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontSize: 15,
       fontWeight: '700',
     },

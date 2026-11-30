@@ -80,6 +80,7 @@ import { CloudLedgerManagerModal } from './src/components/CloudLedgerManagerModa
 import { ImageViewerModal } from './src/components/ImageViewerModal';
 import { LiveToastBanner } from './src/components/LiveToastBanner';
 import { AppLockOverlay } from './src/components/AppLockOverlay';
+import { AppearanceThemeModal } from './src/components/settings';
 import { DemoQuestBanner, STORAGE_KEY_QUESTS } from './src/components/DemoQuestBanner';
 import { getLatestDrawnPeriodKey } from './src/lib/invoice';
 import { computeGroupOrderSummary, generateGroupOrderSettlementNote, getGroupOrderSettlementStats } from './src/lib/groupOrder';
@@ -159,6 +160,7 @@ const AppContent: React.FC = () => {
 
   // 分頁狀態
   const [activeTab, setActiveTab] = useState<'transactions' | 'analytics' | 'bills' | 'family'>('transactions');
+  const [appearanceModalVisible, setAppearanceModalVisible] = useState<boolean>(false);
 
   // 明細篩選狀態
   const [filterMonth, setFilterMonth] = useState<string>(() => {
@@ -675,8 +677,8 @@ const AppContent: React.FC = () => {
         <ScrollView contentContainerStyle={styles.welcomeScroll}>
           <View style={styles.welcomeContainer}>
             <View style={styles.welcomeHero}>
-              <View style={[styles.welcomeBadge, isDark && { backgroundColor: 'rgba(99, 102, 241, 0.15)' }]}>
-                <Text style={styles.welcomeBadgeText}>跨裝置即時同步</Text>
+              <View style={[styles.welcomeBadge, { backgroundColor: colors.brand.primarySubtle }]}>
+                <Text style={[styles.welcomeBadgeText, { color: colors.brand.primaryText }]}>跨裝置即時同步</Text>
               </View>
               <Text style={[styles.welcomeTitle, { color: colors.text.primary }]}>甜心記帳本</Text>
               <Text style={[styles.welcomeDesc, { color: colors.text.secondary }]}>
@@ -706,7 +708,7 @@ const AppContent: React.FC = () => {
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={styles.welcomePrimaryCard}
+                style={[styles.welcomePrimaryCard, { backgroundColor: colors.brand.primary, shadowColor: colors.brand.primary }]}
                 onPress={() => setCreateLedgerModalVisible(true)}
                 activeOpacity={0.85}
               >
@@ -726,8 +728,8 @@ const AppContent: React.FC = () => {
                 activeOpacity={0.85}
               >
                 <View style={styles.welcomeCardHeader}>
-                  <Text style={styles.welcomeCardBadgeSecondary}>我是家人</Text>
-                  <Text style={styles.welcomeCardArrowSecondary}>→</Text>
+                  <Text style={[styles.welcomeCardBadgeSecondary, { backgroundColor: colors.brand.primarySubtle, color: colors.brand.primaryText }]}>我是家人</Text>
+                  <Text style={[styles.welcomeCardArrowSecondary, { color: colors.brand.primary }]}>→</Text>
                 </View>
                 <Text style={[styles.welcomeCardTitleSecondary, { color: colors.text.primary }]}>🔗 輸入邀請碼加入現有帳本</Text>
                 <Text style={[styles.welcomeCardDescSecondary, { color: colors.text.secondary }]}>
@@ -760,7 +762,7 @@ const AppContent: React.FC = () => {
 
   // 2. 主介面視圖
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.background.canvas }]}>
       <SafeAreaView style={[styles.container, { backgroundColor: colors.background.canvas }]}>
         <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={colors.background.card} translucent={true} />
 
@@ -785,13 +787,13 @@ const AppContent: React.FC = () => {
               <Text style={[styles.ledgerTitle, { color: colors.text.primary }]} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.15}>
                 {isDemoLedger ? currentLedger.name.replace(/\s*\(SWEETHOME\)/i, '') : currentLedger.name}
               </Text>
-              <Text style={[styles.ledgerDropdownArrow, isDark && { color: colors.text.secondary }]}>▾</Text>
+              <Text style={[styles.ledgerDropdownArrow, { color: colors.text.secondary }]}>▾</Text>
               {hasOtherUnread && <View style={styles.ledgerDropdownRedDot} />}
             </TouchableOpacity>
 
             {Boolean(currentLedger.is_read_only) && (
-              <View style={[styles.topBarReadOnlyBadge, isDark && { backgroundColor: colors.background.cardSubtle }]}>
-                <Text style={styles.topBarReadOnlyBadgeText}>🔒 唯讀</Text>
+              <View style={[styles.topBarReadOnlyBadge, { backgroundColor: colors.background.cardSubtle }]}>
+                <Text style={[styles.topBarReadOnlyBadgeText, { color: colors.text.secondary }]}>🔒 唯讀</Text>
               </View>
             )}
 
@@ -799,23 +801,23 @@ const AppContent: React.FC = () => {
             {realIsOwner && (
               isAdminMode ? (
                 <TouchableOpacity
-                  style={[styles.ownerTopBadge, isDark && { backgroundColor: 'rgba(236, 72, 153, 0.2)', borderColor: 'rgba(236, 72, 153, 0.4)' }]}
+                  style={[styles.ownerTopBadge, { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder }]}
                   onPress={handleSwitchToDailyMemberMode}
                   activeOpacity={0.7}
                   hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
                 >
-                  <Text style={styles.ownerTopBadgeText} maxFontSizeMultiplier={1.15} numberOfLines={1}>
+                  <Text style={[styles.ownerTopBadgeText, { color: colors.brand.primaryText }]} maxFontSizeMultiplier={1.15} numberOfLines={1}>
                     {isCompactTopBar ? '👑 管理' : '👑 管理員模式'}
                   </Text>
                 </TouchableOpacity>
               ) : (
                 <TouchableOpacity
-                  style={[styles.dailyModeTopBadge, isDark && { backgroundColor: 'rgba(100, 116, 139, 0.2)', borderColor: 'rgba(100, 116, 139, 0.35)' }]}
+                  style={[styles.dailyModeTopBadge, { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default }]}
                   onPress={handleSwitchToAdminMode}
                   activeOpacity={0.7}
                   hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
                 >
-                  <Text style={styles.dailyModeTopBadgeText} maxFontSizeMultiplier={1.15} numberOfLines={1}>
+                  <Text style={[styles.dailyModeTopBadgeText, { color: colors.text.secondary }]} maxFontSizeMultiplier={1.15} numberOfLines={1}>
                     {isCompactTopBar ? '🛡️ 日常' : '🛡️ 日常模式'}
                   </Text>
                 </TouchableOpacity>
@@ -830,13 +832,16 @@ const AppContent: React.FC = () => {
             style={[
               styles.themeToggleBtn,
               {
-                backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
+                backgroundColor: colors.background.cardSubtle,
                 borderColor: colors.border.default,
               },
             ]}
             onPress={toggleTheme}
+            onLongPress={() => setAppearanceModalVisible(true)}
+            delayLongPress={350}
             activeOpacity={0.7}
             hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+            accessibilityLabel="切換明暗模式，長按開啟佈景主題設定"
           >
             <Text style={styles.themeToggleBtnIcon}>
               {themeMode === 'light' ? '☀️' : themeMode === 'dark' ? '🌙' : '🌓'}
@@ -1158,6 +1163,7 @@ const AppContent: React.FC = () => {
             onOpenProductGuideModal={() => setProductGuideModalVisible(true)}
             onOpenChangelogModal={() => setChangelogModalVisible(true)}
             onOpenAdminModeModal={() => setAdminModeModalVisible(true)}
+            onOpenAppearanceModal={() => setAppearanceModalVisible(true)}
             onCheckForUpdates={handleCheckForUpdates}
             isCheckingUpdate={isCheckingUpdate}
             onOpenCloudInvoiceModal={() => setCloudInvoiceModalVisible(true)}
@@ -1193,14 +1199,14 @@ const AppContent: React.FC = () => {
           </TouchableOpacity>
         ) : (
           <TouchableOpacity
-            style={styles.fab}
+            style={[styles.fab, { backgroundColor: colors.brand.primary, shadowColor: colors.brand.primary }]}
             onPress={() => {
               setModalMode('expense');
               setModalRecipientId(undefined);
               setModalVisible(true);
             }}
           >
-            <Text style={styles.fabText}>＋</Text>
+            <Text style={[styles.fabText, { color: colors.brand.onPrimary }]}>＋</Text>
           </TouchableOpacity>
         )
       )}
@@ -1222,40 +1228,40 @@ const AppContent: React.FC = () => {
       )}
 
       {/* 底部導航頁籤 */}
-      <View style={[styles.bottomNav, isDark && { backgroundColor: colors.background.card, borderTopColor: colors.border.default }]}>
+      <View style={[styles.bottomNav, { backgroundColor: colors.background.card, borderTopColor: colors.border.default }]}>
         <TouchableOpacity
-          style={[styles.navItem, activeTab === 'transactions' && styles.navItemActive, isDark && activeTab === 'transactions' && { borderColor: '#818CF8' }]}
+          style={[styles.navItem, activeTab === 'transactions' && { borderTopColor: colors.brand.primary }]}
           onPress={() => setActiveTab('transactions')}
         >
           <Text style={styles.navIcon}>📝</Text>
-          <Text style={[styles.navText, activeTab === 'transactions' && styles.navTextActive, isDark && { color: colors.text.muted }, isDark && activeTab === 'transactions' && { color: '#A5B4FC' }]}>明細</Text>
+          <Text style={[styles.navText, activeTab === 'transactions' && styles.navTextActive, { color: activeTab === 'transactions' ? colors.brand.primaryText : colors.text.muted }]}>明細</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.navItem, activeTab === 'analytics' && styles.navItemActive, isDark && activeTab === 'analytics' && { borderColor: '#818CF8' }]}
+          style={[styles.navItem, activeTab === 'analytics' && { borderTopColor: colors.brand.primary }]}
           onPress={() => setActiveTab('analytics')}
         >
           <Text style={styles.navIcon}>📊</Text>
-          <Text style={[styles.navText, activeTab === 'analytics' && styles.navTextActive, isDark && { color: colors.text.muted }, isDark && activeTab === 'analytics' && { color: '#A5B4FC' }]}>統計</Text>
+          <Text style={[styles.navText, activeTab === 'analytics' && styles.navTextActive, { color: activeTab === 'analytics' ? colors.brand.primaryText : colors.text.muted }]}>統計</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.navItem, activeTab === 'bills' && styles.navItemActive, isDark && activeTab === 'bills' && { borderColor: '#818CF8' }]}
+          style={[styles.navItem, activeTab === 'bills' && { borderTopColor: colors.brand.primary }]}
           onPress={() => setActiveTab('bills')}
         >
           <View style={{ position: 'relative' }}>
             <Text style={styles.navIcon}>💳</Text>
             {pendingRecurringBillsCount > 0 && <View style={styles.navBadgeDot} />}
           </View>
-          <Text style={[styles.navText, activeTab === 'bills' && styles.navTextActive, isDark && { color: colors.text.muted }, isDark && activeTab === 'bills' && { color: '#A5B4FC' }]}>帳單支付</Text>
+          <Text style={[styles.navText, activeTab === 'bills' && styles.navTextActive, { color: activeTab === 'bills' ? colors.brand.primaryText : colors.text.muted }]}>帳單支付</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.navItem, activeTab === 'family' && styles.navItemActive, isDark && activeTab === 'family' && { borderColor: '#818CF8' }]}
+          style={[styles.navItem, activeTab === 'family' && { borderTopColor: colors.brand.primary }]}
           onPress={() => setActiveTab('family')}
         >
           <Text style={styles.navIcon}>⚙️</Text>
-          <Text style={[styles.navText, activeTab === 'family' && styles.navTextActive, isDark && { color: colors.text.muted }, isDark && activeTab === 'family' && { color: '#A5B4FC' }]}>家庭設定</Text>
+          <Text style={[styles.navText, activeTab === 'family' && styles.navTextActive, { color: activeTab === 'family' ? colors.brand.primaryText : colors.text.muted }]}>家庭設定</Text>
         </TouchableOpacity>
       </View>
 
@@ -1603,6 +1609,12 @@ const AppContent: React.FC = () => {
           setExportModalVisible(false);
           setClaimAdminModalVisible(true);
         }}
+      />
+
+      {/* 🎨 佈景主題與外觀設定彈窗（支援長按頂部明暗鈕或從家庭設定開啟） */}
+      <AppearanceThemeModal
+        visible={appearanceModalVisible}
+        onClose={() => setAppearanceModalVisible(false)}
       />
 
       {/* 🔐 全域生物辨識 / PIN 碼安全防護鎖 */}
