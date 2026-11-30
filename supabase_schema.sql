@@ -31,10 +31,17 @@ ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_id_fkey;
 
 -- 1.1 獨立連線通行證表 (支援 Google 身分安全對齊與換機不產生重複分身)
 CREATE TABLE IF NOT EXISTS public.auth_session_links (
-    session_uid UUID PRIMARY KEY,
+    session_uid UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
     auth_email TEXT NOT NULL,
     linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+DELETE FROM public.auth_session_links asl
+WHERE NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = asl.session_uid);
+
+ALTER TABLE public.auth_session_links DROP CONSTRAINT IF EXISTS auth_session_links_session_uid_fkey;
+ALTER TABLE public.auth_session_links ADD CONSTRAINT auth_session_links_session_uid_fkey
+    FOREIGN KEY (session_uid) REFERENCES auth.users(id) ON DELETE CASCADE;
 
 CREATE INDEX IF NOT EXISTS idx_auth_session_links_email
     ON public.auth_session_links (lower(auth_email));
@@ -58,8 +65,24 @@ CREATE TABLE IF NOT EXISTS public.ledgers (
     updated_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 為 ledgers 表新增 admin_pin 欄位（管理員 4 位數安全碼，預設 8888）
+-- 為 ledgers 表新增 admin_pin 欄位（管理員安全碼，預設 8888 且不可為 NULL）
 ALTER TABLE public.ledgers ADD COLUMN IF NOT EXISTS admin_pin TEXT DEFAULT '8888';
+UPDATE public.ledgers SET admin_pin = '8888' WHERE admin_pin IS NULL OR TRIM(admin_pin) = '';
+ALTER TABLE public.ledgers ALTER COLUMN admin_pin SET DEFAULT '8888';
+ALTER TABLE public.ledgers ALTER COLUMN admin_pin SET NOT NULL;
+
+-- 2.1 管理員安全碼防暴力破解節流計數表（僅供內部 SECURITY DEFINER RPC 讀寫）
+CREATE TABLE IF NOT EXISTS public.ledger_pin_attempts (
+    ledger_id UUID NOT NULL REFERENCES public.ledgers(id) ON DELETE CASCADE,
+    actor_key TEXT NOT NULL,
+    failed_count INT NOT NULL DEFAULT 0,
+    first_failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    locked_until TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (ledger_id, actor_key)
+);
+
+ALTER TABLE public.ledger_pin_attempts ENABLE ROW LEVEL SECURITY;
 
 -- 為 ledgers 表新增 is_read_only 欄位（唯讀封存保護模式，預設 FALSE）
 ALTER TABLE public.ledgers ADD COLUMN IF NOT EXISTS is_read_only BOOLEAN DEFAULT FALSE;
@@ -99,7 +122,7 @@ CREATE TABLE IF NOT EXISTS public.categories (
 CREATE TABLE IF NOT EXISTS public.transactions (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     ledger_id UUID NOT NULL REFERENCES public.ledgers(id) ON DELETE CASCADE,
-    creator_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE SET NULL,
+    creator_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
     category_id UUID REFERENCES public.categories(id) ON DELETE SET NULL,
     amount NUMERIC(12, 2) NOT NULL,
     type TEXT CHECK (type IN ('expense', 'income', 'transfer', 'memo')) DEFAULT 'expense' NOT NULL,
@@ -112,6 +135,9 @@ CREATE TABLE IF NOT EXISTS public.transactions (
     created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
 );
+
+-- 解除歷史 NOT NULL 與 ON DELETE SET NULL 的矛盾約束
+ALTER TABLE public.transactions ALTER COLUMN creator_id DROP NOT NULL;
 
 -- 為 transactions 表新增 merchant 欄位（店家/付款對象）
 ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS merchant TEXT;
@@ -137,11 +163,20 @@ ALTER TABLE public.transactions DROP CONSTRAINT IF EXISTS transactions_type_chec
 ALTER TABLE public.transactions ADD CONSTRAINT transactions_type_check 
     CHECK (type IN ('expense', 'income', 'transfer', 'memo'));
 
--- 建立交易明細高效能複合索引 (大幅加速海量歷史帳本載入與排序，消弭全表掃描)
+-- 建立交易明細高效能複合索引 (大幅加速海量歷史帳本載入、排序、分類統計與對帳，消弭全表掃描)
 CREATE INDEX IF NOT EXISTS idx_transactions_ledger_transacted 
     ON public.transactions(ledger_id, transacted_at DESC);
 CREATE INDEX IF NOT EXISTS idx_transactions_ledger_updated 
     ON public.transactions(ledger_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_transactions_ledger_category
+    ON public.transactions(ledger_id, category_id)
+    WHERE category_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_transactions_ledger_account
+    ON public.transactions(ledger_id, account_id)
+    WHERE account_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_transactions_ledger_paid_by
+    ON public.transactions(ledger_id, paid_by)
+    WHERE paid_by IS NOT NULL;
 
 -- 自動維護 transactions.updated_at 時間戳觸發器
 CREATE OR REPLACE FUNCTION public.handle_update_timestamp()
@@ -186,6 +221,9 @@ CREATE TABLE IF NOT EXISTS public.transaction_splits (
     is_settled BOOLEAN DEFAULT FALSE NOT NULL,
     settled_at TIMESTAMPTZ
 );
+
+CREATE INDEX IF NOT EXISTS idx_transaction_splits_tx_id
+    ON public.transaction_splits(transaction_id);
 
 -- 8. 帳本邀請碼表 (家人快速加入)
 CREATE TABLE IF NOT EXISTS public.ledger_invites (
@@ -436,9 +474,25 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 REVOKE ALL ON FUNCTION public.is_system_super_admin() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.is_system_super_admin() TO authenticated, service_role;
 
--- Profiles 規則：任何人可讀取個人公開資訊，已建立連線之成員可新增，僅本人或同帳本成員可維護未加鎖成員
+-- Profiles 規則：僅本人、同帳本成員或系統總管可讀取（同步清空殘留認領碼），已建立連線之成員可新增，僅本人或同帳本成員可維護未加鎖成員
+UPDATE public.profiles
+SET claim_code = NULL,
+    claim_code_expires_at = NULL
+WHERE claim_code IS NOT NULL;
+
 DROP POLICY IF EXISTS "Public profiles are viewable by everyone" ON public.profiles;
-CREATE POLICY "Public profiles are viewable by everyone" ON public.profiles FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Authorized users can view profiles" ON public.profiles;
+CREATE POLICY "Authorized users can view profiles" ON public.profiles
+  FOR SELECT USING (
+    id = auth.uid()
+    OR (auth_email IS NOT NULL AND lower(trim(auth_email)) = public.get_verified_session_email())
+    OR EXISTS (
+      SELECT 1 FROM public.ledger_members lm
+      WHERE lm.user_id = profiles.id
+        AND public.is_ledger_member(lm.ledger_id)
+    )
+    OR public.is_system_super_admin()
+  );
 
 DROP POLICY IF EXISTS "Users can insert own profile" ON public.profiles;
 DROP POLICY IF EXISTS "Anyone can insert profiles" ON public.profiles;
@@ -539,36 +593,59 @@ CREATE POLICY "Users can create ledgers" ON public.ledgers FOR INSERT WITH CHECK
 
 DROP POLICY IF EXISTS "Owners can update ledgers" ON public.ledgers;
 CREATE POLICY "Owners can update ledgers" ON public.ledgers FOR UPDATE 
-  USING (public.is_ledger_member(id));
+  USING (
+    id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+    AND public.is_ledger_admin(id)
+  );
 
--- Ledger Members 規則
+-- Ledger Members 規則（新增/更新限建立者與管理員，刪除限本人退出或管理員，且全面保護示範帳本）
 DROP POLICY IF EXISTS "Members can view ledger members" ON public.ledger_members;
 CREATE POLICY "Members can view ledger members" ON public.ledger_members FOR SELECT 
   USING (public.is_ledger_member(ledger_id) OR user_id = auth.uid());
 
 DROP POLICY IF EXISTS "Members can insert ledger members" ON public.ledger_members;
-CREATE POLICY "Members can insert ledger members" ON public.ledger_members FOR INSERT 
+DROP POLICY IF EXISTS "Admins/Owners can manage members" ON public.ledger_members;
+DROP POLICY IF EXISTS "Users can leave ledger" ON public.ledger_members;
+DROP POLICY IF EXISTS "Creators and admins can insert ledger members" ON public.ledger_members;
+DROP POLICY IF EXISTS "Admins can update ledger members" ON public.ledger_members;
+DROP POLICY IF EXISTS "Admins or self can delete ledger members" ON public.ledger_members;
+
+CREATE POLICY "Creators and admins can insert ledger members" ON public.ledger_members FOR INSERT 
   WITH CHECK (
-    user_id = auth.uid() 
-    OR public.is_ledger_member(ledger_id)
+    ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+    AND (
+      EXISTS (
+        SELECT 1 FROM public.ledgers l
+        WHERE l.id = ledger_id AND l.created_by = auth.uid()
+      )
+      OR public.is_ledger_admin(ledger_id)
+    )
   );
 
-DROP POLICY IF EXISTS "Admins/Owners can manage members" ON public.ledger_members;
-CREATE POLICY "Admins/Owners can manage members" ON public.ledger_members FOR ALL 
-  USING (public.is_ledger_member(ledger_id));
+CREATE POLICY "Admins can update ledger members" ON public.ledger_members FOR UPDATE 
+  USING (
+    ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+    AND public.is_ledger_admin(ledger_id)
+  );
 
-DROP POLICY IF EXISTS "Users can leave ledger" ON public.ledger_members;
-CREATE POLICY "Users can leave ledger" ON public.ledger_members FOR DELETE 
-  USING (user_id = auth.uid());
+CREATE POLICY "Admins or self can delete ledger members" ON public.ledger_members FOR DELETE 
+  USING (
+    ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+    AND (user_id = auth.uid() OR public.is_ledger_admin(ledger_id))
+  );
 
--- Categories 規則
+-- Categories 規則（系統分類及成員可讀，寫刪改嚴格排除系統分類及示範帳本）
 DROP POLICY IF EXISTS "Members can view categories" ON public.categories;
 CREATE POLICY "Members can view categories" ON public.categories FOR SELECT 
   USING (ledger_id IS NULL OR public.is_ledger_member(ledger_id));
 
 DROP POLICY IF EXISTS "Members can manage categories" ON public.categories;
 CREATE POLICY "Members can manage categories" ON public.categories FOR ALL 
-  USING (public.is_ledger_member(ledger_id));
+  USING (
+    ledger_id IS NOT NULL
+    AND ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+    AND public.is_ledger_member(ledger_id)
+  );
 
 -- Transactions 規則：只有成員能看與增修帳目（示範帳本母本鎖定唯讀，僅允許交流板 #訪客留言）
 DROP POLICY IF EXISTS "Members can view transactions" ON public.transactions;
@@ -642,6 +719,171 @@ DROP POLICY IF EXISTS "Admins can manage invites" ON public.ledger_invites;
 CREATE POLICY "Admins can manage invites" ON public.ledger_invites FOR ALL 
   USING (public.is_ledger_admin(ledger_id));
 
+-- Storage statements 儲存桶安全政策（維持 public = true 確保歷史影像與 PDF 不破圖，嚴格鎖定寫刪與列舉限本帳本成員）
+CREATE OR REPLACE FUNCTION public.can_access_statement_object(
+    p_object_name TEXT,
+    p_for_write BOOLEAN DEFAULT FALSE
+)
+RETURNS BOOLEAN AS $$
+DECLARE
+    v_folder TEXT;
+    v_ledger_id UUID;
+BEGIN
+    IF coalesce(auth.role(), '') = 'service_role' THEN
+        RETURN TRUE;
+    END IF;
+
+    IF auth.uid() IS NULL THEN
+        RETURN FALSE;
+    END IF;
+
+    v_folder := split_part(coalesce(p_object_name, ''), '/', 1);
+    IF v_folder !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+        RETURN FALSE;
+    END IF;
+
+    v_ledger_id := v_folder::uuid;
+
+    IF p_for_write AND v_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
+        RETURN FALSE;
+    END IF;
+
+    RETURN public.is_ledger_member(v_ledger_id);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
+
+REVOKE ALL ON FUNCTION public.can_access_statement_object(TEXT, BOOLEAN) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.can_access_statement_object(TEXT, BOOLEAN) TO authenticated, service_role;
+
+DO $$
+BEGIN
+    EXECUTE 'DROP POLICY IF EXISTS "Anyone can view statements" ON storage.objects';
+    EXECUTE 'DROP POLICY IF EXISTS "Anyone can upload statements" ON storage.objects';
+    EXECUTE 'DROP POLICY IF EXISTS "Anyone can update statements" ON storage.objects';
+    EXECUTE 'DROP POLICY IF EXISTS "Anyone can delete statements" ON storage.objects';
+    EXECUTE 'DROP POLICY IF EXISTS "Members can list statements" ON storage.objects';
+    EXECUTE 'DROP POLICY IF EXISTS "Members can upload statements" ON storage.objects';
+    EXECUTE 'DROP POLICY IF EXISTS "Members can update statements" ON storage.objects';
+    EXECUTE 'DROP POLICY IF EXISTS "Members can delete statements" ON storage.objects';
+
+    EXECUTE 'CREATE POLICY "Members can list statements" ON storage.objects FOR SELECT TO authenticated USING (bucket_id = ''statements'' AND public.can_access_statement_object(name, false))';
+    EXECUTE 'CREATE POLICY "Members can upload statements" ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = ''statements'' AND public.can_access_statement_object(name, true))';
+    EXECUTE 'CREATE POLICY "Members can update statements" ON storage.objects FOR UPDATE TO authenticated USING (bucket_id = ''statements'' AND public.can_access_statement_object(name, true)) WITH CHECK (bucket_id = ''statements'' AND public.can_access_statement_object(name, true))';
+    EXECUTE 'CREATE POLICY "Members can delete statements" ON storage.objects FOR DELETE TO authenticated USING (bucket_id = ''statements'' AND public.can_access_statement_object(name, true))';
+EXCEPTION
+    WHEN insufficient_privilege THEN
+        RAISE NOTICE 'Insufficient privilege to alter storage.objects policies directly: %', SQLERRM;
+END $$;
+
+-- 管理員安全 PIN 碼防暴力破解檢核函式（連續錯誤達 5 次鎖定 15 分鐘）
+CREATE OR REPLACE FUNCTION public.check_and_verify_ledger_pin(
+    p_ledger_id UUID,
+    p_input_pin TEXT
+)
+RETURNS JSONB AS $$
+DECLARE
+    v_actor_key TEXT;
+    v_has_attempt BOOLEAN := FALSE;
+    v_failed_count INT := 0;
+    v_first_failed_at TIMESTAMPTZ;
+    v_existing_locked_until TIMESTAMPTZ;
+    v_stored_pin TEXT;
+    v_clean_input TEXT := TRIM(COALESCE(p_input_pin, ''));
+    v_next_count INT;
+    v_window_start TIMESTAMPTZ;
+    v_locked_until TIMESTAMPTZ;
+BEGIN
+    IF p_ledger_id IS NULL THEN
+        RETURN jsonb_build_object('verified', false, 'locked', false, 'not_found', true, 'message', '找不到指定的帳本');
+    END IF;
+
+    v_actor_key := COALESCE(auth.uid()::text, 'anon');
+
+    SELECT failed_count, first_failed_at, locked_until
+    INTO v_failed_count, v_first_failed_at, v_existing_locked_until
+    FROM public.ledger_pin_attempts
+    WHERE ledger_id = p_ledger_id AND actor_key = v_actor_key;
+    v_has_attempt := FOUND;
+
+    IF v_has_attempt AND v_existing_locked_until IS NOT NULL AND v_existing_locked_until > NOW() THEN
+        RETURN jsonb_build_object(
+            'verified', false,
+            'locked', true,
+            'message', '安全碼錯誤次數過多，已暫時鎖定 15 分鐘，請稍後再試'
+        );
+    END IF;
+
+    SELECT TRIM(admin_pin) INTO v_stored_pin
+    FROM public.ledgers
+    WHERE id = p_ledger_id;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('verified', false, 'locked', false, 'not_found', true, 'message', '找不到指定的帳本');
+    END IF;
+
+    IF v_clean_input <> '' AND v_clean_input = COALESCE(NULLIF(v_stored_pin, ''), '8888') THEN
+        DELETE FROM public.ledger_pin_attempts
+        WHERE ledger_id = p_ledger_id AND actor_key = v_actor_key;
+
+        RETURN jsonb_build_object('verified', true, 'locked', false);
+    END IF;
+
+    IF NOT v_has_attempt OR v_first_failed_at IS NULL OR v_first_failed_at < NOW() - INTERVAL '15 minutes' THEN
+        v_next_count := 1;
+        v_window_start := NOW();
+    ELSE
+        v_next_count := COALESCE(v_failed_count, 0) + 1;
+        v_window_start := v_first_failed_at;
+    END IF;
+
+    IF v_next_count >= 5 THEN
+        v_locked_until := NOW() + INTERVAL '15 minutes';
+    ELSE
+        v_locked_until := NULL;
+    END IF;
+
+    INSERT INTO public.ledger_pin_attempts (
+        ledger_id,
+        actor_key,
+        failed_count,
+        first_failed_at,
+        locked_until,
+        updated_at
+    ) VALUES (
+        p_ledger_id,
+        v_actor_key,
+        v_next_count,
+        v_window_start,
+        v_locked_until,
+        NOW()
+    )
+    ON CONFLICT (ledger_id, actor_key) DO UPDATE SET
+        failed_count = EXCLUDED.failed_count,
+        first_failed_at = EXCLUDED.first_failed_at,
+        locked_until = EXCLUDED.locked_until,
+        updated_at = NOW();
+
+    IF v_next_count >= 5 THEN
+        RETURN jsonb_build_object(
+            'verified', false,
+            'locked', true,
+            'remaining', 0,
+            'message', '安全碼連續錯誤達 5 次，已暫時鎖定 15 分鐘，請稍後再試'
+        );
+    END IF;
+
+    RETURN jsonb_build_object(
+        'verified', false,
+        'locked', false,
+        'remaining', GREATEST(0, 5 - v_next_count),
+        'message', '管理員安全 PIN 碼錯誤'
+    );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
+
+REVOKE ALL ON FUNCTION public.check_and_verify_ledger_pin(UUID, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.check_and_verify_ledger_pin(UUID, TEXT) TO service_role;
+
 -- 家人透過邀請碼加入帳本的 RPC 函式 (SECURITY DEFINER 確保安全並自動完成關聯)
 DROP FUNCTION IF EXISTS public.join_ledger_by_invite(TEXT);
 DROP FUNCTION IF EXISTS public.join_ledger_by_invite(TEXT, TEXT);
@@ -657,7 +899,7 @@ DECLARE
     target_invite RECORD;
     target_ledger RECORD;
     assigned_role TEXT;
-    expected_pin TEXT;
+    v_pin_res JSONB;
 BEGIN
     SELECT * INTO target_invite FROM public.ledger_invites
     WHERE UPPER(TRIM(invite_code)) = UPPER(TRIM(invite_code_input))
@@ -696,9 +938,13 @@ BEGIN
     IF target_ledger.created_by = auth.uid() THEN
         assigned_role := 'owner';
     ELSIF claimed_role IN ('owner', 'admin') THEN
-        expected_pin := COALESCE(target_ledger.admin_pin, '8888');
-        IF expected_pin != '' AND expected_pin != COALESCE(TRIM(admin_pin_input), '') THEN
-            RETURN jsonb_build_object('success', false, 'message', '管理員安全 PIN 碼錯誤，無法取得管理員權限！');
+        v_pin_res := public.check_and_verify_ledger_pin(target_ledger.id, admin_pin_input);
+        IF NOT COALESCE((v_pin_res->>'verified')::boolean, false) THEN
+            RETURN jsonb_build_object(
+                'success', false,
+                'locked', COALESCE((v_pin_res->>'locked')::boolean, false),
+                'message', COALESCE(v_pin_res->>'message', '管理員安全 PIN 碼錯誤，無法取得管理員權限！')
+            );
         END IF;
         assigned_role := claimed_role;
     ELSE
@@ -893,7 +1139,8 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.get_ledger_invite_preview(TEXT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.get_ledger_invite_preview(TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_ledger_invite_preview(TEXT) TO authenticated, service_role;
 
 -- 新增家庭成員的 RPC 函式 (SECURITY DEFINER 原子交易，自動寫入 profiles 與 ledger_members)
 DROP FUNCTION IF EXISTS public.add_family_member(UUID, TEXT);
@@ -1176,11 +1423,17 @@ CREATE POLICY "成員可讀取所屬帳本的週期規則" ON public.recurring_r
 
 DROP POLICY IF EXISTS "成員可新增所屬帳本的週期規則" ON public.recurring_rules;
 CREATE POLICY "成員可新增所屬帳本的週期規則" ON public.recurring_rules
-    FOR INSERT WITH CHECK (public.is_ledger_member(ledger_id));
+    FOR INSERT WITH CHECK (
+        ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+        AND public.is_ledger_member(ledger_id)
+    );
 
 DROP POLICY IF EXISTS "成員可更新所屬帳本的週期規則" ON public.recurring_rules;
 CREATE POLICY "成員可更新所屬帳本的週期規則" ON public.recurring_rules
-    FOR UPDATE USING (public.is_ledger_member(ledger_id));
+    FOR UPDATE USING (
+        ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+        AND public.is_ledger_member(ledger_id)
+    );
 
 DROP POLICY IF EXISTS "成員可刪除所屬帳本的週期規則" ON public.recurring_rules;
 CREATE POLICY "成員可刪除所屬帳本的週期規則" ON public.recurring_rules
@@ -1224,9 +1477,20 @@ DROP POLICY IF EXISTS "成員可更新所屬帳本的裝置心跳" ON public.mem
 DROP POLICY IF EXISTS "成員可解除所屬帳本的裝置綁定" ON public.member_devices;
 DROP POLICY IF EXISTS "成員可管理所屬帳本的裝置" ON public.member_devices;
 
-CREATE POLICY "成員可管理所屬帳本的裝置" ON public.member_devices
-    FOR ALL
-    USING (public.is_ledger_member(ledger_id));
+CREATE POLICY "成員可讀取所屬帳本的裝置清單" ON public.member_devices
+    FOR SELECT USING (public.is_ledger_member(ledger_id));
+
+CREATE POLICY "成員可登記所屬帳本的裝置" ON public.member_devices
+    FOR INSERT WITH CHECK (public.is_ledger_member(ledger_id));
+
+CREATE POLICY "成員可更新所屬帳本的裝置心跳" ON public.member_devices
+    FOR UPDATE USING (public.is_ledger_member(ledger_id));
+
+CREATE POLICY "成員可解除所屬帳本的裝置綁定" ON public.member_devices
+    FOR DELETE USING (
+        ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+        AND public.is_ledger_member(ledger_id)
+    );
 
 -- 確保 Realtime 事件可用
 ALTER TABLE public.member_devices REPLICA IDENTITY FULL;
@@ -1393,6 +1657,7 @@ RETURNS JSONB AS $$
 DECLARE
     v_is_authorized BOOLEAN := FALSE;
     v_ledger RECORD;
+    v_pin_res JSONB;
 BEGIN
     IF target_ledger_id IS NULL THEN
         RETURN jsonb_build_object('success', false, 'message', '帳本 ID 不得為空');
@@ -1412,11 +1677,13 @@ BEGIN
         v_is_authorized := public.is_ledger_admin(target_ledger_id);
     END IF;
 
-    -- 權限檢查 2：管理員安全 PIN 碼
-    IF NOT v_is_authorized AND p_admin_pin IS NOT NULL AND v_ledger.admin_pin IS NOT NULL THEN
-        IF trim(p_admin_pin) = trim(v_ledger.admin_pin) THEN
-            v_is_authorized := TRUE;
+    -- 權限檢查 2：管理員安全 PIN 碼（須傳入非空值並通過防爆破檢核）
+    IF NOT v_is_authorized AND NULLIF(TRIM(COALESCE(p_admin_pin, '')), '') IS NOT NULL THEN
+        v_pin_res := public.check_and_verify_ledger_pin(target_ledger_id, p_admin_pin);
+        IF COALESCE((v_pin_res->>'locked')::boolean, false) THEN
+            RETURN jsonb_build_object('success', false, 'locked', true, 'message', v_pin_res->>'message');
         END IF;
+        v_is_authorized := COALESCE((v_pin_res->>'verified')::boolean, false);
     END IF;
 
     IF NOT v_is_authorized THEN
@@ -1496,15 +1763,21 @@ DROP POLICY IF EXISTS "成員可讀取所屬帳本的付款方式" ON public.pay
 CREATE POLICY "成員可讀取所屬帳本的付款方式" ON public.payment_methods
     FOR SELECT USING (public.is_ledger_member(ledger_id));
 
--- 政策：所屬帳本成員皆可新增付款方式
+-- 政策：所屬帳本成員皆可新增付款方式（示範帳本母本唯讀保護）
 DROP POLICY IF EXISTS "成員可新增所屬帳本的付款方式" ON public.payment_methods;
 CREATE POLICY "成員可新增所屬帳本的付款方式" ON public.payment_methods
-    FOR INSERT WITH CHECK (public.is_ledger_member(ledger_id));
+    FOR INSERT WITH CHECK (
+        ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+        AND public.is_ledger_member(ledger_id)
+    );
 
--- 政策：所屬帳本成員皆可更新付款方式
+-- 政策：所屬帳本成員皆可更新付款方式（示範帳本母本唯讀保護）
 DROP POLICY IF EXISTS "成員可更新所屬帳本的付款方式" ON public.payment_methods;
 CREATE POLICY "成員可更新所屬帳本的付款方式" ON public.payment_methods
-    FOR UPDATE USING (public.is_ledger_member(ledger_id));
+    FOR UPDATE USING (
+        ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+        AND public.is_ledger_member(ledger_id)
+    );
 
 -- 政策：所屬帳本成員皆可刪除付款方式（示範帳本母本唯讀保護）
 DROP POLICY IF EXISTS "成員可刪除所屬帳本的付款方式" ON public.payment_methods;
@@ -1546,20 +1819,29 @@ DROP POLICY IF EXISTS "成員可讀取所屬帳本的預算設定" ON public.led
 CREATE POLICY "成員可讀取所屬帳本的預算設定" ON public.ledger_budgets
     FOR SELECT USING (public.is_ledger_member(ledger_id));
 
--- 政策：所屬帳本成員皆可新增預算設定
+-- 政策：所屬帳本成員皆可新增預算設定（示範帳本母本唯讀保護）
 DROP POLICY IF EXISTS "成員可新增所屬帳本的預算設定" ON public.ledger_budgets;
 CREATE POLICY "成員可新增所屬帳本的預算設定" ON public.ledger_budgets
-    FOR INSERT WITH CHECK (public.is_ledger_member(ledger_id));
+    FOR INSERT WITH CHECK (
+        ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+        AND public.is_ledger_member(ledger_id)
+    );
 
--- 政策：所屬帳本成員皆可更新預算設定
+-- 政策：所屬帳本成員皆可更新預算設定（示範帳本母本唯讀保護）
 DROP POLICY IF EXISTS "成員可更新所屬帳本的預算設定" ON public.ledger_budgets;
 CREATE POLICY "成員可更新所屬帳本的預算設定" ON public.ledger_budgets
-    FOR UPDATE USING (public.is_ledger_member(ledger_id));
+    FOR UPDATE USING (
+        ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+        AND public.is_ledger_member(ledger_id)
+    );
 
--- 政策：所屬帳本成員皆可刪除預算設定
+-- 政策：所屬帳本成員皆可刪除預算設定（示範帳本母本唯讀保護）
 DROP POLICY IF EXISTS "成員可刪除所屬帳本的預算設定" ON public.ledger_budgets;
 CREATE POLICY "成員可刪除所屬帳本的預算設定" ON public.ledger_budgets
-    FOR DELETE USING (public.is_ledger_member(ledger_id));
+    FOR DELETE USING (
+        ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+        AND public.is_ledger_member(ledger_id)
+    );
 
 -- 確保 Supabase Realtime 完整推播所有欄位
 ALTER TABLE public.ledger_budgets REPLICA IDENTITY FULL;
@@ -2898,7 +3180,7 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 REVOKE ALL ON FUNCTION public.secure_set_admin_pin(UUID, TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.secure_set_admin_pin(UUID, TEXT) TO authenticated, service_role;
 
--- 12.1 雲端驗證管理員安全 PIN 碼專用 RPC（僅回傳 verified 布林值，不外洩密碼本身）
+-- 12.1 雲端驗證管理員安全 PIN 碼專用 RPC（接入防爆破節流，僅回傳 verified 布林值，不外洩密碼本身）
 CREATE OR REPLACE FUNCTION public.verify_admin_pin(
     p_ledger_id UUID,
     p_pin TEXT
@@ -2906,8 +3188,7 @@ CREATE OR REPLACE FUNCTION public.verify_admin_pin(
 RETURNS JSONB AS $$
 DECLARE
     v_input_pin TEXT := TRIM(COALESCE(p_pin, ''));
-    v_stored_pin TEXT;
-    v_verified BOOLEAN := FALSE;
+    v_pin_res JSONB;
 BEGIN
     IF p_ledger_id IS NULL OR v_input_pin = '' THEN
         RETURN jsonb_build_object('success', true, 'verified', false);
@@ -2919,20 +3200,25 @@ BEGIN
         RETURN jsonb_build_object('success', false, 'verified', false, 'error', 'unauthorized', 'message', '您不是此帳本的成員');
     END IF;
 
-    SELECT COALESCE(NULLIF(TRIM(admin_pin), ''), '8888')
-    INTO v_stored_pin
-    FROM public.ledgers
-    WHERE id = p_ledger_id;
+    v_pin_res := public.check_and_verify_ledger_pin(p_ledger_id, v_input_pin);
 
-    IF NOT FOUND THEN
+    IF COALESCE((v_pin_res->>'not_found')::boolean, false) THEN
         RETURN jsonb_build_object('success', false, 'verified', false, 'error', 'ledger_not_found', 'message', '找不到指定的帳本');
     END IF;
 
-    v_verified := (v_input_pin = v_stored_pin);
+    IF COALESCE((v_pin_res->>'locked')::boolean, false) THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'verified', false,
+            'locked', true,
+            'error', 'pin_locked',
+            'message', v_pin_res->>'message'
+        );
+    END IF;
 
     RETURN jsonb_build_object(
         'success', true,
-        'verified', v_verified
+        'verified', COALESCE((v_pin_res->>'verified')::boolean, false)
     );
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('success', false, 'verified', false, 'error', SQLERRM);
@@ -2952,6 +3238,7 @@ CREATE OR REPLACE FUNCTION public.secure_update_ledger(
 RETURNS JSONB AS $$
 DECLARE
     v_is_authorized BOOLEAN := FALSE;
+    v_pin_res JSONB;
 BEGIN
     IF p_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
         RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本受保護，不可修改帳本設定');
@@ -2966,8 +3253,11 @@ BEGIN
         v_is_authorized := public.is_ledger_admin(p_ledger_id);
     END IF;
 
-    -- 軌道 2：透過本地活動成員 ID (免登入成員，名冊中登記為 owner/admin 或帳本建立者)
-    IF NOT v_is_authorized AND p_operator_id IS NOT NULL THEN
+    -- 軌道 2：透過本地活動成員 ID（必須當前連線本身亦通過本帳本成員驗證，封殺跨家庭冒用）
+    IF NOT v_is_authorized
+       AND p_operator_id IS NOT NULL
+       AND (coalesce(auth.role(), '') = 'service_role' OR public.is_ledger_member(p_ledger_id))
+    THEN
         v_is_authorized := EXISTS (
             SELECT 1 FROM public.ledger_members
             WHERE ledger_id = p_ledger_id AND user_id = p_operator_id AND role IN ('owner', 'admin')
@@ -2976,11 +3266,13 @@ BEGIN
         );
     END IF;
 
-    -- 軌道 3：透過管理員 PIN 碼驗證
-    IF NOT v_is_authorized AND p_admin_pin IS NOT NULL THEN
-        v_is_authorized := EXISTS (
-            SELECT 1 FROM public.ledgers WHERE id = p_ledger_id AND (admin_pin = p_admin_pin OR admin_pin IS NULL)
-        );
+    -- 軌道 3：透過管理員 PIN 碼驗證（禁止空 PIN 放行 + 節流保護）
+    IF NOT v_is_authorized AND NULLIF(TRIM(COALESCE(p_admin_pin, '')), '') IS NOT NULL THEN
+        v_pin_res := public.check_and_verify_ledger_pin(p_ledger_id, p_admin_pin);
+        IF COALESCE((v_pin_res->>'locked')::boolean, false) THEN
+            RETURN jsonb_build_object('success', false, 'error', 'pin_locked', 'locked', true, 'message', v_pin_res->>'message');
+        END IF;
+        v_is_authorized := COALESCE((v_pin_res->>'verified')::boolean, false);
     END IF;
 
     IF NOT v_is_authorized THEN
@@ -3028,6 +3320,7 @@ RETURNS JSONB AS $$
 DECLARE
     v_clean_code TEXT;
     v_is_authorized BOOLEAN := FALSE;
+    v_pin_res JSONB;
 BEGIN
     IF p_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
         RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本受保護，不可變更邀請碼');
@@ -3041,7 +3334,10 @@ BEGIN
         v_is_authorized := public.is_ledger_admin(p_ledger_id);
     END IF;
 
-    IF NOT v_is_authorized AND p_operator_id IS NOT NULL THEN
+    IF NOT v_is_authorized
+       AND p_operator_id IS NOT NULL
+       AND (coalesce(auth.role(), '') = 'service_role' OR public.is_ledger_member(p_ledger_id))
+    THEN
         v_is_authorized := EXISTS (
             SELECT 1 FROM public.ledger_members
             WHERE ledger_id = p_ledger_id AND user_id = p_operator_id AND role IN ('owner', 'admin')
@@ -3050,10 +3346,12 @@ BEGIN
         );
     END IF;
 
-    IF NOT v_is_authorized AND p_admin_pin IS NOT NULL THEN
-        v_is_authorized := EXISTS (
-            SELECT 1 FROM public.ledgers WHERE id = p_ledger_id AND (admin_pin = p_admin_pin OR admin_pin IS NULL)
-        );
+    IF NOT v_is_authorized AND NULLIF(TRIM(COALESCE(p_admin_pin, '')), '') IS NOT NULL THEN
+        v_pin_res := public.check_and_verify_ledger_pin(p_ledger_id, p_admin_pin);
+        IF COALESCE((v_pin_res->>'locked')::boolean, false) THEN
+            RETURN jsonb_build_object('success', false, 'error', 'pin_locked', 'locked', true, 'message', v_pin_res->>'message');
+        END IF;
+        v_is_authorized := COALESCE((v_pin_res->>'verified')::boolean, false);
     END IF;
 
     IF NOT v_is_authorized THEN
@@ -3103,6 +3401,7 @@ RETURNS JSONB AS $$
 DECLARE
     v_is_authorized BOOLEAN := FALSE;
     v_ledger_creator UUID;
+    v_pin_res JSONB;
 BEGIN
     IF p_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
         RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本受保護，不可移除成員');
@@ -3111,7 +3410,10 @@ BEGIN
         v_is_authorized := public.is_ledger_admin(p_ledger_id);
     END IF;
 
-    IF NOT v_is_authorized AND p_operator_id IS NOT NULL THEN
+    IF NOT v_is_authorized
+       AND p_operator_id IS NOT NULL
+       AND (coalesce(auth.role(), '') = 'service_role' OR public.is_ledger_member(p_ledger_id))
+    THEN
         v_is_authorized := EXISTS (
             SELECT 1 FROM public.ledger_members
             WHERE ledger_id = p_ledger_id AND user_id = p_operator_id AND role IN ('owner', 'admin')
@@ -3120,10 +3422,12 @@ BEGIN
         );
     END IF;
 
-    IF NOT v_is_authorized AND p_admin_pin IS NOT NULL THEN
-        v_is_authorized := EXISTS (
-            SELECT 1 FROM public.ledgers WHERE id = p_ledger_id AND (admin_pin = p_admin_pin OR admin_pin IS NULL)
-        );
+    IF NOT v_is_authorized AND NULLIF(TRIM(COALESCE(p_admin_pin, '')), '') IS NOT NULL THEN
+        v_pin_res := public.check_and_verify_ledger_pin(p_ledger_id, p_admin_pin);
+        IF COALESCE((v_pin_res->>'locked')::boolean, false) THEN
+            RETURN jsonb_build_object('success', false, 'error', 'pin_locked', 'locked', true, 'message', v_pin_res->>'message');
+        END IF;
+        v_is_authorized := COALESCE((v_pin_res->>'verified')::boolean, false);
     END IF;
 
     IF NOT v_is_authorized THEN
@@ -3537,6 +3841,7 @@ RETURNS BOOLEAN AS $$
 DECLARE
     v_is_authorized BOOLEAN := FALSE;
     v_operator_ids UUID[];
+    v_pin_res JSONB;
 BEGIN
     IF p_ledger_id IS NULL OR p_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
         RETURN FALSE;
@@ -3546,7 +3851,10 @@ BEGIN
         v_is_authorized := public.is_ledger_admin(p_ledger_id);
     END IF;
 
-    IF NOT v_is_authorized AND p_operator_id IS NOT NULL THEN
+    IF NOT v_is_authorized
+       AND p_operator_id IS NOT NULL
+       AND (coalesce(auth.role(), '') = 'service_role' OR public.is_ledger_member(p_ledger_id))
+    THEN
         v_operator_ids := public.resolve_same_member_ids(p_operator_id);
         v_is_authorized := EXISTS (
             SELECT 1 FROM public.ledger_members
@@ -3558,10 +3866,8 @@ BEGIN
     END IF;
 
     IF NOT v_is_authorized AND NULLIF(trim(coalesce(p_admin_pin, '')), '') IS NOT NULL THEN
-        v_is_authorized := EXISTS (
-            SELECT 1 FROM public.ledgers
-            WHERE id = p_ledger_id AND (admin_pin = p_admin_pin OR admin_pin IS NULL)
-        );
+        v_pin_res := public.check_and_verify_ledger_pin(p_ledger_id, p_admin_pin);
+        v_is_authorized := COALESCE((v_pin_res->>'verified')::boolean, false);
     END IF;
 
     RETURN v_is_authorized;
@@ -3969,5 +4275,6 @@ VALUES
     ('20261129_deduplicate_categories_and_guard', '強化記帳分類防重複保護並新增安全無損合併清理重複分類預存程序'),
     ('20261130_phase1_security_hardening', '第一波資料庫安全無痛加固：鎖定幽靈帳本清理與示範帳本 RPC 擋板、移除孤兒帳本保底、收緊內部表公開政策、補齊 auth_provider 約束與全站函式 search_path 防護'),
     ('20261130_phase2_auth_and_rls_hardening', '第二波資料庫安全加固：封堵通行證與授權帳本冒領側門、落實雲端帳本總管總管白名單與成員隔離、收緊邀請碼與成員檔權限及防奪舍觸發器'),
-    ('20261130_phase3_rpc_auth_and_pin_hardening', '第三波資料庫安全加固：15 支寫入型 RPC 全面補上成員與管理員權限閉環、保護系統預設分類、限制管理員 PIN 僅管理員可見並新增 verify_admin_pin 雲端驗證')
+    ('20261130_phase3_rpc_auth_and_pin_hardening', '第三波資料庫安全加固：15 支寫入型 RPC 全面補上成員與管理員權限閉環、保護系統預設分類、限制管理員 PIN 僅管理員可見並新增 verify_admin_pin 雲端驗證'),
+    ('20261130_phase4_deep_rls_storage_and_pin_throttle', '第四波精準無痛加固：收緊成員與帳本更新防越權、保護個人檔案與儲存桶寫刪列舉、新增安全碼防暴力破解節流、補齊示範帳本全表唯讀與高頻效能索引')
 ON CONFLICT (version) DO UPDATE SET applied_at = NOW();
