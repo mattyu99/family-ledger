@@ -35,11 +35,11 @@ export const SystemMaintenanceModal: React.FC<SystemMaintenanceModalProps> = ({
 
   const headerBadge = (
     <TouchableOpacity
-      style={styles.versionTagBadge}
+      style={[styles.versionTagBadge, { backgroundColor: colors.brand.primary }]}
       onPress={onOpenChangelogModal}
       activeOpacity={0.7}
     >
-      <Text style={styles.versionTagBadgeText}>v{APP_VERSION} 📜</Text>
+      <Text style={[styles.versionTagBadgeText, { color: colors.brand.onPrimary }]}>v{APP_VERSION} 📜</Text>
     </TouchableOpacity>
   );
 
@@ -104,14 +104,14 @@ export const SystemMaintenanceModal: React.FC<SystemMaintenanceModalProps> = ({
         <TouchableOpacity
           style={[
             styles.checkUpdateBtn,
-            { flex: 1 },
+            { flex: 1, backgroundColor: colors.brand.primary },
             isCheckingUpdate && styles.checkUpdateBtnDisabled,
           ]}
           onPress={onCheckForUpdates}
           disabled={isCheckingUpdate}
           activeOpacity={0.8}
         >
-          <Text style={styles.checkUpdateBtnText} numberOfLines={1} adjustsFontSizeToFit>
+          <Text style={[styles.checkUpdateBtnText, { color: colors.brand.onPrimary }]} numberOfLines={1} adjustsFontSizeToFit>
             {isCheckingUpdate ? '⏳ 檢查中...' : '🔄 檢查更新'}
           </Text>
         </TouchableOpacity>
@@ -155,8 +155,8 @@ export const SystemMaintenanceModal: React.FC<SystemMaintenanceModalProps> = ({
         style={[
           styles.actionCardBtn,
           {
-            backgroundColor: isDark ? 'rgba(99, 102, 241, 0.12)' : '#EEF2FF',
-            borderColor: isDark ? 'rgba(99, 102, 241, 0.3)' : '#C7D2FE',
+            backgroundColor: colors.brand.primarySubtle,
+            borderColor: colors.brand.primaryBorder,
             marginTop: 12,
           },
         ]}
@@ -165,14 +165,14 @@ export const SystemMaintenanceModal: React.FC<SystemMaintenanceModalProps> = ({
         disabled={isResettingCache}
       >
         <Text
-          style={[styles.actionCardTitle, { color: isDark ? '#A5B4FC' : '#4F46E5' }]}
+          style={[styles.actionCardTitle, { color: colors.brand.primaryText }]}
           allowFontScaling={false}
           maxFontSizeMultiplier={1.08}
         >
           {isResettingCache ? '⏳ 正在重新校準本機資料...' : '🔄 清除本機快取並重新同步'}
         </Text>
         <Text
-          style={[styles.actionCardSub, { color: isDark ? '#C7D2FE' : '#6366F1' }]}
+          style={[styles.actionCardSub, { color: colors.brand.primaryText, opacity: 0.85 }]}
           allowFontScaling={false}
           maxFontSizeMultiplier={1.08}
         >

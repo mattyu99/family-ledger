@@ -510,7 +510,7 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
         />
         <View style={styles.exportCard}>
           <View style={styles.sheetHandleBarWrap}>
-            <View style={[styles.sheetHandleBar, isDark && { backgroundColor: '#475569' }]} />
+            <View style={[styles.sheetHandleBar, { backgroundColor: colors.border.strong }]} />
           </View>
           <View style={styles.modalHeaderRow}>
             <Text style={styles.exportTitle} maxFontSizeMultiplier={1.15}>🛡️ 帳本資料備份與還原</Text>
@@ -538,7 +538,7 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
                         ? '#059669'
                         : statusBanner.type === 'error'
                         ? '#DC2626'
-                        : '#2563EB',
+                        : colors.brand.primaryText,
                   },
                 ]}
               >
@@ -831,7 +831,7 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
                       </View>
                       <View style={styles.previewGridItem}>
                         <Text style={styles.previewItemLabel}>交易明細筆數</Text>
-                        <Text style={[styles.previewItemValue, { color: '#0284C7', fontWeight: '800' }]}>
+                        <Text style={[styles.previewItemValue, { color: colors.brand.primaryText, fontWeight: '800' }]}>
                           {parsedBackupPreview.txCount} 筆
                         </Text>
                       </View>
@@ -1075,9 +1075,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderColor: isDark ? 'rgba(239, 68, 68, 0.35)' : '#FECACA',
     },
     statusBannerInfo: {
-      backgroundColor: isDark ? 'rgba(59, 130, 246, 0.16)' : '#EFF6FF',
+      backgroundColor: colors.brand.primarySubtle,
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(59, 130, 246, 0.35)' : '#BFDBFE',
+      borderColor: colors.brand.primaryBorder,
     },
     statusBannerText: {
       fontSize: 12,
@@ -1133,7 +1133,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: isDark ? colors.text.muted : '#6B7280',
     },
     exportTabBtnTextActive: {
-      color: '#2563EB',
+      color: colors.brand.primaryText,
       fontWeight: 'bold',
     },
     restoreLockedBox: {
@@ -1161,13 +1161,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginBottom: 16,
     },
     claimAdminBtnMini: {
-      backgroundColor: '#2563EB',
+      backgroundColor: colors.brand.primary,
       borderRadius: 8,
       paddingVertical: 10,
       paddingHorizontal: 16,
     },
     claimAdminBtnMiniText: {
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontSize: 13,
       fontWeight: 'bold',
     },
@@ -1180,26 +1180,26 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flexShrink: 1,
     },
     exportTipBox: {
-      backgroundColor: isDark ? colors.background.cardSubtle : '#EFF6FF',
+      backgroundColor: colors.brand.primarySubtle,
       borderRadius: 10,
       padding: 12,
       marginBottom: 12,
     },
     exportTipText: {
       fontSize: 12,
-      color: isDark ? colors.text.secondary : '#1E40AF',
+      color: colors.brand.primaryText,
       lineHeight: 16,
     },
     exportTipSubtext: {
       fontSize: 11,
-      color: isDark ? colors.text.muted : '#3B82F6',
+      color: colors.text.secondary,
       lineHeight: 15,
       marginTop: 4,
     },
     exportLastBackupRow: {
       marginTop: 6,
       borderTopWidth: 1,
-      borderTopColor: isDark ? colors.border.default : '#DBEAFE',
+      borderTopColor: colors.brand.primaryBorder,
       paddingTop: 6,
     },
     exportLastBackupText: {
@@ -1249,7 +1249,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     pasteClipboardText: {
       fontSize: 12,
-      color: '#2563EB',
+      color: colors.brand.primaryText,
       fontWeight: 'bold',
     },
     restoreTextInput: {
@@ -1420,7 +1420,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     exportDownloadBtn: {
       flex: 1,
-      backgroundColor: '#2563EB',
+      backgroundColor: colors.brand.primary,
       borderRadius: 10,
       paddingVertical: 11,
       alignItems: 'center',
@@ -1428,7 +1428,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     exportDownloadBtnText: {
       fontSize: 13,
       fontWeight: 'bold',
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
     },
     attachmentStatsCard: {
       backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
@@ -1515,7 +1515,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     attachmentItemAmount: {
       fontSize: 13,
       fontWeight: '700',
-      color: '#0284C7',
+      color: colors.brand.primaryText,
     },
     attachmentMoreHint: {
       fontSize: 11,

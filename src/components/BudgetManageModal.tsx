@@ -273,7 +273,7 @@ export const BudgetManageModal: React.FC<BudgetManageModalProps> = ({
               <Switch
                 value={deviceVisible}
                 onValueChange={setDeviceVisible}
-                trackColor={{ false: '#CBD5E1', true: '#10B981' }}
+                trackColor={{ false: colors.border.default, true: '#10B981' }}
                 thumbColor="#FFFFFF"
               />
             </View>
@@ -310,7 +310,7 @@ export const BudgetManageModal: React.FC<BudgetManageModalProps> = ({
                       setIsEnabled(val);
                     }}
                     disabled={!isOwner}
-                    trackColor={{ false: '#CBD5E1', true: '#4F46E5' }}
+                    trackColor={{ false: colors.border.default, true: colors.brand.primary }}
                     thumbColor="#FFFFFF"
                   />
                 </View>
@@ -662,8 +662,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderColor: colors.border.default,
     },
     tabBtnActive: {
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.25)' : '#EEF2FF',
-      borderColor: isDark ? '#818CF8' : '#4F46E5',
+      backgroundColor: colors.brand.primarySubtle,
+      borderColor: colors.brand.primary,
     },
     tabBtnText: {
       fontSize: 12.5,
@@ -671,7 +671,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.text.secondary,
     },
     tabBtnTextActive: {
-      color: isDark ? '#818CF8' : '#4F46E5',
+      color: colors.brand.primaryText,
       fontWeight: '700',
     },
     scrollContent: {
@@ -786,8 +786,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       alignItems: 'center',
     },
     presetChipActive: {
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.25)' : '#EEF2FF',
-      borderColor: isDark ? '#818CF8' : '#4F46E5',
+      backgroundColor: colors.brand.primarySubtle,
+      borderColor: colors.brand.primary,
     },
     presetChipText: {
       fontSize: 11.5,
@@ -795,7 +795,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.text.secondary,
     },
     presetChipTextActive: {
-      color: isDark ? '#818CF8' : '#4F46E5',
+      color: colors.brand.primaryText,
       fontWeight: '700',
     },
     thresholdRow: {
@@ -832,7 +832,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     expandIconText: {
       fontSize: 12,
       fontWeight: '700',
-      color: isDark ? '#818CF8' : '#4F46E5',
+      color: colors.brand.primaryText,
     },
     warningBox: {
       backgroundColor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#FEF3C7',
@@ -902,13 +902,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     infoBanner: {
       flexDirection: 'row',
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.12)' : '#EEF2FF',
+      backgroundColor: colors.brand.primarySubtle,
       borderRadius: 12,
       padding: 10,
       gap: 8,
       alignItems: 'flex-start',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(79, 70, 229, 0.25)' : '#C7D2FE',
+      borderColor: colors.brand.primaryBorder,
     },
     infoBannerIcon: {
       fontSize: 14,
@@ -916,7 +916,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     infoBannerText: {
       fontSize: 11.5,
-      color: isDark ? '#A5B4FC' : '#4F46E5',
+      color: colors.brand.primaryText,
       lineHeight: 16,
       flex: 1,
     },
@@ -969,14 +969,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.text.primary,
     },
     roleTag: {
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.2)' : '#EEF2FF',
+      backgroundColor: colors.brand.primarySubtle,
       paddingHorizontal: 6,
       paddingVertical: 1,
       borderRadius: 4,
     },
     roleTagText: {
       fontSize: 9.5,
-      color: isDark ? '#A5B4FC' : '#4F46E5',
+      color: colors.brand.primaryText,
       fontWeight: '700',
     },
     memberStatusText: {
@@ -1026,8 +1026,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       alignItems: 'center',
     },
     memberPresetChipActive: {
-      backgroundColor: isDark ? 'rgba(79, 70, 229, 0.25)' : '#EEF2FF',
-      borderColor: isDark ? '#818CF8' : '#4F46E5',
+      backgroundColor: colors.brand.primarySubtle,
+      borderColor: colors.brand.primary,
     },
     memberPresetChipText: {
       fontSize: 11,
@@ -1035,7 +1035,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.text.secondary,
     },
     memberPresetChipTextActive: {
-      color: isDark ? '#818CF8' : '#4F46E5',
+      color: colors.brand.primaryText,
       fontWeight: '700',
     },
     memberClearChip: {
@@ -1123,16 +1123,16 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.text.secondary,
     },
     memberMyTag: {
-      backgroundColor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#EFF6FF',
+      backgroundColor: colors.brand.primarySubtle,
       paddingHorizontal: 6,
       paddingVertical: 1,
       borderRadius: 4,
       borderWidth: 1,
-      borderColor: isDark ? '#60A5FA' : '#93C5FD',
+      borderColor: colors.brand.primaryBorder,
     },
     memberMyTagText: {
       fontSize: 9.5,
-      color: isDark ? '#93C5FD' : '#2563EB',
+      color: colors.brand.primaryText,
       fontWeight: '700',
     },
     memberAdminTag: {
@@ -1172,7 +1172,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     saveBtn: {
       flex: 2,
-      backgroundColor: '#4F46E5',
+      backgroundColor: colors.brand.primary,
       paddingVertical: 11,
       borderRadius: 12,
       alignItems: 'center',
@@ -1181,6 +1181,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     saveBtnText: {
       fontSize: 13.5,
       fontWeight: '700',
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
     },
   });

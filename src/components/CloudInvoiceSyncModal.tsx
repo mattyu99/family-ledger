@@ -870,15 +870,13 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                         ? isDark
                           ? 'rgba(239, 68, 68, 0.2)'
                           : '#FEF2F2'
-                        : isDark
-                        ? 'rgba(14, 165, 233, 0.2)'
-                        : '#F0F9FF',
+                        : colors.brand.primarySubtle,
                     borderColor:
                       statusBanner.type === 'success'
                         ? '#10B981'
                         : statusBanner.type === 'error'
                         ? '#EF4444'
-                        : '#0284C7',
+                        : colors.brand.primary,
                   },
                 ]}
               >
@@ -891,7 +889,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                           ? isDark ? '#6EE7B7' : '#065F46'
                           : statusBanner.type === 'error'
                           ? isDark ? '#FCA5A5' : '#991B1B'
-                          : isDark ? '#7DD3FC' : '#0369A1',
+                          : colors.brand.primaryText,
                     },
                   ]}
                 >
@@ -905,8 +903,8 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
               style={[
                 styles.csvImportHeroCard,
                 {
-                  backgroundColor: isDark ? 'rgba(14, 165, 233, 0.12)' : '#F0F9FF',
-                  borderColor: isDark ? 'rgba(56, 189, 248, 0.35)' : '#BAE6FD',
+                  backgroundColor: colors.brand.primarySubtle,
+                  borderColor: colors.brand.primaryBorder,
                 },
               ]}
             >
@@ -934,7 +932,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                 >
                   {isReadingFile ? (
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-                      <ActivityIndicator size="small" color="#FFFFFF" />
+                      <ActivityIndicator size="small" color={colors.brand.onPrimary} />
                       <Text style={styles.primaryActionBtnText} maxFontSizeMultiplier={1.08} numberOfLines={1}>讀取中...</Text>
                     </View>
                   ) : (
@@ -968,9 +966,9 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                     style={[
                       styles.rawTextInput,
                       {
-                        backgroundColor: isDark ? colors.background.input : '#FFFFFF',
+                        backgroundColor: colors.background.input,
                         color: colors.text.primary,
-                        borderColor: isDark ? colors.border.default : '#CBD5E1',
+                        borderColor: colors.border.default,
                       },
                     ]}
                     multiline
@@ -997,7 +995,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                 style={[
                   styles.previewSectionBox,
                   {
-                    backgroundColor: isDark ? colors.background.cardSubtle : '#FFFFFF',
+                    backgroundColor: colors.background.cardSubtle,
                     borderColor: '#10B981',
                   },
                 ]}
@@ -1023,7 +1021,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                   </View>
                   <View style={styles.statsSummaryCol}>
                     <Text style={styles.statsSummaryLabel}>總計消費額</Text>
-                    <Text style={[styles.statsSummaryVal, { color: isDark ? '#38BDF8' : '#0284C7' }]}>
+                    <Text style={[styles.statsSummaryVal, { color: colors.brand.primaryText }]}>
                       NT$ {syncResult.stats.totalAmount.toLocaleString()}
                     </Text>
                   </View>
@@ -1108,8 +1106,8 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                       style={[
                         styles.previewInvoiceItem,
                         {
-                          backgroundColor: isDark ? colors.background.input : '#F8FAFC',
-                          borderColor: isDark ? colors.border.default : '#E2E8F0',
+                          backgroundColor: colors.background.card,
+                          borderColor: colors.border.default,
                         },
                       ]}
                     >
@@ -1187,7 +1185,9 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                       style={[
                         styles.confirmImportBtn,
                         isNoPending && {
-                          backgroundColor: isDark ? '#334155' : '#CBD5E1',
+                          backgroundColor: colors.background.cardSubtle,
+                          borderWidth: 1,
+                          borderColor: colors.border.default,
                         },
                         isExecutingImport && { opacity: 0.7 },
                       ]}
@@ -1204,7 +1204,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                         <Text
                           style={[
                             styles.confirmImportBtnText,
-                            isNoPending && { color: isDark ? '#94A3B8' : '#475569' },
+                            isNoPending && { color: colors.text.muted },
                           ]}
                         >
                           {isNoPending
@@ -1224,15 +1224,15 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                 style={[
                   styles.syncChangesCard,
                   {
-                    backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
-                    borderColor: isDark ? 'rgba(56, 189, 248, 0.35)' : '#BAE6FD',
+                    backgroundColor: colors.background.cardSubtle,
+                    borderColor: colors.brand.primaryBorder,
                   },
                 ]}
               >
                 <View style={styles.syncChangesHeaderRow}>
                   <View style={{ flex: 1 }}>
                     <Text
-                      style={[styles.syncChangesTitle, { color: isDark ? '#7DD3FC' : '#0369A1' }]}
+                      style={[styles.syncChangesTitle, { color: colors.brand.primaryText }]}
                       numberOfLines={1}
                       adjustsFontSizeToFit
                       minimumFontScale={0.82}
@@ -1256,15 +1256,15 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                       style={[
                         styles.syncModeSwitchBtn,
                         {
-                          backgroundColor: isDark ? 'rgba(14, 165, 233, 0.18)' : '#E0F2FE',
-                          borderColor: isDark ? 'rgba(56, 189, 248, 0.4)' : '#7DD3FC',
+                          backgroundColor: colors.brand.primarySubtle,
+                          borderColor: colors.brand.primaryBorder,
                         },
                       ]}
                       onPress={() => setShowAllRecentHistory(!showAllRecentHistory)}
                       activeOpacity={0.75}
                     >
                       <Text
-                        style={[styles.syncModeSwitchText, { color: isDark ? '#7DD3FC' : '#0369A1' }]}
+                        style={[styles.syncModeSwitchText, { color: colors.brand.primaryText }]}
                         maxFontSizeMultiplier={1.08}
                         numberOfLines={1}
                       >
@@ -1278,7 +1278,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                 <View
                   style={[
                     styles.syncTabRow,
-                    { backgroundColor: isDark ? 'rgba(15, 23, 42, 0.55)' : '#E2E8F0' },
+                    { backgroundColor: colors.background.modal, borderWidth: 1, borderColor: colors.border.default },
                   ]}
                 >
                   <TouchableOpacity
@@ -1286,7 +1286,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                       styles.syncTabBtn,
                       syncHistoryTab === 'all' && [
                         styles.syncTabBtnActive,
-                        isDark && { backgroundColor: colors.background.card },
+                        { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder, borderWidth: 1 },
                       ],
                     ]}
                     onPress={() => setSyncHistoryTab('all')}
@@ -1296,7 +1296,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                       style={[
                         styles.syncTabBtnText,
                         { color: colors.text.secondary },
-                        syncHistoryTab === 'all' && { color: isDark ? '#7DD3FC' : '#0369A1' },
+                        syncHistoryTab === 'all' && { color: colors.brand.primaryText },
                       ]}
                       numberOfLines={1}
                       adjustsFontSizeToFit
@@ -1402,8 +1402,8 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                                     borderColor: isDark ? 'rgba(251, 191, 36, 0.45)' : '#FCD34D',
                                   }
                                 : {
-                                    backgroundColor: isDark ? 'rgba(14, 165, 233, 0.2)' : '#E0F2FE',
-                                    borderColor: isDark ? 'rgba(56, 189, 248, 0.45)' : '#7DD3FC',
+                                    backgroundColor: colors.brand.primarySubtle,
+                                    borderColor: colors.brand.primaryBorder,
                                   },
                             ]}
                           >
@@ -1413,7 +1413,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                                 {
                                   color: isMatched
                                     ? (isDark ? '#FCD34D' : '#B45309')
-                                    : (isDark ? '#7DD3FC' : '#0369A1'),
+                                    : colors.brand.primaryText,
                                 },
                               ]}
                               numberOfLines={1}
@@ -1449,7 +1449,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                             {carrierLabel ? ` · ${carrierLabel}` : ''}
                           </Text>
                           <Text
-                            style={[styles.syncChangeActionHint, { color: isDark ? '#38BDF8' : '#0284C7' }]}
+                            style={[styles.syncChangeActionHint, { color: colors.brand.primaryText }]}
                             maxFontSizeMultiplier={1.08}
                             numberOfLines={1}
                           >
@@ -1484,8 +1484,8 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                     style={[
                       styles.viewAllInLedgerBtn,
                       {
-                        backgroundColor: isDark ? 'rgba(14, 165, 233, 0.2)' : '#E0F2FE',
-                        borderColor: isDark ? 'rgba(56, 189, 248, 0.45)' : '#7DD3FC',
+                        backgroundColor: colors.brand.primarySubtle,
+                        borderColor: colors.brand.primaryBorder,
                       },
                     ]}
                     onPress={() => {
@@ -1495,7 +1495,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                     activeOpacity={0.8}
                   >
                     <Text
-                      style={[styles.viewAllInLedgerBtnText, { color: isDark ? '#7DD3FC' : '#0369A1' }]}
+                      style={[styles.viewAllInLedgerBtnText, { color: colors.brand.primaryText }]}
                       numberOfLines={1}
                       adjustsFontSizeToFit
                       minimumFontScale={0.82}
@@ -1515,8 +1515,8 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
               style={[
                 styles.barcodeCard,
                 {
-                  backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
-                  borderColor: isDark ? colors.border.default : '#E2E8F0',
+                  backgroundColor: colors.background.cardSubtle,
+                  borderColor: colors.border.default,
                 },
               ]}
             >
@@ -1537,9 +1537,9 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                   style={[
                     styles.barcodeInput,
                     {
-                      backgroundColor: isDark ? colors.background.input : '#FFFFFF',
+                      backgroundColor: colors.background.input,
                       color: colors.text.primary,
-                      borderColor: '#38BDF8',
+                      borderColor: colors.brand.primary,
                     },
                   ]}
                   value={mobileBarcode}
@@ -1579,8 +1579,8 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                     style={[
                       styles.cardItemRow,
                       {
-                        backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
-                        borderColor: isDark ? colors.border.default : '#E2E8F0',
+                        backgroundColor: colors.background.cardSubtle,
+                        borderColor: colors.border.default,
                       },
                     ]}
                   >
@@ -1635,8 +1635,8 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                       style={[
                         styles.ruleItemRow,
                         {
-                          backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
-                          borderColor: isDark ? colors.border.default : '#E2E8F0',
+                          backgroundColor: colors.background.cardSubtle,
+                          borderColor: colors.border.default,
                         },
                       ]}
                     >
@@ -1830,7 +1830,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                               {member.role === 'owner' ? '👑 帳本管理員' : '家庭成員'}
                             </Text>
                           </View>
-                          <Text style={{ color: '#0284C7', fontWeight: '700', fontSize: 13 }}>
+                          <Text style={{ color: colors.brand.primaryText, fontWeight: '700', fontSize: 13 }}>
                             {isBindingCarrier ? '處理中...' : '指定給此成員 ➔'}
                           </Text>
                         </TouchableOpacity>
@@ -1963,8 +1963,8 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                         styles.quickBindMemberItem,
                         { borderColor: isDark ? colors.border.default : '#E2E8F0' },
                         member.id === changingRuleTarget.user_id && {
-                          backgroundColor: isDark ? 'rgba(2, 132, 199, 0.2)' : '#E0F2FE',
-                          borderColor: '#0284C7',
+                          backgroundColor: colors.brand.primarySubtle,
+                          borderColor: colors.brand.primary,
                         },
                       ]}
                       onPress={() => handleChangeRuleMemberConfirm(member.id)}
@@ -1976,7 +1976,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                           {member.display_name} {member.id === changingRuleTarget.user_id && '（目前歸屬）'}
                         </Text>
                       </View>
-                      <Text style={{ color: '#0284C7', fontWeight: '700', fontSize: 13 }}>
+                      <Text style={{ color: colors.brand.primaryText, fontWeight: '700', fontSize: 13 }}>
                         改歸此成員 ➔
                       </Text>
                     </TouchableOpacity>
@@ -2061,22 +2061,22 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   heroTitle: {
     fontSize: 15,
     fontWeight: '800',
-    color: isDark ? '#38BDF8' : '#0369A1',
+    color: colors.brand.primaryText,
   },
   heroBadge: {
-    backgroundColor: '#0284C7',
+    backgroundColor: colors.brand.primary,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 6,
   },
   heroBadgeText: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontSize: 11,
     fontWeight: '700',
   },
   heroDesc: {
     fontSize: 12.5,
-    color: isDark ? colors.text.secondary : '#0C4A6E',
+    color: colors.text.secondary,
     lineHeight: 18,
     marginBottom: 14,
   },
@@ -2086,28 +2086,28 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     gap: 8,
   },
   primaryActionBtn: {
-    backgroundColor: '#0284C7',
+    backgroundColor: colors.brand.primary,
     borderRadius: 9,
     paddingVertical: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
   primaryActionBtnText: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontSize: 13,
     fontWeight: '700',
   },
   secondaryActionBtn: {
-    backgroundColor: isDark ? 'rgba(14, 165, 233, 0.18)' : '#E0F2FE',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(56, 189, 248, 0.4)' : '#7DD3FC',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 9,
     paddingVertical: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
   secondaryActionBtnText: {
-    color: isDark ? '#7DD3FC' : '#0369A1',
+    color: colors.brand.primaryText,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -2116,7 +2116,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 8,
   },
   textInputToggleBtnText: {
-    color: isDark ? '#38BDF8' : '#0284C7',
+    color: colors.brand.primaryText,
     fontSize: 12,
     fontWeight: '600',
   },
@@ -2124,7 +2124,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginTop: 12,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: isDark ? 'rgba(56, 189, 248, 0.3)' : '#BAE6FD',
+    borderTopColor: colors.brand.primaryBorder,
   },
   rawTextInput: {
     borderWidth: 1,
@@ -2136,14 +2136,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     height: 100,
   },
   parseRawBtn: {
-    backgroundColor: '#0369A1',
+    backgroundColor: colors.brand.primary,
     borderRadius: 8,
     paddingVertical: 9,
     alignItems: 'center',
     marginTop: 8,
   },
   parseRawBtnText: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontSize: 12.5,
     fontWeight: '700',
   },
@@ -2281,7 +2281,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   previewInvoiceAmount: {
     fontSize: 13,
     fontWeight: '800',
-    color: isDark ? '#38BDF8' : '#0284C7',
+    color: colors.brand.primaryText,
   },
   previewInvoiceMetaRow: {
     flexDirection: 'row',
@@ -2291,10 +2291,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   previewInvoiceDate: {
     fontSize: 11,
-    color: isDark ? colors.text.muted : '#64748B',
+    color: colors.text.muted,
   },
   previewCarrierBadge: {
-    backgroundColor: isDark ? 'rgba(14, 165, 233, 0.2)' : '#E0F2FE',
+    backgroundColor: colors.brand.primarySubtle,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
@@ -2302,7 +2302,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   previewCarrierBadgeText: {
     fontSize: 10.5,
     fontWeight: '600',
-    color: isDark ? '#7DD3FC' : '#0369A1',
+    color: colors.brand.primaryText,
   },
   previewInvoiceItems: {
     fontSize: 11,
@@ -2336,12 +2336,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   cardHeaderTitle: {
     fontSize: 13.5,
     fontWeight: '700',
-    color: isDark ? '#38BDF8' : '#0284C7',
+    color: colors.brand.primaryText,
   },
   editBarcodeBtnText: {
     fontSize: 12,
     fontWeight: '600',
-    color: isDark ? '#38BDF8' : '#0284C7',
+    color: colors.brand.primaryText,
   },
   barcodeDisplayRow: {
     flexDirection: 'row',
@@ -2353,7 +2353,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 22,
     fontWeight: '800',
     letterSpacing: 2,
-    color: isDark ? '#7DD3FC' : '#0369A1',
+    color: colors.brand.primaryText,
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
   },
   barcodeInput: {
@@ -2407,7 +2407,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 8,
-    backgroundColor: isDark ? 'rgba(14, 165, 233, 0.2)' : '#E0F2FE',
+    backgroundColor: colors.brand.primarySubtle,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
@@ -2421,9 +2421,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginTop: 2,
   },
   cardOwnerPill: {
-    backgroundColor: isDark ? 'rgba(59, 130, 246, 0.18)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 0.5,
-    borderColor: isDark ? 'rgba(96, 165, 250, 0.45)' : '#93C5FD',
+    borderColor: colors.brand.primaryBorder,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
@@ -2431,7 +2431,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   cardOwnerPillText: {
     fontSize: 11,
     fontWeight: '700',
-    color: isDark ? '#93C5FD' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
   emptyCardHint: {
     fontSize: 12,
@@ -2439,13 +2439,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontStyle: 'italic',
   },
   ruleCountBadge: {
-    backgroundColor: isDark ? 'rgba(14, 165, 233, 0.2)' : '#E0F2FE',
+    backgroundColor: colors.brand.primarySubtle,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 6,
   },
   ruleCountBadgeText: {
-    color: isDark ? '#38BDF8' : '#0284C7',
+    color: colors.brand.primaryText,
     fontSize: 11,
     fontWeight: '700',
   },
@@ -2492,9 +2492,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     gap: 6,
   },
   ruleOwnerBadgeBtn: {
-    backgroundColor: isDark ? 'rgba(59, 130, 246, 0.18)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 0.5,
-    borderColor: isDark ? 'rgba(96, 165, 250, 0.45)' : '#93C5FD',
+    borderColor: colors.brand.primaryBorder,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
@@ -2502,7 +2502,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   ruleOwnerBadgeText: {
     fontSize: 11,
     fontWeight: '700',
-    color: isDark ? '#93C5FD' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
   deleteRuleBtn: {
     padding: 6,
@@ -2529,34 +2529,34 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginBottom: 8,
   },
   actionCard: {
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+    backgroundColor: colors.background.cardSubtle,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#E2E8F0',
+    borderColor: colors.border.default,
     padding: 14,
     marginBottom: 20,
   },
   actionCardTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: isDark ? colors.text.primary : '#0F172A',
+    color: colors.text.primary,
     marginBottom: 4,
   },
   actionCardDesc: {
     fontSize: 12,
-    color: isDark ? colors.text.secondary : '#64748B',
+    color: colors.text.secondary,
     lineHeight: 16,
     marginBottom: 12,
   },
   runSyncBtn: {
-    backgroundColor: '#0284C7',
+    backgroundColor: colors.brand.primary,
     borderRadius: 10,
     paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   runSyncBtnText: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontSize: 13.5,
     fontWeight: '700',
   },
@@ -2615,19 +2615,19 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderRadius: 6,
   },
   bindTabBtnActive: {
-    backgroundColor: '#0284C7',
+    backgroundColor: colors.brand.primary,
   },
   bindTabBtnText: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: isDark ? colors.text.secondary : '#64748B',
+    color: colors.text.secondary,
   },
   bindTabBtnTextActive: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
   },
   tabGuideHint: {
     fontSize: 11.5,
-    color: isDark ? '#38BDF8' : '#0369A1',
+    color: colors.brand.primaryText,
     lineHeight: 16,
     marginBottom: 8,
   },

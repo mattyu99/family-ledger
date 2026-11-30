@@ -590,9 +590,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '700',
   },
   addCategoryBtn: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.15)' : '#EEF2FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(99, 102, 241, 0.35)' : '#C7D2FE',
+    borderColor: colors.brand.primaryBorder,
     borderStyle: 'dashed',
     borderRadius: 10,
     paddingVertical: 9,
@@ -600,7 +600,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginBottom: 12,
   },
   addCategoryBtnText: {
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontSize: 13,
     fontWeight: '600',
   },
@@ -692,7 +692,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   dismissKeyboardText: {
     fontSize: 12,
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontWeight: '600',
     marginLeft: 'auto',
   },
@@ -729,8 +729,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: 'transparent',
   },
   iconChipSelected: {
-    borderColor: '#4F46E5',
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.25)' : '#EEF2FF',
+    borderColor: colors.brand.primary,
+    backgroundColor: colors.brand.primarySubtle,
   },
   iconEmoji: {
     fontSize: 16,
@@ -773,12 +773,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flex: 2,
     paddingVertical: 10,
     borderRadius: 10,
-    backgroundColor: '#4F46E5',
+    backgroundColor: colors.brand.primary,
     alignItems: 'center',
   },
   saveBtnText: {
     fontSize: 13,
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontWeight: 'bold',
   },
 });

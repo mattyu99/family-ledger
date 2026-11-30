@@ -218,7 +218,7 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
           ]}
         >
           <View style={styles.sheetHandleBarWrap}>
-            <View style={[styles.sheetHandleBar, isDark && { backgroundColor: '#475569' }]} />
+            <View style={[styles.sheetHandleBar, { backgroundColor: colors.border.strong }]} />
           </View>
           {/* 標題列 */}
           <View style={[styles.headerRow, isDark && { borderBottomColor: colors.border.default }]}>
@@ -295,18 +295,16 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
                     onPress={() => setSelectedMember(member.display_name)}
                     style={[
                       styles.memberPill,
-                      isSelected && styles.memberPillActive,
-                      isDark && {
-                        backgroundColor: isSelected ? '#3B82F6' : '#374151',
-                        borderColor: isSelected ? '#60A5FA' : '#4B5563',
+                      {
+                        backgroundColor: isSelected ? colors.brand.primary : colors.background.cardSubtle,
+                        borderColor: isSelected ? colors.brand.primary : colors.border.default,
                       },
                     ]}
                   >
                     <Text
                       style={[
                         styles.memberPillText,
-                        isSelected && styles.memberPillTextActive,
-                        isDark && { color: isSelected ? '#FFFFFF' : '#D1D5DB' },
+                        { color: isSelected ? colors.brand.onPrimary : colors.text.secondary },
                       ]}
                       maxFontSizeMultiplier={1.08}
                     >
@@ -347,7 +345,7 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
             {/* 2. 成員專屬私房推薦 (全家同步，點擊一鍵填妥品項、規格與金額) */}
             {familyFavorites.memberFavorites.length > 0 && (
               <View style={styles.favoriteContainer}>
-                <Text style={[styles.sectionLabel, { color: isDark ? '#60A5FA' : '#2563EB' }]} maxFontSizeMultiplier={1.12}>
+                <Text style={[styles.sectionLabel, { color: colors.brand.primaryText }]} maxFontSizeMultiplier={1.12}>
                   💡 {selectedMember || '家人'}{' '}
                   {isParcel ? '常買的網購 (點擊秒帶入)：' : (isGrocery ? '常買的補貨 (點擊秒帶入)：' : '常點的口味 (點擊秒帶入)：')}
                 </Text>
@@ -358,12 +356,12 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
                       onPress={() => handleFavoriteItemPress(fav)}
                       style={[
                         styles.memberFavoriteCard,
-                        isDark && { backgroundColor: 'rgba(59, 130, 246, 0.15)', borderColor: '#1E40AF' },
+                        { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder },
                       ]}
                       activeOpacity={0.7}
                     >
                       <View style={styles.favoriteCardTop}>
-                        <Text style={[styles.favoriteCardName, isDark && { color: '#93C5FD' }]} maxFontSizeMultiplier={1.08}>
+                        <Text style={[styles.favoriteCardName, { color: colors.brand.primaryText }]} maxFontSizeMultiplier={1.08}>
                           {fav.itemName}
                         </Text>
                         {fav.price > 0 && (

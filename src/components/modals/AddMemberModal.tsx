@@ -174,14 +174,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginBottom: 14,
     },
     submitMemberBtn: {
-      backgroundColor: '#2563EB',
+      backgroundColor: colors.brand.primary,
       borderRadius: 12,
       paddingVertical: 13,
       alignItems: 'center',
       marginTop: 14,
     },
     submitMemberBtnText: {
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontSize: 15,
       fontWeight: 'bold',
     },

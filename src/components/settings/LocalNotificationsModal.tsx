@@ -110,11 +110,9 @@ export const LocalNotificationsModal: React.FC<LocalNotificationsModalProps> = (
                   styles.reminderOptionChip,
                   {
                     backgroundColor: isSelected
-                      ? isDark
-                        ? 'rgba(59, 130, 246, 0.22)'
-                        : '#EFF6FF'
+                      ? colors.brand.primarySubtle
                       : colors.background.modal,
-                    borderColor: isSelected ? '#3B82F6' : colors.border.default,
+                    borderColor: isSelected ? colors.brand.primary : colors.border.default,
                   },
                 ]}
                 onPress={() => onUpdateNotifPrefs({ dailyReminderTime: timeOpt })}
@@ -125,9 +123,7 @@ export const LocalNotificationsModal: React.FC<LocalNotificationsModalProps> = (
                     styles.reminderOptionChipText,
                     {
                       color: isSelected
-                        ? isDark
-                          ? '#93C5FD'
-                          : '#1D4ED8'
+                        ? colors.brand.primaryText
                         : colors.text.secondary,
                       fontWeight: isSelected ? '700' : '500',
                     },
@@ -243,11 +239,9 @@ export const LocalNotificationsModal: React.FC<LocalNotificationsModalProps> = (
                 styles.reminderSubToggleChip,
                 {
                   backgroundColor: notifPrefs.billingDueEnabled
-                    ? isDark
-                      ? 'rgba(59, 130, 246, 0.22)'
-                      : '#EFF6FF'
+                    ? colors.brand.primarySubtle
                     : colors.background.modal,
-                  borderColor: notifPrefs.billingDueEnabled ? '#3B82F6' : colors.border.default,
+                  borderColor: notifPrefs.billingDueEnabled ? colors.brand.primary : colors.border.default,
                 },
               ]}
               onPress={() => onUpdateNotifPrefs({ billingDueEnabled: !notifPrefs.billingDueEnabled })}
@@ -258,9 +252,7 @@ export const LocalNotificationsModal: React.FC<LocalNotificationsModalProps> = (
                   styles.reminderSubToggleText,
                   {
                     color: notifPrefs.billingDueEnabled
-                      ? isDark
-                        ? '#93C5FD'
-                        : '#1D4ED8'
+                      ? colors.brand.primaryText
                       : colors.text.muted,
                   },
                 ]}
@@ -288,11 +280,9 @@ export const LocalNotificationsModal: React.FC<LocalNotificationsModalProps> = (
                         styles.reminderChoicePill,
                         {
                           backgroundColor: isSelected
-                            ? isDark
-                              ? 'rgba(59, 130, 246, 0.22)'
-                              : '#EFF6FF'
+                            ? colors.brand.primarySubtle
                             : colors.background.modal,
-                          borderColor: isSelected ? '#3B82F6' : colors.border.default,
+                          borderColor: isSelected ? colors.brand.primary : colors.border.default,
                         },
                       ]}
                       onPress={() => onUpdateNotifPrefs({ billingDueAdvanceMode: opt.value })}
@@ -303,9 +293,7 @@ export const LocalNotificationsModal: React.FC<LocalNotificationsModalProps> = (
                           styles.reminderChoicePillText,
                           {
                             color: isSelected
-                              ? isDark
-                                ? '#93C5FD'
-                                : '#1D4ED8'
+                              ? colors.brand.primaryText
                               : colors.text.secondary,
                             fontWeight: isSelected ? '700' : '500',
                           },
@@ -384,13 +372,13 @@ export const LocalNotificationsModal: React.FC<LocalNotificationsModalProps> = (
                           <View
                             style={[
                               styles.cardholderBadge,
-                              { backgroundColor: isDark ? '#1E3A8A' : '#EFF6FF' },
+                              { backgroundColor: colors.brand.primarySubtle },
                             ]}
                           >
                             <Text
                               style={[
                                 styles.cardholderBadgeText,
-                                { color: isDark ? '#93C5FD' : '#2563EB' },
+                                { color: colors.brand.primaryText },
                               ]}
                             >
                               📱 本人帳單
@@ -632,9 +620,7 @@ export const LocalNotificationsModal: React.FC<LocalNotificationsModalProps> = (
                                   ? isDark
                                     ? '#581C87'
                                     : '#FAF5FF'
-                                  : isDark
-                                  ? '#1E3A8A'
-                                  : '#EFF6FF',
+                                  : colors.brand.primarySubtle,
                             },
                           ]}
                         >
@@ -647,9 +633,7 @@ export const LocalNotificationsModal: React.FC<LocalNotificationsModalProps> = (
                                     ? isDark
                                       ? '#D8B4FE'
                                       : '#9333EA'
-                                    : isDark
-                                    ? '#93C5FD'
-                                    : '#2563EB',
+                                    : colors.brand.primaryText,
                               },
                             ]}
                           >

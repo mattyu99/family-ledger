@@ -188,7 +188,7 @@ export const JoinLedgerModal: React.FC<JoinLedgerModalProps> = ({
         />
         <View style={styles.card}>
           <View style={styles.sheetHandleBarWrap}>
-            <View style={[styles.sheetHandleBar, isDark && { backgroundColor: '#475569' }]} />
+            <View style={[styles.sheetHandleBar, { backgroundColor: colors.border.strong }]} />
           </View>
           <View style={styles.headerRow}>
             <Text style={styles.title} maxFontSizeMultiplier={1.15}>🔗 加入家庭公帳</Text>

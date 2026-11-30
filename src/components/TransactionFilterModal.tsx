@@ -417,8 +417,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: isDark ? colors.border.default : '#E2E8F0',
   },
   optionItemActive: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.2)' : '#EEF2FF',
-    borderColor: '#6366F1',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   optionLeft: {
     flexDirection: 'row',
@@ -437,8 +437,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: isDark ? colors.border.default : '#E2E8F0',
   },
   optionIconBoxActive: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.3)' : '#E0E7FF',
-    borderColor: '#818CF8',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
   },
   optionIcon: {
     fontSize: 18,
@@ -449,7 +449,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.primary,
   },
   optionLabelActive: {
-    color: isDark ? '#A5B4FC' : '#4338CA',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   optionSublabel: {
@@ -475,7 +475,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   checkIcon: {
     fontSize: 16,
     fontWeight: '700',
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     marginLeft: 2,
   },
   groupHeaderContainer: {
@@ -486,7 +486,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   groupHeaderText: {
     fontSize: 12,
     fontWeight: '800',
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     letterSpacing: 0.5,
   },
 });

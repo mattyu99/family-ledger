@@ -403,7 +403,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   dismissKeyboardText: {
     fontSize: 12,
-    color: isDark ? '#60A5FA' : '#2563EB',
+    color: colors.brand.primaryText,
     fontWeight: '600',
   },
   memberChipsRow: {

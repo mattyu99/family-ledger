@@ -151,7 +151,7 @@ export const DisplayFontModal: React.FC<DisplayFontModalProps> = ({ visible, onC
         <Switch
           value={followSystemFont}
           onValueChange={setFollowSystemFont}
-          trackColor={{ false: '#334155', true: '#10B981' }}
+          trackColor={{ false: colors.border.default, true: '#10B981' }}
           thumbColor="#FFFFFF"
         />
       </View>

@@ -1246,7 +1246,7 @@ export const CreditCardReconciliationModal: React.FC<CreditCardReconciliationMod
                   </View>
                   <View style={styles.passbookStatBox}>
                     <Text style={styles.passbookStatLabel}>已存帳單</Text>
-                    <Text style={[styles.passbookStatVal, { color: '#3B82F6' }]}>
+                    <Text style={[styles.passbookStatVal, { color: colors.brand.primaryText }]}>
                       {passbookStats.totalStatements} 份
                     </Text>
                   </View>
@@ -1751,8 +1751,8 @@ export const CreditCardReconciliationModal: React.FC<CreditCardReconciliationMod
                                   {currentStatement.originalName}
                                 </Text>
                                 {currentStatement.isShared && (
-                                  <View style={{ backgroundColor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#EFF6FF', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: isDark ? 'rgba(59, 130, 246, 0.4)' : '#BFDBFE' }}>
-                                    <Text style={{ fontSize: 10, fontWeight: '700', color: isDark ? '#93C5FD' : '#1D4ED8' }}>
+                                  <View style={{ backgroundColor: colors.brand.primarySubtle, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: colors.brand.primaryBorder }}>
+                                    <Text style={{ fontSize: 10, fontWeight: '700', color: colors.brand.primaryText }}>
                                       🏛️ {currentStatement.issuerName || '同銀行'}共享
                                     </Text>
                                   </View>
@@ -1801,7 +1801,7 @@ export const CreditCardReconciliationModal: React.FC<CreditCardReconciliationMod
                               activeOpacity={0.7}
                             >
                               {uploadingStatement ? (
-                                <ActivityIndicator size="small" color="#1D4ED8" />
+                                <ActivityIndicator size="small" color={colors.brand.primary} />
                               ) : (
                                 <Text style={styles.creditActionBtnStmtText} numberOfLines={1} maxFontSizeMultiplier={1.08}>
                                   📤 上傳電子帳單
@@ -2346,24 +2346,24 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(37, 99, 235, 0.35)' : '#BFDBFE',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
   vaultToggleBtnActive: {
-    backgroundColor: '#1D4ED8',
-    borderColor: '#1D4ED8',
+    backgroundColor: colors.brand.primary,
+    borderColor: colors.brand.primary,
   },
   vaultToggleBtnText: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
   vaultToggleBtnTextActive: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
   },
   closeBtn: {
     padding: 6,
@@ -2421,9 +2421,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   cycleCountBadge: {
     fontSize: 10.5,
-    color: isDark ? '#60A5FA' : '#2563EB',
+    color: colors.brand.primaryText,
     fontWeight: '600',
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.2)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 6,
@@ -2472,12 +2472,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: isDark ? colors.border.default : '#E2E8F0',
   },
   cycleChipWithStmt: {
-    borderColor: isDark ? 'rgba(59, 130, 246, 0.4)' : '#93C5FD',
-    backgroundColor: isDark ? colors.background.card : '#F8FAFC',
+    borderColor: colors.brand.primaryBorder,
+    backgroundColor: colors.background.card,
   },
   cycleChipActive: {
-    backgroundColor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#EFF6FF',
-    borderColor: '#3B82F6',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   cycleChipText: {
     fontSize: 11.5,
@@ -2485,16 +2485,16 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.secondary,
   },
   cycleChipTextActive: {
-    color: isDark ? '#93C5FD' : '#1D4ED8',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   loadMoreCycleChip: {
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+    backgroundColor: colors.background.cardSubtle,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderWidth: 1.5,
-    borderColor: isDark ? 'rgba(59, 130, 246, 0.4)' : '#93C5FD',
+    borderColor: colors.brand.primaryBorder,
     borderStyle: 'dashed',
     justifyContent: 'center',
     alignItems: 'center',
@@ -2502,7 +2502,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   loadMoreCycleText: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#2563EB',
+    color: colors.brand.primaryText,
   },
   collapseCycleChip: {
     backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
@@ -2558,7 +2558,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   currentBalancePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: isDark ? 'rgba(2, 132, 199, 0.2)' : '#E0F2FE',
+    backgroundColor: colors.brand.primarySubtle,
     alignSelf: 'flex-start',
     paddingHorizontal: 8,
     paddingVertical: 3,
@@ -2568,13 +2568,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   currentBalanceLabel: {
     fontSize: 10.5,
-    color: isDark ? '#38BDF8' : '#0369A1',
+    color: colors.brand.primaryText,
     fontWeight: '600',
   },
   currentBalanceValue: {
     fontSize: 12,
     fontWeight: '800',
-    color: isDark ? '#7DD3FC' : '#0284C7',
+    color: colors.brand.primaryText,
   },
   summaryAmountBox: {
     alignItems: 'flex-end',
@@ -2667,9 +2667,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(37, 99, 235, 0.35)' : '#BFDBFE',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 12,
     paddingVertical: 8,
     paddingHorizontal: 10,
@@ -2683,11 +2683,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   attachedStmtTitle: {
     fontSize: 12.5,
     fontWeight: '700',
-    color: isDark ? '#93C5FD' : '#1E3A8A',
+    color: colors.brand.primaryText,
   },
   attachedStmtMeta: {
     fontSize: 10.5,
-    color: isDark ? '#60A5FA' : '#2563EB',
+    color: colors.brand.primaryText,
+    opacity: 0.85,
     marginTop: 1,
   },
   attachedStmtActions: {
@@ -2696,9 +2697,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     gap: 5,
   },
   stmtMiniBtn: {
-    backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(59, 130, 246, 0.4)' : '#93C5FD',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 4,
@@ -2706,7 +2707,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   stmtMiniBtnPrimaryText: {
     fontSize: 11,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
   stmtMiniBtnText: {
     fontSize: 11,
@@ -2726,9 +2727,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   creditActionBtnStmt: {
     flex: 1,
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(37, 99, 235, 0.35)' : '#93C5FD',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 10,
     paddingVertical: 8,
     paddingHorizontal: 10,
@@ -2738,7 +2739,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   creditActionBtnStmtText: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
     textAlign: 'center',
     lineHeight: 16,
   },
@@ -2898,10 +2899,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   easyCardToolsContainer: {
     marginTop: 10,
-    backgroundColor: isDark ? 'rgba(2, 132, 199, 0.15)' : '#F0F9FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(2, 132, 199, 0.35)' : '#BAE6FD',
+    borderColor: colors.brand.primaryBorder,
     padding: 10,
   },
   easyCardBar: {
@@ -2914,12 +2915,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   easyCardTitle: {
     fontSize: 12.5,
     fontWeight: '700',
-    color: isDark ? '#38BDF8' : '#0369A1',
+    color: colors.brand.primaryText,
   },
   easyCardNumberCode: {
     fontSize: 13,
     fontWeight: '800',
-    color: isDark ? '#7DD3FC' : '#0284C7',
+    color: colors.brand.primaryText,
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
     letterSpacing: 0.5,
   },
@@ -2940,9 +2941,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginTop: 4,
   },
   easyCardCopyBtn: {
-    backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: '#0284C7',
+    borderColor: colors.brand.primary,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 6,
@@ -2950,10 +2951,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   easyCardCopyBtnText: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: isDark ? '#38BDF8' : '#0284C7',
+    color: colors.brand.primaryText,
   },
   easyCardQueryBtn: {
-    backgroundColor: '#0284C7',
+    backgroundColor: colors.brand.primary,
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 6,
@@ -2961,12 +2962,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   easyCardQueryBtnText: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
   },
   vaultBannerCard: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(37, 99, 235, 0.35)' : '#BFDBFE',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 14,
     padding: 12,
     marginTop: 6,
@@ -2981,17 +2982,18 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   vaultBannerTitle: {
     fontSize: 14,
     fontWeight: '800',
-    color: isDark ? '#93C5FD' : '#1E3A8A',
+    color: colors.brand.primaryText,
   },
   vaultBannerSub: {
     fontSize: 11,
-    color: isDark ? '#60A5FA' : '#3B82F6',
+    color: colors.brand.primaryText,
+    opacity: 0.85,
     marginBottom: 8,
   },
   vaultRefreshBtn: {
-    backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(59, 130, 246, 0.4)' : '#93C5FD',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 4,
@@ -2999,7 +3001,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   vaultRefreshBtnText: {
     fontSize: 11,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
   quotaRow: {
     marginBottom: 4,
@@ -3007,17 +3009,17 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   quotaLabel: {
     fontSize: 11,
     fontWeight: '600',
-    color: isDark ? '#93C5FD' : '#1E40AF',
+    color: colors.brand.primaryText,
   },
   quotaBarTrack: {
     height: 6,
-    backgroundColor: isDark ? colors.background.card : '#DBEAFE',
+    backgroundColor: colors.background.card,
     borderRadius: 3,
     overflow: 'hidden',
   },
   quotaBarFill: {
     height: '100%',
-    backgroundColor: '#2563EB',
+    backgroundColor: colors.brand.primary,
     borderRadius: 3,
   },
   vaultFilterScroll: {
@@ -3026,16 +3028,16 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingBottom: 10,
   },
   vaultFilterChip: {
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
+    backgroundColor: colors.background.cardSubtle,
     borderRadius: 10,
     paddingHorizontal: 11,
     paddingVertical: 6,
     borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#E2E8F0',
+    borderColor: colors.border.default,
   },
   vaultFilterChipActive: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.2)' : '#EFF6FF',
-    borderColor: '#3B82F6',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   vaultFilterChipText: {
     fontSize: 11.5,
@@ -3043,13 +3045,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.secondary,
   },
   vaultFilterChipTextActive: {
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   vaultItemCard: {
     backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#E2E8F0',
+    borderColor: colors.border.default,
     borderRadius: 14,
     padding: 12,
     marginBottom: 10,
@@ -3062,13 +3064,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 12,
-    backgroundColor: isDark ? colors.background.cardSubtle : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
   },
   vaultCycleBadge: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.25)' : '#DBEAFE',
+    backgroundColor: colors.brand.primarySubtle,
     borderRadius: 6,
     paddingHorizontal: 6,
     paddingVertical: 2,
@@ -3076,7 +3078,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   vaultCycleBadgeText: {
     fontSize: 10.5,
     fontWeight: '800',
-    color: isDark ? '#93C5FD' : '#1E40AF',
+    color: colors.brand.primaryText,
   },
   vaultCardName: {
     fontSize: 12,
@@ -3104,13 +3106,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   vaultActionPrimary: {
     flex: 1,
-    backgroundColor: '#2563EB',
+    backgroundColor: colors.brand.primary,
     borderRadius: 8,
     paddingVertical: 7,
     alignItems: 'center',
   },
   vaultActionPrimaryText: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -3355,13 +3357,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
   },
   imgPreviewExternalBtn: {
-    backgroundColor: '#2563EB',
+    backgroundColor: colors.brand.primary,
     borderRadius: 12,
     paddingHorizontal: 18,
     paddingVertical: 11,
   },
   imgPreviewExternalText: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -3372,12 +3374,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   modeToggleContainer: {
     flexDirection: 'row',
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
+    backgroundColor: colors.background.cardSubtle,
     borderRadius: 12,
     padding: 3,
     gap: 3,
     borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#E2E8F0',
+    borderColor: colors.border.default,
   },
   modeToggleBtn: {
     flex: 1,
@@ -3389,7 +3391,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderRadius: 9,
   },
   modeToggleBtnActive: {
-    backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+    backgroundColor: colors.background.card,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.1,
@@ -3405,7 +3407,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   modeToggleTextActive: {
     fontSize: 12,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
 
   // 合併模式各卡小計清單
@@ -3556,8 +3558,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: isDark ? colors.border.default : '#E2E8F0',
   },
   passbookFilterChipActive: {
-    backgroundColor: '#1D4ED8',
-    borderColor: '#1D4ED8',
+    backgroundColor: colors.brand.primary,
+    borderColor: colors.brand.primary,
   },
   passbookFilterChipText: {
     fontSize: 11.5,
@@ -3565,7 +3567,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.muted,
   },
   passbookFilterChipTextActive: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontWeight: '700',
   },
   passbookCard: {
@@ -3591,7 +3593,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.primary,
   },
   passbookUserBadge: {
-    backgroundColor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderRadius: 6,
     paddingHorizontal: 6,
     paddingVertical: 1.5,
@@ -3599,7 +3601,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   passbookUserBadgeText: {
     fontSize: 10,
     fontWeight: '600',
-    color: isDark ? '#93C5FD' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
   passbookMultiBadge: {
     backgroundColor: isDark ? 'rgba(147, 51, 234, 0.15)' : '#F3E8FF',
@@ -3639,17 +3641,17 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: isDark ? '#FBBF24' : '#D97706',
   },
   passbookStmtMiniBtn: {
-    backgroundColor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderRadius: 6,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(59, 130, 246, 0.4)' : '#BFDBFE',
+    borderColor: colors.brand.primaryBorder,
   },
   passbookStmtMiniText: {
     fontSize: 10,
     fontWeight: '700',
-    color: isDark ? '#93C5FD' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
   passbookHeaderRight: {
     alignItems: 'flex-end',
@@ -3672,7 +3674,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   passbookExpandHint: {
     fontSize: 10,
-    color: isDark ? '#60A5FA' : '#2563EB',
+    color: colors.brand.primaryText,
     fontWeight: '600',
     marginTop: 4,
   },
@@ -3718,30 +3720,30 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.primary,
   },
   passbookGoSingleBtn: {
-    backgroundColor: isDark ? 'rgba(59, 130, 246, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(59, 130, 246, 0.35)' : '#BFDBFE',
+    borderColor: colors.brand.primaryBorder,
   },
   passbookGoSingleText: {
     fontSize: 10.5,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
   passbookGoCombinedBtn: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.2)' : '#DBEAFE',
+    backgroundColor: colors.brand.primarySubtle,
     borderRadius: 8,
     paddingVertical: 7,
     alignItems: 'center',
     marginTop: 4,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(37, 99, 235, 0.4)' : '#93C5FD',
+    borderColor: colors.brand.primaryBorder,
   },
   passbookGoCombinedText: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: isDark ? '#93C5FD' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
 });

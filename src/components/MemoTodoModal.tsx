@@ -332,9 +332,9 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
       return {
         label: `${relayPrefix}明天到期${detailSuffix}`,
         type: 'tomorrow',
-        color: isDark ? '#93C5FD' : '#2563EB',
-        bg: isDark ? 'rgba(59, 130, 246, 0.2)' : '#EFF6FF',
-        border: isDark ? 'rgba(96, 165, 250, 0.45)' : '#BFDBFE',
+        color: colors.brand.primaryText,
+        bg: colors.brand.primarySubtle,
+        border: colors.brand.primaryBorder,
       };
     }
     if (diffDays <= 7) {
@@ -453,7 +453,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
               activeOpacity={0.7}
             >
               <Text style={styles.metricLabel} maxFontSizeMultiplier={1.08}>未到期預告 🗓️</Text>
-              <Text style={[styles.metricValue, { color: '#2563EB' }]} maxFontSizeMultiplier={1.15}>
+              <Text style={[styles.metricValue, { color: colors.brand.primaryText }]} maxFontSizeMultiplier={1.15}>
                 {upcomingMemos.length}
               </Text>
             </TouchableOpacity>
@@ -796,7 +796,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                                 styles.checklistProgressBarFill,
                                 {
                                   width: `${checklistProgressPercent}%`,
-                                  backgroundColor: checklistProgressPercent === 100 ? '#10B981' : '#3B82F6',
+                                  backgroundColor: checklistProgressPercent === 100 ? '#10B981' : colors.brand.primary,
                                 },
                               ]}
                             />
@@ -804,7 +804,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                           <Text
                             style={[
                               styles.checklistProgressText,
-                              { color: checklistProgressPercent === 100 ? '#059669' : '#2563EB' },
+                              { color: checklistProgressPercent === 100 ? '#059669' : colors.brand.primaryText },
                             ]}
                             allowFontScaling={false}
                             maxFontSizeMultiplier={1.08}
@@ -873,13 +873,11 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                                           key={rIdx}
                                           style={[
                                             styles.itemReplyPill,
-                                            isDark && { backgroundColor: '#1E3A8A', borderColor: '#3B82F6' },
                                           ]}
                                         >
                                           <Text
                                             style={[
                                               styles.itemReplyPillText,
-                                              isDark && { color: '#93C5FD' },
                                             ]}
                                             numberOfLines={1}
                                           >
@@ -901,10 +899,6 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                                   style={[
                                     styles.itemReplyBtn,
                                     checkItem.replies?.length > 0 && styles.itemReplyBtnActive,
-                                    isDark && {
-                                      backgroundColor: checkItem.replies?.length > 0 ? '#1E3A8A' : '#374151',
-                                      borderColor: checkItem.replies?.length > 0 ? '#3B82F6' : '#4B5563',
-                                    },
                                   ]}
                                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                                 >
@@ -912,7 +906,6 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                                     style={[
                                       styles.itemReplyBtnText,
                                       checkItem.replies?.length > 0 && styles.itemReplyBtnTextActive,
-                                      isDark && { color: checkItem.replies?.length > 0 ? '#93C5FD' : '#9CA3AF' },
                                     ]}
                                   >
                                     💬{checkItem.replies?.length > 0 ? ` ${checkItem.replies.length}` : ''}
@@ -1534,33 +1527,33 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: isDark ? '#FDE68A' : '#B45309',
   },
   itemCardLastViewed: {
-    borderColor: '#38BDF8',
+    borderColor: colors.brand.primary,
     borderWidth: 2,
-    shadowColor: '#0284C7',
+    shadowColor: colors.brand.primary,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.35,
     shadowRadius: 6,
     elevation: 5,
   },
   lastViewedBadge: {
-    backgroundColor: '#E0F2FE',
+    backgroundColor: colors.brand.primarySubtle,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: '#BAE6FD',
+    borderColor: colors.brand.primaryBorder,
   },
   lastViewedBadgeDark: {
-    backgroundColor: 'rgba(2, 132, 199, 0.25)',
-    borderColor: 'rgba(56, 189, 248, 0.5)',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
   },
   lastViewedBadgeText: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#0284C7',
+    color: colors.brand.primaryText,
   },
   lastViewedBadgeTextDark: {
-    color: '#38BDF8',
+    color: colors.brand.primaryText,
   },
   itemHeaderRow: {
     flexDirection: 'row',
@@ -1655,8 +1648,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderWidth: 1,
   },
   scopeBadgeFamily: {
-    backgroundColor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#EFF6FF',
-    borderColor: isDark ? '#3B82F6' : '#BFDBFE',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
   },
   scopeBadgePersonal: {
     backgroundColor: isDark ? 'rgba(168, 85, 247, 0.2)' : '#FAF5FF',
@@ -1667,7 +1660,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '700',
   },
   scopeBadgeTextFamily: {
-    color: isDark ? '#93C5FD' : '#2563EB',
+    color: colors.brand.primaryText,
   },
   scopeBadgeTextPersonal: {
     color: isDark ? '#D8B4FE' : '#9333EA',
@@ -1701,7 +1694,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     textDecorationLine: 'line-through',
   },
   linkText: {
-    color: isDark ? '#60A5FA' : '#2563EB',
+    color: colors.brand.primaryText,
     textDecorationLine: 'underline',
   },
   linkTextCompleted: {
@@ -1887,9 +1880,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginTop: 3,
   },
   itemReplyPill: {
-    backgroundColor: isDark ? '#1E3A8A' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 0.5,
-    borderColor: isDark ? '#3B82F6' : '#BFDBFE',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 6,
     paddingHorizontal: 6,
     paddingVertical: 1.5,
@@ -1898,30 +1891,30 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   itemReplyPillText: {
     fontSize: 11,
     fontWeight: '700',
-    color: isDark ? '#93C5FD' : '#2563EB',
+    color: colors.brand.primaryText,
   },
   itemReplyBtn: {
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: 6,
-    backgroundColor: isDark ? '#374151' : '#F1F5F9',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 0.8,
-    borderColor: isDark ? '#4B5563' : '#CBD5E1',
+    borderColor: colors.border.default,
     marginLeft: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
   itemReplyBtnActive: {
-    backgroundColor: isDark ? '#1E3A8A' : '#EFF6FF',
-    borderColor: isDark ? '#3B82F6' : '#93C5FD',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
   },
   itemReplyBtnText: {
     fontSize: 11,
     fontWeight: '700',
-    color: isDark ? '#9CA3AF' : '#64748B',
+    color: colors.text.muted,
   },
   itemReplyBtnTextActive: {
-    color: isDark ? '#93C5FD' : '#2563EB',
+    color: colors.brand.primaryText,
     fontWeight: '800',
   },
   checklistAllDoneHint: {
@@ -2024,9 +2017,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: '#B45309',
   },
   groupOrderDeadlineBadge: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: colors.brand.primaryBorder,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
@@ -2042,7 +2035,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   groupOrderDeadlineText: {
     fontSize: 11,
     fontWeight: '800',
-    color: '#2563EB',
+    color: colors.brand.primaryText,
   },
   groupOrderDeadlineTextUrgent: {
     color: '#DC2626',

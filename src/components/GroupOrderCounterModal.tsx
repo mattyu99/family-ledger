@@ -66,7 +66,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
   onAddQuickItem,
   onExtendDeadline,
 }) => {
-  const { isDark } = useTheme();
+  const { isDark, colors } = useTheme();
   const { currentUser, members, liveToast, dismissLiveToast } = useLedger();
   const [pickingItem, setPickingItem] = useState<GroupOrderItem | null>(null);
 
@@ -342,16 +342,16 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                   }}
                   style={[
                     styles.quickAddBtn,
-                    isExpired && { opacity: 0.6, backgroundColor: isDark ? '#374151' : '#E5E7EB' },
-                    isDark && !isExpired && { backgroundColor: '#1E3A8A' },
+                    isExpired
+                      ? { opacity: 0.6, backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default }
+                      : { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder },
                   ]}
                   activeOpacity={0.7}
                 >
                   <Text
                     style={[
                       styles.quickAddBtnText,
-                      isExpired && { color: isDark ? '#9CA3AF' : '#6B7280' },
-                      isDark && !isExpired && { color: '#93C5FD' },
+                      { color: isExpired ? colors.text.muted : colors.brand.primaryText },
                     ]}
                   >
                     {isExpired
@@ -434,11 +434,11 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                 summary.deadlineInfo.badgeColorType === 'expired' && styles.deadlineBarExpired,
                 isDark && {
                   backgroundColor: summary.deadlineInfo.badgeColorType === 'expired'
-                    ? '#1F2937'
-                    : (summary.deadlineInfo.badgeColorType === 'urgent' ? 'rgba(239, 68, 68, 0.15)' : 'rgba(59, 130, 246, 0.15)'),
+                    ? colors.background.cardSubtle
+                    : (summary.deadlineInfo.badgeColorType === 'urgent' ? 'rgba(239, 68, 68, 0.15)' : colors.brand.primarySubtle),
                   borderColor: summary.deadlineInfo.badgeColorType === 'expired'
-                    ? '#374151'
-                    : (summary.deadlineInfo.badgeColorType === 'urgent' ? '#EF4444' : '#3B82F6'),
+                    ? colors.border.default
+                    : (summary.deadlineInfo.badgeColorType === 'urgent' ? '#EF4444' : colors.brand.primaryBorder),
                 },
               ]}
             >
@@ -450,8 +450,8 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                     summary.deadlineInfo.badgeColorType === 'expired' && styles.deadlineBarTextExpired,
                     isDark && {
                       color: summary.deadlineInfo.badgeColorType === 'expired'
-                        ? '#9CA3AF'
-                        : (summary.deadlineInfo.badgeColorType === 'urgent' ? '#FCA5A5' : '#93C5FD'),
+                        ? colors.text.muted
+                        : (summary.deadlineInfo.badgeColorType === 'urgent' ? '#FCA5A5' : colors.brand.primaryText),
                     },
                   ]}
                   allowFontScaling={false}
@@ -484,15 +484,15 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
 
           {/* 投票身分切換條 */}
           {isVote && (
-            <View style={[styles.voteIdentityBar, isDark && { backgroundColor: '#1F2937', borderColor: '#374151' }]}>
-              <Text style={[styles.voteIdentityText, isDark && { color: '#9CA3AF' }]}>
+            <View style={[styles.voteIdentityBar, { backgroundColor: colors.background.card, borderColor: colors.border.default }]}>
+              <Text style={[styles.voteIdentityText, { color: colors.text.muted }]}>
                 目前以身份投票：
               </Text>
               <TouchableOpacity
                 onPress={() => setIsVoterPickerOpen(true)}
-                style={[styles.voteIdentityBadge, isDark && { backgroundColor: '#1E3A8A', borderColor: '#3B82F6' }]}
+                style={[styles.voteIdentityBadge, { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder }]}
               >
-                <Text style={[styles.voteIdentityBadgeText, isDark && { color: '#93C5FD' }]}>
+                <Text style={[styles.voteIdentityBadgeText, { color: colors.brand.primaryText }]}>
                   👤 {activeVoter}
                   {(currentUser?.display_name || '').replace(/\s*[\(（]我[\)）]\s*$/, '').trim() === activeVoter ? ' (我)' : ''} ▾
                 </Text>
@@ -531,9 +531,11 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                         style={[
                           styles.voteCard,
                           opt.isDecided && styles.voteCardDecided,
-                          isDark && {
-                            backgroundColor: opt.isDecided ? 'rgba(16, 185, 129, 0.15)' : '#1E293B',
-                            borderColor: opt.isDecided ? '#10B981' : '#334155',
+                          {
+                            backgroundColor: opt.isDecided
+                              ? (isDark ? 'rgba(16, 185, 129, 0.15)' : '#F0FDF4')
+                              : colors.background.card,
+                            borderColor: opt.isDecided ? '#10B981' : colors.border.default,
                           },
                         ]}
                       >
@@ -548,7 +550,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                                   ? (isDark ? 'rgba(16, 185, 129, 0.25)' : 'rgba(209, 250, 229, 0.8)')
                                   : (isLeading
                                       ? (isDark ? 'rgba(245, 158, 11, 0.25)' : 'rgba(254, 243, 199, 0.85)')
-                                      : (isDark ? 'rgba(59, 130, 246, 0.2)' : 'rgba(239, 246, 255, 0.9)')),
+                                      : colors.brand.primarySubtle),
                               },
                             ]}
                           />
@@ -592,11 +594,20 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                             )}
 
                             {/* 子項目留言氣泡展示 (若有家人對該方案回覆) */}
-                            {opt.replies && opt.replies.length > 0 && (
+                              {opt.replies && opt.replies.length > 0 && (
                               <View style={styles.voteRepliesWrapper}>
                                 {opt.replies.map((reply, rIdx) => (
-                                  <View key={rIdx} style={[styles.voteReplyBubble, isDark && { backgroundColor: '#334155' }]}>
-                                    <Text style={[styles.voteReplyText, isDark && { color: '#E2E8F0' }]}>
+                                  <View
+                                    key={rIdx}
+                                    style={[
+                                      styles.voteReplyBubble,
+                                      {
+                                        backgroundColor: colors.background.cardSubtle,
+                                        borderLeftColor: colors.brand.primary,
+                                      },
+                                    ]}
+                                  >
+                                    <Text style={[styles.voteReplyText, { color: colors.text.secondary }]}>
                                       💬 <Text style={{ fontWeight: '700' }}>{reply.memberName}</Text>：{reply.text}
                                     </Text>
                                   </View>
@@ -622,12 +633,19 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                               }}
                               style={[
                                 styles.voteBtn,
-                                hasVoted && styles.voteBtnActive,
-                                isExpired && { opacity: 0.6, borderColor: '#9CA3AF' },
-                                isDark && !hasVoted && { backgroundColor: '#374151', borderColor: '#4B5563' },
+                                hasVoted
+                                  ? { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primary }
+                                  : { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
+                                isExpired && { opacity: 0.6, borderColor: colors.border.strong },
                               ]}
                             >
-                              <Text style={[styles.voteBtnText, hasVoted && styles.voteBtnTextActive]}>
+                              <Text
+                                style={[
+                                  styles.voteBtnText,
+                                  { color: hasVoted ? colors.brand.primaryText : colors.text.primary },
+                                  hasVoted && { fontWeight: '900' },
+                                ]}
+                              >
                                 {hasVoted ? '✓ 已投' : (isExpired ? '🔒 +1' : '👍 +1')}
                               </Text>
                             </TouchableOpacity>
@@ -664,9 +682,9 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                     style={[
                       styles.orderCard,
                       isChecked && styles.orderCardChecked,
-                      isDark && {
-                        backgroundColor: isChecked ? '#1F2937' : '#1E293B',
-                        borderColor: isChecked ? '#374151' : '#334155',
+                      {
+                        backgroundColor: isChecked ? colors.background.cardSubtle : colors.background.card,
+                        borderColor: colors.border.default,
                       },
                     ]}
                   >
@@ -687,6 +705,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                             }}
                             style={[
                               styles.memberBadge,
+                              !isGrocery && !isParcel && !isChore && { backgroundColor: colors.brand.primarySubtle },
                               isGrocery && { backgroundColor: '#ECFDF5' },
                               isParcel && { backgroundColor: '#EFF6FF' },
                               isChore && { backgroundColor: '#FEF3C7', borderColor: '#FDE68A', borderWidth: 1 },
@@ -695,6 +714,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                             <Text
                               style={[
                                 styles.memberBadgeText,
+                                !isGrocery && !isParcel && !isChore && { color: colors.brand.primaryText },
                                 isGrocery && { color: '#059669' },
                                 isParcel && { color: '#2563EB' },
                                 isChore && { color: '#B45309' },
@@ -768,13 +788,13 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                               key={rIdx}
                               style={[
                                 styles.replyBubble,
-                                isDark && { backgroundColor: '#1E3A8A', borderColor: '#3B82F6' },
+                                { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder },
                               ]}
                             >
-                              <Text style={[styles.replyMember, isDark && { color: '#93C5FD' }]}>
+                              <Text style={[styles.replyMember, { color: colors.brand.primaryText }]}>
                                 💬 {reply.memberName.replace(/^[💬🗨️🗯️\s]+/, '')}：
                               </Text>
-                              <Text style={[styles.replyText, isDark && { color: '#E0F2FE' }]}>
+                              <Text style={[styles.replyText, { color: colors.text.primary }]}>
                                 {reply.text}
                               </Text>
                             </View>
@@ -810,10 +830,10 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                         <TouchableOpacity
                           activeOpacity={0.8}
                           onPress={handleConvertToFoodOrderPress}
-                          style={[styles.voteFooterBtn, { backgroundColor: '#2563EB' }]}
+                          style={[styles.voteFooterBtn, { backgroundColor: colors.brand.primary }]}
                         >
                           <Text style={styles.voteFooterBtnIcon}>🧋</Text>
-                          <Text style={styles.voteFooterBtnText} numberOfLines={1}>
+                          <Text style={[styles.voteFooterBtnText, { color: colors.brand.onPrimary }]} numberOfLines={1}>
                             轉點餐開團
                           </Text>
                         </TouchableOpacity>
@@ -837,10 +857,10 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                         <TouchableOpacity
                           activeOpacity={0.8}
                           onPress={handleConvertToFoodOrderPress}
-                          style={[styles.voteFooterBtn, { backgroundColor: '#2563EB' }]}
+                          style={[styles.voteFooterBtn, { backgroundColor: colors.brand.primary }]}
                         >
                           <Text style={styles.voteFooterBtnIcon}>🧋</Text>
-                          <Text style={styles.voteFooterBtnText} numberOfLines={1}>
+                          <Text style={[styles.voteFooterBtnText, { color: colors.brand.onPrimary }]} numberOfLines={1}>
                             轉點餐開團
                           </Text>
                         </TouchableOpacity>
@@ -982,11 +1002,15 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                 }}
                 style={[
                   styles.pickerMemberItem,
-                  { backgroundColor: '#EEF2FF', borderColor: '#C7D2FE', borderWidth: 1, marginBottom: 10 },
-                  isDark && { backgroundColor: '#1E3A8A', borderColor: '#3B82F6' },
+                  {
+                    backgroundColor: colors.brand.primarySubtle,
+                    borderColor: colors.brand.primaryBorder,
+                    borderWidth: 1,
+                    marginBottom: 10,
+                  },
                 ]}
               >
-                <Text style={[styles.pickerMemberText, { color: '#4F46E5', fontWeight: '700' }, isDark && { color: '#93C5FD' }]}>
+                <Text style={[styles.pickerMemberText, { color: colors.brand.primaryText, fontWeight: '700' }]}>
                   {isChore
                     ? '✏️ 修改任務名稱或獎勵金額 ›'
                     : isGrocery
@@ -1145,25 +1169,25 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
             activeOpacity={1}
             onPress={() => setEditingItem(null)}
           />
-          <View style={[styles.editDialog, isDark && { backgroundColor: '#1F2937', borderColor: '#374151' }]}>
+          <View style={[styles.editDialog, { backgroundColor: colors.background.modal, borderColor: colors.border.default }]}>
             {/* 標題列 */}
             <View style={styles.editHeaderRow}>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.editTitle, isDark && { color: '#F9FAFB' }]} numberOfLines={1}>
+                <Text style={[styles.editTitle, { color: colors.text.primary }]} numberOfLines={1}>
                   ✏️ 修改點單 · {editingItem?.itemName}
                 </Text>
-                <Text style={[styles.editSubtitle, isDark && { color: '#9CA3AF' }]}>
+                <Text style={[styles.editSubtitle, { color: colors.text.muted }]}>
                   修改餐點品名、規格或金額，儲存後全家即時同步
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => setEditingItem(null)} style={styles.editCloseIconBtn}>
-                <Text style={styles.editCloseIconText}>✕</Text>
+              <TouchableOpacity onPress={() => setEditingItem(null)} style={[styles.editCloseIconBtn, { backgroundColor: colors.background.cardSubtle }]}>
+                <Text style={[styles.editCloseIconText, { color: colors.text.secondary }]}>✕</Text>
               </TouchableOpacity>
             </View>
 
             <ScrollView style={styles.editBodyScroll} keyboardShouldPersistTaps="handled">
               {/* 1. 點餐人切換 */}
-              <Text style={[styles.editLabel, isDark && { color: '#D1D5DB' }]}>
+              <Text style={[styles.editLabel, { color: colors.text.secondary }]}>
                 點餐人／負責人：
               </Text>
               <HorizontalScrollView showsHorizontalScrollIndicator={false} style={styles.memberScrollRow}>
@@ -1175,17 +1199,16 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                       onPress={() => setEditMember(member.display_name)}
                       style={[
                         styles.memberPill,
-                        isSelected && styles.memberPillActive,
-                        isDark && (isSelected
-                          ? { backgroundColor: 'rgba(59, 130, 246, 0.22)', borderColor: '#60A5FA' }
-                          : { backgroundColor: '#374151', borderColor: '#4B5563' }),
+                        isSelected
+                          ? { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primary }
+                          : { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
                       ]}
                     >
                       <Text
                         style={[
                           styles.memberPillText,
-                          isSelected && styles.memberPillTextActive,
-                          isDark && (isSelected ? { color: '#93C5FD' } : { color: '#D1D5DB' }),
+                          { color: isSelected ? colors.brand.primaryText : colors.text.secondary },
+                          isSelected && { fontWeight: '800' },
                         ]}
                       >
                         👤 {member.display_name}
@@ -1295,9 +1318,9 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                   }
                   setEditingItem(null);
                 }}
-                style={styles.editSaveBtn}
+                style={[styles.editSaveBtn, { backgroundColor: colors.brand.primary }]}
               >
-                <Text style={styles.editSaveBtnText}>💾 儲存修改</Text>
+                <Text style={[styles.editSaveBtnText, { color: colors.brand.onPrimary }]}>💾 儲存修改</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1369,9 +1392,9 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                   }
                   setEditingVoteOption(null);
                 }}
-                style={styles.editSaveBtn}
+                style={[styles.editSaveBtn, { backgroundColor: colors.brand.primary }]}
               >
-                <Text style={styles.editSaveBtnText}>💾 儲存修改</Text>
+                <Text style={[styles.editSaveBtnText, { color: colors.brand.onPrimary }]}>💾 儲存修改</Text>
               </TouchableOpacity>
             </View>
           </View>

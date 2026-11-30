@@ -197,7 +197,7 @@ export const EditMemberModal: React.FC<EditMemberModalProps> = ({
         />
         <View style={styles.exportCard}>
           <View style={styles.sheetHandleBarWrap}>
-            <View style={[styles.sheetHandleBar, isDark && { backgroundColor: '#475569' }]} />
+            <View style={[styles.sheetHandleBar, { backgroundColor: colors.border.strong }]} />
           </View>
           <View style={styles.modalHeaderRow}>
             <View style={{ flex: 1, marginRight: 8 }}>
@@ -232,7 +232,7 @@ export const EditMemberModal: React.FC<EditMemberModalProps> = ({
                   {'\n'}此身分稱謂已受原擁有者鎖定，無法由其他設備修改稱謂。若您是該擁有者換新手機，可透過 Google 帳號認領。
                 </Text>
                 <TouchableOpacity
-                  style={[styles.authGoogleBindBtn, { marginTop: 10, backgroundColor: '#0284C7' }]}
+                  style={[styles.authGoogleBindBtn, { marginTop: 10 }]}
                   onPress={() => {
                     onClose();
                     onOpenClaimGoogle();
@@ -468,7 +468,7 @@ export const EditMemberModal: React.FC<EditMemberModalProps> = ({
                                 );
                               }}
                             >
-                              <Text style={{ fontSize: 11, color: '#3B82F6', fontWeight: '600' }}>
+                              <Text style={{ fontSize: 11, color: colors.brand.primaryText, fontWeight: '600' }}>
                                 🔔 點擊測試本機通知與推播診斷 ❯
                               </Text>
                             </TouchableOpacity>
@@ -580,7 +580,7 @@ export const EditMemberModal: React.FC<EditMemberModalProps> = ({
 
                 {!targetMember.is_locked && (
                   <TouchableOpacity
-                    style={[styles.modalPreviewBtn, { marginTop: 8, backgroundColor: isDark ? 'rgba(99, 102, 241, 0.15)' : '#EEF2FF', borderColor: isDark ? '#6366F1' : '#C7D2FE' }]}
+                    style={[styles.modalPreviewBtn, { marginTop: 8 }]}
                     onPress={() => {
                       if (!isAdminMode) {
                         showAlert(
@@ -604,7 +604,7 @@ export const EditMemberModal: React.FC<EditMemberModalProps> = ({
                       );
                     }}
                   >
-                    <Text style={[styles.modalPreviewBtnText, { color: isDark ? '#A5B4FC' : '#4338CA' }]}>
+                    <Text style={[styles.modalPreviewBtnText]}>
                       📱 將本機身分切換為此成員
                     </Text>
                   </TouchableOpacity>
@@ -775,8 +775,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginTop: 2,
     },
     lockedMemberNoticeBox: {
-      backgroundColor: isDark ? '#1E293B' : '#F0F9FF',
-      borderColor: '#0284C7',
+      backgroundColor: colors.brand.primarySubtle,
+      borderColor: colors.brand.primaryBorder,
       borderWidth: 1,
       borderRadius: 12,
       padding: 12,
@@ -785,23 +785,23 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     lockedMemberNoticeTitle: {
       fontSize: 14,
       fontWeight: 'bold',
-      color: '#0284C7',
+      color: colors.brand.primaryText,
       marginBottom: 4,
     },
     lockedMemberNoticeDesc: {
       fontSize: 12,
-      color: isDark ? '#94A3B8' : '#334155',
+      color: colors.text.secondary,
       lineHeight: 18,
     },
     authGoogleBindBtn: {
-      backgroundColor: '#2563EB',
+      backgroundColor: colors.brand.primary,
       borderRadius: 10,
       paddingVertical: 10,
       paddingHorizontal: 12,
       alignItems: 'center',
     },
     authGoogleBindBtnText: {
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontSize: 13,
       fontWeight: 'bold',
     },
@@ -883,7 +883,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     authClaimEntryBtnText: {
       fontSize: 12,
-      color: '#2563EB',
+      color: colors.brand.primaryText,
       fontWeight: '600',
       textDecorationLine: 'underline',
     },
@@ -911,14 +911,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginBottom: 12,
     },
     submitMemberBtn: {
-      backgroundColor: '#2563EB',
+      backgroundColor: colors.brand.primary,
       borderRadius: 12,
       paddingVertical: 13,
       alignItems: 'center',
       marginTop: 14,
     },
     submitMemberBtnText: {
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontSize: 15,
       fontWeight: 'bold',
     },
@@ -1006,8 +1006,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderColor: isDark ? colors.border.default : '#E5E7EB',
     },
     deviceItemCardCurrent: {
-      borderColor: '#2563EB',
-      backgroundColor: isDark ? '#1E293B' : '#EFF6FF',
+      borderColor: colors.brand.primary,
+      backgroundColor: colors.brand.primarySubtle,
     },
     deviceItemIconBox: {
       width: 32,
@@ -1036,13 +1036,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: isDark ? colors.text.primary : '#1F2937',
     },
     deviceThisBadge: {
-      backgroundColor: '#2563EB',
+      backgroundColor: colors.brand.primary,
       paddingHorizontal: 5,
       paddingVertical: 1,
       borderRadius: 4,
     },
     deviceThisBadgeText: {
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontSize: 10,
       fontWeight: 'bold',
     },
@@ -1065,15 +1065,15 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: '600',
     },
     modalPreviewBtn: {
-      backgroundColor: isDark ? 'rgba(59, 130, 246, 0.16)' : '#EFF6FF',
+      backgroundColor: colors.brand.primarySubtle,
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(96, 165, 250, 0.4)' : '#93C5FD',
+      borderColor: colors.brand.primaryBorder,
       borderRadius: 10,
       paddingVertical: 10,
       alignItems: 'center',
     },
     modalPreviewBtnText: {
-      color: isDark ? '#93C5FD' : '#1D4ED8',
+      color: colors.brand.primaryText,
       fontSize: 13,
       fontWeight: 'bold',
     },

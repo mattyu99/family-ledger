@@ -184,7 +184,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginBottom: 16,
     },
     submitMemberBtn: {
-      backgroundColor: '#2563EB',
+      backgroundColor: colors.brand.primary,
       borderRadius: 12,
       paddingVertical: 14,
       alignItems: 'center',
@@ -193,7 +193,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       opacity: 0.6,
     },
     submitMemberBtnText: {
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontSize: 15,
       fontWeight: 'bold',
     },

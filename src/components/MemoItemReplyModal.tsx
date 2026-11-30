@@ -132,20 +132,20 @@ export const MemoItemReplyModal: React.FC<MemoItemReplyModalProps> = ({
           ]}
         >
           <View style={styles.sheetHandleBarWrap}>
-            <View style={[styles.sheetHandleBar, isDark && { backgroundColor: '#475569' }]} />
+            <View style={[styles.sheetHandleBar, { backgroundColor: colors.border.strong }]} />
           </View>
           {/* 頂部標題 */}
-          <View style={[styles.headerRow, isDark && { borderBottomColor: colors.border.default }]}>
+          <View style={[styles.headerRow, { borderBottomColor: colors.border.default }]}>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.title, isDark && { color: '#F9FAFB' }]} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+              <Text style={[styles.title, { color: colors.text.primary }]} numberOfLines={1} maxFontSizeMultiplier={1.15}>
                 💬 項目回報與回答
               </Text>
-              <Text style={[styles.itemSubTitle, isDark && { color: '#93C5FD' }]} numberOfLines={1} maxFontSizeMultiplier={1.12}>
+              <Text style={[styles.itemSubTitle, { color: colors.brand.primaryText }]} numberOfLines={1} maxFontSizeMultiplier={1.12}>
                 📌 {itemText || '待辦子項目'}
               </Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={[styles.closeIconBtn, isDark && { backgroundColor: '#374151' }]}>
-              <Text style={[styles.closeIconText, isDark && { color: '#9CA3AF' }]} maxFontSizeMultiplier={1.15}>✕</Text>
+            <TouchableOpacity onPress={onClose} style={[styles.closeIconBtn, { backgroundColor: colors.background.cardSubtle }]}>
+              <Text style={[styles.closeIconText, { color: colors.text.secondary }]} maxFontSizeMultiplier={1.15}>✕</Text>
             </TouchableOpacity>
           </View>
 
@@ -158,7 +158,7 @@ export const MemoItemReplyModal: React.FC<MemoItemReplyModalProps> = ({
             {/* 歷史留言清單 */}
             {replies.length > 0 && (
               <View style={styles.historySection}>
-                <Text style={[styles.sectionLabel, isDark && { color: '#9CA3AF' }]} maxFontSizeMultiplier={1.12}>
+                <Text style={[styles.sectionLabel, { color: colors.text.muted }]} maxFontSizeMultiplier={1.12}>
                   全家回覆紀錄（{replies.length} 則）：
                 </Text>
                 <View style={styles.replyList}>
@@ -169,10 +169,9 @@ export const MemoItemReplyModal: React.FC<MemoItemReplyModalProps> = ({
                         key={idx}
                         style={[
                           styles.replyBubble,
-                          isMine && styles.replyBubbleMine,
-                          isDark && {
-                            backgroundColor: isMine ? 'rgba(59, 130, 246, 0.18)' : '#374151',
-                            borderColor: isMine ? 'rgba(96, 165, 250, 0.45)' : '#4B5563',
+                          {
+                            backgroundColor: isMine ? colors.brand.primarySubtle : colors.background.cardSubtle,
+                            borderColor: isMine ? colors.brand.primaryBorder : colors.border.default,
                           },
                         ]}
                       >
@@ -180,8 +179,7 @@ export const MemoItemReplyModal: React.FC<MemoItemReplyModalProps> = ({
                           <Text
                             style={[
                               styles.replyMemberName,
-                              isMine && styles.replyMemberNameMine,
-                              isDark && { color: isMine ? '#93C5FD' : '#D1D5DB' },
+                              { color: isMine ? colors.brand.primaryText : colors.text.secondary },
                             ]}
                             maxFontSizeMultiplier={1.1}
                           >
@@ -200,7 +198,7 @@ export const MemoItemReplyModal: React.FC<MemoItemReplyModalProps> = ({
                         <Text
                           style={[
                             styles.replyContentText,
-                            isDark && { color: isMine ? '#E0F2FE' : '#F3F4F6' },
+                            { color: colors.text.primary },
                           ]}
                           maxFontSizeMultiplier={1.15}
                         >
@@ -214,7 +212,7 @@ export const MemoItemReplyModal: React.FC<MemoItemReplyModalProps> = ({
             )}
 
             {/* 代表成員切換 */}
-            <Text style={[styles.sectionLabel, isDark && { color: '#9CA3AF' }]} maxFontSizeMultiplier={1.12}>
+            <Text style={[styles.sectionLabel, { color: colors.text.muted }]} maxFontSizeMultiplier={1.12}>
               以誰的身分回覆：
             </Text>
             <HorizontalScrollView showsHorizontalScrollIndicator={false} style={styles.memberScrollRow}>
@@ -228,17 +226,16 @@ export const MemoItemReplyModal: React.FC<MemoItemReplyModalProps> = ({
                     onPress={() => handleSelectMember(cleanName)}
                     style={[
                       styles.memberPill,
-                      isSelected && styles.memberPillActive,
-                      isDark && (isSelected
-                        ? { backgroundColor: 'rgba(59, 130, 246, 0.22)', borderColor: '#60A5FA' }
-                        : { backgroundColor: '#374151', borderColor: '#4B5563' }),
+                      isSelected
+                        ? { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primary }
+                        : { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
                     ]}
                   >
                     <Text
                       style={[
                         styles.memberPillText,
-                        isSelected && styles.memberPillTextActive,
-                        isDark && (isSelected ? { color: '#93C5FD' } : { color: '#D1D5DB' }),
+                        { color: isSelected ? colors.brand.primaryText : colors.text.secondary },
+                        isSelected && { fontWeight: '800' },
                       ]}
                       maxFontSizeMultiplier={1.08}
                     >
@@ -250,18 +247,18 @@ export const MemoItemReplyModal: React.FC<MemoItemReplyModalProps> = ({
             </HorizontalScrollView>
 
             {/* 回覆輸入框 */}
-            <Text style={[styles.sectionLabel, isDark && { color: '#9CA3AF' }]} maxFontSizeMultiplier={1.12}>
+            <Text style={[styles.sectionLabel, { color: colors.text.muted }]} maxFontSizeMultiplier={1.12}>
               {hasMyReply ? '修改回覆內容：' : '輸入回覆內容：'}
             </Text>
             <TextInput
               style={[
                 styles.replyInput,
-                isDark && { backgroundColor: '#111827', color: '#F9FAFB', borderColor: '#4B5563' },
+                { backgroundColor: colors.background.input, color: colors.text.primary, borderColor: colors.border.default },
               ]}
               value={inputText}
               onChangeText={setInputText}
               placeholder="例如：買了全脂 2 瓶、已填好交出..."
-              placeholderTextColor={isDark ? '#6B7280' : '#9CA3AF'}
+              placeholderTextColor={colors.text.muted}
               maxLength={80}
             />
 
@@ -271,9 +268,9 @@ export const MemoItemReplyModal: React.FC<MemoItemReplyModalProps> = ({
                 <TouchableOpacity
                   key={tIdx}
                   onPress={() => setInputText(tag)}
-                  style={[styles.quickTagBtn, isDark && { backgroundColor: '#374151', borderColor: '#4B5563' }]}
+                  style={[styles.quickTagBtn, { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default }]}
                 >
-                  <Text style={[styles.quickTagText, isDark && { color: '#D1D5DB' }]} maxFontSizeMultiplier={1.08}>
+                  <Text style={[styles.quickTagText, { color: colors.text.secondary }]} maxFontSizeMultiplier={1.08}>
                     ＋{tag}
                   </Text>
                 </TouchableOpacity>
@@ -282,7 +279,7 @@ export const MemoItemReplyModal: React.FC<MemoItemReplyModalProps> = ({
           </ScrollView>
 
           {/* 底部按鈕 */}
-          <View style={[styles.footerRow, isDark && { borderTopColor: colors.border.default }]}>
+          <View style={[styles.footerRow, { borderTopColor: colors.border.default }]}>
             {hasMyReply && (
               <TouchableOpacity
                 onPress={() => handleDelete(selectedMember)}
@@ -298,9 +295,9 @@ export const MemoItemReplyModal: React.FC<MemoItemReplyModalProps> = ({
             )}
             <TouchableOpacity
               onPress={handleSave}
-              style={[styles.btnPrimary, { flex: 1 }]}
+              style={[styles.btnPrimary, { flex: 1, backgroundColor: colors.brand.primary }]}
             >
-              <Text style={styles.btnPrimaryText} maxFontSizeMultiplier={1.1}>
+              <Text style={[styles.btnPrimaryText, { color: colors.brand.onPrimary }]} maxFontSizeMultiplier={1.1}>
                 {hasMyReply ? '💾 儲存修改' : '💬 送出回覆'}
               </Text>
             </TouchableOpacity>

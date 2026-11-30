@@ -148,7 +148,7 @@ export const CloudLedgerManagerModal: React.FC<CloudLedgerManagerModalProps> = (
           {/* 帳本清單與捲動區域 */}
           {loading && ledgers.length === 0 ? (
             <View style={styles.loadingBox}>
-              <ActivityIndicator size="large" color="#3B82F6" />
+              <ActivityIndicator size="large" color={colors.brand.primary} />
               <Text style={styles.loadingText}>正在從雲端盤點全體帳本...</Text>
             </View>
           ) : (
@@ -424,10 +424,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   quotaPercentText: {
     fontSize: 13,
     fontWeight: '800',
-    color: '#2563EB',
+    color: colors.brand.primaryText,
   },
   quotaMiniPercentBadge: {
-    backgroundColor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#DBEAFE',
+    backgroundColor: colors.brand.primarySubtle,
     paddingHorizontal: 6,
     paddingVertical: 1.5,
     borderRadius: 4,
@@ -435,7 +435,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   quotaMiniPercentBadgeText: {
     fontSize: 11,
     fontWeight: '800',
-    color: isDark ? '#93C5FD' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
   quotaToggleBtn: {
     backgroundColor: isDark ? colors.background.card : '#F1F5F9',
@@ -459,7 +459,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   quotaBarFill: {
     height: '100%',
-    backgroundColor: '#3B82F6',
+    backgroundColor: colors.brand.primary,
     borderRadius: 999,
   },
   statsPillRow: {
@@ -524,7 +524,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
   },
   filterChipActive: {
-    backgroundColor: isDark ? '#3B82F6' : '#1E293B',
+    backgroundColor: colors.brand.primary,
   },
   filterChipText: {
     fontSize: 11.5,
@@ -532,7 +532,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.muted,
   },
   filterChipTextActive: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontWeight: '700',
   },
   listScroll: {
@@ -605,7 +605,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: isDark ? '#6EE7B7' : '#15803D',
   },
   badgeActive: {
-    backgroundColor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
@@ -613,7 +613,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   badgeActiveText: {
     fontSize: 10,
     fontWeight: '700',
-    color: isDark ? '#93C5FD' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
   badgeTest: {
     backgroundColor: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7',
@@ -682,9 +682,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginTop: 6,
   },
   demoStatsBox: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.15)' : '#EEF2FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(129, 140, 248, 0.3)' : '#C7D2FE',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -698,10 +698,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   demoStatsTitle: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: isDark ? '#A5B4FC' : '#4338CA',
+    color: colors.brand.primaryText,
   },
   demoStatsHighlight: {
-    color: isDark ? '#38BDF8' : '#0284C7',
+    color: colors.brand.primaryText,
     fontWeight: '800',
   },
   demoStatsDetail: {

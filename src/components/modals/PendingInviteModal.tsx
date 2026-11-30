@@ -95,13 +95,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       gap: 10,
     },
     confirmInviteBtn: {
-      backgroundColor: '#2563EB',
+      backgroundColor: colors.brand.primary,
       borderRadius: 12,
       paddingVertical: 14,
       alignItems: 'center',
     },
     confirmInviteBtnText: {
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontSize: 15,
       fontWeight: 'bold',
     },

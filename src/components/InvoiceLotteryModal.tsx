@@ -627,7 +627,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderRadius: 6,
   },
   scopeTabActive: {
-    backgroundColor: isDark ? '#4F46E5' : '#FFFFFF',
+    backgroundColor: isDark ? colors.brand.primary : '#FFFFFF',
     ...(Platform.OS === 'ios'
       ? {
           shadowColor: '#000',
@@ -645,7 +645,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.muted,
   },
   scopeTabTextActive: {
-    color: isDark ? '#FFFFFF' : '#4F46E5',
+    color: isDark ? colors.brand.onPrimary : colors.brand.primaryText,
     fontWeight: '700',
   },
   syncRow: {
@@ -674,14 +674,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4.5,
     borderRadius: 8,
-    backgroundColor: isDark ? 'rgba(14, 165, 233, 0.16)' : '#E0F2FE',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(56, 189, 248, 0.45)' : '#7DD3FC',
+    borderColor: colors.brand.primaryBorder,
   },
   cloudSyncChipText: {
     fontSize: 11,
     fontWeight: '700',
-    color: isDark ? '#38BDF8' : '#0284C7',
+    color: colors.brand.primaryText,
   },
   closeBtn: {
     width: 32,
@@ -719,8 +719,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     gap: 5,
   },
   periodChipActive: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.2)' : '#EEF2FF',
-    borderColor: '#6366F1',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   periodChipText: {
     fontSize: 12,
@@ -728,7 +728,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.secondary,
   },
   periodChipTextActive: {
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontWeight: '800',
   },
   periodDrawnDot: {
@@ -738,7 +738,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     backgroundColor: '#10B981',
   },
   periodDrawnDotActive: {
-    backgroundColor: '#4F46E5',
+    backgroundColor: colors.brand.primary,
   },
   periodPendingTag: {
     fontSize: 10,
@@ -870,12 +870,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   pendingDrawTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: isDark ? '#38BDF8' : '#0369A1',
+    color: colors.brand.primaryText,
     marginBottom: 4,
   },
   pendingDrawSub: {
     fontSize: 12,
-    color: isDark ? '#7DD3FC' : '#0284C7',
+    color: colors.brand.primaryText,
+    opacity: 0.85,
     textAlign: 'center',
     lineHeight: 18,
   },
@@ -984,7 +985,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.muted,
   },
   pendingBadge: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.2)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     paddingHorizontal: 6,
     paddingVertical: 1.5,
     borderRadius: 6,
@@ -992,7 +993,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   pendingBadgeText: {
     fontSize: 10,
     fontWeight: '600',
-    color: isDark ? '#60A5FA' : '#2563EB',
+    color: colors.brand.primaryText,
   },
   invoiceDateText: {
     fontSize: 11,

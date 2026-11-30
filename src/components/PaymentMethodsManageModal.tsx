@@ -650,18 +650,18 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   addBtn: {
     flex: 1,
-    backgroundColor: '#3B82F6',
+    backgroundColor: colors.brand.primary,
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderRadius: 12,
     alignItems: 'center',
-    shadowColor: '#3B82F6',
+    shadowColor: colors.brand.primary,
     shadowOpacity: 0.15,
     shadowRadius: 4,
     elevation: 2,
   },
   addBtnText: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontWeight: '700',
     fontSize: 13,
   },
@@ -748,8 +748,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     gap: 6,
   },
   cardAttrTag: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.2)' : '#EFF6FF',
-    borderColor: isDark ? 'rgba(37, 99, 235, 0.4)' : '#BFDBFE',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
     borderWidth: 0.5,
     paddingHorizontal: 6,
     paddingVertical: 1.5,
@@ -757,7 +757,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   cardAttrTagText: {
     fontSize: 10.5,
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
     fontWeight: '600',
   },
   directAttrTag: {
@@ -879,8 +879,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
   },
   iconChipActive: {
-    borderColor: '#3B82F6',
-    backgroundColor: isDark ? 'rgba(59, 130, 246, 0.25)' : '#EFF6FF',
+    borderColor: colors.brand.primary,
+    backgroundColor: colors.brand.primarySubtle,
     transform: [{ scale: 1.08 }],
   },
   iconText: {
@@ -922,8 +922,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     gap: 10,
   },
   attrSettingCardActive: {
-    borderColor: isDark ? 'rgba(59, 130, 246, 0.5)' : '#BFDBFE',
-    backgroundColor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#EFF6FF',
+    borderColor: colors.brand.primaryBorder,
+    backgroundColor: colors.brand.primarySubtle,
   },
   attrCheckIcon: {
     marginTop: 2,
@@ -960,11 +960,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 22,
     borderRadius: 10,
-    backgroundColor: '#3B82F6',
+    backgroundColor: colors.brand.primary,
   },
   saveBtnText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
   },
 });

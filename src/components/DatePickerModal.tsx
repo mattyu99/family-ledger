@@ -637,7 +637,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.muted,
   },
   modeSwitchTextActiveSolar: {
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontWeight: '800',
   },
   modeSwitchTextActiveLunar: {
@@ -661,8 +661,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
   },
   quickChipActive: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.2)' : '#EEF2FF',
-    borderColor: '#4F46E5',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   quickChipText: {
     fontSize: 11,
@@ -670,7 +670,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.secondary,
   },
   quickChipTextActive: {
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   monthNavRow: {
@@ -764,12 +764,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     position: 'relative',
   },
   dayCellSelected: {
-    backgroundColor: '#4F46E5',
+    backgroundColor: colors.brand.primary,
   },
   dayCellToday: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.2)' : '#EEF2FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(99, 102, 241, 0.4)' : '#C7D2FE',
+    borderColor: colors.brand.primaryBorder,
   },
   dayText: {
     fontSize: 13,
@@ -778,11 +778,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     lineHeight: 16,
   },
   dayTextSelected: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontWeight: '800',
   },
   dayTextToday: {
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontWeight: '800',
   },
   otherMonthDayText: {
@@ -803,7 +803,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '700',
   },
   lunarCellTextSelected: {
-    color: '#E0E7FF',
+    color: colors.brand.onPrimary,
+    opacity: 0.9,
     fontWeight: '700',
   },
   // 農曆直接指定選取器樣式
@@ -994,7 +995,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 14,
     borderRadius: 10,
-    backgroundColor: '#4F46E5',
+    backgroundColor: colors.brand.primary,
   },
   confirmBtnLunar: {
     backgroundColor: '#EA580C',
@@ -1002,6 +1003,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   confirmBtnText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
   },
 });

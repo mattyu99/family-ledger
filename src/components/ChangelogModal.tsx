@@ -232,8 +232,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: isDark ? colors.border.default : '#E2E8F0',
   },
   historyCardLatest: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.15)' : '#EEF2FF',
-    borderColor: isDark ? 'rgba(99, 102, 241, 0.35)' : '#C7D2FE',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
     borderWidth: 1.5,
   },
   cardHeader: {
@@ -252,7 +252,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     gap: 4,
   },
   versionPillLatest: {
-    backgroundColor: '#4F46E5',
+    backgroundColor: colors.brand.primary,
   },
   versionPillText: {
     fontSize: 12,
@@ -260,7 +260,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.secondary,
   },
   versionPillTextLatest: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
   },
   latestTag: {
     backgroundColor: '#FEF08A',
@@ -295,7 +295,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   bulletDot: {
     fontSize: 12,
-    color: isDark ? '#818CF8' : '#6366F1',
+    color: colors.brand.primaryText,
     lineHeight: 18,
     fontWeight: '800',
   },
@@ -306,14 +306,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     lineHeight: 18,
   },
   footerBtn: {
-    backgroundColor: '#4F46E5',
+    backgroundColor: colors.brand.primary,
     paddingVertical: 12,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   footerBtnText: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontSize: 14,
     fontWeight: '700',
   },

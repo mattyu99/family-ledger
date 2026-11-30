@@ -268,8 +268,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       gap: 10,
     },
     transferRecipientCardActive: {
-      borderColor: '#2563EB',
-      backgroundColor: isDark ? '#1E293B' : '#EFF6FF',
+      borderColor: colors.brand.primary,
+      backgroundColor: colors.brand.primarySubtle,
     },
     transferRecipientAvatar: {
       fontSize: 22,
@@ -280,16 +280,16 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: isDark ? colors.text.primary : '#1F2937',
     },
     transferRecipientNameActive: {
-      color: '#2563EB',
+      color: colors.brand.primaryText,
     },
     meTransferBadge: {
-      backgroundColor: '#2563EB',
+      backgroundColor: colors.brand.primary,
       paddingHorizontal: 5,
       paddingVertical: 1,
       borderRadius: 4,
     },
     meTransferBadgeText: {
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontSize: 10,
       fontWeight: 'bold',
     },
@@ -308,13 +308,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       alignItems: 'center',
     },
     radioCircleActive: {
-      borderColor: '#2563EB',
+      borderColor: colors.brand.primary,
     },
     radioDot: {
       width: 10,
       height: 10,
       borderRadius: 5,
-      backgroundColor: '#2563EB',
+      backgroundColor: colors.brand.primary,
     },
     submitMemberBtn: {
       backgroundColor: '#DC2626',

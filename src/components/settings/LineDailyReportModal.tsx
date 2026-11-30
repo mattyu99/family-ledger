@@ -131,9 +131,9 @@ export const LineDailyReportModal: React.FC<LineDailyReportModalProps> = ({
                       ? isDark
                         ? 'rgba(16, 185, 129, 0.2)'
                         : '#ECFDF5'
-                      : isDark
-                      ? '#334155'
-                      : '#E2E8F0',
+                      : colors.background.modal,
+                    borderWidth: lineSettings?.userBinding.isBound ? 0 : 1,
+                    borderColor: colors.border.default,
                   },
                 ]}
               >
@@ -221,7 +221,7 @@ export const LineDailyReportModal: React.FC<LineDailyReportModalProps> = ({
                     value={lineSettings.userBinding.enabled}
                     onValueChange={(val) => onToggleUserLinePref({ enabled: val })}
                     disabled={isSavingLineSettings}
-                    trackColor={{ false: '#CBD5E1', true: '#06C755' }}
+                    trackColor={{ false: colors.border.default, true: '#06C755' }}
                   />
                 </View>
 
@@ -248,7 +248,7 @@ export const LineDailyReportModal: React.FC<LineDailyReportModalProps> = ({
                     value={lineSettings.userBinding.skipQuietDay}
                     onValueChange={(val) => onToggleUserLinePref({ skipQuietDay: val })}
                     disabled={isSavingLineSettings}
-                    trackColor={{ false: '#CBD5E1', true: '#06C755' }}
+                    trackColor={{ false: colors.border.default, true: '#06C755' }}
                   />
                 </View>
 
@@ -289,7 +289,7 @@ export const LineDailyReportModal: React.FC<LineDailyReportModalProps> = ({
                           value={sub.enabled}
                           onValueChange={(val) => onToggleLedgerLineSub(sub.ledgerId, val)}
                           disabled={isSavingLineSettings || !lineSettings.userBinding.enabled}
-                          trackColor={{ false: '#CBD5E1', true: '#06C755' }}
+                          trackColor={{ false: colors.border.default, true: '#06C755' }}
                         />
                       </View>
                     ))
@@ -339,9 +339,9 @@ export const LineDailyReportModal: React.FC<LineDailyReportModalProps> = ({
                       ? isDark
                         ? 'rgba(16, 185, 129, 0.2)'
                         : '#ECFDF5'
-                      : isDark
-                      ? '#334155'
-                      : '#E2E8F0',
+                      : colors.background.modal,
+                    borderWidth: lineSettings?.groupBinding.isBound ? 0 : 1,
+                    borderColor: colors.border.default,
                   },
                 ]}
               >
@@ -444,7 +444,7 @@ export const LineDailyReportModal: React.FC<LineDailyReportModalProps> = ({
                         value={lineSettings.groupBinding.enabled}
                         onValueChange={(val) => onToggleGroupLinePref({ enabled: val })}
                         disabled={isSavingLineSettings}
-                        trackColor={{ false: '#CBD5E1', true: '#06C755' }}
+                        trackColor={{ false: colors.border.default, true: '#06C755' }}
                       />
                     </View>
 
@@ -471,7 +471,7 @@ export const LineDailyReportModal: React.FC<LineDailyReportModalProps> = ({
                         value={lineSettings.groupBinding.skipQuietDay}
                         onValueChange={(val) => onToggleGroupLinePref({ skipQuietDay: val })}
                         disabled={isSavingLineSettings}
-                        trackColor={{ false: '#CBD5E1', true: '#06C755' }}
+                        trackColor={{ false: colors.border.default, true: '#06C755' }}
                       />
                     </View>
 
@@ -498,7 +498,7 @@ export const LineDailyReportModal: React.FC<LineDailyReportModalProps> = ({
                         value={lineSettings.groupBinding.includeCreditCards}
                         onValueChange={(val) => onToggleGroupLinePref({ includeCreditCards: val })}
                         disabled={isSavingLineSettings}
-                        trackColor={{ false: '#CBD5E1', true: '#06C755' }}
+                        trackColor={{ false: colors.border.default, true: '#06C755' }}
                       />
                     </View>
 

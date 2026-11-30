@@ -1579,13 +1579,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.primary,
   },
   addMiniBtn: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.2)' : '#EEF2FF',
+    backgroundColor: colors.brand.primarySubtle,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 8,
   },
   addMiniText: {
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontSize: 11.5,
     fontWeight: '700',
   },
@@ -1594,10 +1594,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 28,
     paddingHorizontal: 16,
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+    backgroundColor: colors.background.cardSubtle,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#E2E8F0',
+    borderColor: colors.border.default,
     borderStyle: 'dashed',
     marginVertical: 8,
   },
@@ -1607,14 +1607,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginBottom: 8,
   },
   emptyAddBtn: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.2)' : '#EEF2FF',
+    backgroundColor: colors.brand.primarySubtle,
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 8,
     marginTop: 4,
   },
   emptyAddBtnText: {
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontSize: 12.5,
     fontWeight: '700',
   },
@@ -1622,13 +1622,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+    backgroundColor: colors.background.cardSubtle,
     borderRadius: 12,
     padding: 12,
     marginBottom: 8,
     borderLeftWidth: 4,
     borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#E2E8F0',
+    borderColor: colors.border.default,
   },
   cardItemRowLargeFont: {
     flexDirection: 'column',
@@ -1664,7 +1664,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   balanceTag: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#0284C7',
+    color: colors.brand.primaryText,
   },
   cardSubText: {
     fontSize: 11,
@@ -1718,7 +1718,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   dismissKeyboardText: {
     fontSize: 12,
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontWeight: '600',
     marginLeft: 'auto',
   },
@@ -1804,8 +1804,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     gap: 4,
   },
   memberChipActive: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.2)' : '#EEF2FF',
-    borderColor: '#4F46E5',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   memberChipAvatar: {
     fontSize: 12,
@@ -1815,7 +1815,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.secondary,
   },
   memberChipNameActive: {
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   colorPaletteRow: {
@@ -1853,13 +1853,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   saveFormBtn: {
     flex: 2,
-    backgroundColor: '#4F46E5',
+    backgroundColor: colors.brand.primary,
     paddingVertical: 10,
     borderRadius: 10,
     alignItems: 'center',
   },
   saveFormText: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -1929,8 +1929,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
   },
   quickBankChipActive: {
-    borderColor: '#4F46E5',
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.25)' : '#EEF2FF',
+    borderColor: colors.brand.primary,
+    backgroundColor: colors.brand.primarySubtle,
   },
   quickBankText: {
     fontSize: 11.5,
@@ -1938,21 +1938,21 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '500',
   },
   quickBankTextActive: {
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   issuerBadge: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.15)' : '#EEF2FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderRadius: 6,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(99, 102, 241, 0.3)' : '#C7D2FE',
+    borderColor: colors.brand.primaryBorder,
   },
   issuerBadgeText: {
     fontSize: 10.5,
     fontWeight: '600',
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
   },
   sharedBillingCard: {
     backgroundColor: isDark ? 'rgba(16, 185, 129, 0.1)' : '#ECFDF5',

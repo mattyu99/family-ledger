@@ -248,8 +248,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderColor: colors.border.default,
     },
     readOnlyToggleActive: {
-      backgroundColor: isDark ? 'rgba(59, 130, 246, 0.15)' : '#EFF6FF',
-      borderColor: '#3B82F6',
+      backgroundColor: colors.brand.primarySubtle,
+      borderColor: colors.brand.primary,
     },
     readOnlyIcon: {
       fontSize: 22,
@@ -261,7 +261,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.text.primary,
     },
     readOnlyTitleActive: {
-      color: isDark ? '#93C5FD' : '#1E40AF',
+      color: colors.brand.primaryText,
     },
     readOnlyDesc: {
       fontSize: 11,

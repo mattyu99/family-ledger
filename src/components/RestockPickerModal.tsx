@@ -83,26 +83,26 @@ export const RestockPickerModal: React.FC<RestockPickerModalProps> = ({
           activeOpacity={1}
           onPress={onClose}
         />
-        <View style={[styles.modalCard, isDark && { backgroundColor: colors.background.modal, borderTopWidth: 1, borderTopColor: colors.border.default }]}>
+        <View style={[styles.modalCard, { backgroundColor: colors.background.modal, borderTopWidth: 1, borderTopColor: colors.border.default }]}>
           <View style={styles.sheetHandleBarWrap}>
-            <View style={[styles.sheetHandleBar, isDark && { backgroundColor: '#475569' }]} />
+            <View style={[styles.sheetHandleBar, { backgroundColor: colors.border.strong }]} />
           </View>
           {/* 頂部標題列 */}
-          <View style={[styles.header, isDark && { borderBottomColor: colors.border.default }]}>
+          <View style={[styles.header, { borderBottomColor: colors.border.default }]}>
             <View style={{ flex: 1, marginRight: 8 }}>
-              <Text style={[styles.headerTitle, isDark && styles.textLight]} maxFontSizeMultiplier={1.15}>
+              <Text style={[styles.headerTitle, { color: colors.text.primary }]} maxFontSizeMultiplier={1.15}>
                 🏠 挑選要帶入的缺貨品項
               </Text>
-              <Text style={[styles.headerSubtitle, isDark && styles.textMuted]} maxFontSizeMultiplier={1.12}>
+              <Text style={[styles.headerSubtitle, { color: colors.text.muted }]} maxFontSizeMultiplier={1.12}>
                 已勾選 {selectedCount}/{pendingItems.length} 項 · 未勾選將保留於缺貨池
               </Text>
             </View>
             <TouchableOpacity
               onPress={handleToggleSelectAll}
-              style={[styles.selectAllBtn, isDark && styles.selectAllBtnDark]}
+              style={[styles.selectAllBtn, { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder }]}
               activeOpacity={0.7}
             >
-              <Text style={[styles.selectAllBtnText, isDark && styles.selectAllBtnTextDark]} maxFontSizeMultiplier={1.08} numberOfLines={1}>
+              <Text style={[styles.selectAllBtnText, { color: colors.brand.primaryText }]} maxFontSizeMultiplier={1.08} numberOfLines={1}>
                 {allSelected ? '取消全選' : '全選'}
               </Text>
             </TouchableOpacity>
@@ -121,8 +121,11 @@ export const RestockPickerModal: React.FC<RestockPickerModalProps> = ({
                   key={`${item.memoId}_${index}_${item.itemName}`}
                   style={[
                     styles.itemRow,
-                    isChecked && styles.itemRowChecked,
-                    isDark && (isChecked ? styles.itemRowCheckedDark : styles.itemRowDark),
+                    { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
+                    isChecked && {
+                      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.12)' : '#FFFBEB',
+                      borderColor: '#F59E0B',
+                    },
                   ]}
                   activeOpacity={0.75}
                   onPress={() => handleToggleItem(item.itemName)}
@@ -130,11 +133,11 @@ export const RestockPickerModal: React.FC<RestockPickerModalProps> = ({
                   <View
                     style={[
                       styles.checkbox,
-                      isChecked && styles.checkboxChecked,
-                      isDark && !isChecked && {
-                        backgroundColor: colors.background.cardSubtle,
+                      {
+                        backgroundColor: colors.background.card,
                         borderColor: colors.border.strong,
                       },
+                      isChecked && styles.checkboxChecked,
                     ]}
                   >
                     <Text style={[styles.checkboxCheck, isChecked && styles.checkboxCheckChecked]}>
@@ -143,21 +146,21 @@ export const RestockPickerModal: React.FC<RestockPickerModalProps> = ({
                   </View>
                   <View style={styles.itemInfo}>
                     <View style={styles.itemNameRow}>
-                      <Text style={[styles.itemName, isDark && styles.textLight]} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+                      <Text style={[styles.itemName, { color: colors.text.primary }]} numberOfLines={1} maxFontSizeMultiplier={1.15}>
                         {item.itemName}
                       </Text>
                       {item.specs ? (
-                        <Text style={[styles.itemSpecs, isDark && styles.textMuted]} maxFontSizeMultiplier={1.1}>
+                        <Text style={[styles.itemSpecs, { color: colors.text.muted }]} maxFontSizeMultiplier={1.1}>
                           ({item.specs})
                         </Text>
                       ) : null}
                     </View>
                     <View style={styles.itemMetaRow}>
-                      <Text style={[styles.itemOrigin, isDark && styles.textMuted]} maxFontSizeMultiplier={1.08}>
+                      <Text style={[styles.itemOrigin, { color: colors.text.muted }]} maxFontSizeMultiplier={1.08}>
                         來源：{item.memoTitle || '家中缺貨隨手記'}
                       </Text>
                       {item.memberName ? (
-                        <Text style={[styles.itemMember, isDark && styles.textMuted]} maxFontSizeMultiplier={1.08}>
+                        <Text style={[styles.itemMember, { color: colors.text.muted }]} maxFontSizeMultiplier={1.08}>
                           · 記錄人：{item.memberName}
                         </Text>
                       ) : null}
@@ -169,13 +172,13 @@ export const RestockPickerModal: React.FC<RestockPickerModalProps> = ({
           </ScrollView>
 
           {/* 底部按鈕列 */}
-          <View style={[styles.footer, isDark && { backgroundColor: colors.background.modal, borderTopColor: colors.border.default }]}>
+          <View style={[styles.footer, { backgroundColor: colors.background.modal, borderTopColor: colors.border.default }]}>
             <TouchableOpacity
               onPress={onClose}
-              style={[styles.cancelBtn, isDark && styles.cancelBtnDark]}
+              style={[styles.cancelBtn, { backgroundColor: colors.background.cardSubtle }]}
               activeOpacity={0.7}
             >
-              <Text style={[styles.cancelBtnText, isDark && styles.textLight]} maxFontSizeMultiplier={1.1}>
+              <Text style={[styles.cancelBtnText, { color: colors.text.secondary }]} maxFontSizeMultiplier={1.1}>
                 取消
               </Text>
             </TouchableOpacity>

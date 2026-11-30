@@ -91,15 +91,15 @@ export const MonthPickerModal: React.FC<MonthPickerModalProps> = ({
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
       <View style={styles.overlay}>
         <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={onClose} />
-        <View style={[styles.card, isDark && { backgroundColor: colors.background.modal, borderColor: colors.border.default, borderWidth: 1 }]}>
+        <View style={[styles.card, { backgroundColor: colors.background.modal, borderColor: colors.border.default, borderWidth: 1 }]}>
           {/* 頂部標題 */}
           <View style={styles.headerRow}>
             <View style={{ flex: 1, marginRight: 8 }}>
-              <Text style={[styles.title, isDark && { color: colors.text.primary }]} maxFontSizeMultiplier={1.15} numberOfLines={1}>📅 選擇統計期間</Text>
-              <Text style={[styles.subtitle, isDark && { color: colors.text.muted }]} maxFontSizeMultiplier={1.08}>自由選擇全年度或任意月份查看財務分析</Text>
+              <Text style={[styles.title, { color: colors.text.primary }]} maxFontSizeMultiplier={1.15} numberOfLines={1}>📅 選擇統計期間</Text>
+              <Text style={[styles.subtitle, { color: colors.text.muted }]} maxFontSizeMultiplier={1.08}>自由選擇全年度或任意月份查看財務分析</Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={[styles.closeBtn, isDark && { backgroundColor: colors.background.cardSubtle }]}>
-              <Text style={[styles.closeText, isDark && { color: colors.text.secondary }]} maxFontSizeMultiplier={1.15}>✕</Text>
+            <TouchableOpacity onPress={onClose} style={[styles.closeBtn, { backgroundColor: colors.background.cardSubtle }]}>
+              <Text style={[styles.closeText, { color: colors.text.secondary }]} maxFontSizeMultiplier={1.15}>✕</Text>
             </TouchableOpacity>
           </View>
 
@@ -108,9 +108,12 @@ export const MonthPickerModal: React.FC<MonthPickerModalProps> = ({
             <TouchableOpacity
               style={[
                 styles.quickChip,
-                isDark && { backgroundColor: colors.background.cardSubtle },
-                selectedMonth === currentYm && styles.quickChipActive,
-                isDark && selectedMonth === currentYm && { backgroundColor: 'rgba(99, 102, 241, 0.25)', borderColor: '#818CF8' },
+                { backgroundColor: colors.background.cardSubtle },
+                selectedMonth === currentYm && {
+                  backgroundColor: colors.brand.primarySubtle,
+                  borderWidth: 1.5,
+                  borderColor: colors.brand.primary,
+                },
               ]}
               onPress={() => {
                 onSelectMonth(currentYm);
@@ -121,9 +124,8 @@ export const MonthPickerModal: React.FC<MonthPickerModalProps> = ({
               <Text
                 style={[
                   styles.quickChipText,
-                  isDark && { color: colors.text.secondary },
-                  selectedMonth === currentYm && styles.quickChipTextActive,
-                  isDark && selectedMonth === currentYm && { color: '#C7D2FE' },
+                  { color: colors.text.secondary },
+                  selectedMonth === currentYm && { color: colors.brand.primaryText, fontWeight: '700' },
                 ]}
                 maxFontSizeMultiplier={1.08}
                 numberOfLines={1}
@@ -135,9 +137,12 @@ export const MonthPickerModal: React.FC<MonthPickerModalProps> = ({
             <TouchableOpacity
               style={[
                 styles.quickChip,
-                isDark && { backgroundColor: colors.background.cardSubtle },
-                selectedMonth === lastMonthYm && styles.quickChipActive,
-                isDark && selectedMonth === lastMonthYm && { backgroundColor: 'rgba(99, 102, 241, 0.25)', borderColor: '#818CF8' },
+                { backgroundColor: colors.background.cardSubtle },
+                selectedMonth === lastMonthYm && {
+                  backgroundColor: colors.brand.primarySubtle,
+                  borderWidth: 1.5,
+                  borderColor: colors.brand.primary,
+                },
               ]}
               onPress={() => {
                 onSelectMonth(lastMonthYm);
@@ -148,9 +153,8 @@ export const MonthPickerModal: React.FC<MonthPickerModalProps> = ({
               <Text
                 style={[
                   styles.quickChipText,
-                  isDark && { color: colors.text.secondary },
-                  selectedMonth === lastMonthYm && styles.quickChipTextActive,
-                  isDark && selectedMonth === lastMonthYm && { color: '#C7D2FE' },
+                  { color: colors.text.secondary },
+                  selectedMonth === lastMonthYm && { color: colors.brand.primaryText, fontWeight: '700' },
                 ]}
                 maxFontSizeMultiplier={1.08}
                 numberOfLines={1}
@@ -162,9 +166,12 @@ export const MonthPickerModal: React.FC<MonthPickerModalProps> = ({
             <TouchableOpacity
               style={[
                 styles.quickChip,
-                isDark && { backgroundColor: colors.background.cardSubtle },
-                selectedMonth === String(now.getFullYear()) && styles.quickChipActive,
-                isDark && selectedMonth === String(now.getFullYear()) && { backgroundColor: 'rgba(99, 102, 241, 0.25)', borderColor: '#818CF8' },
+                { backgroundColor: colors.background.cardSubtle },
+                selectedMonth === String(now.getFullYear()) && {
+                  backgroundColor: colors.brand.primarySubtle,
+                  borderWidth: 1.5,
+                  borderColor: colors.brand.primary,
+                },
               ]}
               onPress={() => {
                 onSelectMonth(String(now.getFullYear()));
@@ -175,9 +182,8 @@ export const MonthPickerModal: React.FC<MonthPickerModalProps> = ({
               <Text
                 style={[
                   styles.quickChipText,
-                  isDark && { color: colors.text.secondary },
-                  selectedMonth === String(now.getFullYear()) && styles.quickChipTextActive,
-                  isDark && selectedMonth === String(now.getFullYear()) && { color: '#C7D2FE' },
+                  { color: colors.text.secondary },
+                  selectedMonth === String(now.getFullYear()) && { color: colors.brand.primaryText, fontWeight: '700' },
                 ]}
                 maxFontSizeMultiplier={1.08}
                 numberOfLines={1}
@@ -189,9 +195,12 @@ export const MonthPickerModal: React.FC<MonthPickerModalProps> = ({
             <TouchableOpacity
               style={[
                 styles.quickChip,
-                isDark && { backgroundColor: colors.background.cardSubtle },
-                selectedMonth === 'all' && styles.quickChipActive,
-                isDark && selectedMonth === 'all' && { backgroundColor: 'rgba(99, 102, 241, 0.25)', borderColor: '#818CF8' },
+                { backgroundColor: colors.background.cardSubtle },
+                selectedMonth === 'all' && {
+                  backgroundColor: colors.brand.primarySubtle,
+                  borderWidth: 1.5,
+                  borderColor: colors.brand.primary,
+                },
               ]}
               onPress={() => {
                 onSelectMonth('all');
@@ -202,9 +211,8 @@ export const MonthPickerModal: React.FC<MonthPickerModalProps> = ({
               <Text
                 style={[
                   styles.quickChipText,
-                  isDark && { color: colors.text.secondary },
-                  selectedMonth === 'all' && styles.quickChipTextActive,
-                  isDark && selectedMonth === 'all' && { color: '#C7D2FE' },
+                  { color: colors.text.secondary },
+                  selectedMonth === 'all' && { color: colors.brand.primaryText, fontWeight: '700' },
                 ]}
                 maxFontSizeMultiplier={1.08}
                 numberOfLines={1}
@@ -215,23 +223,23 @@ export const MonthPickerModal: React.FC<MonthPickerModalProps> = ({
           </View>
 
           {/* 年份切換控制列 */}
-          <View style={[styles.yearRow, isDark && { backgroundColor: colors.background.cardSubtle }]}>
+          <View style={[styles.yearRow, { backgroundColor: colors.background.cardSubtle }]}>
             <TouchableOpacity
-              style={[styles.yearArrowBtn, isDark && { backgroundColor: colors.background.card }]}
+              style={[styles.yearArrowBtn, { backgroundColor: colors.background.card }]}
               onPress={() => setPickerYear(y => y - 1)}
               activeOpacity={0.7}
             >
-              <Text style={[styles.yearArrowText, isDark && { color: '#A5B4FC' }]} maxFontSizeMultiplier={1.1}>◀</Text>
+              <Text style={[styles.yearArrowText, { color: colors.brand.primaryText }]} maxFontSizeMultiplier={1.1}>◀</Text>
             </TouchableOpacity>
 
-            <Text style={[styles.yearTitleText, isDark && { color: colors.text.primary }]} maxFontSizeMultiplier={1.15} numberOfLines={1}>{pickerYear} 年</Text>
+            <Text style={[styles.yearTitleText, { color: colors.text.primary }]} maxFontSizeMultiplier={1.15} numberOfLines={1}>{pickerYear} 年</Text>
 
             <TouchableOpacity
-              style={[styles.yearArrowBtn, isDark && { backgroundColor: colors.background.card }]}
+              style={[styles.yearArrowBtn, { backgroundColor: colors.background.card }]}
               onPress={() => setPickerYear(y => y + 1)}
               activeOpacity={0.7}
             >
-              <Text style={[styles.yearArrowText, isDark && { color: '#A5B4FC' }]} maxFontSizeMultiplier={1.1}>▶</Text>
+              <Text style={[styles.yearArrowText, { color: colors.brand.primaryText }]} maxFontSizeMultiplier={1.1}>▶</Text>
             </TouchableOpacity>
           </View>
 
@@ -239,8 +247,11 @@ export const MonthPickerModal: React.FC<MonthPickerModalProps> = ({
           <TouchableOpacity
             style={[
               styles.fullYearBtn,
-              isDark && { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
-              selectedMonth === String(pickerYear) && styles.fullYearBtnActive,
+              { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
+              selectedMonth === String(pickerYear) && {
+                backgroundColor: colors.brand.primary,
+                borderColor: colors.brand.primary,
+              },
             ]}
             onPress={() => {
               onSelectMonth(String(pickerYear));
@@ -252,8 +263,8 @@ export const MonthPickerModal: React.FC<MonthPickerModalProps> = ({
               <Text
                 style={[
                   styles.fullYearBtnText,
-                  isDark && { color: colors.text.primary },
-                  selectedMonth === String(pickerYear) && styles.fullYearBtnTextActive,
+                  { color: colors.text.primary },
+                  selectedMonth === String(pickerYear) && { color: colors.brand.onPrimary },
                 ]}
                 maxFontSizeMultiplier={1.08}
                 numberOfLines={1}
@@ -263,8 +274,8 @@ export const MonthPickerModal: React.FC<MonthPickerModalProps> = ({
               <Text
                 style={[
                   styles.fullYearCountText,
-                  isDark && { color: colors.text.muted },
-                  selectedMonth === String(pickerYear) && styles.fullYearCountTextActive,
+                  { color: colors.text.muted },
+                  selectedMonth === String(pickerYear) && { color: colors.brand.onPrimary, opacity: 0.85 },
                 ]}
                 maxFontSizeMultiplier={1.08}
                 numberOfLines={1}
@@ -273,11 +284,11 @@ export const MonthPickerModal: React.FC<MonthPickerModalProps> = ({
               </Text>
             </View>
             {selectedMonth === String(pickerYear) ? (
-              <View style={styles.fullYearActiveBadge}>
-                <Text style={styles.fullYearActiveBadgeText} maxFontSizeMultiplier={1.08} numberOfLines={1}>✓ 目前選取</Text>
+              <View style={[styles.fullYearActiveBadge, { backgroundColor: 'rgba(255,255,255,0.22)' }]}>
+                <Text style={[styles.fullYearActiveBadgeText, { color: colors.brand.onPrimary }]} maxFontSizeMultiplier={1.08} numberOfLines={1}>✓ 目前選取</Text>
               </View>
             ) : (
-              <Text style={[styles.fullYearArrowHint, isDark && { color: '#818CF8' }]} maxFontSizeMultiplier={1.08} numberOfLines={1}>選擇 ➔</Text>
+              <Text style={[styles.fullYearArrowHint, { color: colors.brand.primaryText }]} maxFontSizeMultiplier={1.08} numberOfLines={1}>選擇 ➔</Text>
             )}
           </TouchableOpacity>
 
@@ -294,10 +305,15 @@ export const MonthPickerModal: React.FC<MonthPickerModalProps> = ({
                   key={ym}
                   style={[
                     styles.monthGridItem,
-                    isDark && { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
-                    isSelected && styles.monthGridItemActive,
-                    isCurrent && !isSelected && styles.monthGridItemCurrent,
-                    isDark && isCurrent && !isSelected && { backgroundColor: 'rgba(99, 102, 241, 0.25)', borderColor: '#818CF8' },
+                    { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
+                    isCurrent && !isSelected && {
+                      backgroundColor: colors.brand.primarySubtle,
+                      borderColor: colors.brand.primaryBorder,
+                    },
+                    isSelected && {
+                      backgroundColor: colors.brand.primary,
+                      borderColor: colors.brand.primary,
+                    },
                   ]}
                   onPress={() => {
                     onSelectMonth(ym);
@@ -308,10 +324,9 @@ export const MonthPickerModal: React.FC<MonthPickerModalProps> = ({
                   <Text
                     style={[
                       styles.monthGridText,
-                      isDark && { color: colors.text.primary },
-                      isSelected && styles.monthGridTextActive,
-                      isCurrent && !isSelected && styles.monthGridTextCurrent,
-                      isDark && isCurrent && !isSelected && { color: '#A5B4FC' },
+                      { color: colors.text.primary },
+                      isCurrent && !isSelected && { color: colors.brand.primaryText },
+                      isSelected && { color: colors.brand.onPrimary, fontWeight: '800' },
                     ]}
                     maxFontSizeMultiplier={1.08}
                     numberOfLines={1}
@@ -319,13 +334,13 @@ export const MonthPickerModal: React.FC<MonthPickerModalProps> = ({
                     {m} 月
                   </Text>
                   {isCurrent && !isSelected && (
-                    <Text style={[styles.currentMonthBadgeText, isDark && { color: '#A5B4FC' }]} maxFontSizeMultiplier={1.05} numberOfLines={1}>本月</Text>
+                    <Text style={[styles.currentMonthBadgeText, { color: colors.brand.primaryText }]} maxFontSizeMultiplier={1.05} numberOfLines={1}>本月</Text>
                   )}
                   {txCount > 0 && !isSelected && (
-                    <Text style={[styles.txCountBadgeText, isDark && { color: colors.text.muted }]} maxFontSizeMultiplier={1.05} numberOfLines={1}>{txCount}筆</Text>
+                    <Text style={[styles.txCountBadgeText, { color: colors.text.muted }]} maxFontSizeMultiplier={1.05} numberOfLines={1}>{txCount}筆</Text>
                   )}
                   {isSelected && (
-                    <Text style={styles.selectedCheckText} maxFontSizeMultiplier={1.08} numberOfLines={1}>✓</Text>
+                    <Text style={[styles.selectedCheckText, { color: colors.brand.onPrimary }]} maxFontSizeMultiplier={1.08} numberOfLines={1}>✓</Text>
                   )}
                 </TouchableOpacity>
               );
@@ -333,8 +348,8 @@ export const MonthPickerModal: React.FC<MonthPickerModalProps> = ({
           </View>
 
           {/* 關閉按鈕 */}
-          <TouchableOpacity style={[styles.cancelBtn, isDark && { backgroundColor: colors.background.cardSubtle }]} onPress={onClose} activeOpacity={0.8}>
-            <Text style={[styles.cancelBtnText, isDark && { color: colors.text.secondary }]} maxFontSizeMultiplier={1.1} numberOfLines={1}>關閉</Text>
+          <TouchableOpacity style={[styles.cancelBtn, { backgroundColor: colors.background.cardSubtle }]} onPress={onClose} activeOpacity={0.8}>
+            <Text style={[styles.cancelBtnText, { color: colors.text.secondary }]} maxFontSizeMultiplier={1.1} numberOfLines={1}>關閉</Text>
           </TouchableOpacity>
         </View>
       </View>

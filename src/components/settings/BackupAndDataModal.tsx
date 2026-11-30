@@ -65,7 +65,7 @@ export const BackupAndDataModal: React.FC<BackupAndDataModalProps> = ({
         styles.roleBadge,
         isCloudSynced
           ? { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#ECFDF5' }
-          : { backgroundColor: isDark ? '#334155' : '#F1F5F9' },
+          : { backgroundColor: colors.background.cardSubtle, borderWidth: 1, borderColor: colors.border.default },
       ]}
     >
       <Text
@@ -73,7 +73,7 @@ export const BackupAndDataModal: React.FC<BackupAndDataModalProps> = ({
           styles.roleBadgeText,
           isCloudSynced
             ? { color: isDark ? '#34D399' : '#065F46' }
-            : { color: isDark ? '#94A3B8' : '#64748B' },
+            : { color: colors.text.muted },
         ]}
         allowFontScaling={false}
         maxFontSizeMultiplier={1.08}
@@ -320,10 +320,9 @@ export const BackupAndDataModal: React.FC<BackupAndDataModalProps> = ({
                   style={[
                     styles.backupIntervalChip,
                     { backgroundColor: colors.background.modal, borderColor: colors.border.default },
-                    autoBackupInterval === days && styles.backupIntervalChipActive,
-                    autoBackupInterval === days && isDark && {
-                      backgroundColor: 'rgba(59, 130, 246, 0.2)',
-                      borderColor: '#60A5FA',
+                    autoBackupInterval === days && {
+                      backgroundColor: colors.brand.primarySubtle,
+                      borderColor: colors.brand.primary,
                     },
                   ]}
                   onPress={() => updateAutoBackupConfig(true, days)}
@@ -333,8 +332,7 @@ export const BackupAndDataModal: React.FC<BackupAndDataModalProps> = ({
                     style={[
                       styles.backupIntervalChipText,
                       { color: colors.text.secondary },
-                      autoBackupInterval === days && styles.backupIntervalChipTextActive,
-                      autoBackupInterval === days && isDark && { color: '#93C5FD' },
+                      autoBackupInterval === days && { color: colors.brand.primaryText, fontWeight: '700' },
                     ]}
                     allowFontScaling={false}
                     maxFontSizeMultiplier={1.08}
@@ -413,14 +411,22 @@ export const BackupAndDataModal: React.FC<BackupAndDataModalProps> = ({
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={styles.exportJsonBtn}
+          style={[styles.exportJsonBtn, { backgroundColor: colors.brand.primary }]}
           onPress={() => onOpenExportModal('json')}
           activeOpacity={0.8}
         >
-          <Text style={styles.exportJsonBtnText} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
+          <Text
+            style={[styles.exportJsonBtnText, { color: colors.brand.onPrimary }]}
+            allowFontScaling={false}
+            maxFontSizeMultiplier={1.08}
+          >
             📦 匯出 JSON 備份
           </Text>
-          <Text style={styles.exportBtnSubtext} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
+          <Text
+            style={[styles.exportBtnSubtext, { color: colors.brand.onPrimary, opacity: 0.85 }]}
+            allowFontScaling={false}
+            maxFontSizeMultiplier={1.08}
+          >
             全要素結構 (含照片與帳單)
           </Text>
         </TouchableOpacity>
@@ -430,8 +436,8 @@ export const BackupAndDataModal: React.FC<BackupAndDataModalProps> = ({
         style={[
           styles.restoreEntryBtn,
           {
-            backgroundColor: isDark ? 'rgba(99, 102, 241, 0.12)' : '#EEF2FF',
-            borderColor: isDark ? 'rgba(99, 102, 241, 0.3)' : '#C7D2FE',
+            backgroundColor: colors.brand.primarySubtle,
+            borderColor: colors.brand.primaryBorder,
             marginBottom: 10,
           },
         ]}
@@ -440,7 +446,7 @@ export const BackupAndDataModal: React.FC<BackupAndDataModalProps> = ({
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
           <Text
-            style={[styles.restoreEntryBtnText, { color: isDark ? '#A5B4FC' : '#4F46E5' }]}
+            style={[styles.restoreEntryBtnText, { color: colors.brand.primaryText }]}
             allowFontScaling={false}
             maxFontSizeMultiplier={1.08}
           >

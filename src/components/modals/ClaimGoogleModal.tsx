@@ -202,13 +202,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginBottom: 12,
     },
     claimGoogleOAuthBtn: {
-      backgroundColor: '#2563EB',
+      backgroundColor: colors.brand.primary,
       borderRadius: 10,
       paddingVertical: 12,
       alignItems: 'center',
     },
     claimGoogleOAuthBtnText: {
-      color: '#FFFFFF',
+      color: colors.brand.onPrimary,
       fontSize: 14,
       fontWeight: 'bold',
     },

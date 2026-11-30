@@ -503,8 +503,8 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
                 style={[
                   styles.methodChipBtn,
                   isSelected && {
-                    backgroundColor: m.color ? `${m.color}15` : '#EFF6FF',
-                    borderColor: m.color || '#2563EB',
+                    backgroundColor: m.color ? `${m.color}15` : colors.brand.primarySubtle,
+                    borderColor: m.color || colors.brand.primary,
                   },
                 ]}
                 onPress={() => {
@@ -535,7 +535,7 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
                 <Text
                   style={[
                     styles.methodChipText,
-                    isSelected && { color: m.color || '#2563EB', fontWeight: '700' },
+                    isSelected && { color: m.color || colors.brand.primaryText, fontWeight: '700' },
                   ]}
                 >
                   {m.name}
@@ -1223,8 +1223,8 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
     } else if (diffDays === 1) {
       return {
         text: '明日扣款預告',
-        bg: 'rgba(59, 130, 246, 0.15)',
-        color: '#2563EB',
+        bg: colors.brand.primarySubtle,
+        color: colors.brand.primaryText,
       };
     } else if (diffDays <= 7) {
       return {
@@ -1235,8 +1235,8 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
     } else {
       return {
         text: `本月 ${rule.due_day} 號扣款 (剩 ${diffDays} 天)`,
-        bg: '#EFF6FF',
-        color: '#2563EB',
+        bg: colors.brand.primarySubtle,
+        color: colors.brand.primaryText,
       };
     }
   };
@@ -1293,7 +1293,7 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
               <View style={styles.vaultBanner}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   <Text style={[styles.vaultBannerTitle, { flexShrink: 1 }]}>📂 水電瓦斯與固定帳單雲端歸檔庫</Text>
-                  {loadingStatements && <ActivityIndicator size="small" color="#2563EB" />}
+                  {loadingStatements && <ActivityIndicator size="small" color={colors.brand.primary} />}
                 </View>
                 <Text style={styles.vaultBannerSub}>
                   已歸檔 {filteredVaultStatements.length} 份帳單附件 · 佔用容量 {formatFileSize(totalVaultBytes)}
@@ -2012,8 +2012,8 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
                               onValueChange={val => {
                                 updateRecurringRule(rule.id, { is_active: val });
                               }}
-                              trackColor={{ false: '#E5E7EB', true: '#93C5FD' }}
-                              thumbColor={rule.is_active ? '#2563EB' : '#9CA3AF'}
+                              trackColor={{ false: colors.border.default, true: colors.brand.primaryBorder }}
+                              thumbColor={rule.is_active ? colors.brand.primary : colors.text.muted}
                             />
                           </View>
                         </View>
@@ -2331,7 +2331,7 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
                               activeOpacity={0.7}
                             >
                               {uploadingStatement ? (
-                                <ActivityIndicator size="small" color="#2563EB" />
+                                <ActivityIndicator size="small" color={colors.brand.primary} />
                               ) : (
                                 <>
                                   <Text style={styles.uploadStmtBtnIcon}>📤</Text>
@@ -2816,8 +2816,8 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
                     <Switch
                       value={formIsActive}
                       onValueChange={setFormIsActive}
-                      trackColor={{ false: '#E5E7EB', true: '#93C5FD' }}
-                      thumbColor={formIsActive ? '#2563EB' : '#9CA3AF'}
+                      trackColor={{ false: colors.border.default, true: colors.brand.primaryBorder }}
+                      thumbColor={formIsActive ? colors.brand.primary : colors.text.muted}
                     />
                   </View>
 
@@ -3014,10 +3014,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 10,
     borderRadius: 12,
-    backgroundColor: isDark ? colors.border.default : '#E2E8F0',
+    backgroundColor: colors.background.cardSubtle,
+    borderWidth: 1,
+    borderColor: colors.border.default,
   },
   tabItemActive: {
-    backgroundColor: '#2563EB',
+    backgroundColor: colors.brand.primary,
+    borderColor: colors.brand.primary,
   },
   tabText: {
     fontSize: 14,
@@ -3025,7 +3028,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.secondary,
   },
   tabTextActive: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
   },
   tabBadge: {
     backgroundColor: '#EF4444',
@@ -3062,18 +3065,18 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   monthNavText: {
     fontSize: 13,
     fontWeight: '600',
-    color: isDark ? '#60A5FA' : '#2563EB',
+    color: colors.brand.primaryText,
   },
   currentMonthBadge: {
     paddingVertical: 4,
     paddingHorizontal: 12,
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderRadius: 8,
   },
   currentMonthText: {
     fontSize: 15,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#1E40AF',
+    color: colors.brand.primaryText,
   },
   scrollView: {
     flex: 1,
@@ -3123,13 +3126,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginBottom: 16,
   },
   addRuleQuickButton: {
-    backgroundColor: '#2563EB',
+    backgroundColor: colors.brand.primary,
     paddingVertical: 10,
     paddingHorizontal: 18,
     borderRadius: 10,
   },
   addRuleQuickButtonText: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontWeight: '600',
     fontSize: 14,
   },
@@ -3287,7 +3290,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   recordVariableButton: {
     flex: 1,
-    backgroundColor: '#2563EB',
+    backgroundColor: colors.brand.primary,
     paddingVertical: 9,
     paddingHorizontal: 10,
     borderRadius: 8,
@@ -3295,7 +3298,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
   },
   recordVariableButtonText: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontWeight: '700',
     fontSize: 13,
     textAlign: 'center',
@@ -3381,9 +3384,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.secondary,
   },
   settledActionBtnPrimary: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(37, 99, 235, 0.35)' : '#BFDBFE',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 8,
     paddingHorizontal: 9,
     paddingVertical: 5,
@@ -3391,7 +3394,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   settledActionBtnPrimaryText: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
   settledActionBtnWarn: {
     backgroundColor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#FFFBEB',
@@ -3414,13 +3417,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   addCustomRuleButton: {
     flex: 1,
-    backgroundColor: '#2563EB',
+    backgroundColor: colors.brand.primary,
     paddingVertical: 10,
     borderRadius: 12,
     alignItems: 'center',
   },
   addCustomRuleButtonText: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontSize: 14,
     fontWeight: '700',
   },
@@ -3577,7 +3580,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   targetRulePeriod: {
     fontSize: 13,
-    color: isDark ? '#60A5FA' : '#2563EB',
+    color: colors.brand.primaryText,
     fontWeight: '600',
     marginBottom: 14,
   },
@@ -3592,15 +3595,15 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1.5,
-    borderColor: '#3B82F6',
+    borderColor: colors.brand.primary,
     borderRadius: 12,
     paddingHorizontal: 12,
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
   },
   amountPrefix: {
     fontSize: 18,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
     marginRight: 8,
   },
   amountTextInput: {
@@ -3642,8 +3645,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.border.default,
   },
   memberChipActive: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
-    borderColor: '#3B82F6',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   memberChipEmoji: {
     fontSize: 14,
@@ -3654,7 +3657,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.secondary,
   },
   memberChipTextActive: {
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   subModalButtonsRow: {
@@ -3678,12 +3681,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flex: 2,
     paddingVertical: 12,
     borderRadius: 10,
-    backgroundColor: '#2563EB',
+    backgroundColor: colors.brand.primary,
     alignItems: 'center',
   },
   subModalConfirmText: {
     fontSize: 14,
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontWeight: '700',
   },
   catChipsScroll: {
@@ -3702,8 +3705,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.border.default,
   },
   catChipActive: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
-    borderColor: '#2563EB',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   catChipIcon: {
     fontSize: 14,
@@ -3714,7 +3717,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.secondary,
   },
   catChipTextActive: {
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   toggleRow: {
@@ -3731,8 +3734,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.border.default,
   },
   toggleBtnActive: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
-    borderColor: '#2563EB',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   toggleBtnText: {
     fontSize: 12,
@@ -3740,7 +3743,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '600',
   },
   toggleBtnTextActive: {
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   freqOptionsRow: {
@@ -3757,8 +3760,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.border.default,
   },
   freqOptionActive: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
-    borderColor: '#2563EB',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   freqOptionText: {
     fontSize: 12,
@@ -3766,7 +3769,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '600',
   },
   freqOptionTextActive: {
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   bimonthlyBox: {
@@ -3860,9 +3863,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginRight: 6,
   },
   dayQuickChipActive: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: '#3B82F6',
+    borderColor: colors.brand.primary,
   },
   dayQuickChipText: {
     fontSize: 12,
@@ -3870,7 +3873,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '600',
   },
   dayQuickChipTextActive: {
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   methodToggleRow: {
@@ -3887,8 +3890,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.border.default,
   },
   methodToggleBtnActive: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
-    borderColor: '#2563EB',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   methodToggleBtnText: {
     fontSize: 12,
@@ -3896,7 +3899,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '600',
   },
   methodToggleBtnTextActive: {
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   methodChipsWrap: {
@@ -3945,8 +3948,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.border.default,
   },
   cardChipActive: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
-    borderColor: '#2563EB',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   cardChipText: {
     fontSize: 12,
@@ -3954,7 +3957,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '600',
   },
   cardChipTextActive: {
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   formSwitchRow: {
@@ -4000,14 +4003,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.muted,
   },
   presetApplyBtn: {
-    backgroundColor: '#2563EB',
+    backgroundColor: colors.brand.primary,
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: 8,
     marginLeft: 10,
   },
   presetApplyBtnText: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -4027,8 +4030,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.border.default,
   },
   modeToggleBtnActive: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
-    borderColor: '#2563EB',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   modeToggleBtnActiveInstallment: {
     backgroundColor: isDark ? 'rgba(147, 51, 234, 0.15)' : '#FAF5FF',
@@ -4040,7 +4043,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '600',
   },
   modeToggleBtnTextActive: {
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   modeToggleBtnTextActiveInstallment: {
@@ -4338,7 +4341,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   selectedDateBadgeText: {
     fontSize: 12,
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   dateChipsRow: {
@@ -4356,8 +4359,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.border.default,
   },
   dateChipActive: {
-    backgroundColor: isDark ? 'rgba(79, 70, 229, 0.15)' : '#EEF2FF',
-    borderColor: '#6366F1',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   dateChipText: {
     fontSize: 12,
@@ -4365,7 +4368,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '600',
   },
   dateChipTextActive: {
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   paymentInfoRow: {
@@ -4391,36 +4394,36 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(37, 99, 235, 0.35)' : '#BFDBFE',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
   vaultToggleBtnActive: {
-    backgroundColor: '#1D4ED8',
-    borderColor: '#1D4ED8',
+    backgroundColor: colors.brand.primary,
+    borderColor: colors.brand.primary,
   },
   vaultToggleBtnText: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
   vaultToggleBtnTextActive: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
   },
   cardAttachedStmtPill: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(37, 99, 235, 0.35)' : '#93C5FD',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 8,
     paddingHorizontal: 7,
     paddingVertical: 2,
   },
   cardAttachedStmtPillText: {
     fontSize: 11,
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   cardAddStmtPill: {
@@ -4438,40 +4441,41 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '600',
   },
   settledStmtBtn: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(37, 99, 235, 0.35)' : '#BFDBFE',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 8,
     paddingHorizontal: 9,
     paddingVertical: 5,
   },
   settledStmtBtnText: {
     fontSize: 11.5,
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   vaultUploadSection: {
     marginBottom: 10,
   },
   vaultUploadToggleBtn: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(37, 99, 235, 0.35)' : '#93C5FD',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 10,
     paddingVertical: 8,
     paddingHorizontal: 12,
     alignItems: 'center',
   },
   vaultUploadToggleBtnActive: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.25)' : '#DBEAFE',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   vaultUploadToggleBtnText: {
     fontSize: 12.5,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
   vaultUploadToggleBtnTextActive: {
-    color: isDark ? '#93C5FD' : '#1E40AF',
+    color: colors.brand.primaryText,
   },
   vaultUploadPanel: {
     marginTop: 8,
@@ -4509,7 +4513,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   vaultUploadMonthNavText: {
     fontSize: 12,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#2563EB',
+    color: colors.brand.primaryText,
   },
   vaultUploadMonthCenter: {
     flex: 1,
@@ -4526,14 +4530,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginTop: 2,
   },
   vaultUploadSubmitBtn: {
-    backgroundColor: '#2563EB',
+    backgroundColor: colors.brand.primary,
     borderRadius: 10,
     paddingVertical: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   vaultUploadSubmitBtnText: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -4596,17 +4600,17 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginLeft: 6,
   },
   stmtMiniBtn: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderRadius: 7,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(37, 99, 235, 0.35)' : '#BFDBFE',
+    borderColor: colors.brand.primaryBorder,
   },
   stmtMiniBtnPrimaryText: {
     fontSize: 11,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
   stmtMiniBtnText: {
     fontSize: 11,
@@ -4624,9 +4628,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   uploadStmtBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: isDark ? colors.background.cardSubtle : '#FFFFFF',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1.5,
-    borderColor: isDark ? 'rgba(37, 99, 235, 0.35)' : '#93C5FD',
+    borderColor: colors.brand.primaryBorder,
     borderStyle: 'dashed',
     borderRadius: 12,
     padding: 12,
@@ -4638,7 +4642,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   uploadStmtBtnText: {
     fontSize: 13,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
   uploadStmtBtnSub: {
     fontSize: 11,
@@ -4646,9 +4650,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginTop: 2,
   },
   vaultToolbarButton: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(37, 99, 235, 0.35)' : '#BFDBFE',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 9,
@@ -4658,12 +4662,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   vaultToolbarButtonText: {
     fontSize: 13,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
   ruleVaultBtn: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(37, 99, 235, 0.35)' : '#BFDBFE',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -4672,14 +4676,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   ruleVaultBtnText: {
     fontSize: 12,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
   vaultBanner: {
     flexDirection: 'column',
     alignItems: 'stretch',
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(37, 99, 235, 0.35)' : '#BFDBFE',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 14,
     padding: 12,
     marginBottom: 10,
@@ -4687,11 +4691,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   vaultBannerTitle: {
     fontSize: 13.5,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#1E3A8A',
+    color: colors.brand.primaryText,
   },
   vaultBannerSub: {
     fontSize: 11.5,
-    color: isDark ? '#60A5FA' : '#3B82F6',
+    color: colors.brand.primaryText,
+    opacity: 0.85,
     marginTop: 2,
   },
   vaultFilterScroll: {
@@ -4708,8 +4713,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginRight: 8,
   },
   vaultFilterChipActive: {
-    backgroundColor: '#2563EB',
-    borderColor: '#2563EB',
+    backgroundColor: colors.brand.primary,
+    borderColor: colors.brand.primary,
   },
   vaultFilterChipText: {
     fontSize: 12,
@@ -4717,7 +4722,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.secondary,
   },
   vaultFilterChipTextActive: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontWeight: '700',
   },
   vaultItemCard: {
@@ -4737,7 +4742,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 10,
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 10,
@@ -4778,9 +4783,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderTopColor: colors.border.default,
   },
   vaultActionPrimary: {
-    backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(37, 99, 235, 0.35)' : '#93C5FD',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -4788,7 +4793,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   vaultActionPrimaryText: {
     fontSize: 12,
     fontWeight: '700',
-    color: isDark ? '#60A5FA' : '#1D4ED8',
+    color: colors.brand.primaryText,
   },
   vaultActionDanger: {
     backgroundColor: isDark ? 'rgba(239, 68, 68, 0.15)' : '#FEF2F2',

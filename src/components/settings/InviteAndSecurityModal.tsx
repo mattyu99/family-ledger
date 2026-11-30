@@ -64,7 +64,7 @@ export const InviteAndSecurityModal: React.FC<InviteAndSecurityModalProps> = ({
               styles.roleBadge,
               realIsOwner
                 ? { backgroundColor: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7' }
-                : { backgroundColor: isDark ? '#334155' : '#E2E8F0' },
+                : { backgroundColor: colors.background.modal, borderWidth: 1, borderColor: colors.border.default },
             ]}
           >
             <Text
@@ -72,7 +72,7 @@ export const InviteAndSecurityModal: React.FC<InviteAndSecurityModalProps> = ({
                 styles.roleBadgeText,
                 realIsOwner
                   ? { color: isDark ? '#FBBF24' : '#B45309' }
-                  : { color: isDark ? '#CBD5E1' : '#475569' },
+                  : { color: colors.text.secondary },
               ]}
             >
               {realIsOwner ? '👑 管理員' : '👤 一般成員'}
@@ -98,11 +98,11 @@ export const InviteAndSecurityModal: React.FC<InviteAndSecurityModalProps> = ({
               {inviteCode}
             </Text>
             <TouchableOpacity
-              style={styles.copyCodeMiniBtn}
+              style={[styles.copyCodeMiniBtn, { backgroundColor: colors.brand.primary }]}
               onPress={() => copyToClipboard(inviteCode, `邀請碼 ${inviteCode} 已複製！`)}
               activeOpacity={0.75}
             >
-              <Text style={styles.copyCodeMiniBtnText}>複製代碼</Text>
+              <Text style={[styles.copyCodeMiniBtnText, { color: colors.brand.onPrimary }]}>複製代碼</Text>
             </TouchableOpacity>
           </View>
 
@@ -246,7 +246,7 @@ export const InviteAndSecurityModal: React.FC<InviteAndSecurityModalProps> = ({
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={styles.changePinBtn}
+                style={[styles.changePinBtn, { backgroundColor: colors.brand.primary }]}
                 onPress={() => {
                   if (!isAdminMode) {
                     showAlert(
@@ -259,7 +259,7 @@ export const InviteAndSecurityModal: React.FC<InviteAndSecurityModalProps> = ({
                 }}
                 activeOpacity={0.75}
               >
-                <Text style={styles.changePinBtnText}>✏️ 修改</Text>
+                <Text style={[styles.changePinBtnText, { color: colors.brand.onPrimary }]}>✏️ 修改</Text>
               </TouchableOpacity>
             </View>
           </View>
