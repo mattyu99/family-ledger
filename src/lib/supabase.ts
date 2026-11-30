@@ -35,13 +35,9 @@ export const supabase = createClient(
   }
 );
 
-// 解析取得最高管理員服務權杖 (僅限後端 Node.js CLI 工具如 daily-report，前端完全停用以落實零信任零金鑰架構)
+// 解析取得最高管理員服務權杖 (僅限後端 Node.js CLI 工具如 daily-report，嚴禁使用 EXPO_PUBLIC_ 前綴以防打包外洩)
 export const getStorageServiceToken = (): string => {
-  return (
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.EXPO_PUBLIC_SUPABASE_SERVICE_ROLE_KEY ||
-    ''
-  );
+  return process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 };
 
 // 集中管理員客戶端（若環境有注入 service_role 則為 admin client，前端未注入時安全降級為標準 supabase 客戶端，由資料庫 SECURITY DEFINER RPC 提供權限穿透）
