@@ -26,10 +26,17 @@
 -- ------------------------------------------------------------------------------
 -- 1. 關閉 schema_migrations 與未啟用預留表 demo_tryouts 的公開存取政策
 -- ------------------------------------------------------------------------------
-DROP POLICY IF EXISTS "Allow read access on schema_migrations" ON public.schema_migrations;
+DO $$
+BEGIN
+    IF to_regclass('public.schema_migrations') IS NOT NULL THEN
+        EXECUTE 'DROP POLICY IF EXISTS "Allow read access on schema_migrations" ON public.schema_migrations';
+    END IF;
 
--- demo_tryouts 目前為未啟用預留表（訪客打點已統一由 member_devices 記錄），移除匿名全權政策
-DROP POLICY IF EXISTS "訪客可匿名打點登記試玩" ON public.demo_tryouts;
+    -- demo_tryouts 目前為未啟用預留表（訪客打點已統一由 member_devices 記錄），表存在時才移除匿名全權政策
+    IF to_regclass('public.demo_tryouts') IS NOT NULL THEN
+        EXECUTE 'DROP POLICY IF EXISTS "訪客可匿名打點登記試玩" ON public.demo_tryouts';
+    END IF;
+END $$;
 
 -- ------------------------------------------------------------------------------
 -- 2. profiles.auth_provider 安全正規化與白名單約束
@@ -1062,6 +1069,9 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 GRANT EXECUTE ON FUNCTION public.secure_delete_payment_account(UUID) TO anon, authenticated;
 
 -- 6.8 secure_add_category & secure_deduplicate_ledger_categories
+ALTER TABLE public.categories
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now());
+
 CREATE OR REPLACE FUNCTION public.secure_add_category(
     p_category JSONB
 )
