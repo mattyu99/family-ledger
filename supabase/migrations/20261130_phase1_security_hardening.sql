@@ -24,18 +24,19 @@
 -- ==============================================================================
 
 -- ------------------------------------------------------------------------------
--- 1. 關閉 schema_migrations 與未啟用預留表 demo_tryouts 的公開存取政策
+-- 1. 關閉 schema_migrations 公開讀取政策
+--    （註：預留表 demo_tryouts 並未在雲端建置，訪客打點已統一由 member_devices 記錄，無須清理）
 -- ------------------------------------------------------------------------------
 DO $$
 BEGIN
-    IF to_regclass('public.schema_migrations') IS NOT NULL THEN
+    IF EXISTS (
+        SELECT 1 FROM pg_catalog.pg_tables
+        WHERE schemaname = 'public' AND tablename = 'schema_migrations'
+    ) THEN
         EXECUTE 'DROP POLICY IF EXISTS "Allow read access on schema_migrations" ON public.schema_migrations';
     END IF;
-
-    -- demo_tryouts 目前為未啟用預留表（訪客打點已統一由 member_devices 記錄），表存在時才移除匿名全權政策
-    IF to_regclass('public.demo_tryouts') IS NOT NULL THEN
-        EXECUTE 'DROP POLICY IF EXISTS "訪客可匿名打點登記試玩" ON public.demo_tryouts';
-    END IF;
+EXCEPTION
+    WHEN undefined_table THEN NULL;
 END $$;
 
 -- ------------------------------------------------------------------------------
