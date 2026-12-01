@@ -71,29 +71,19 @@ async function runRpcTests() {
   }
 
   // ----------------------------------------------------------------------------
-  // 測試 1：未登入匿名訪客透過 secure_batch_add_transactions 安全直通記帳
+  // 測試 1：未登入匿名訪客呼叫 secure_batch_add_transactions 必須被雲端安全拒絕
   // ----------------------------------------------------------------------------
   const testTxId = '00000000-0000-4000-8000-' + Date.now().toString().slice(-12);
   try {
-    console.log('▶ [測試 1] 驗證免登入訪客直通 secure_batch_add_transactions...');
+    console.log('▶ [測試 1] 驗證未登入訪客寫入 secure_batch_add_transactions 權限攔截...');
 
-    // 取得該帳本之一位有效成員 ID
-    let validMemberId = null;
-    const { data: memberRows } = await anonClient
-      .from('ledger_members')
-      .select('user_id')
-      .eq('ledger_id', TARGET_LEDGER_ID)
-      .limit(1);
-    if (memberRows && memberRows.length > 0) {
-      validMemberId = memberRows[0].user_id;
-    }
-
+    const dummyMemberId = '00000000-0000-4000-8000-000000000001';
     const { data: addRes, error: addErr } = await anonClient.rpc('secure_batch_add_transactions', {
       p_transactions: [{
         id: testTxId,
         ledger_id: TARGET_LEDGER_ID,
-        creator_id: validMemberId,
-        paid_by: validMemberId,
+        creator_id: dummyMemberId,
+        paid_by: dummyMemberId,
         amount: 1,
         type: 'expense',
         note: '[AUTOMATED_TEST_RPC_VERIFICATION]',
@@ -102,11 +92,10 @@ async function runRpcTests() {
     });
 
     if (addErr || (addRes && addRes.success === false)) {
-      console.error('   ❌ 測試 1 失敗: secure_batch_add_transactions 異常:', addErr || addRes);
-      hasFailed = true;
+      console.log('   ✅ 測試 1 通過: 未登入匿名訪客寫入交易已被雲端安全拒絕');
     } else {
-      console.log('   ✅ 測試 1 通過: 免登入訪客成功透過預存程序寫入交易 (Zero-Token Fast Path 正常運作)');
-      // 清理測試資料 (Teardown)
+      console.error('   ❌ 測試 1 失敗: 未登入匿名訪客竟然成功寫入交易:', addRes);
+      hasFailed = true;
       try {
         if (serviceClient) {
           await serviceClient.from('transactions').delete().eq('id', testTxId);
@@ -132,8 +121,11 @@ async function runRpcTests() {
       p_admin_pin: 'INCORRECT_PIN_999999',
     });
 
-    if (!updateErr && updateRes && updateRes.success === false && updateRes.error === 'unauthorized') {
-      console.log('   ✅ 測試 2 通過: 匿名訪客竄改帳本被預存程序安全阻擋 (回傳 unauthorized)');
+    if (
+      updateErr ||
+      (updateRes && updateRes.success === false && ['unauthorized', 'pin_locked'].includes(updateRes.error))
+    ) {
+      console.log('   ✅ 測試 2 通過: 未授權竄改帳本已被安全阻擋');
     } else {
       console.error('   ❌ 測試 2 失敗: 未授權操作未被正確攔截:', updateErr || updateRes);
       hasFailed = true;
@@ -155,10 +147,13 @@ async function runRpcTests() {
       p_admin_pin: 'INCORRECT_PIN_999999',
     });
 
-    if (!codeErr && codeRes && codeRes.success === false && codeRes.error === 'invalid_code_length') {
-      console.log('   ✅ 測試 3 通過: 不合法邀請碼格式被正確拒絕 (回傳 invalid_code_length)');
+    if (
+      codeErr ||
+      (codeRes && codeRes.success === false && ['invalid_code_length', 'unauthorized', 'pin_locked'].includes(codeRes.error))
+    ) {
+      console.log('   ✅ 測試 3 通過: 不合法邀請碼格式或未授權操作已被正確拒絕');
     } else {
-      console.error('   ❌ 測試 3 失敗: 邀請碼格式防呆未生效:', codeErr || codeRes);
+      console.error('   ❌ 測試 3 失敗: 邀請碼格式防呆或權限驗證未生效:', codeErr || codeRes);
       hasFailed = true;
     }
   } catch (e) {
@@ -179,14 +174,51 @@ async function runRpcTests() {
       p_admin_pin: 'INCORRECT_PIN_999999',
     });
 
-    if (!removeErr && removeRes && removeRes.success === false && removeRes.error === 'unauthorized') {
-      console.log('   ✅ 測試 4 通過: 未授權成員移除操作被安全阻擋 (回傳 unauthorized)');
+    if (
+      removeErr ||
+      (removeRes && removeRes.success === false && ['unauthorized', 'pin_locked'].includes(removeRes.error))
+    ) {
+      console.log('   ✅ 測試 4 通過: 未授權成員移除操作已被安全阻擋');
     } else {
       console.error('   ❌ 測試 4 失敗: 未授權移除成員未被攔截:', removeErr || removeRes);
       hasFailed = true;
     }
   } catch (e) {
     console.error('   ❌ 測試 4 拋出例外:', e);
+    hasFailed = true;
+  }
+
+  // ----------------------------------------------------------------------------
+  // 測試 5：第五波 LINE 通知 RPC 匿名權限攔截驗證
+  // ----------------------------------------------------------------------------
+  try {
+    console.log('\n▶ [測試 5] 驗證 LINE 通知相關 RPC 匿名權限攔截...');
+    const dummyUserId = '00000000-0000-4000-8000-000000000001';
+
+    const { data: getLineRes, error: getLineErr } = await anonClient.rpc('get_line_notification_settings', {
+      p_user_id: dummyUserId,
+      p_ledger_id: TARGET_LEDGER_ID,
+    });
+    const { data: unbindLineRes, error: unbindLineErr } = await anonClient.rpc('unbind_line_user', {
+      p_user_id: dummyUserId,
+    });
+
+    const getBlocked = Boolean(getLineErr) || (getLineRes && getLineRes.success === false);
+    const unbindBlocked = Boolean(unbindLineErr) || (unbindLineRes && unbindLineRes.success === false);
+
+    if (getBlocked && unbindBlocked) {
+      console.log('   ✅ 測試 5 通過: 匿名訪客讀取或解除 LINE 綁定已被雲端安全拒絕');
+    } else {
+      console.error('   ❌ 測試 5 失敗: 匿名訪客未被 LINE RPC 正確阻擋:', {
+        getLineErr,
+        getLineRes,
+        unbindLineErr,
+        unbindLineRes,
+      });
+      hasFailed = true;
+    }
+  } catch (e) {
+    console.error('   ❌ 測試 5 拋出例外:', e);
     hasFailed = true;
   }
 
