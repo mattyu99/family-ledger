@@ -3877,6 +3877,64 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 REVOKE ALL ON FUNCTION public.can_manage_line_group(UUID, UUID, TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.can_manage_line_group(UUID, UUID, TEXT) TO service_role;
 
+CREATE OR REPLACE FUNCTION public.can_act_as_line_user(
+    p_target_user_id UUID
+)
+RETURNS BOOLEAN AS $$
+DECLARE
+    v_target_ids UUID[];
+    v_caller_email TEXT;
+BEGIN
+    IF p_target_user_id IS NULL THEN
+        RETURN FALSE;
+    END IF;
+
+    IF coalesce(auth.role(), '') = 'service_role' THEN
+        RETURN TRUE;
+    END IF;
+
+    IF auth.uid() IS NULL THEN
+        RETURN FALSE;
+    END IF;
+
+    v_target_ids := public.resolve_same_member_ids(p_target_user_id);
+    IF auth.uid() = p_target_user_id OR auth.uid() = ANY(v_target_ids) THEN
+        RETURN TRUE;
+    END IF;
+
+    v_caller_email := public.get_verified_session_email();
+    IF v_caller_email IS NOT NULL AND EXISTS (
+        SELECT 1 FROM public.profiles p
+        WHERE p.id = ANY(v_target_ids)
+          AND p.auth_email IS NOT NULL
+          AND lower(trim(p.auth_email)) = v_caller_email
+    ) THEN
+        RETURN TRUE;
+    END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM public.ledgers l
+        WHERE l.id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+          AND public.is_ledger_member(l.id)
+          AND (
+              l.created_by = ANY(v_target_ids)
+              OR EXISTS (
+                  SELECT 1 FROM public.ledger_members lm
+                  WHERE lm.ledger_id = l.id
+                    AND lm.user_id = ANY(v_target_ids)
+              )
+          )
+    ) THEN
+        RETURN TRUE;
+    END IF;
+
+    RETURN FALSE;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
+
+REVOKE ALL ON FUNCTION public.can_act_as_line_user(UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.can_act_as_line_user(UUID) TO service_role;
+
 CREATE OR REPLACE FUNCTION public.generate_line_bind_code(
     p_user_id UUID,
     p_target_type TEXT DEFAULT 'user',
@@ -3900,6 +3958,12 @@ BEGIN
 
     IF v_target_type NOT IN ('user', 'group') THEN
         RETURN jsonb_build_object('success', false, 'error', 'invalid_target_type', 'message', '不支援的綁定類型');
+    END IF;
+
+    IF v_target_type = 'user' THEN
+        IF NOT public.can_act_as_line_user(p_user_id) THEN
+            RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '無權為此成員產生個人 LINE 綁定碼');
+        END IF;
     END IF;
 
     IF v_target_type = 'group' THEN
@@ -3963,7 +4027,8 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.generate_line_bind_code(UUID, TEXT, UUID, TEXT) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.generate_line_bind_code(UUID, TEXT, UUID, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.generate_line_bind_code(UUID, TEXT, UUID, TEXT) TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.get_line_notification_settings(
     p_user_id UUID,
@@ -3981,6 +4046,10 @@ DECLARE
 BEGIN
     IF p_user_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = p_user_id) THEN
         RETURN jsonb_build_object('success', false, 'error', 'profile_not_found', 'message', '找不到對應的成員資料');
+    END IF;
+
+    IF NOT public.can_act_as_line_user(p_user_id) THEN
+        RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '無權讀取此成員的 LINE 通知設定');
     END IF;
 
     v_user_ids := public.resolve_same_member_ids(p_user_id);
@@ -4045,7 +4114,23 @@ BEGIN
         ORDER BY l.created_at ASC
     ) sub;
 
-    IF p_ledger_id IS NOT NULL AND p_ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid THEN
+    IF p_ledger_id IS NOT NULL
+       AND p_ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+       AND (
+           coalesce(auth.role(), '') = 'service_role'
+           OR EXISTS (
+               SELECT 1 FROM public.ledgers l
+               WHERE l.id = p_ledger_id
+                 AND (
+                     l.created_by = ANY(v_user_ids)
+                     OR EXISTS (
+                         SELECT 1 FROM public.ledger_members lm
+                         WHERE lm.ledger_id = p_ledger_id AND lm.user_id = ANY(v_user_ids)
+                     )
+                 )
+           )
+       )
+    THEN
         SELECT ledger_id, group_name, enabled, skip_quiet_day, include_credit_cards, bound_at
         INTO v_group
         FROM public.line_group_bindings
@@ -4084,7 +4169,8 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.get_line_notification_settings(UUID, UUID) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.get_line_notification_settings(UUID, UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_line_notification_settings(UUID, UUID) TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.save_line_user_preferences(
     p_user_id UUID,
@@ -4103,6 +4189,10 @@ DECLARE
 BEGIN
     IF p_user_id IS NULL THEN
         RETURN jsonb_build_object('success', false, 'error', 'invalid_user', 'message', '無效的使用者識別碼');
+    END IF;
+
+    IF NOT public.can_act_as_line_user(p_user_id) THEN
+        RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '無權修改此成員的 LINE 通知偏好');
     END IF;
 
     v_user_ids := public.resolve_same_member_ids(p_user_id);
@@ -4170,7 +4260,8 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.save_line_user_preferences(UUID, BOOLEAN, BOOLEAN, UUID, BOOLEAN, BOOLEAN, BOOLEAN, BOOLEAN) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.save_line_user_preferences(UUID, BOOLEAN, BOOLEAN, UUID, BOOLEAN, BOOLEAN, BOOLEAN, BOOLEAN) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.save_line_user_preferences(UUID, BOOLEAN, BOOLEAN, UUID, BOOLEAN, BOOLEAN, BOOLEAN, BOOLEAN) TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.unbind_line_user(p_user_id UUID)
 RETURNS JSONB AS $$
@@ -4179,6 +4270,10 @@ DECLARE
 BEGIN
     IF p_user_id IS NULL THEN
         RETURN jsonb_build_object('success', false, 'error', 'invalid_user', 'message', '無效的使用者識別碼');
+    END IF;
+
+    IF NOT public.can_act_as_line_user(p_user_id) THEN
+        RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '無權解除此成員的 LINE 綁定');
     END IF;
 
     v_user_ids := public.resolve_same_member_ids(p_user_id);
@@ -4193,7 +4288,8 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.unbind_line_user(UUID) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.unbind_line_user(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.unbind_line_user(UUID) TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.save_line_group_preferences(
     p_ledger_id UUID,
@@ -4227,7 +4323,8 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.save_line_group_preferences(UUID, UUID, BOOLEAN, BOOLEAN, BOOLEAN, TEXT) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.save_line_group_preferences(UUID, UUID, BOOLEAN, BOOLEAN, BOOLEAN, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.save_line_group_preferences(UUID, UUID, BOOLEAN, BOOLEAN, BOOLEAN, TEXT) TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.unbind_line_group(
     p_ledger_id UUID,
@@ -4249,7 +4346,8 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.unbind_line_group(UUID, UUID, TEXT) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.unbind_line_group(UUID, UUID, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.unbind_line_group(UUID, UUID, TEXT) TO authenticated, service_role;
 
 -- 擴充 payment_accounts 支援網購會員載具卡 ('carrier')
 ALTER TABLE public.payment_accounts DROP CONSTRAINT IF EXISTS payment_accounts_type_check;
@@ -4276,5 +4374,6 @@ VALUES
     ('20261130_phase1_security_hardening', '第一波資料庫安全無痛加固：鎖定幽靈帳本清理與示範帳本 RPC 擋板、移除孤兒帳本保底、收緊內部表公開政策、補齊 auth_provider 約束與全站函式 search_path 防護'),
     ('20261130_phase2_auth_and_rls_hardening', '第二波資料庫安全加固：封堵通行證與授權帳本冒領側門、落實雲端帳本總管總管白名單與成員隔離、收緊邀請碼與成員檔權限及防奪舍觸發器'),
     ('20261130_phase3_rpc_auth_and_pin_hardening', '第三波資料庫安全加固：15 支寫入型 RPC 全面補上成員與管理員權限閉環、保護系統預設分類、限制管理員 PIN 僅管理員可見並新增 verify_admin_pin 雲端驗證'),
-    ('20261130_phase4_deep_rls_storage_and_pin_throttle', '第四波精準無痛加固：收緊成員與帳本更新防越權、保護個人檔案與儲存桶寫刪列舉、新增安全碼防暴力破解節流、補齊示範帳本全表唯讀與高頻效能索引')
+    ('20261130_phase4_deep_rls_storage_and_pin_throttle', '第四波精準無痛加固：收緊成員與帳本更新防越權、保護個人檔案與儲存桶寫刪列舉、新增安全碼防暴力破解節流、補齊示範帳本全表唯讀與高頻效能索引'),
+    ('20261201_phase5_line_rpc_auth', '第五波 LINE 通知 RPC 權限閉環：新增 can_act_as_line_user 驗證防個人綁定劫持、設定偷看與任意解綁，並全面撤銷 6 支 LINE RPC 之匿名權限')
 ON CONFLICT (version) DO UPDATE SET applied_at = NOW();
