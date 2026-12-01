@@ -84,6 +84,17 @@ CREATE TABLE IF NOT EXISTS public.ledger_pin_attempts (
 
 ALTER TABLE public.ledger_pin_attempts ENABLE ROW LEVEL SECURITY;
 
+-- 2.2 邀請碼猜測單帳號防暴力破解節流計數表（僅供內部 SECURITY DEFINER RPC 讀寫）
+CREATE TABLE IF NOT EXISTS public.invite_lookup_attempts (
+    actor_key TEXT PRIMARY KEY,
+    failed_count INT NOT NULL DEFAULT 0,
+    first_failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    locked_until TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.invite_lookup_attempts ENABLE ROW LEVEL SECURITY;
+
 -- 為 ledgers 表新增 is_read_only 欄位（唯讀封存保護模式，預設 FALSE）
 ALTER TABLE public.ledgers ADD COLUMN IF NOT EXISTS is_read_only BOOLEAN DEFAULT FALSE;
 
@@ -326,6 +337,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
+REVOKE ALL ON FUNCTION public.is_ledger_member(UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.is_ledger_member(UUID) TO anon, authenticated, service_role;
 
 -- 檢查當前連線或已認證成員是否具備目標帳本之管理員/擁有者 (owner/admin) 權限
@@ -395,6 +407,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
+REVOKE ALL ON FUNCTION public.is_ledger_admin(UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.is_ledger_admin(UUID) TO anon, authenticated, service_role;
 
 -- 可信身分解析與系統總管白名單輔助函式 (Phase 2)
@@ -775,23 +788,36 @@ EXCEPTION
         RAISE NOTICE 'Insufficient privilege to alter storage.objects policies directly: %', SQLERRM;
 END $$;
 
--- 管理員安全 PIN 碼防暴力破解檢核函式（連續錯誤達 5 次鎖定 15 分鐘）
+-- 管理員安全 PIN 碼防暴力破解檢核函式（單帳號 5 次 + 單一帳本全域 20 次雙重節流）
 CREATE OR REPLACE FUNCTION public.check_and_verify_ledger_pin(
     p_ledger_id UUID,
     p_input_pin TEXT
 )
 RETURNS JSONB AS $$
 DECLARE
+    v_global_key CONSTANT TEXT := '__ledger_global__';
     v_actor_key TEXT;
+
     v_has_attempt BOOLEAN := FALSE;
     v_failed_count INT := 0;
     v_first_failed_at TIMESTAMPTZ;
     v_existing_locked_until TIMESTAMPTZ;
+
+    v_has_global BOOLEAN := FALSE;
+    v_global_failed_count INT := 0;
+    v_global_first_failed_at TIMESTAMPTZ;
+    v_global_locked_until TIMESTAMPTZ;
+
     v_stored_pin TEXT;
     v_clean_input TEXT := TRIM(COALESCE(p_input_pin, ''));
+
     v_next_count INT;
     v_window_start TIMESTAMPTZ;
     v_locked_until TIMESTAMPTZ;
+
+    v_next_global_count INT;
+    v_global_window_start TIMESTAMPTZ;
+    v_global_locked_until_new TIMESTAMPTZ;
 BEGIN
     IF p_ledger_id IS NULL THEN
         RETURN jsonb_build_object('verified', false, 'locked', false, 'not_found', true, 'message', '找不到指定的帳本');
@@ -805,7 +831,14 @@ BEGIN
     WHERE ledger_id = p_ledger_id AND actor_key = v_actor_key;
     v_has_attempt := FOUND;
 
-    IF v_has_attempt AND v_existing_locked_until IS NOT NULL AND v_existing_locked_until > NOW() THEN
+    SELECT failed_count, first_failed_at, locked_until
+    INTO v_global_failed_count, v_global_first_failed_at, v_global_locked_until
+    FROM public.ledger_pin_attempts
+    WHERE ledger_id = p_ledger_id AND actor_key = v_global_key;
+    v_has_global := FOUND;
+
+    IF (v_has_attempt AND v_existing_locked_until IS NOT NULL AND v_existing_locked_until > NOW())
+       OR (v_has_global AND v_global_locked_until IS NOT NULL AND v_global_locked_until > NOW()) THEN
         RETURN jsonb_build_object(
             'verified', false,
             'locked', true,
@@ -823,7 +856,8 @@ BEGIN
 
     IF v_clean_input <> '' AND v_clean_input = COALESCE(NULLIF(v_stored_pin, ''), '8888') THEN
         DELETE FROM public.ledger_pin_attempts
-        WHERE ledger_id = p_ledger_id AND actor_key = v_actor_key;
+        WHERE ledger_id = p_ledger_id
+          AND actor_key IN (v_actor_key, v_global_key);
 
         RETURN jsonb_build_object('verified', true, 'locked', false);
     END IF;
@@ -842,20 +876,24 @@ BEGIN
         v_locked_until := NULL;
     END IF;
 
+    IF NOT v_has_global OR v_global_first_failed_at IS NULL OR v_global_first_failed_at < NOW() - INTERVAL '15 minutes' THEN
+        v_next_global_count := 1;
+        v_global_window_start := NOW();
+    ELSE
+        v_next_global_count := COALESCE(v_global_failed_count, 0) + 1;
+        v_global_window_start := v_global_first_failed_at;
+    END IF;
+
+    IF v_next_global_count >= 20 THEN
+        v_global_locked_until_new := NOW() + INTERVAL '15 minutes';
+    ELSE
+        v_global_locked_until_new := NULL;
+    END IF;
+
     INSERT INTO public.ledger_pin_attempts (
-        ledger_id,
-        actor_key,
-        failed_count,
-        first_failed_at,
-        locked_until,
-        updated_at
+        ledger_id, actor_key, failed_count, first_failed_at, locked_until, updated_at
     ) VALUES (
-        p_ledger_id,
-        v_actor_key,
-        v_next_count,
-        v_window_start,
-        v_locked_until,
-        NOW()
+        p_ledger_id, v_actor_key, v_next_count, v_window_start, v_locked_until, NOW()
     )
     ON CONFLICT (ledger_id, actor_key) DO UPDATE SET
         failed_count = EXCLUDED.failed_count,
@@ -863,19 +901,30 @@ BEGIN
         locked_until = EXCLUDED.locked_until,
         updated_at = NOW();
 
-    IF v_next_count >= 5 THEN
+    INSERT INTO public.ledger_pin_attempts (
+        ledger_id, actor_key, failed_count, first_failed_at, locked_until, updated_at
+    ) VALUES (
+        p_ledger_id, v_global_key, v_next_global_count, v_global_window_start, v_global_locked_until_new, NOW()
+    )
+    ON CONFLICT (ledger_id, actor_key) DO UPDATE SET
+        failed_count = EXCLUDED.failed_count,
+        first_failed_at = EXCLUDED.first_failed_at,
+        locked_until = EXCLUDED.locked_until,
+        updated_at = NOW();
+
+    IF v_next_count >= 5 OR v_next_global_count >= 20 THEN
         RETURN jsonb_build_object(
             'verified', false,
             'locked', true,
             'remaining', 0,
-            'message', '安全碼連續錯誤達 5 次，已暫時鎖定 15 分鐘，請稍後再試'
+            'message', '安全碼連續錯誤次數過多，已暫時鎖定 15 分鐘，請稍後再試'
         );
     END IF;
 
     RETURN jsonb_build_object(
         'verified', false,
         'locked', false,
-        'remaining', GREATEST(0, 5 - v_next_count),
+        'remaining', LEAST(GREATEST(0, 5 - v_next_count), GREATEST(0, 20 - v_next_global_count)),
         'message', '管理員安全 PIN 碼錯誤'
     );
 END;
@@ -883,6 +932,99 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 
 REVOKE ALL ON FUNCTION public.check_and_verify_ledger_pin(UUID, TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.check_and_verify_ledger_pin(UUID, TEXT) TO service_role;
+
+-- 邀請碼猜測單帳號防爆破節流輔助函式（僅供內部 SECURITY DEFINER RPC 呼叫）
+CREATE OR REPLACE FUNCTION public.is_invite_lookup_locked()
+RETURNS BOOLEAN AS $$
+DECLARE
+    v_actor_key TEXT;
+    v_locked_until TIMESTAMPTZ;
+BEGIN
+    IF coalesce(auth.role(), '') = 'service_role' THEN
+        RETURN FALSE;
+    END IF;
+
+    v_actor_key := COALESCE(auth.uid()::text, 'anon');
+
+    SELECT locked_until INTO v_locked_until
+    FROM public.invite_lookup_attempts
+    WHERE actor_key = v_actor_key;
+
+    IF FOUND AND v_locked_until IS NOT NULL AND v_locked_until > NOW() THEN
+        RETURN TRUE;
+    END IF;
+
+    RETURN FALSE;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
+
+REVOKE ALL ON FUNCTION public.is_invite_lookup_locked() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.is_invite_lookup_locked() TO service_role;
+
+CREATE OR REPLACE FUNCTION public.record_invite_lookup_result(p_success BOOLEAN)
+RETURNS JSONB AS $$
+DECLARE
+    v_actor_key TEXT;
+    v_has_attempt BOOLEAN := FALSE;
+    v_failed_count INT := 0;
+    v_first_failed_at TIMESTAMPTZ;
+    v_next_count INT;
+    v_window_start TIMESTAMPTZ;
+    v_locked_until TIMESTAMPTZ;
+BEGIN
+    IF coalesce(auth.role(), '') = 'service_role' THEN
+        RETURN jsonb_build_object('locked', false);
+    END IF;
+
+    v_actor_key := COALESCE(auth.uid()::text, 'anon');
+
+    IF p_success THEN
+        DELETE FROM public.invite_lookup_attempts
+        WHERE actor_key = v_actor_key;
+
+        RETURN jsonb_build_object('locked', false);
+    END IF;
+
+    SELECT failed_count, first_failed_at
+    INTO v_failed_count, v_first_failed_at
+    FROM public.invite_lookup_attempts
+    WHERE actor_key = v_actor_key;
+    v_has_attempt := FOUND;
+
+    IF NOT v_has_attempt OR v_first_failed_at IS NULL OR v_first_failed_at < NOW() - INTERVAL '15 minutes' THEN
+        v_next_count := 1;
+        v_window_start := NOW();
+    ELSE
+        v_next_count := COALESCE(v_failed_count, 0) + 1;
+        v_window_start := v_first_failed_at;
+    END IF;
+
+    IF v_next_count >= 10 THEN
+        v_locked_until := NOW() + INTERVAL '15 minutes';
+    ELSE
+        v_locked_until := NULL;
+    END IF;
+
+    INSERT INTO public.invite_lookup_attempts (
+        actor_key, failed_count, first_failed_at, locked_until, updated_at
+    ) VALUES (
+        v_actor_key, v_next_count, v_window_start, v_locked_until, NOW()
+    )
+    ON CONFLICT (actor_key) DO UPDATE SET
+        failed_count = EXCLUDED.failed_count,
+        first_failed_at = EXCLUDED.first_failed_at,
+        locked_until = EXCLUDED.locked_until,
+        updated_at = NOW();
+
+    RETURN jsonb_build_object(
+        'locked', (v_next_count >= 10),
+        'remaining', GREATEST(0, 10 - v_next_count)
+    );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
+
+REVOKE ALL ON FUNCTION public.record_invite_lookup_result(BOOLEAN) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.record_invite_lookup_result(BOOLEAN) TO service_role;
 
 -- 家人透過邀請碼加入帳本的 RPC 函式 (SECURITY DEFINER 確保安全並自動完成關聯)
 DROP FUNCTION IF EXISTS public.join_ledger_by_invite(TEXT);
@@ -896,35 +1038,78 @@ CREATE OR REPLACE FUNCTION public.join_ledger_by_invite(
 )
 RETURNS JSONB AS $$
 DECLARE
-    target_invite RECORD;
-    target_ledger RECORD;
+    v_clean_code TEXT := UPPER(TRIM(COALESCE(invite_code_input, '')));
+    v_is_demo_code BOOLEAN := (v_clean_code IN ('SWEETHOME', 'EE100000-0000-4000-8000-000000000001'));
+    v_throttle_res JSONB;
+
+    v_invite_id UUID := NULL;
+    v_invite_ledger_id UUID := NULL;
+    v_invite_code TEXT := NULL;
+
+    v_ledger_id UUID := NULL;
+    v_ledger_name TEXT := NULL;
+    v_ledger_created_by UUID := NULL;
+    v_allow_new_members BOOLEAN := TRUE;
+
     assigned_role TEXT;
     v_pin_res JSONB;
 BEGIN
-    SELECT * INTO target_invite FROM public.ledger_invites
-    WHERE UPPER(TRIM(invite_code)) = UPPER(TRIM(invite_code_input))
+    IF NOT v_is_demo_code AND public.is_invite_lookup_locked() THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'locked', true,
+            'error', 'invite_lookup_locked',
+            'message', '邀請碼輸入錯誤次數過多，已暫時鎖定 15 分鐘，請稍後再試'
+        );
+    END IF;
+
+    SELECT id, ledger_id, invite_code
+    INTO v_invite_id, v_invite_ledger_id, v_invite_code
+    FROM public.ledger_invites
+    WHERE UPPER(TRIM(invite_code)) = v_clean_code
       AND (expires_at IS NULL OR expires_at > now())
     LIMIT 1;
 
-    IF NOT FOUND THEN
-        BEGIN
-            SELECT * INTO target_ledger FROM public.ledgers WHERE id = invite_code_input::UUID;
-        EXCEPTION WHEN others THEN
-            target_ledger := NULL;
-        END;
-
-        IF target_ledger IS NULL THEN
-            RETURN jsonb_build_object('success', false, 'message', '找不到此邀請碼或邀請碼已失效');
-        END IF;
+    IF v_invite_ledger_id IS NOT NULL THEN
+        SELECT id, name, created_by, COALESCE(allow_new_members, TRUE)
+        INTO v_ledger_id, v_ledger_name, v_ledger_created_by, v_allow_new_members
+        FROM public.ledgers
+        WHERE id = v_invite_ledger_id;
     ELSE
-        SELECT * INTO target_ledger FROM public.ledgers WHERE id = target_invite.ledger_id;
+        BEGIN
+            SELECT id, name, created_by, COALESCE(allow_new_members, TRUE)
+            INTO v_ledger_id, v_ledger_name, v_ledger_created_by, v_allow_new_members
+            FROM public.ledgers
+            WHERE id = TRIM(COALESCE(invite_code_input, ''))::UUID;
+        EXCEPTION WHEN others THEN
+            v_ledger_id := NULL;
+        END;
+    END IF;
+
+    IF v_ledger_id IS NULL THEN
+        IF NOT v_is_demo_code THEN
+            v_throttle_res := public.record_invite_lookup_result(false);
+            IF COALESCE((v_throttle_res->>'locked')::boolean, false) THEN
+                RETURN jsonb_build_object(
+                    'success', false,
+                    'locked', true,
+                    'error', 'invite_lookup_locked',
+                    'message', '邀請碼輸入錯誤次數過多，已暫時鎖定 15 分鐘，請稍後再試'
+                );
+            END IF;
+        END IF;
+        RETURN jsonb_build_object('success', false, 'message', '找不到此邀請碼或邀請碼已失效');
+    END IF;
+
+    IF NOT v_is_demo_code THEN
+        PERFORM public.record_invite_lookup_result(true);
     END IF;
 
     -- 門禁安全鎖檢查：若帳本已關閉新成員加入，且呼叫者既非建立者也非既有成員，則阻斷加入
-    IF COALESCE(target_ledger.allow_new_members, TRUE) = FALSE THEN
-        IF (target_ledger.created_by IS NULL OR target_ledger.created_by != auth.uid()) AND NOT EXISTS (
-            SELECT 1 FROM public.ledger_members 
-            WHERE ledger_id = target_ledger.id AND user_id = auth.uid()
+    IF v_allow_new_members = FALSE THEN
+        IF (v_ledger_created_by IS NULL OR v_ledger_created_by != auth.uid()) AND NOT EXISTS (
+            SELECT 1 FROM public.ledger_members
+            WHERE ledger_id = v_ledger_id AND user_id = auth.uid()
         ) THEN
             RETURN jsonb_build_object(
                 'success', false,
@@ -935,10 +1120,10 @@ BEGIN
     END IF;
 
     -- 若目前呼叫者為該帳本建立者，角色自動恢復為 'owner'
-    IF target_ledger.created_by = auth.uid() THEN
+    IF v_ledger_created_by = auth.uid() THEN
         assigned_role := 'owner';
     ELSIF claimed_role IN ('owner', 'admin') THEN
-        v_pin_res := public.check_and_verify_ledger_pin(target_ledger.id, admin_pin_input);
+        v_pin_res := public.check_and_verify_ledger_pin(v_ledger_id, admin_pin_input);
         IF NOT COALESCE((v_pin_res->>'verified')::boolean, false) THEN
             RETURN jsonb_build_object(
                 'success', false,
@@ -954,48 +1139,49 @@ BEGIN
     -- 先嘗試更新既有成員紀錄之角色
     UPDATE public.ledger_members
     SET role = assigned_role
-    WHERE ledger_id = target_ledger.id AND user_id = auth.uid();
+    WHERE ledger_id = v_ledger_id AND user_id = auth.uid();
 
     -- 若尚未加入過，則新增成員紀錄（防幽靈假人：若帳本已有具名成員，嚴禁以預設「家庭成員」直接插入）
     IF NOT FOUND THEN
         IF EXISTS (
             SELECT 1 FROM public.ledger_members lm
             JOIN public.profiles p ON p.id = lm.user_id
-            WHERE lm.ledger_id = target_ledger.id AND p.display_name != '家庭成員' AND TRIM(COALESCE(p.display_name, '')) != ''
+            WHERE lm.ledger_id = v_ledger_id AND p.display_name != '家庭成員' AND TRIM(COALESCE(p.display_name, '')) != ''
         ) AND EXISTS (
             SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND (p.display_name = '家庭成員' OR TRIM(COALESCE(p.display_name, '')) = '')
         ) THEN
             RETURN jsonb_build_object(
                 'success', true,
-                'ledger_id', target_ledger.id,
-                'ledger_name', target_ledger.name,
+                'ledger_id', v_ledger_id,
+                'ledger_name', v_ledger_name,
                 'requires_identity', true,
                 'message', '請先選擇或輸入您在家庭中的稱謂'
             );
         END IF;
 
         INSERT INTO public.ledger_members (ledger_id, user_id, role)
-        VALUES (target_ledger.id, auth.uid(), assigned_role);
+        VALUES (v_ledger_id, auth.uid(), assigned_role);
     END IF;
 
     -- 累加已使用次數
-    IF target_invite.id IS NOT NULL THEN
+    IF v_invite_id IS NOT NULL THEN
         UPDATE public.ledger_invites
         SET used_count = used_count + 1
-        WHERE id = target_invite.id;
+        WHERE id = v_invite_id;
     END IF;
 
     RETURN jsonb_build_object(
         'success', true,
-        'ledger_id', target_ledger.id,
-        'ledger_name', target_ledger.name,
+        'ledger_id', v_ledger_id,
+        'ledger_name', v_ledger_name,
         'assigned_role', assigned_role,
-        'invite_code', COALESCE(target_invite.invite_code, invite_code_input)
+        'invite_code', COALESCE(v_invite_code, invite_code_input)
     );
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.join_ledger_by_invite(TEXT, TEXT, TEXT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.join_ledger_by_invite(TEXT, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.join_ledger_by_invite(TEXT, TEXT, TEXT) TO anon, authenticated, service_role;
 
 -- 修改管理員安全 PIN 碼的 RPC 函式 (僅限 Owner/Admin 操作)
 DROP FUNCTION IF EXISTS public.update_admin_pin(UUID, TEXT);
@@ -1029,7 +1215,8 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.update_admin_pin(UUID, TEXT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.update_admin_pin(UUID, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.update_admin_pin(UUID, TEXT) TO anon, authenticated, service_role;
 
 -- 切換家庭門禁安全鎖 (僅限 Owner/Admin 操作)
 DROP FUNCTION IF EXISTS public.update_allow_new_members(UUID, BOOLEAN);
@@ -1057,7 +1244,8 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.update_allow_new_members(UUID, BOOLEAN) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.update_allow_new_members(UUID, BOOLEAN) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.update_allow_new_members(UUID, BOOLEAN) TO anon, authenticated, service_role;
 
 -- 取得帳本邀請預覽與成員名冊 (SECURITY DEFINER 供訪客在加入前預覽帳本資訊與認領成員)
 DROP FUNCTION IF EXISTS public.get_ledger_invite_preview(TEXT);
@@ -1065,41 +1253,83 @@ DROP FUNCTION IF EXISTS public.get_ledger_invite_preview(TEXT);
 CREATE OR REPLACE FUNCTION public.get_ledger_invite_preview(invite_code_input TEXT)
 RETURNS JSONB AS $$
 DECLARE
-    target_invite RECORD;
-    target_ledger RECORD;
+    v_clean_code TEXT := UPPER(TRIM(COALESCE(invite_code_input, '')));
+    v_is_demo_code BOOLEAN := (v_clean_code IN ('SWEETHOME', 'EE100000-0000-4000-8000-000000000001'));
+    v_throttle_res JSONB;
+
+    v_invite_ledger_id UUID := NULL;
+    v_invite_code TEXT := NULL;
+
+    v_ledger_id UUID := NULL;
+    v_ledger_name TEXT := NULL;
+    v_ledger_created_by UUID := NULL;
+    v_allow_new_members BOOLEAN := TRUE;
+
     members_json JSONB;
 BEGIN
+    IF NOT v_is_demo_code AND public.is_invite_lookup_locked() THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'locked', true,
+            'error', 'invite_lookup_locked',
+            'message', '邀請碼輸入錯誤次數過多，已暫時鎖定 15 分鐘，請稍後再試'
+        );
+    END IF;
+
     -- 1. 先嘗試以邀請碼比對 (不分大小寫)
-    SELECT * INTO target_invite FROM public.ledger_invites
-    WHERE UPPER(TRIM(invite_code)) = UPPER(TRIM(invite_code_input))
+    SELECT ledger_id, invite_code
+    INTO v_invite_ledger_id, v_invite_code
+    FROM public.ledger_invites
+    WHERE UPPER(TRIM(invite_code)) = v_clean_code
       AND (expires_at IS NULL OR expires_at > now())
     LIMIT 1;
 
-    IF FOUND THEN
-        SELECT * INTO target_ledger FROM public.ledgers WHERE id = target_invite.ledger_id;
+    IF v_invite_ledger_id IS NOT NULL THEN
+        SELECT id, name, created_by, COALESCE(allow_new_members, TRUE)
+        INTO v_ledger_id, v_ledger_name, v_ledger_created_by, v_allow_new_members
+        FROM public.ledgers
+        WHERE id = v_invite_ledger_id;
     ELSE
         -- 2. 備用：若傳入的是 ledger UUID
         BEGIN
-            SELECT * INTO target_ledger FROM public.ledgers WHERE id = invite_code_input::UUID;
+            SELECT id, name, created_by, COALESCE(allow_new_members, TRUE)
+            INTO v_ledger_id, v_ledger_name, v_ledger_created_by, v_allow_new_members
+            FROM public.ledgers
+            WHERE id = TRIM(COALESCE(invite_code_input, ''))::UUID;
         EXCEPTION WHEN others THEN
-            target_ledger := NULL;
+            v_ledger_id := NULL;
         END;
     END IF;
 
-    IF target_ledger IS NULL OR target_ledger.id IS NULL THEN
+    IF v_ledger_id IS NULL THEN
+        IF NOT v_is_demo_code THEN
+            v_throttle_res := public.record_invite_lookup_result(false);
+            IF COALESCE((v_throttle_res->>'locked')::boolean, false) THEN
+                RETURN jsonb_build_object(
+                    'success', false,
+                    'locked', true,
+                    'error', 'invite_lookup_locked',
+                    'message', '邀請碼輸入錯誤次數過多，已暫時鎖定 15 分鐘，請稍後再試'
+                );
+            END IF;
+        END IF;
         RETURN jsonb_build_object('success', false, 'message', '找不到此邀請碼對應的帳本或邀請碼已失效');
     END IF;
 
+    IF NOT v_is_demo_code THEN
+        PERFORM public.record_invite_lookup_result(true);
+    END IF;
+
     -- 門禁安全鎖檢查：若帳本已關閉新成員加入，且呼叫者既非建立者也非既有成員，直接阻斷預覽，保護成員名冊絕不外洩
-    IF COALESCE(target_ledger.allow_new_members, TRUE) = FALSE THEN
-        IF (target_ledger.created_by IS NULL OR target_ledger.created_by != auth.uid()) AND NOT EXISTS (
-            SELECT 1 FROM public.ledger_members 
-            WHERE ledger_id = target_ledger.id AND user_id = auth.uid()
+    IF v_allow_new_members = FALSE THEN
+        IF (v_ledger_created_by IS NULL OR v_ledger_created_by != auth.uid()) AND NOT EXISTS (
+            SELECT 1 FROM public.ledger_members
+            WHERE ledger_id = v_ledger_id AND user_id = auth.uid()
         ) THEN
             RETURN jsonb_build_object(
                 'success', false,
                 'is_gate_locked', true,
-                'ledger_name', target_ledger.name,
+                'ledger_name', v_ledger_name,
                 'message', '🔒 此家庭公帳已啟動門禁安全防護（已關閉新成員加入通道），無法加入。若您是家庭成員，請聯繫管理員暫時開啟門禁！'
             );
         END IF;
@@ -1125,15 +1355,15 @@ BEGIN
             lm.joined_at
         FROM public.ledger_members lm
         JOIN public.profiles p ON lm.user_id = p.id
-        WHERE lm.ledger_id = target_ledger.id
+        WHERE lm.ledger_id = v_ledger_id
         ORDER BY p.display_name, lm.joined_at ASC
     ) sub;
 
     RETURN jsonb_build_object(
         'success', true,
-        'ledger_id', target_ledger.id,
-        'ledger_name', target_ledger.name,
-        'invite_code', COALESCE(target_invite.invite_code, invite_code_input),
+        'ledger_id', v_ledger_id,
+        'ledger_name', v_ledger_name,
+        'invite_code', COALESCE(v_invite_code, invite_code_input),
         'members', members_json
     );
 END;
@@ -1184,7 +1414,8 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.add_family_member(UUID, TEXT, TEXT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.add_family_member(UUID, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.add_family_member(UUID, TEXT, TEXT) TO anon, authenticated, service_role;
 
 -- 變更成員角色權限的 RPC 函式 (管理員可指派共同管理員或降為一般成員)
 DROP FUNCTION IF EXISTS public.set_member_role(UUID, UUID, TEXT);
@@ -1226,7 +1457,8 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.set_member_role(UUID, UUID, TEXT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.set_member_role(UUID, UUID, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.set_member_role(UUID, UUID, TEXT) TO anon, authenticated, service_role;
 
 -- ==============================================================================
 -- 自動化觸發器 (Triggers)：新使用者註冊時，自動建立 Profile (由使用者自行建立或加入帳本)
@@ -1248,6 +1480,8 @@ BEGIN
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
+
+REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
 
 -- 監聽 Supabase 帳號註冊事件
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
@@ -1358,6 +1592,8 @@ BEGIN
     RETURN OLD;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
+
+REVOKE ALL ON FUNCTION public.log_transaction_deletion() FROM PUBLIC, anon, authenticated;
 
 DROP TRIGGER IF EXISTS tr_log_transaction_deletion ON public.transactions;
 CREATE TRIGGER tr_log_transaction_deletion
@@ -1496,20 +1732,8 @@ CREATE POLICY "成員可解除所屬帳本的裝置綁定" ON public.member_devi
 ALTER TABLE public.member_devices REPLICA IDENTITY FULL;
 
 -- 🎮 官方示範體驗 (SWEETHOME) 訪客試玩統計架構：
--- 目前透過 member_devices (UNIQUE(ledger_id, device_id)) 原生記錄訪客裝置指紋與平台，免手動資料庫遷移；
--- 若日後欲將示範訪客與家庭裝置完全脫鉤，可執行以下獨立擴充表：
-CREATE TABLE IF NOT EXISTS public.demo_tryouts (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    device_id TEXT UNIQUE NOT NULL,
-    platform TEXT CHECK (platform IN ('ios', 'android', 'web')) NOT NULL,
-    app_version TEXT,
-    created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL,
-    last_tried_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
-);
-
--- 啟用 RLS：此為未啟用預留表（目前訪客打點已統一由 member_devices 記錄），預設不開放一般匿名讀寫刪
-ALTER TABLE public.demo_tryouts ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "訪客可匿名打點登記試玩" ON public.demo_tryouts;
+-- 目前透過 member_devices (UNIQUE(ledger_id, device_id)) 原生記錄訪客裝置指紋與平台，
+-- 雲端未建立獨立 tryout 統計表，故總綱不再定義未建置之試玩表。
 
 -- ==============================================================================
 -- 9. Google 帳號綁定與身分電子鎖欄位擴充 (Phase 2)
@@ -1696,7 +1920,8 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-GRANT EXECUTE ON FUNCTION public.delete_cloud_ledger_admin(UUID, TEXT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.delete_cloud_ledger_admin(UUID, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.delete_cloud_ledger_admin(UUID, TEXT) TO anon, authenticated, service_role;
 
 -- 10.4 管理員一鍵批量清理 0 成員 0 交易之無用幽靈帳本之 RPC 函式（限定系統總管或建立者，且強制驗證真幽靈）
 CREATE OR REPLACE FUNCTION public.batch_purge_ghost_ledgers_admin(ghost_ledger_ids UUID[])
@@ -3307,6 +3532,7 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
+REVOKE ALL ON FUNCTION public.secure_update_ledger(UUID, JSONB, UUID, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.secure_update_ledger(UUID, JSONB, UUID, TEXT) TO anon, authenticated, service_role;
 
 -- 14. 安全重設或自訂邀請碼
@@ -3387,6 +3613,7 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
+REVOKE ALL ON FUNCTION public.secure_set_invite_code(UUID, TEXT, UUID, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.secure_set_invite_code(UUID, TEXT, UUID, TEXT) TO anon, authenticated, service_role;
 
 -- 15. 安全移除成員與關聯資產安全移轉
@@ -3520,6 +3747,7 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
+REVOKE ALL ON FUNCTION public.secure_remove_member(UUID, UUID, UUID, UUID, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.secure_remove_member(UUID, UUID, UUID, UUID, TEXT) TO anon, authenticated, service_role;
 
 -- 16. 連結當前連線至已認證信箱之通行證 RPC (防分身專用，僅接受 OAuth JWT / 一次性驗證碼 / 本人已鎖定檔案)
@@ -4375,5 +4603,6 @@ VALUES
     ('20261130_phase2_auth_and_rls_hardening', '第二波資料庫安全加固：封堵通行證與授權帳本冒領側門、落實雲端帳本總管總管白名單與成員隔離、收緊邀請碼與成員檔權限及防奪舍觸發器'),
     ('20261130_phase3_rpc_auth_and_pin_hardening', '第三波資料庫安全加固：15 支寫入型 RPC 全面補上成員與管理員權限閉環、保護系統預設分類、限制管理員 PIN 僅管理員可見並新增 verify_admin_pin 雲端驗證'),
     ('20261130_phase4_deep_rls_storage_and_pin_throttle', '第四波精準無痛加固：收緊成員與帳本更新防越權、保護個人檔案與儲存桶寫刪列舉、新增安全碼防暴力破解節流、補齊示範帳本全表唯讀與高頻效能索引'),
-    ('20261201_phase5_line_rpc_auth', '第五波 LINE 通知 RPC 權限閉環：新增 can_act_as_line_user 驗證防個人綁定劫持、設定偷看與任意解綁，並全面撤銷 6 支 LINE RPC 之匿名權限')
+    ('20261201_phase5_line_rpc_auth', '第五波 LINE 通知 RPC 權限閉環：新增 can_act_as_line_user 驗證防個人綁定劫持、設定偷看與任意解綁，並全面撤銷 6 支 LINE RPC 之匿名權限'),
+    ('20261201_phase6_rate_limit_and_public_revoke', '第六波安全強化：新增管理員安全碼帳本級全域節流、邀請碼防猜測單帳號節流表、補齊全站 SECURITY DEFINER 函式 REVOKE FROM PUBLIC 權限收斂')
 ON CONFLICT (version) DO UPDATE SET applied_at = NOW();
