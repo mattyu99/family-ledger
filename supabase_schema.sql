@@ -83,6 +83,8 @@ CREATE TABLE IF NOT EXISTS public.ledger_pin_attempts (
 );
 
 ALTER TABLE public.ledger_pin_attempts ENABLE ROW LEVEL SECURITY;
+CREATE INDEX IF NOT EXISTS idx_ledger_pin_attempts_updated_at
+    ON public.ledger_pin_attempts (updated_at);
 
 -- 2.2 邀請碼猜測單帳號防暴力破解節流計數表（僅供內部 SECURITY DEFINER RPC 讀寫）
 CREATE TABLE IF NOT EXISTS public.invite_lookup_attempts (
@@ -94,6 +96,8 @@ CREATE TABLE IF NOT EXISTS public.invite_lookup_attempts (
 );
 
 ALTER TABLE public.invite_lookup_attempts ENABLE ROW LEVEL SECURITY;
+CREATE INDEX IF NOT EXISTS idx_invite_lookup_attempts_updated_at
+    ON public.invite_lookup_attempts (updated_at);
 
 -- 為 ledgers 表新增 is_read_only 欄位（唯讀封存保護模式，預設 FALSE）
 ALTER TABLE public.ledgers ADD COLUMN IF NOT EXISTS is_read_only BOOLEAN DEFAULT FALSE;
@@ -912,6 +916,12 @@ BEGIN
         locked_until = EXCLUDED.locked_until,
         updated_at = NOW();
 
+    IF random() < 0.1 THEN
+        DELETE FROM public.ledger_pin_attempts
+        WHERE updated_at < NOW() - INTERVAL '1 day'
+          AND (locked_until IS NULL OR locked_until < NOW());
+    END IF;
+
     IF v_next_count >= 5 OR v_next_global_count >= 20 THEN
         RETURN jsonb_build_object(
             'verified', false,
@@ -976,14 +986,12 @@ BEGIN
         RETURN jsonb_build_object('locked', false);
     END IF;
 
-    v_actor_key := COALESCE(auth.uid()::text, 'anon');
-
+    -- 項目 G：查對成功僅正常放行，不清空先前失敗累計，杜絕「猜 9 錯 1 對」重置計數
     IF p_success THEN
-        DELETE FROM public.invite_lookup_attempts
-        WHERE actor_key = v_actor_key;
-
         RETURN jsonb_build_object('locked', false);
     END IF;
+
+    v_actor_key := COALESCE(auth.uid()::text, 'anon');
 
     SELECT failed_count, first_failed_at
     INTO v_failed_count, v_first_failed_at
@@ -1015,6 +1023,13 @@ BEGIN
         first_failed_at = EXCLUDED.first_failed_at,
         locked_until = EXCLUDED.locked_until,
         updated_at = NOW();
+
+    -- 項目 H：10% 抽樣清理超過 1 天且已過鎖定期間的歷史舊列，抑制節流表膨脹
+    IF random() < 0.1 THEN
+        DELETE FROM public.invite_lookup_attempts
+        WHERE updated_at < NOW() - INTERVAL '1 day'
+          AND (locked_until IS NULL OR locked_until < NOW());
+    END IF;
 
     RETURN jsonb_build_object(
         'locked', (v_next_count >= 10),
@@ -4604,5 +4619,6 @@ VALUES
     ('20261130_phase3_rpc_auth_and_pin_hardening', '第三波資料庫安全加固：15 支寫入型 RPC 全面補上成員與管理員權限閉環、保護系統預設分類、限制管理員 PIN 僅管理員可見並新增 verify_admin_pin 雲端驗證'),
     ('20261130_phase4_deep_rls_storage_and_pin_throttle', '第四波精準無痛加固：收緊成員與帳本更新防越權、保護個人檔案與儲存桶寫刪列舉、新增安全碼防暴力破解節流、補齊示範帳本全表唯讀與高頻效能索引'),
     ('20261201_phase5_line_rpc_auth', '第五波 LINE 通知 RPC 權限閉環：新增 can_act_as_line_user 驗證防個人綁定劫持、設定偷看與任意解綁，並全面撤銷 6 支 LINE RPC 之匿名權限'),
-    ('20261201_phase6_rate_limit_and_public_revoke', '第六波安全強化：新增管理員安全碼帳本級全域節流、邀請碼防猜測單帳號節流表、補齊全站 SECURITY DEFINER 函式 REVOKE FROM PUBLIC 權限收斂')
+    ('20261201_phase6_rate_limit_and_public_revoke', '第六波安全強化：新增管理員安全碼帳本級全域節流、邀請碼防猜測單帳號節流表、補齊全站 SECURITY DEFINER 函式 REVOKE FROM PUBLIC 權限收斂'),
+    ('20261201_phase7_throttle_polish', '第七波安全收尾：封堵邀請碼成功查詢重置節流計數繞過，並為安全碼與邀請碼節流表補上索引與過期紀錄抽樣自動清理')
 ON CONFLICT (version) DO UPDATE SET applied_at = NOW();
