@@ -545,6 +545,7 @@ CREATE POLICY "Authorized users can update profiles" ON public.profiles
       AND EXISTS (
         SELECT 1 FROM public.ledger_members lm
         WHERE lm.user_id = profiles.id
+          AND lm.ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid
           AND public.is_ledger_member(lm.ledger_id)
       )
     )
@@ -1468,8 +1469,8 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-REVOKE ALL ON FUNCTION public.add_family_member(UUID, TEXT, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.add_family_member(UUID, TEXT, TEXT) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.add_family_member(UUID, TEXT, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.add_family_member(UUID, TEXT, TEXT) TO authenticated, service_role;
 
 -- 變更成員角色權限的 RPC 函式 (管理員可指派共同管理員或降為一般成員)
 DROP FUNCTION IF EXISTS public.set_member_role(UUID, UUID, TEXT);
@@ -4686,5 +4687,6 @@ VALUES
     ('20261201_phase5_line_rpc_auth', '第五波 LINE 通知 RPC 權限閉環：新增 can_act_as_line_user 驗證防個人綁定劫持、設定偷看與任意解綁，並全面撤銷 6 支 LINE RPC 之匿名權限'),
     ('20261201_phase6_rate_limit_and_public_revoke', '第六波安全強化：新增管理員安全碼帳本級全域節流、邀請碼防猜測單帳號節流表、補齊全站 SECURITY DEFINER 函式 REVOKE FROM PUBLIC 權限收斂'),
     ('20261201_phase7_throttle_polish', '第七波安全收尾：封堵邀請碼成功查詢重置節流計數繞過，並為安全碼與邀請碼節流表補上索引與過期紀錄抽樣自動清理'),
-    ('20261201_phase8_p0_null_guard_and_indexes', '第八波 P0 安全修復：修補三支管理函式 NULL 權限繞過並撤銷匿名執行權、修正門禁鎖 NULL 比較陷阱、補齊示範帳本分帳與墓碑唯讀鎖及 8 個高頻外鍵索引')
+    ('20261201_phase8_p0_null_guard_and_indexes', '第八波 P0 安全修復：修補三支管理函式 NULL 權限繞過並撤銷匿名執行權、修正門禁鎖 NULL 比較陷阱、補齊示範帳本分帳與墓碑唯讀鎖及 8 個高頻外鍵索引'),
+    ('20261201_phase9_profile_demo_guard_and_revoke', '第九波收官：profiles 更新政策排除官方示範帳本防止示範成員遭改名，並撤銷 add_family_member 匿名執行權')
 ON CONFLICT (version) DO UPDATE SET applied_at = NOW();
