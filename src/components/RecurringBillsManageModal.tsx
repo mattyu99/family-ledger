@@ -42,7 +42,12 @@ import {
 import { getCategoryIcon } from '../lib/icons';
 import { DatePickerModal } from './DatePickerModal';
 import { HorizontalScrollView } from './HorizontalScrollView';
-import { DEFAULT_PAYMENT_METHODS, KNOWN_PAYMENT_METHOD_UUIDS } from '../lib/payment';
+import {
+  DEFAULT_PAYMENT_METHODS,
+  KNOWN_PAYMENT_METHOD_UUIDS,
+  filterAccountsForUser,
+  resolveCardAccentColor,
+} from '../lib/payment';
 import { isDemoLedgerId } from '../constants/sweethomeDemo';
 import {
   StatementFile,
@@ -237,6 +242,7 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
   const [formCurrentInstallment, setFormCurrentInstallment] = useState<string>('1');
   const [formInstallmentStartPeriod, setFormInstallmentStartPeriod] = useState<string>('');
   const [formTotalPurchaseAmount, setFormTotalPurchaseAmount] = useState<string>('');
+  const [showAllRuleCategories, setShowAllRuleCategories] = useState<boolean>(false);
 
   // 常用範本選擇彈窗
   const [presetModalVisible, setPresetModalVisible] = useState<boolean>(false);
@@ -418,25 +424,20 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
     return list.filter(m => m.is_enabled !== false).sort((a, b) => a.sort_order - b.sort_order);
   }, [paymentMethods]);
 
-  const filteredAccounts = useMemo(() => {
-    if (!isOwner && scope === 'my') {
-      return (paymentAccounts || []).filter(a => isRuleBoundToCurrentUser(a.user_id));
-    }
-    return paymentAccounts || [];
-  }, [paymentAccounts, isOwner, scope, isRuleBoundToCurrentUser]);
+  const expenseCategories = useMemo(
+    () => categories.filter(c => c.type === 'expense'),
+    [categories]
+  );
 
-  const creditCards = useMemo(
-    () => filteredAccounts.filter(a => a.type === 'credit_card'),
-    [filteredAccounts]
-  );
-  const storedValueCards = useMemo(
-    () => filteredAccounts.filter(a => a.type === 'stored_value'),
-    [filteredAccounts]
-  );
-  const bankAccounts = useMemo(
-    () => filteredAccounts.filter(a => a.type === 'bank'),
-    [filteredAccounts]
-  );
+  const displayedRuleCategories = useMemo(() => {
+    if (showAllRuleCategories || expenseCategories.length <= 8) return expenseCategories;
+    const top = expenseCategories.slice(0, 7);
+    if (formCategoryId && !top.some(c => c.id === formCategoryId)) {
+      const selected = expenseCategories.find(c => c.id === formCategoryId);
+      if (selected) return [...top.slice(0, 6), selected];
+    }
+    return top;
+  }, [expenseCategories, showAllRuleCategories, formCategoryId]);
 
   const getMethodFlags = useCallback((methodId: PaymentMethod) => {
     const list = paymentMethods && paymentMethods.length > 0 ? paymentMethods : DEFAULT_PAYMENT_METHODS;
@@ -452,6 +453,46 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
       : (methodId === 'transfer' || methodId === 'bank_transfer');
     return { supportsCreditCard, isStoredValue, isBankTransfer };
   }, [paymentMethods]);
+
+  // 依選定出資人篩選可用卡片與帳戶（含公用卡，關閉跳動重排）
+  const getScopedAccountsForPayer = useCallback(
+    (accType: 'credit_card' | 'stored_value' | 'bank', paidById?: string, selectedAccountId?: string) => {
+      return filterAccountsForUser(paymentAccounts || [], {
+        type: accType,
+        currentUser,
+        inAdminMode: false,
+        selectedAccountId,
+        priorityAccountId: '',
+        getMemberById,
+        targetPayerId: paidById || currentUser?.id,
+      });
+    },
+    [paymentAccounts, currentUser, getMemberById]
+  );
+
+  // 切換付款方式或出資人時，解析對應預設或保留之卡片/帳戶 ID
+  const resolveAccountForMethodAndPayer = useCallback(
+    (methodId: PaymentMethod, paidById?: string, currentAccountId?: string): string | undefined => {
+      const { supportsCreditCard, isStoredValue, isBankTransfer } = getMethodFlags(methodId);
+      if (!supportsCreditCard && !isStoredValue && !isBankTransfer) return undefined;
+      const accType = supportsCreditCard ? 'credit_card' : (isStoredValue ? 'stored_value' : 'bank');
+      const scopedList = getScopedAccountsForPayer(accType, paidById, currentAccountId);
+      if (currentAccountId && scopedList.some(a => a.id === currentAccountId)) {
+        return currentAccountId;
+      }
+      const targetUser = paidById || currentUser?.id;
+      const targetName = targetUser ? getMemberById(targetUser)?.display_name : undefined;
+      const ownCard = scopedList.find(a => {
+        if (!a.user_id) return false;
+        if (targetUser && a.user_id === targetUser) return true;
+        if (targetName && getMemberById(a.user_id)?.display_name === targetName) return true;
+        return false;
+      });
+      const publicCard = scopedList.find(a => !a.user_id);
+      return (ownCard || publicCard || scopedList[0])?.id;
+    },
+    [getMethodFlags, getScopedAccountsForPayer, currentUser?.id, getMemberById]
+  );
 
   const renderPaymentMethodSelector = ({
     label,
@@ -471,173 +512,156 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
     accountPrefix: string;
   }) => {
     const { supportsCreditCard, isStoredValue, isBankTransfer } = getMethodFlags(selectedMethod);
-    return (
-      <>
-        <Text style={styles.formFieldLabel}>{label}</Text>
-        <View style={styles.methodChipsWrap}>
-          {activePaymentMethods.map(m => {
-            const isSelected = selectedMethod === m.id;
-            return (
+    const scopedCreditCards = getScopedAccountsForPayer('credit_card', paidById, selectedAccountId);
+    const scopedStoredValueCards = getScopedAccountsForPayer('stored_value', paidById, selectedAccountId);
+    const scopedBankAccounts = getScopedAccountsForPayer('bank', paidById, selectedAccountId);
+    const payerName = getMemberById(paidById)?.display_name;
+
+    const renderHorizontalCardPicker = (
+      accType: 'credit_card' | 'stored_value' | 'bank',
+      cards: PaymentAccount[],
+      defaultLight: string,
+      defaultDark: string
+    ) => {
+      const typeMeta = accType === 'credit_card'
+        ? { icon: '💳', title: `選擇${accountPrefix}信用卡 (選填)`, emptyHint: '此出資人名下尚無可用信用卡，入帳時將以一般信用卡記錄。' }
+        : accType === 'stored_value'
+        ? { icon: '🚌', title: `選擇${accountPrefix}儲值卡 (選填)`, emptyHint: '此出資人名下尚無可用儲值卡，入帳時將以一般儲值卡記錄。' }
+        : { icon: '🏦', title: `選擇${accountPrefix}銀行帳戶 (選填)`, emptyHint: '此出資人名下尚無可用銀行帳戶，可直接以一般轉帳記錄。' };
+
+      return (
+        <View style={styles.subCardBox}>
+          <Text style={styles.subCardLabel} numberOfLines={1} maxFontSizeMultiplier={1.12}>
+            {typeMeta.icon} {typeMeta.title}{payerName ? ` · ${payerName}及共用` : ''}：
+          </Text>
+          {cards.length === 0 ? (
+            <Text style={styles.noCardHint} maxFontSizeMultiplier={1.12}>
+              {typeMeta.emptyHint}
+            </Text>
+          ) : (
+            <HorizontalScrollView
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.horizontalCardsScroll}
+              keyboardShouldPersistTaps="handled"
+            >
               <TouchableOpacity
-                key={m.id}
-                style={[
-                  styles.methodChipBtn,
-                  isSelected && {
-                    backgroundColor: m.color ? `${m.color}15` : colors.brand.primarySubtle,
-                    borderColor: m.color || colors.brand.primary,
-                  },
-                ]}
-                onPress={() => {
-                  onSelectMethod(m.id);
-                  const nextFlags = getMethodFlags(m.id);
-                  if (nextFlags.supportsCreditCard) {
-                    if (!creditCards.some(c => c.id === selectedAccountId)) {
-                      const userCard = creditCards.find(c => c.user_id === paidById) || creditCards[0];
-                      onSelectAccount(userCard?.id);
-                    }
-                  } else if (nextFlags.isStoredValue) {
-                    if (!storedValueCards.some(c => c.id === selectedAccountId)) {
-                      const userCard = storedValueCards.find(c => c.user_id === paidById) || storedValueCards[0];
-                      onSelectAccount(userCard?.id);
-                    }
-                  } else if (nextFlags.isBankTransfer) {
-                    if (!bankAccounts.some(b => b.id === selectedAccountId)) {
-                      const userBank = bankAccounts.find(b => b.user_id === paidById) || bankAccounts[0];
-                      onSelectAccount(userBank?.id);
-                    }
-                  } else {
-                    onSelectAccount(undefined);
-                  }
-                }}
+                style={[styles.accountCardChip, !selectedAccountId && styles.accountCardChipUnsetActive]}
+                onPress={() => onSelectAccount(undefined)}
                 activeOpacity={0.7}
               >
-                <Text style={styles.methodChipEmoji}>{m.icon}</Text>
-                <Text
-                  style={[
-                    styles.methodChipText,
-                    isSelected && { color: m.color || colors.brand.primaryText, fontWeight: '700' },
-                  ]}
-                >
-                  {m.name}
-                </Text>
+                <View>
+                  <Text
+                    style={[styles.accountCardName, !selectedAccountId && styles.accountCardUnsetTextActive]}
+                    maxFontSizeMultiplier={1.12}
+                  >
+                    {!selectedAccountId ? '✓ ' : ''}不指定
+                  </Text>
+                  <Text style={styles.accountCardSub} maxFontSizeMultiplier={1.12}>
+                    {accType === 'bank' ? '不指定帳戶' : '不指定卡片'}
+                  </Text>
+                </View>
               </TouchableOpacity>
-            );
-          })}
+              {cards.map(acc => {
+                const isSelected = selectedAccountId === acc.id;
+                const holder = acc.user_id ? getMemberById(acc.user_id) : undefined;
+                const accentColor = resolveCardAccentColor(acc.color, isDark, defaultLight, defaultDark);
+                const icon = accType === 'credit_card' ? '💳' : accType === 'stored_value' ? (acc.icon || '🚌') : '🏦';
+                const digits = acc.last_four_digits ? ` (*${acc.last_four_digits})` : '';
+                const subText = accType === 'credit_card'
+                  ? `${holder ? holder.display_name : '全家通用'} · 每月${acc.billing_cycle_date || 15}日結`
+                  : accType === 'stored_value'
+                  ? `${holder ? holder.display_name : '全家通用'} · 餘額 $${(acc.balance || 0).toLocaleString()}`
+                  : `${holder ? holder.display_name : '全家通用'} · 銀行帳戶`;
+                return (
+                  <TouchableOpacity
+                    key={acc.id}
+                    style={[
+                      styles.accountCardChip,
+                      { borderLeftWidth: 4, borderLeftColor: accentColor },
+                      isSelected && {
+                        borderWidth: 1.5,
+                        borderLeftWidth: 4,
+                        borderColor: accentColor,
+                        borderLeftColor: accentColor,
+                        backgroundColor: isDark ? `${accentColor}28` : `${accentColor}16`,
+                      },
+                    ]}
+                    onPress={() => onSelectAccount(isSelected ? undefined : acc.id)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.accountCardIcon}>{icon}</Text>
+                    <View>
+                      <Text
+                        style={[
+                          styles.accountCardName,
+                          isSelected && { color: accentColor, fontWeight: '700' },
+                        ]}
+                        maxFontSizeMultiplier={1.15}
+                      >
+                        {isSelected ? '✓ ' : ''}{acc.name}{digits}
+                      </Text>
+                      <Text style={styles.accountCardSub} maxFontSizeMultiplier={1.12}>
+                        {subText}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </HorizontalScrollView>
+          )}
+        </View>
+      );
+    };
+
+    return (
+      <>
+        <View style={styles.inlineSelectorRow}>
+          <Text style={styles.inlineSelectorLabel} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+            {label}
+          </Text>
+          <HorizontalScrollView
+            style={styles.inlineSelectorScroll}
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.inlineSelectorChips}
+            keyboardShouldPersistTaps="handled"
+          >
+            {activePaymentMethods.map(m => {
+              const isSelected = selectedMethod === m.id;
+              return (
+                <TouchableOpacity
+                  key={m.id}
+                  style={[
+                    styles.methodChipCompact,
+                    isSelected && {
+                      backgroundColor: m.color ? `${m.color}18` : colors.brand.primarySubtle,
+                      borderColor: m.color || colors.brand.primary,
+                    },
+                  ]}
+                  onPress={() => {
+                    onSelectMethod(m.id);
+                    onSelectAccount(resolveAccountForMethodAndPayer(m.id, paidById, selectedAccountId));
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.methodChipEmoji}>{m.icon}</Text>
+                  <Text
+                    style={[
+                      styles.methodChipText,
+                      isSelected && { color: m.color || colors.brand.primaryText, fontWeight: '700' },
+                    ]}
+                    maxFontSizeMultiplier={1.12}
+                  >
+                    {m.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </HorizontalScrollView>
         </View>
 
-        {supportsCreditCard && (
-          <View style={styles.cardPickerContainer}>
-            <Text style={styles.formFieldLabel}>選擇{accountPrefix}信用卡 (選填)</Text>
-            {creditCards.length === 0 ? (
-              <Text style={styles.noCardHint}>
-                (尚未新增信用卡，入帳時將以一般信用卡記錄)
-              </Text>
-            ) : (
-              <View style={styles.cardChipsWrap}>
-                <TouchableOpacity
-                  style={[styles.cardChip, !selectedAccountId && styles.cardChipActive]}
-                  onPress={() => onSelectAccount(undefined)}
-                >
-                  <Text style={[styles.cardChipText, !selectedAccountId && styles.cardChipTextActive]}>
-                    不指定特定卡片
-                  </Text>
-                </TouchableOpacity>
-                {creditCards.map(c => {
-                  const isSelected = selectedAccountId === c.id;
-                  const holder = members.find(m => m.id === c.user_id);
-                  return (
-                    <TouchableOpacity
-                      key={c.id}
-                      style={[styles.cardChip, isSelected && styles.cardChipActive]}
-                      onPress={() => onSelectAccount(c.id)}
-                    >
-                      <Text style={[styles.cardChipText, isSelected && styles.cardChipTextActive]}>
-                        💳 {c.name} {c.last_four_digits ? `(•${c.last_four_digits})` : ''}
-                        {holder ? ` · ${holder.display_name}` : ''}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            )}
-          </View>
-        )}
-
-        {isStoredValue && (
-          <View style={styles.cardPickerContainer}>
-            <Text style={styles.formFieldLabel}>選擇{accountPrefix}儲值卡 (選填)</Text>
-            {storedValueCards.length === 0 ? (
-              <Text style={styles.noCardHint}>
-                (尚未新增儲值卡，入帳時將以一般儲值卡記錄)
-              </Text>
-            ) : (
-              <View style={styles.cardChipsWrap}>
-                <TouchableOpacity
-                  style={[styles.cardChip, !selectedAccountId && styles.cardChipActive]}
-                  onPress={() => onSelectAccount(undefined)}
-                >
-                  <Text style={[styles.cardChipText, !selectedAccountId && styles.cardChipTextActive]}>
-                    不指定特定卡片
-                  </Text>
-                </TouchableOpacity>
-                {storedValueCards.map(c => {
-                  const isSelected = selectedAccountId === c.id;
-                  const holder = members.find(m => m.id === c.user_id);
-                  return (
-                    <TouchableOpacity
-                      key={c.id}
-                      style={[styles.cardChip, isSelected && styles.cardChipActive]}
-                      onPress={() => onSelectAccount(c.id)}
-                    >
-                      <Text style={[styles.cardChipText, isSelected && styles.cardChipTextActive]}>
-                        {c.icon || '🚌'} {c.name}
-                        {holder ? ` · ${holder.display_name}` : ''}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            )}
-          </View>
-        )}
-
-        {isBankTransfer && (
-          <View style={styles.cardPickerContainer}>
-            <Text style={styles.formFieldLabel}>選擇{accountPrefix}銀行帳戶 (選填)</Text>
-            {bankAccounts.length === 0 ? (
-              <Text style={styles.noCardHint}>
-                (尚未建立銀行帳戶，可至「更多 → 支付卡片與帳戶管理」建立，或直接於下方備註填寫)
-              </Text>
-            ) : (
-              <View style={styles.cardChipsWrap}>
-                <TouchableOpacity
-                  style={[styles.cardChip, !selectedAccountId && styles.cardChipActive]}
-                  onPress={() => onSelectAccount(undefined)}
-                >
-                  <Text style={[styles.cardChipText, !selectedAccountId && styles.cardChipTextActive]}>
-                    不指定特定帳戶
-                  </Text>
-                </TouchableOpacity>
-                {bankAccounts.map(b => {
-                  const isSelected = selectedAccountId === b.id;
-                  const holder = members.find(m => m.id === b.user_id);
-                  return (
-                    <TouchableOpacity
-                      key={b.id}
-                      style={[styles.cardChip, isSelected && styles.cardChipActive]}
-                      onPress={() => onSelectAccount(b.id)}
-                    >
-                      <Text style={[styles.cardChipText, isSelected && styles.cardChipTextActive]}>
-                        🏦 {b.name} {b.last_four_digits ? `(*${b.last_four_digits})` : ''}
-                        {holder ? ` · ${holder.display_name}` : ''}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            )}
-          </View>
-        )}
+        {supportsCreditCard && renderHorizontalCardPicker('credit_card', scopedCreditCards, '#1E40AF', '#60A5FA')}
+        {isStoredValue && renderHorizontalCardPicker('stored_value', scopedStoredValueCards, '#0284C7', '#38BDF8')}
+        {isBankTransfer && renderHorizontalCardPicker('bank', scopedBankAccounts, '#8B5CF6', '#C4B5FD')}
       </>
     );
   };
@@ -1000,7 +1024,11 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
       setFormCurrentInstallment('1');
       setFormInstallmentStartPeriod(currPeriodStr);
       setFormTotalPurchaseAmount('');
+      const defaultPayerId = currentUser.id;
+      setFormPaidBy(defaultPayerId);
+      setFormAccountId(resolveAccountForMethodAndPayer('credit_card', defaultPayerId));
     }
+    setShowAllRuleCategories(false);
     setRuleModalVisible(true);
   };
 
@@ -1141,7 +1169,6 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
       return;
     }
     const utilityCat = categories.find(c => c.name.includes('水電') || c.name.includes('居家')) || categories[0];
-    const defaultCard = paymentAccounts.find(a => a.type === 'credit_card');
 
     setEditingRule(null);
     setFormName(preset.name);
@@ -1154,9 +1181,11 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
     setFormDueDay(preset.due_day);
     setFormPaidBy(currentUser.id);
     setFormPaymentMethod(preset.payment_method);
-    setFormAccountId(preset.payment_method === 'credit_card' ? defaultCard?.id : undefined);
+    setFormAccountId(resolveAccountForMethodAndPayer(preset.payment_method, currentUser.id));
     setFormIsActive(true);
     setFormNote('');
+    setFormIsInstallment(false);
+    setShowAllRuleCategories(false);
     setPresetModalVisible(false);
     setRuleModalVisible(true);
   };
@@ -2344,7 +2373,12 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
                           <TouchableOpacity
                             key={m.id}
                             style={[styles.memberChip, isSelected && styles.memberChipActive]}
-                            onPress={() => setInputPaidBy(m.id)}
+                            onPress={() => {
+                              setInputPaidBy(m.id);
+                              if (editingSettledTx) {
+                                setInputAccountId(resolveAccountForMethodAndPayer(inputPaymentMethod, m.id, inputAccountId));
+                              }
+                            }}
                           >
                             <Text style={styles.memberChipEmoji}>{m.avatar_url || '👤'}</Text>
                             <Text style={[styles.memberChipText, isSelected && styles.memberChipTextActive]}>
@@ -2356,15 +2390,19 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
                     </View>
 
                     {/* 編輯已完成帳單時支援變更該筆明細之扣繳管道與卡片/帳戶 */}
-                    {editingSettledTx && renderPaymentMethodSelector({
-                      label: '實際扣繳付款方式',
-                      selectedMethod: inputPaymentMethod,
-                      selectedAccountId: inputAccountId,
-                      paidById: inputPaidBy,
-                      onSelectMethod: setInputPaymentMethod,
-                      onSelectAccount: setInputAccountId,
-                      accountPrefix: '實際扣繳',
-                    })}
+                    {editingSettledTx && (
+                      <View style={{ marginTop: 12 }}>
+                        {renderPaymentMethodSelector({
+                          label: '付款方式',
+                          selectedMethod: inputPaymentMethod,
+                          selectedAccountId: inputAccountId,
+                          paidById: inputPaidBy,
+                          onSelectMethod: setInputPaymentMethod,
+                          onSelectAccount: setInputAccountId,
+                          accountPrefix: '實際扣繳',
+                        })}
+                      </View>
+                    )}
 
                     {/* 按鈕列 */}
                     <View style={styles.subModalButtonsRow}>
@@ -2408,391 +2446,588 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
             subtitle="可選擇實際扣款日期或自訂記帳日"
           />
 
-          {/* 新增/編輯規則 Modal */}
+          {/* 新增/編輯規則 Modal（緊湊底部抽屜＋頂部雙分頁＋固定操作欄） */}
           <Modal
             visible={ruleModalVisible}
             transparent
             animationType="slide"
             onRequestClose={() => setRuleModalVisible(false)}
           >
-            <View style={styles.subModalOverlay}>
+            <View style={styles.ruleModalOverlay}>
               <KeyboardAvoidingView
                 behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-                style={[styles.subModalContainer, { maxHeight: SCREEN_HEIGHT * 0.85 }]}
+                style={styles.ruleModalContainer}
               >
-                <View style={styles.subModalHeader}>
-                  <Text style={styles.subModalTitle}>
+                {/* 頂部固定標題列 */}
+                <View style={styles.ruleModalHeader}>
+                  <Text style={styles.ruleModalTitle} numberOfLines={1} maxFontSizeMultiplier={1.15}>
                     {editingRule ? '✏️ 編輯週期規則' : '➕ 新增週期扣款規則'}
                   </Text>
-                  <TouchableOpacity onPress={() => setRuleModalVisible(false)}>
-                    <Text style={styles.subModalClose}>✕</Text>
+                  <TouchableOpacity
+                    style={styles.ruleModalCloseBtn}
+                    onPress={() => setRuleModalVisible(false)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.ruleModalCloseText}>✕</Text>
                   </TouchableOpacity>
                 </View>
 
-                <ScrollView style={{ paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
-                  {/* 項目模式選擇：常規週期 vs 分期付款 */}
-                  <Text style={styles.formFieldLabel}>項目模式</Text>
-                  <View style={styles.modeToggleRow}>
-                    <TouchableOpacity
-                      style={[styles.modeToggleBtn, !formIsInstallment && styles.modeToggleBtnActive]}
-                      onPress={() => {
-                        setFormIsInstallment(false);
-                      }}
+                {/* 頂部雙分頁膠囊切換（仿五大記帳分頁頭尾識別色） */}
+                <View style={styles.ruleModeSelector}>
+                  <TouchableOpacity
+                    style={[
+                      styles.ruleModeTab,
+                      !formIsInstallment && { backgroundColor: colors.brand.primary },
+                    ]}
+                    onPress={() => setFormIsInstallment(false)}
+                    activeOpacity={0.75}
+                  >
+                    <Text
+                      style={[
+                        styles.ruleModeTabText,
+                        !formIsInstallment && { color: colors.brand.onPrimary, fontWeight: '700' },
+                      ]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.12}
                     >
-                      <Text style={[styles.modeToggleBtnText, !formIsInstallment && styles.modeToggleBtnTextActive]}>
-                        🔄 常規週期 (水電/月租)
-                      </Text>
-                    </TouchableOpacity>
+                      🔄 常規週期
+                    </Text>
+                  </TouchableOpacity>
 
-                    <TouchableOpacity
-                      style={[styles.modeToggleBtn, formIsInstallment && styles.modeToggleBtnActiveInstallment]}
-                      onPress={() => {
-                        setFormIsInstallment(true);
-                        setFormAmountType('fixed');
-                        setFormFrequency('monthly');
-                      }}
+                  <TouchableOpacity
+                    style={[
+                      styles.ruleModeTab,
+                      formIsInstallment && { backgroundColor: '#8B5CF6' },
+                    ]}
+                    onPress={() => {
+                      setFormIsInstallment(true);
+                      setFormAmountType('fixed');
+                      setFormFrequency('monthly');
+                    }}
+                    activeOpacity={0.75}
+                  >
+                    <Text
+                      style={[
+                        styles.ruleModeTabText,
+                        formIsInstallment && { color: '#FFFFFF', fontWeight: '700' },
+                      ]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.12}
                     >
-                      <Text style={[styles.modeToggleBtnText, formIsInstallment && styles.modeToggleBtnTextActiveInstallment]}>
-                        📦 分期付款 (信用卡分期)
-                      </Text>
-                    </TouchableOpacity>
+                      📦 分期付款
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView
+                  style={{ flexShrink: 1 }}
+                  contentContainerStyle={styles.ruleScrollContent}
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                >
+                  {/* 卡片 A：醒目金額輸入卡 */}
+                  <View style={styles.ruleAmountCard}>
+                    {formIsInstallment ? (
+                      <>
+                        <View style={styles.ruleAmountMainRow}>
+                          <Text style={styles.ruleCurrencyPrefix}>NT$</Text>
+                          <TextInput
+                            style={styles.ruleAmountInput}
+                            keyboardType="numeric"
+                            value={formDefaultAmount}
+                            onChangeText={val => {
+                              setFormDefaultAmount(val);
+                              const parsedAmt = parseFloat(val);
+                              const parsedPeriods = parseInt(formTotalInstallments, 10);
+                              if (!isNaN(parsedAmt) && parsedAmt > 0 && !isNaN(parsedPeriods) && parsedPeriods > 0) {
+                                setFormTotalPurchaseAmount(String(Math.round(parsedAmt * parsedPeriods)));
+                              }
+                            }}
+                            placeholder="每期金額 (如 3000)"
+                            placeholderTextColor={colors.text.muted}
+                          />
+                          <View
+                            style={[
+                              styles.ruleInstallmentBadge,
+                              {
+                                backgroundColor: isDark ? 'rgba(139, 92, 246, 0.22)' : '#F3E8FF',
+                                borderColor: isDark ? 'rgba(196, 181, 253, 0.4)' : '#D8B4FE',
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.ruleInstallmentBadgeText,
+                                { color: isDark ? '#C4B5FD' : '#7C3AED' },
+                              ]}
+                              numberOfLines={1}
+                              maxFontSizeMultiplier={1.12}
+                            >
+                              每期應繳 *
+                            </Text>
+                          </View>
+                        </View>
+                        <View style={styles.ruleCardDivider} />
+                        <View style={styles.ruleTotalCalcRow}>
+                          <Text style={styles.ruleCompactLabelWide} numberOfLines={1} maxFontSizeMultiplier={1.12}>
+                            商品總額 (試算)
+                          </Text>
+                          <View style={styles.ruleTotalInputWrap}>
+                            <Text style={styles.ruleTotalCurrency}>NT$</Text>
+                            <TextInput
+                              style={styles.ruleTotalInput}
+                              keyboardType="numeric"
+                              value={formTotalPurchaseAmount}
+                              onChangeText={handleTotalPurchaseAmountChange}
+                              placeholder="選填，例如 36000 自動除期數"
+                              placeholderTextColor={colors.text.muted}
+                            />
+                          </View>
+                        </View>
+                      </>
+                    ) : (
+                      <View style={styles.ruleAmountMainRow}>
+                        <Text style={styles.ruleCurrencyPrefix}>NT$</Text>
+                        <TextInput
+                          style={styles.ruleAmountInput}
+                          keyboardType="numeric"
+                          placeholder={formAmountType === 'fixed' ? '固定金額 (如 599)' : '預估金額 (選填)'}
+                          placeholderTextColor={colors.text.muted}
+                          value={formDefaultAmount}
+                          onChangeText={setFormDefaultAmount}
+                          maxFontSizeMultiplier={1.12}
+                        />
+                        <View style={styles.ruleAmountTypeToggle}>
+                          <TouchableOpacity
+                            style={[
+                              styles.ruleAmountTypePill,
+                              formAmountType === 'variable' && styles.ruleAmountTypePillActive,
+                            ]}
+                            onPress={() => setFormAmountType('variable')}
+                            activeOpacity={0.7}
+                          >
+                            <Text
+                              style={[
+                                styles.ruleAmountTypeText,
+                                formAmountType === 'variable' && styles.ruleAmountTypeTextActive,
+                              ]}
+                              numberOfLines={1}
+                              maxFontSizeMultiplier={1.1}
+                            >
+                              ⚡浮動
+                            </Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={[
+                              styles.ruleAmountTypePill,
+                              formAmountType === 'fixed' && styles.ruleAmountTypePillActive,
+                            ]}
+                            onPress={() => setFormAmountType('fixed')}
+                            activeOpacity={0.7}
+                          >
+                            <Text
+                              style={[
+                                styles.ruleAmountTypeText,
+                                formAmountType === 'fixed' && styles.ruleAmountTypeTextActive,
+                              ]}
+                              numberOfLines={1}
+                              maxFontSizeMultiplier={1.1}
+                            >
+                              📌固定
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    )}
                   </View>
 
-                  {/* 規則名稱 */}
-                  <Text style={styles.formFieldLabel}>
-                    {formIsInstallment ? '分期商品/項目名稱' : '項目名稱'} <Text style={{ color: '#EF4444' }}>*</Text>
-                  </Text>
-                  <TextInput
-                    style={styles.formTextInput}
-                    placeholder={formIsInstallment ? '例如：iPhone 16 Pro 分期、筆電 12 期' : '例如：台電電費、自來水費、手機月租'}
-                    placeholderTextColor={colors.text.muted}
-                    value={formName}
-                    onChangeText={setFormName}
-                  />
+                  {/* 卡片 B：項目名稱與付款機構/店家合併卡 */}
+                  <View style={styles.ruleStoreNoteCard}>
+                    <View style={styles.ruleInputInner}>
+                      <Text style={styles.ruleInputIcon}>🏷️</Text>
+                      <TextInput
+                        style={styles.ruleInputField}
+                        placeholder={
+                          formIsInstallment
+                            ? '分期商品/項目名稱 *（如 iPhone 16 分期）'
+                            : '項目名稱 *（如台電電費、自來水、月租）'
+                        }
+                        placeholderTextColor={colors.text.muted}
+                        value={formName}
+                        onChangeText={setFormName}
+                      />
+                    </View>
+                    <View style={styles.ruleInputInner}>
+                      <Text style={styles.ruleInputIcon}>🏪</Text>
+                      <TextInput
+                        style={styles.ruleInputField}
+                        placeholder={
+                          formIsInstallment
+                            ? '發卡銀行 / 商家（選填，如富邦、Apple）'
+                            : '付款機構 / 店家（選填，如台電、中華電信）'
+                        }
+                        placeholderTextColor={colors.text.muted}
+                        value={formMerchant}
+                        onChangeText={setFormMerchant}
+                      />
+                    </View>
+                  </View>
 
-                  {/* 收費對象/店家 */}
-                  <Text style={styles.formFieldLabel}>
-                    {formIsInstallment ? '扣款發卡銀行 / 商家 (選填)' : '付款機構/店家 (選填)'}
-                  </Text>
-                  <TextInput
-                    style={styles.formTextInput}
-                    placeholder={formIsInstallment ? '例如：富邦銀行、Apple Store、PChome' : '例如：台灣電力公司、中華電信'}
-                    placeholderTextColor={colors.text.muted}
-                    value={formMerchant}
-                    onChangeText={setFormMerchant}
-                  />
-
-                  {/* 分類選擇 */}
-                  <Text style={styles.formFieldLabel}>記帳支出分類</Text>
-                  <HorizontalScrollView showsHorizontalScrollIndicator={false} style={styles.catChipsScroll}>
-                    {categories
-                      .filter(c => c.type === 'expense')
-                      .map(c => {
+                  {/* 區塊 C：記帳支出分類（雙排緊湊膠囊＋更多展開） */}
+                  <View style={styles.ruleCategorySection}>
+                    <Text style={styles.ruleSectionLabel} maxFontSizeMultiplier={1.12}>
+                      記帳支出分類
+                    </Text>
+                    <View style={styles.ruleCategoryGrid}>
+                      {displayedRuleCategories.map(c => {
                         const isSelected = formCategoryId === c.id;
                         return (
                           <TouchableOpacity
                             key={c.id}
-                            style={[styles.catChip, isSelected && styles.catChipActive]}
+                            style={[
+                              styles.ruleCategoryChip,
+                              isSelected && {
+                                backgroundColor: colors.brand.primarySubtle,
+                                borderColor: colors.brand.primary,
+                              },
+                            ]}
                             onPress={() => setFormCategoryId(c.id)}
+                            activeOpacity={0.7}
                           >
-                            <Text style={styles.catChipIcon}>{getCategoryIcon(c.icon)}</Text>
-                            <Text style={[styles.catChipText, isSelected && styles.catChipTextActive]}>
+                            <Text style={styles.ruleCategoryChipIcon}>{getCategoryIcon(c.icon)}</Text>
+                            <Text
+                              style={[
+                                styles.ruleCategoryChipText,
+                                isSelected && { color: colors.brand.primaryText, fontWeight: '700' },
+                              ]}
+                              maxFontSizeMultiplier={1.12}
+                            >
                               {c.name}
                             </Text>
                           </TouchableOpacity>
                         );
                       })}
-                  </HorizontalScrollView>
+                      {expenseCategories.length > 8 && (
+                        <TouchableOpacity
+                          style={[styles.ruleCategoryChip, styles.ruleCategoryMoreChip]}
+                          onPress={() => setShowAllRuleCategories(prev => !prev)}
+                          activeOpacity={0.7}
+                        >
+                          <Text style={styles.ruleCategoryChipIcon}>📂</Text>
+                          <Text style={styles.ruleCategoryMoreText} maxFontSizeMultiplier={1.12}>
+                            {showAllRuleCategories ? '收起 ▲' : '更多分類 ▾'}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  </View>
 
-                  {/* 分期付款專屬設定區塊 */}
-                  {formIsInstallment ? (
-                    <View style={styles.installmentConfigBox}>
-                      <View style={styles.installmentConfigHeader}>
-                        <Text style={styles.installmentConfigTitle}>📦 分期期數與金額設定</Text>
-                        <Text style={styles.installmentConfigSubtitle}>
-                          每期入帳自動推進期數並在備註註明「(第 X/Y 期)」
-                        </Text>
-                      </View>
+                  {/* 卡片 D：排程設定合併卡（完全跟隨佈景主題） */}
+                  <View style={styles.ruleGroupCard}>
+                    {formIsInstallment ? (
+                      <>
+                        {/* 期數快捷 + 自訂 */}
+                        <View style={styles.inlineSelectorRow}>
+                          <Text style={styles.inlineSelectorLabel} numberOfLines={1} maxFontSizeMultiplier={1.12}>
+                            總期數
+                          </Text>
+                          <HorizontalScrollView
+                            style={styles.inlineSelectorScroll}
+                            showsHorizontalScrollIndicator={false}
+                            contentContainerStyle={styles.inlineSelectorChips}
+                            keyboardShouldPersistTaps="handled"
+                          >
+                            {[3, 6, 12, 24, 30, 36].map(periods => {
+                              const isSelected = formTotalInstallments === String(periods);
+                              return (
+                                <TouchableOpacity
+                                  key={periods}
+                                  style={[
+                                    styles.compactOptionChip,
+                                    isSelected && styles.compactOptionChipActive,
+                                  ]}
+                                  onPress={() => handleTotalInstallmentsChange(String(periods))}
+                                  activeOpacity={0.7}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.compactOptionText,
+                                      isSelected && styles.compactOptionTextActive,
+                                    ]}
+                                    maxFontSizeMultiplier={1.12}
+                                  >
+                                    {periods}期
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </HorizontalScrollView>
+                          <View style={styles.ruleCustomPeriodBox}>
+                            <TextInput
+                              style={styles.ruleCustomPeriodInput}
+                              keyboardType="numeric"
+                              value={formTotalInstallments}
+                              onChangeText={handleTotalInstallmentsChange}
+                              placeholder="12"
+                              placeholderTextColor={colors.text.muted}
+                            />
+                            <Text style={styles.ruleCustomPeriodUnit} maxFontSizeMultiplier={1.1}>期</Text>
+                          </View>
+                        </View>
 
-                      {/* 總期數快捷選取 */}
-                      <Text style={styles.installmentInnerLabel}>
-                        分期總期數 <Text style={{ color: '#EF4444' }}>*</Text>
+                        <View style={styles.ruleCardDivider} />
+
+                        {/* 首期月份 與 起始期數 */}
+                        <View style={styles.ruleTwoColRow}>
+                          <View style={styles.ruleColLeft}>
+                            <Text style={styles.ruleInlineSubLabel} numberOfLines={1} maxFontSizeMultiplier={1.12}>
+                              首期 (YYYY-MM)
+                            </Text>
+                            <TextInput
+                              style={styles.ruleCompactTextInput}
+                              value={formInstallmentStartPeriod}
+                              onChangeText={setFormInstallmentStartPeriod}
+                              placeholder="2026-10"
+                              placeholderTextColor={colors.text.muted}
+                            />
+                          </View>
+                          <View style={styles.ruleColRight}>
+                            <Text style={styles.ruleInlineSubLabel} numberOfLines={1} maxFontSizeMultiplier={1.12}>
+                              起始期數
+                            </Text>
+                            <TextInput
+                              style={[styles.ruleCompactTextInput, { textAlign: 'center', fontWeight: '700' }]}
+                              keyboardType="numeric"
+                              value={formCurrentInstallment}
+                              onChangeText={setFormCurrentInstallment}
+                              placeholder="1"
+                              placeholderTextColor={colors.text.muted}
+                            />
+                          </View>
+                        </View>
+                      </>
+                    ) : (
+                      <>
+                        {/* 扣繳週期頻率 */}
+                        <View style={styles.inlineSelectorRow}>
+                          <Text style={styles.inlineSelectorLabel} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+                            扣款週期
+                          </Text>
+                          <View style={styles.ruleFreqGrid}>
+                            {(
+                              [
+                                { id: 'monthly', label: '每月' },
+                                { id: 'bimonthly', label: '雙月' },
+                                { id: 'quarterly', label: '每季' },
+                                { id: 'yearly', label: '每年' },
+                              ] as const
+                            ).map(opt => {
+                              const isSelected = formFrequency === opt.id;
+                              return (
+                                <TouchableOpacity
+                                  key={opt.id}
+                                  style={[styles.ruleFreqBtn, isSelected && styles.compactOptionChipActive]}
+                                  onPress={() => setFormFrequency(opt.id)}
+                                  activeOpacity={0.7}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.compactOptionText,
+                                      isSelected && styles.compactOptionTextActive,
+                                    ]}
+                                    numberOfLines={1}
+                                    maxFontSizeMultiplier={1.12}
+                                  >
+                                    {opt.label}
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </View>
+                        </View>
+
+                        {/* 雙月出帳月份單行二選一（移除舊版鮮綠大框，全面跟隨佈景主題） */}
+                        {formFrequency === 'bimonthly' && (
+                          <>
+                            <View style={styles.ruleCardDivider} />
+                            <View style={styles.inlineSelectorRow}>
+                              <Text style={styles.inlineSelectorLabel} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+                                出帳月份
+                              </Text>
+                              <View style={styles.ruleBimonthlyRow}>
+                                <TouchableOpacity
+                                  style={[
+                                    styles.ruleBimonthlyBtn,
+                                    formBimonthlyStartMonth === 1 && styles.compactOptionChipActive,
+                                  ]}
+                                  onPress={() => setFormBimonthlyStartMonth(1)}
+                                  activeOpacity={0.7}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.ruleBimonthlyText,
+                                      formBimonthlyStartMonth === 1 && styles.compactOptionTextActive,
+                                    ]}
+                                    numberOfLines={1}
+                                    maxFontSizeMultiplier={1.08}
+                                  >
+                                    單數月 (1,3,5...)
+                                  </Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                  style={[
+                                    styles.ruleBimonthlyBtn,
+                                    formBimonthlyStartMonth === 2 && styles.compactOptionChipActive,
+                                  ]}
+                                  onPress={() => setFormBimonthlyStartMonth(2)}
+                                  activeOpacity={0.7}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.ruleBimonthlyText,
+                                      formBimonthlyStartMonth === 2 && styles.compactOptionTextActive,
+                                    ]}
+                                    numberOfLines={1}
+                                    maxFontSizeMultiplier={1.08}
+                                  >
+                                    雙數月 (2,4,6...)
+                                  </Text>
+                                </TouchableOpacity>
+                              </View>
+                            </View>
+                          </>
+                        )}
+                      </>
+                    )}
+
+                    <View style={styles.ruleCardDivider} />
+
+                    {/* 每月扣款 / 帳單截止日 */}
+                    <View style={styles.inlineSelectorRow}>
+                      <Text style={styles.inlineSelectorLabel} numberOfLines={1} maxFontSizeMultiplier={1.12}>
+                        扣款日
                       </Text>
-                      <View style={styles.installmentChipsRow}>
-                        {[3, 6, 12, 24, 30, 36].map(periods => {
-                          const isSelected = formTotalInstallments === String(periods);
+                      <View style={styles.ruleDayStepper}>
+                        <TouchableOpacity
+                          style={styles.ruleDayAdjustBtn}
+                          onPress={() => setFormDueDay(prev => Math.max(1, prev - 1))}
+                          activeOpacity={0.7}
+                        >
+                          <Text style={styles.ruleDayAdjustText}>-</Text>
+                        </TouchableOpacity>
+                        <View style={styles.ruleDayDisplayBox}>
+                          <Text style={styles.ruleDayDisplayText} numberOfLines={1} maxFontSizeMultiplier={1.12}>
+                            {formDueDay}號
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          style={styles.ruleDayAdjustBtn}
+                          onPress={() => setFormDueDay(prev => Math.min(31, prev + 1))}
+                          activeOpacity={0.7}
+                        >
+                          <Text style={styles.ruleDayAdjustText}>+</Text>
+                        </TouchableOpacity>
+                      </View>
+                      <HorizontalScrollView
+                        style={styles.inlineSelectorScroll}
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.inlineSelectorChips}
+                        keyboardShouldPersistTaps="handled"
+                      >
+                        {[5, 10, 15, 20, 25].map(day => {
+                          const isSelected = formDueDay === day;
                           return (
                             <TouchableOpacity
-                              key={periods}
-                              style={[styles.installmentChip, isSelected && styles.installmentChipActive]}
-                              onPress={() => handleTotalInstallmentsChange(String(periods))}
+                              key={day}
+                              style={[
+                                styles.compactOptionChip,
+                                isSelected && styles.compactOptionChipActive,
+                              ]}
+                              onPress={() => setFormDueDay(day)}
+                              activeOpacity={0.7}
                             >
-                              <Text style={[styles.installmentChipText, isSelected && styles.installmentChipTextActive]}>
-                                {periods} 期
+                              <Text
+                                style={[
+                                  styles.compactOptionText,
+                                  isSelected && styles.compactOptionTextActive,
+                                ]}
+                                maxFontSizeMultiplier={1.12}
+                              >
+                                {day}號
                               </Text>
                             </TouchableOpacity>
                           );
                         })}
-                      </View>
-                      <View style={styles.installmentInputRow}>
-                        <Text style={styles.installmentInputLabel}>自訂總期數：</Text>
-                        <TextInput
-                          style={styles.installmentSmallInput}
-                          keyboardType="numeric"
-                          value={formTotalInstallments}
-                          onChangeText={handleTotalInstallmentsChange}
-                          placeholder="12"
-                          placeholderTextColor={colors.text.muted}
-                        />
-                        <Text style={styles.installmentUnitText}>期</Text>
-                      </View>
-
-                      {/* 商品總金額 (試算輔助) */}
-                      <Text style={styles.installmentInnerLabel}>
-                        商品/購買總額 (NT$) (選填，自動試算每期金額)
-                      </Text>
-                      <TextInput
-                        style={styles.formTextInput}
-                        keyboardType="numeric"
-                        value={formTotalPurchaseAmount}
-                        onChangeText={handleTotalPurchaseAmountChange}
-                        placeholder="例如：36000"
-                        placeholderTextColor={colors.text.muted}
-                      />
-
-                      {/* 每期應繳金額 */}
-                      <Text style={styles.installmentInnerLabel}>
-                        每期應繳金額 (NT$) <Text style={{ color: '#EF4444' }}>*</Text>
-                      </Text>
-                      <TextInput
-                        style={styles.formTextInput}
-                        keyboardType="numeric"
-                        value={formDefaultAmount}
-                        onChangeText={val => {
-                          setFormDefaultAmount(val);
-                          const parsedAmt = parseFloat(val);
-                          const parsedPeriods = parseInt(formTotalInstallments, 10);
-                          if (!isNaN(parsedAmt) && parsedAmt > 0 && !isNaN(parsedPeriods) && parsedPeriods > 0) {
-                            setFormTotalPurchaseAmount(String(Math.round(parsedAmt * parsedPeriods)));
-                          }
-                        }}
-                        placeholder="例如：3000"
-                        placeholderTextColor={colors.text.muted}
-                      />
-
-                      {/* 首期年月 與 當前起始期數 */}
-                      <View style={styles.installmentRowTwoCol}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.installmentInnerLabel}>首期出帳月份 (YYYY-MM)</Text>
-                          <TextInput
-                            style={styles.formTextInput}
-                            value={formInstallmentStartPeriod}
-                            onChangeText={setFormInstallmentStartPeriod}
-                            placeholder="例如：2026-10"
-                            placeholderTextColor={colors.text.muted}
-                          />
-                        </View>
-                        <View style={{ width: 120 }}>
-                          <Text style={styles.installmentInnerLabel}>起始期數</Text>
-                          <TextInput
-                            style={styles.formTextInput}
-                            keyboardType="numeric"
-                            value={formCurrentInstallment}
-                            onChangeText={setFormCurrentInstallment}
-                            placeholder="1"
-                            placeholderTextColor={colors.text.muted}
-                          />
-                        </View>
-                      </View>
-
-                      {/* 說明提示卡 */}
-                      <View style={styles.installmentTipBox}>
-                        <Text style={styles.installmentTipText}>
-                          💡 繳滿最後一期時系統將彈出繳清祝賀，並自動將此規則完結除役，不用手動刪除！
-                        </Text>
-                      </View>
+                      </HorizontalScrollView>
                     </View>
-                  ) : (
-                    <>
-                      {/* 金額模式選擇 */}
-                      <Text style={styles.formFieldLabel}>金額類型</Text>
-                      <View style={styles.toggleRow}>
-                        <TouchableOpacity
-                          style={[styles.toggleBtn, formAmountType === 'variable' && styles.toggleBtnActive]}
-                          onPress={() => setFormAmountType('variable')}
-                        >
-                          <Text style={[styles.toggleBtnText, formAmountType === 'variable' && styles.toggleBtnTextActive]}>
-                            ⚡ 浮動金額 (水電瓦斯)
-                          </Text>
-                        </TouchableOpacity>
 
-                        <TouchableOpacity
-                          style={[styles.toggleBtn, formAmountType === 'fixed' && styles.toggleBtnActive]}
-                          onPress={() => setFormAmountType('fixed')}
-                        >
-                          <Text style={[styles.toggleBtnText, formAmountType === 'fixed' && styles.toggleBtnTextActive]}>
-                            📌 固定金額 (通訊/管理費)
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
-
-                      {/* 金額輸入 */}
-                      <Text style={styles.formFieldLabel}>
-                        {formAmountType === 'fixed' ? '固定扣繳金額 (NT$)' : '預估參考金額 (NT$) (選填)'}
+                    {formIsInstallment && (
+                      <Text style={styles.ruleInstallmentFootHint} maxFontSizeMultiplier={1.12}>
+                        💡 繳滿最後一期將祝賀並自動完結除役，免手動刪除
                       </Text>
-                      <TextInput
-                        style={styles.formTextInput}
-                        keyboardType="numeric"
-                        placeholder={formAmountType === 'fixed' ? '例如：599、2200' : '例如：1800 (僅供參考)'}
-                        placeholderTextColor={colors.text.muted}
-                        value={formDefaultAmount}
-                        onChangeText={setFormDefaultAmount}
-                      />
-
-                      {/* 扣款週期頻率 */}
-                      <Text style={styles.formFieldLabel}>扣繳週期頻率</Text>
-                      <View style={styles.freqOptionsRow}>
-                        <TouchableOpacity
-                          style={[styles.freqOption, formFrequency === 'monthly' && styles.freqOptionActive]}
-                          onPress={() => setFormFrequency('monthly')}
-                        >
-                          <Text style={[styles.freqOptionText, formFrequency === 'monthly' && styles.freqOptionTextActive]}>
-                            每月繳
-                          </Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          style={[styles.freqOption, formFrequency === 'bimonthly' && styles.freqOptionActive]}
-                          onPress={() => setFormFrequency('bimonthly')}
-                        >
-                          <Text style={[styles.freqOptionText, formFrequency === 'bimonthly' && styles.freqOptionTextActive]}>
-                            雙月繳
-                          </Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          style={[styles.freqOption, formFrequency === 'quarterly' && styles.freqOptionActive]}
-                          onPress={() => setFormFrequency('quarterly')}
-                        >
-                          <Text style={[styles.freqOptionText, formFrequency === 'quarterly' && styles.freqOptionTextActive]}>
-                            每季繳
-                          </Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          style={[styles.freqOption, formFrequency === 'yearly' && styles.freqOptionActive]}
-                          onPress={() => setFormFrequency('yearly')}
-                        >
-                          <Text style={[styles.freqOptionText, formFrequency === 'yearly' && styles.freqOptionTextActive]}>
-                            每年繳
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
-
-                      {/* 雙月繳之出帳月份設定 (用戶特定需求) */}
-                      {formFrequency === 'bimonthly' && (
-                        <View style={styles.bimonthlyBox}>
-                          <Text style={styles.bimonthlyTitle}>📆 雙月出帳月份設定 (台灣水電瓦斯專屬)</Text>
-                          <Text style={styles.bimonthlyDesc}>
-                            請依您家帳單通知單上的出帳月份設定，當月才會跳出待繳提醒：
-                          </Text>
-
-                          <View style={styles.bimonthlyToggleRow}>
-                            <TouchableOpacity
-                              style={[styles.bimonthlyBtn, formBimonthlyStartMonth === 1 && styles.bimonthlyBtnActive]}
-                              onPress={() => setFormBimonthlyStartMonth(1)}
-                            >
-                              <Text style={[styles.bimonthlyBtnText, formBimonthlyStartMonth === 1 && styles.bimonthlyBtnTextActive]}>
-                                單數月出帳 (1, 3, 5, 7, 9, 11月)
-                              </Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                              style={[styles.bimonthlyBtn, formBimonthlyStartMonth === 2 && styles.bimonthlyBtnActive]}
-                              onPress={() => setFormBimonthlyStartMonth(2)}
-                            >
-                              <Text style={[styles.bimonthlyBtnText, formBimonthlyStartMonth === 2 && styles.bimonthlyBtnTextActive]}>
-                                雙數月出帳 (2, 4, 6, 8, 10, 12月)
-                              </Text>
-                            </TouchableOpacity>
-                          </View>
-                        </View>
-                      )}
-                    </>
-                  )}
-
-                  {/* 扣款日/帳單日 (1~31) */}
-                  <Text style={styles.formFieldLabel}>每月扣款 / 帳單截止日 (1~31 號)</Text>
-                  <View style={styles.daySelectorRow}>
-                    <TouchableOpacity
-                      style={styles.dayAdjustBtn}
-                      onPress={() => setFormDueDay(prev => Math.max(1, prev - 1))}
-                    >
-                      <Text style={styles.dayAdjustBtnText}>-</Text>
-                    </TouchableOpacity>
-                    <View style={styles.dayDisplayBox}>
-                      <Text style={styles.dayDisplayText}>{formDueDay} 號</Text>
-                    </View>
-                    <TouchableOpacity
-                      style={styles.dayAdjustBtn}
-                      onPress={() => setFormDueDay(prev => Math.min(31, prev + 1))}
-                    >
-                      <Text style={styles.dayAdjustBtnText}>+</Text>
-                    </TouchableOpacity>
-
-                    {/* 常用日快捷 */}
-                    <HorizontalScrollView showsHorizontalScrollIndicator={false} style={{ flex: 1, minWidth: 0, marginLeft: 8 }}>
-                      {[5, 10, 15, 20, 25].map(day => (
-                        <TouchableOpacity
-                          key={day}
-                          style={[styles.dayQuickChip, formDueDay === day && styles.dayQuickChipActive]}
-                          onPress={() => setFormDueDay(day)}
-                        >
-                          <Text style={[styles.dayQuickChipText, formDueDay === day && styles.dayQuickChipTextActive]}>
-                            {day}號
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
-                    </HorizontalScrollView>
+                    )}
                   </View>
 
-                  {/* 預設付款人 */}
-                  <Text style={styles.formFieldLabel}>預設出資人</Text>
-                  <View style={styles.memberChipsRow}>
-                    {members.map(m => {
-                      if (!isOwner && scope === 'my' && !isRuleBoundToCurrentUser(m.id)) {
-                        return null;
-                      }
-                      const isSelected = formPaidBy === m.id;
-                      return (
-                        <TouchableOpacity
-                          key={m.id}
-                          style={[styles.memberChip, isSelected && styles.memberChipActive]}
-                          onPress={() => setFormPaidBy(m.id)}
-                        >
-                          <Text style={styles.memberChipEmoji}>{m.avatar_url || '👤'}</Text>
-                          <Text style={[styles.memberChipText, isSelected && styles.memberChipTextActive]}>
-                            {m.display_name}
-                          </Text>
-                        </TouchableOpacity>
-                      );
+                  {/* 卡片 E：出資人 ＋ 付款方式 ＋ 扣繳卡片合併卡（100% 仿五大分頁 payerMethodCard） */}
+                  <View style={styles.ruleGroupCard}>
+                    <View style={styles.inlineSelectorRow}>
+                      <Text style={styles.inlineSelectorLabel} numberOfLines={1} maxFontSizeMultiplier={1.12}>
+                        出資人
+                      </Text>
+                      <HorizontalScrollView
+                        style={styles.inlineSelectorScroll}
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.inlineSelectorChips}
+                        keyboardShouldPersistTaps="handled"
+                      >
+                        {members.map(m => {
+                          if (!isOwner && scope === 'my' && !isRuleBoundToCurrentUser(m.id)) {
+                            return null;
+                          }
+                          const isSelected = formPaidBy === m.id;
+                          return (
+                            <TouchableOpacity
+                              key={m.id}
+                              style={[styles.payerChipCompact, isSelected && styles.payerChipCompactActive]}
+                              onPress={() => {
+                                setFormPaidBy(m.id);
+                                setFormAccountId(resolveAccountForMethodAndPayer(formPaymentMethod, m.id, formAccountId));
+                              }}
+                              activeOpacity={0.7}
+                            >
+                              <Text style={styles.payerChipCompactEmoji}>{m.avatar_url || '👤'}</Text>
+                              <Text
+                                style={[styles.payerChipCompactText, isSelected && styles.payerChipCompactTextActive]}
+                                maxFontSizeMultiplier={1.12}
+                              >
+                                {m.display_name}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </HorizontalScrollView>
+                    </View>
+
+                    <View style={styles.ruleCardDivider} />
+
+                    {renderPaymentMethodSelector({
+                      label: '付款方式',
+                      selectedMethod: formPaymentMethod,
+                      selectedAccountId: formAccountId,
+                      paidById: formPaidBy,
+                      onSelectMethod: setFormPaymentMethod,
+                      onSelectAccount: setFormAccountId,
+                      accountPrefix: '自動扣繳',
                     })}
                   </View>
+                </ScrollView>
 
-                  {/* 付款方式（共用元件） */}
-                  {renderPaymentMethodSelector({
-                    label: '扣繳付款方式',
-                    selectedMethod: formPaymentMethod,
-                    selectedAccountId: formAccountId,
-                    paidById: formPaidBy,
-                    onSelectMethod: setFormPaymentMethod,
-                    onSelectAccount: setFormAccountId,
-                    accountPrefix: '自動扣繳',
-                  })}
-
-                  {/* 啟用開關 */}
-                  <View style={styles.formSwitchRow}>
-                    <Text style={styles.formSwitchLabel}>啟用此規則提醒</Text>
+                {/* 底部固定操作欄（Sticky Footer） */}
+                <View style={styles.ruleStickyFooter}>
+                  <View style={styles.ruleFooterSwitchWrap}>
+                    <Text style={styles.ruleFooterSwitchLabel} numberOfLines={1} maxFontSizeMultiplier={1.12}>
+                      🔔 提醒
+                    </Text>
                     <Switch
                       value={formIsActive}
                       onValueChange={setFormIsActive}
@@ -2801,23 +3036,36 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
                     />
                   </View>
 
-                  {/* 儲存/取消按鈕 */}
-                  <View style={styles.subModalButtonsRow}>
-                    <TouchableOpacity
-                      style={styles.subModalCancelBtn}
-                      onPress={() => setRuleModalVisible(false)}
-                    >
-                      <Text style={styles.subModalCancelText}>取消</Text>
-                    </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.ruleFooterCancelBtn}
+                    onPress={() => setRuleModalVisible(false)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.ruleFooterCancelText} numberOfLines={1} maxFontSizeMultiplier={1.12}>
+                      取消
+                    </Text>
+                  </TouchableOpacity>
 
-                    <TouchableOpacity
-                      style={styles.subModalConfirmBtn}
-                      onPress={handleSaveRule}
+                  <TouchableOpacity
+                    style={[
+                      styles.ruleFooterSaveBtn,
+                      { backgroundColor: formIsInstallment ? '#8B5CF6' : colors.brand.primary },
+                    ]}
+                    onPress={handleSaveRule}
+                    activeOpacity={0.8}
+                  >
+                    <Text
+                      style={[
+                        styles.ruleFooterSaveText,
+                        { color: formIsInstallment ? '#FFFFFF' : colors.brand.onPrimary },
+                      ]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.12}
                     >
-                      <Text style={styles.subModalConfirmText}>💾 儲存規則</Text>
-                    </TouchableOpacity>
-                  </View>
-                </ScrollView>
+                      💾 儲存規則
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </KeyboardAvoidingView>
             </View>
           </Modal>
@@ -3669,231 +3917,471 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.brand.onPrimary,
     fontWeight: '700',
   },
-  catChipsScroll: {
-    flexDirection: 'row',
-    marginBottom: 4,
-  },
-  catChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 10,
-    backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
-    marginRight: 8,
-    borderWidth: 1,
-    borderColor: colors.border.default,
-  },
-  catChipActive: {
-    backgroundColor: colors.brand.primarySubtle,
-    borderColor: colors.brand.primary,
-  },
-  catChipIcon: {
-    fontSize: 14,
-    marginRight: 4,
-  },
-  catChipText: {
-    fontSize: 13,
-    color: colors.text.secondary,
-  },
-  catChipTextActive: {
-    color: colors.brand.primaryText,
-    fontWeight: '700',
-  },
-  toggleRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  toggleBtn: {
+  // 新增/編輯規則緊湊底部抽屜與五大分頁同款樣式
+  ruleModalOverlay: {
     flex: 1,
-    paddingVertical: 9,
-    borderRadius: 10,
-    backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border.default,
+    backgroundColor: isDark ? 'rgba(0,0,0,0.75)' : 'rgba(0,0,0,0.5)',
+    justifyContent: 'flex-end',
   },
-  toggleBtnActive: {
-    backgroundColor: colors.brand.primarySubtle,
-    borderColor: colors.brand.primary,
-  },
-  toggleBtnText: {
-    fontSize: 12,
-    color: colors.text.secondary,
-    fontWeight: '600',
-  },
-  toggleBtnTextActive: {
-    color: colors.brand.primaryText,
-    fontWeight: '700',
-  },
-  freqOptionsRow: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  freqOption: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 8,
-    backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border.default,
-  },
-  freqOptionActive: {
-    backgroundColor: colors.brand.primarySubtle,
-    borderColor: colors.brand.primary,
-  },
-  freqOptionText: {
-    fontSize: 12,
-    color: colors.text.secondary,
-    fontWeight: '600',
-  },
-  freqOptionTextActive: {
-    color: colors.brand.primaryText,
-    fontWeight: '700',
-  },
-  bimonthlyBox: {
-    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#F0FDF4',
-    borderWidth: 1,
-    borderColor: isDark ? 'rgba(16, 185, 129, 0.35)' : '#BBF7D0',
-    borderRadius: 12,
-    padding: 12,
-    marginTop: 10,
-  },
-  bimonthlyTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: isDark ? '#4ADE80' : '#166534',
-    marginBottom: 4,
-  },
-  bimonthlyDesc: {
-    fontSize: 11,
-    color: isDark ? '#4ADE80' : '#15803D',
-    lineHeight: 16,
-    marginBottom: 8,
-  },
-  bimonthlyToggleRow: {
-    flexDirection: 'column',
-    gap: 6,
-  },
-  bimonthlyBtn: {
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    backgroundColor: isDark ? colors.background.cardSubtle : '#FFFFFF',
-    borderWidth: 1,
-    borderColor: isDark ? 'rgba(16, 185, 129, 0.35)' : '#86EFAC',
-  },
-  bimonthlyBtnActive: {
-    backgroundColor: '#16A34A',
-    borderColor: '#15803D',
-  },
-  bimonthlyBtnText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: isDark ? '#4ADE80' : '#166534',
-    textAlign: 'center',
-  },
-  bimonthlyBtnTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  daySelectorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  dayAdjustBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 8,
-    backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.border.default,
-  },
-  dayAdjustBtnText: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.text.secondary,
-  },
-  dayDisplayBox: {
+  ruleModalContainer: {
+    backgroundColor: colors.background.modal,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '92%',
+    paddingTop: 14,
     paddingHorizontal: 14,
-    height: 36,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: isDark ? colors.background.cardSubtle : '#FFFFFF',
-    borderWidth: 1,
+    paddingBottom: 12,
+    borderTopWidth: isDark ? 1 : 0,
     borderColor: colors.border.default,
-    borderRadius: 8,
-    marginHorizontal: 4,
   },
-  dayDisplayText: {
-    fontSize: 14,
+  ruleModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  ruleModalTitle: {
+    flex: 1,
+    fontSize: 17,
     fontWeight: '700',
     color: colors.text.primary,
+    marginRight: 8,
   },
-  dayQuickChip: {
-    paddingHorizontal: 8,
-    height: 36,
-    borderRadius: 8,
-    backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+  ruleModalCloseBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: isDark ? colors.border.default : '#E2E8F0',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 6,
   },
-  dayQuickChipActive: {
-    backgroundColor: colors.brand.primarySubtle,
-    borderWidth: 1,
-    borderColor: colors.brand.primary,
-  },
-  dayQuickChipText: {
-    fontSize: 12,
-    color: colors.text.secondary,
-    fontWeight: '600',
-  },
-  dayQuickChipTextActive: {
-    color: colors.brand.primaryText,
+  ruleModalCloseText: {
+    fontSize: 14,
     fontWeight: '700',
+    color: colors.text.secondary,
   },
-  methodToggleRow: {
+  ruleModeSelector: {
     flexDirection: 'row',
-    gap: 6,
+    backgroundColor: colors.background.cardSubtle,
+    borderRadius: 10,
+    padding: 3,
+    marginBottom: 10,
+    width: '100%',
   },
-  methodToggleBtn: {
+  ruleModeTab: {
     flex: 1,
-    paddingVertical: 8,
-    borderRadius: 8,
-    backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+    minWidth: 0,
+    paddingVertical: 7,
+    paddingHorizontal: 6,
     alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 8,
+  },
+  ruleModeTabText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.text.secondary,
+  },
+  ruleScrollContent: {
+    paddingBottom: 8,
+  },
+  ruleAmountCard: {
+    backgroundColor: colors.background.cardSubtle,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: colors.border.default,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 8,
   },
-  methodToggleBtnActive: {
+  ruleAmountMainRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    minHeight: 40,
+  },
+  ruleCurrencyPrefix: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: colors.text.secondary,
+  },
+  ruleAmountInput: {
+    flex: 1,
+    minWidth: 115,
+    fontSize: 20,
+    fontWeight: '700',
+    color: colors.text.primary,
+    paddingVertical: 2,
+    paddingHorizontal: 0,
+  },
+  ruleAmountTypeToggle: {
+    flexDirection: 'row',
+    backgroundColor: colors.background.card,
+    borderRadius: 8,
+    padding: 2,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    gap: 2,
+    flexShrink: 0,
+  },
+  ruleAmountTypePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  ruleAmountTypePillActive: {
     backgroundColor: colors.brand.primarySubtle,
     borderColor: colors.brand.primary,
   },
-  methodToggleBtnText: {
+  ruleAmountTypeText: {
     fontSize: 12,
-    color: colors.text.secondary,
     fontWeight: '600',
+    color: colors.text.secondary,
   },
-  methodToggleBtnTextActive: {
+  ruleAmountTypeTextActive: {
     color: colors.brand.primaryText,
     fontWeight: '700',
   },
-  methodChipsWrap: {
+  ruleInstallmentBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  ruleInstallmentBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  ruleTotalCalcRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  ruleCompactLabelWide: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.text.secondary,
+    flexShrink: 0,
+  },
+  ruleTotalInputWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.background.input,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    height: 34,
+  },
+  ruleTotalCurrency: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.text.muted,
+    marginRight: 4,
+  },
+  ruleTotalInput: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.text.primary,
+    paddingVertical: 0,
+  },
+  ruleCardDivider: {
+    height: 1,
+    backgroundColor: colors.border.default,
+    marginVertical: 7,
+  },
+  ruleStoreNoteCard: {
+    backgroundColor: colors.background.cardSubtle,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    padding: 8,
+    marginBottom: 8,
+    gap: 6,
+  },
+  ruleInputInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.background.input,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    height: 38,
+  },
+  ruleInputIcon: {
+    fontSize: 14,
+    marginRight: 6,
+    color: colors.text.secondary,
+  },
+  ruleInputField: {
+    flex: 1,
+    fontSize: 13.5,
+    color: colors.text.primary,
+    paddingVertical: 0,
+  },
+  ruleCategorySection: {
+    marginBottom: 8,
+  },
+  ruleSectionLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.text.secondary,
+    marginBottom: 6,
+  },
+  ruleCategoryGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
   },
-  methodChipBtn: {
+  ruleCategoryChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 14,
+    backgroundColor: colors.background.cardSubtle,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+  },
+  ruleCategoryChipIcon: {
+    fontSize: 13,
+    marginRight: 4,
+  },
+  ruleCategoryChipText: {
+    fontSize: 12,
+    color: colors.text.primary,
+    fontWeight: '500',
+  },
+  ruleCategoryMoreChip: {
+    borderStyle: 'dashed',
+  },
+  ruleCategoryMoreText: {
+    fontSize: 12,
+    color: colors.brand.primaryText,
+    fontWeight: '600',
+  },
+  ruleGroupCard: {
+    backgroundColor: colors.background.cardSubtle,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    padding: 8,
+    marginBottom: 8,
+  },
+  inlineSelectorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  inlineSelectorLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.text.secondary,
+    width: 66,
+    flexShrink: 0,
+    includeFontPadding: false,
+  },
+  inlineSelectorScroll: {
+    flex: 1,
+    minWidth: 0,
+  },
+  inlineSelectorChips: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 1,
+  },
+  compactOptionChip: {
     paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: 8,
-    backgroundColor: colors.background.modal,
+    backgroundColor: colors.background.card,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+  },
+  compactOptionChipActive: {
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
+  },
+  compactOptionText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.text.secondary,
+  },
+  compactOptionTextActive: {
+    color: colors.brand.primaryText,
+    fontWeight: '700',
+  },
+  ruleFreqGrid: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 5,
+  },
+  ruleFreqBtn: {
+    flex: 1,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: colors.background.card,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ruleBimonthlyRow: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 6,
+  },
+  ruleBimonthlyBtn: {
+    flex: 1,
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+    borderRadius: 8,
+    backgroundColor: colors.background.card,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ruleBimonthlyText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: colors.text.secondary,
+  },
+  ruleDayStepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 0,
+  },
+  ruleDayAdjustBtn: {
+    width: 28,
+    height: 30,
+    borderRadius: 7,
+    backgroundColor: colors.background.card,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ruleDayAdjustText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text.secondary,
+  },
+  ruleDayDisplayBox: {
+    paddingHorizontal: 8,
+    height: 30,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: colors.background.card,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    borderRadius: 7,
+    marginHorizontal: 3,
+  },
+  ruleDayDisplayText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: colors.text.primary,
+  },
+  ruleCustomPeriodBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.background.input,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    height: 30,
+    flexShrink: 0,
+  },
+  ruleCustomPeriodInput: {
+    width: 32,
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: colors.text.primary,
+    textAlign: 'center',
+    paddingVertical: 0,
+  },
+  ruleCustomPeriodUnit: {
+    fontSize: 11.5,
+    color: colors.text.muted,
+    marginLeft: 2,
+  },
+  ruleTwoColRow: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+  },
+  ruleColLeft: {
+    flex: 1.35,
+  },
+  ruleColRight: {
+    flex: 0.75,
+  },
+  ruleInlineSubLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.text.secondary,
+    marginBottom: 4,
+  },
+  ruleCompactTextInput: {
+    backgroundColor: colors.background.input,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    height: 34,
+    fontSize: 13,
+    color: colors.text.primary,
+  },
+  ruleInstallmentFootHint: {
+    fontSize: 11,
+    color: colors.text.muted,
+    marginTop: 7,
+    textAlign: 'center',
+  },
+  payerChipCompact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: colors.background.card,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+  },
+  payerChipCompactActive: {
+    backgroundColor: colors.brand.primary,
+    borderColor: colors.brand.primary,
+  },
+  payerChipCompactEmoji: {
+    fontSize: 13,
+  },
+  payerChipCompactText: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: colors.text.primary,
+  },
+  payerChipCompactTextActive: {
+    color: colors.brand.onPrimary,
+    fontWeight: '700',
+  },
+  methodChipCompact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 5,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    backgroundColor: colors.background.card,
     borderWidth: 1,
     borderColor: colors.border.default,
     gap: 4,
@@ -3903,54 +4391,111 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   methodChipText: {
     fontSize: 12,
-    color: colors.text.secondary,
-    fontWeight: '600',
+    color: colors.text.primary,
+    fontWeight: '500',
   },
-  cardPickerContainer: {
+  subCardBox: {
+    backgroundColor: colors.background.modal,
+    borderRadius: 10,
+    padding: 8,
     marginTop: 8,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+  },
+  subCardLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.text.muted,
+    marginBottom: 6,
   },
   noCardHint: {
     fontSize: 12,
     color: colors.text.muted,
-    marginTop: 2,
+    lineHeight: 17,
   },
-  cardChipsWrap: {
+  horizontalCardsScroll: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
+    gap: 8,
+    paddingVertical: 1,
   },
-  cardChip: {
-    paddingVertical: 6,
+  accountCardChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.background.card,
+    borderRadius: 10,
     paddingHorizontal: 10,
-    borderRadius: 8,
-    backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+    paddingVertical: 6,
     borderWidth: 1,
     borderColor: colors.border.default,
+    gap: 6,
   },
-  cardChipActive: {
+  accountCardChipUnsetActive: {
     backgroundColor: colors.brand.primarySubtle,
     borderColor: colors.brand.primary,
   },
-  cardChipText: {
-    fontSize: 12,
-    color: colors.text.secondary,
-    fontWeight: '600',
+  accountCardIcon: {
+    fontSize: 15,
   },
-  cardChipTextActive: {
+  accountCardName: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.text.primary,
+  },
+  accountCardUnsetTextActive: {
     color: colors.brand.primaryText,
     fontWeight: '700',
   },
-  formSwitchRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 14,
-    paddingVertical: 4,
+  accountCardSub: {
+    fontSize: 10,
+    color: colors.text.muted,
+    marginTop: 1,
   },
-  formSwitchLabel: {
-    fontSize: 14,
+  ruleStickyFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.border.default,
+  },
+  ruleFooterSwitchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginRight: 'auto',
+  },
+  ruleFooterSwitchLabel: {
+    fontSize: 13,
     fontWeight: '600',
     color: colors.text.primary,
+  },
+  ruleFooterCancelBtn: {
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: colors.background.cardSubtle,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ruleFooterCancelText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: colors.text.secondary,
+  },
+  ruleFooterSaveBtn: {
+    flex: 1,
+    maxWidth: 190,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ruleFooterSaveText: {
+    fontSize: 14,
+    fontWeight: '700',
   },
   presetIntroText: {
     fontSize: 13,
@@ -3992,42 +4537,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   presetApplyBtnText: {
     color: colors.brand.onPrimary,
     fontSize: 12,
-    fontWeight: '700',
-  },
-  // 模式切換（常規週期 vs 分期付款）
-  modeToggleRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 12,
-  },
-  modeToggleBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: colors.border.default,
-  },
-  modeToggleBtnActive: {
-    backgroundColor: colors.brand.primarySubtle,
-    borderColor: colors.brand.primary,
-  },
-  modeToggleBtnActiveInstallment: {
-    backgroundColor: isDark ? 'rgba(147, 51, 234, 0.15)' : '#FAF5FF',
-    borderColor: '#9333EA',
-  },
-  modeToggleBtnText: {
-    fontSize: 12,
-    color: colors.text.muted,
-    fontWeight: '600',
-  },
-  modeToggleBtnTextActive: {
-    color: colors.brand.primaryText,
-    fontWeight: '700',
-  },
-  modeToggleBtnTextActiveInstallment: {
-    color: isDark ? '#C084FC' : '#7E22CE',
     fontWeight: '700',
   },
   // 待繳清單分期專屬樣式
@@ -4105,109 +4614,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 11,
     color: isDark ? '#C084FC' : '#7E22CE',
     fontWeight: '500',
-  },
-  // 分期設定表單專屬區塊
-  installmentConfigBox: {
-    backgroundColor: isDark ? 'rgba(147, 51, 234, 0.15)' : '#FAF5FF',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: isDark ? 'rgba(147, 51, 234, 0.35)' : '#E9D5FF',
-    padding: 12,
-    marginBottom: 14,
-  },
-  installmentConfigHeader: {
-    marginBottom: 10,
-  },
-  installmentConfigTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: isDark ? '#C084FC' : '#6B21A8',
-  },
-  installmentConfigSubtitle: {
-    fontSize: 11,
-    color: isDark ? '#C084FC' : '#7E22CE',
-    marginTop: 2,
-  },
-  installmentInnerLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: isDark ? '#C084FC' : '#4C1D95',
-    marginBottom: 6,
-    marginTop: 8,
-  },
-  installmentChipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginBottom: 8,
-  },
-  installmentChip: {
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    backgroundColor: isDark ? colors.background.cardSubtle : '#FFFFFF',
-    borderWidth: 1,
-    borderColor: isDark ? 'rgba(147, 51, 234, 0.35)' : '#D8B4FE',
-  },
-  installmentChipActive: {
-    backgroundColor: '#9333EA',
-    borderColor: '#7E22CE',
-  },
-  installmentChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: isDark ? '#C084FC' : '#6B21A8',
-  },
-  installmentChipTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  installmentInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  installmentInputLabel: {
-    fontSize: 12,
-    color: isDark ? '#C084FC' : '#6B21A8',
-    fontWeight: '600',
-    marginRight: 6,
-  },
-  installmentSmallInput: {
-    backgroundColor: isDark ? colors.background.cardSubtle : '#FFFFFF',
-    borderWidth: 1,
-    borderColor: isDark ? 'rgba(147, 51, 234, 0.35)' : '#D8B4FE',
-    borderRadius: 8,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    fontSize: 13,
-    color: colors.text.primary,
-    width: 60,
-    textAlign: 'center',
-    fontWeight: '700',
-  },
-  installmentUnitText: {
-    fontSize: 12,
-    color: isDark ? '#C084FC' : '#6B21A8',
-    marginLeft: 6,
-  },
-  installmentRowTwoCol: {
-    flexDirection: 'row',
-    gap: 10,
-    alignItems: 'flex-start',
-  },
-  installmentTipBox: {
-    backgroundColor: isDark ? colors.background.cardSubtle : '#FFFFFF',
-    borderRadius: 8,
-    padding: 10,
-    marginTop: 10,
-    borderWidth: 1,
-    borderColor: isDark ? 'rgba(147, 51, 234, 0.35)' : '#E9D5FF',
-  },
-  installmentTipText: {
-    fontSize: 11,
-    color: isDark ? '#C084FC' : '#6B21A8',
-    lineHeight: 16,
   },
   // 月份導航禁用與狀態標籤
   monthNavButtonDisabled: {

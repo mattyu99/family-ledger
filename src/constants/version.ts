@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.18';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.18 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 82;
+export const APP_BUILD_REVISION = 83;
 
-// 完整版本字串 (例如 "1.0.18.82")
+// 完整版本字串 (例如 "1.0.18.83")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-11-23 ~ 2026-12-01',
     title: '四大主頁全面清爽改版、LINE 雙軌日報、桌面待辦直達與 3D 黏土圖示',
     highlights: [
+      '🔄 週期扣款與分期規則表單緊湊改版：改為清爽底部面板搭配頂部「常規／分期」雙分頁與底部固定儲存鍵，付款方式與信用卡改為橫向識別色卡並依出資人篩選，操作更快更省捲動。',
       '🎨 記帳五大獨立分頁與佈景主題統一：新增記帳拆分「支出／收入／轉帳／撥款／記事」頂部五大分頁，頭尾保留專屬識別色防呆，表單全面跟隨佈景主題並統一成員與日期選中樣式。',
       '🎨 全站九款精選佈景主題全面上線：涵蓋全站主頁、功能視窗與提示對話框，支援九款質感色調、專屬淺深模式與字型大小連動，長按頂部明暗鈕可隨時換色。',
       '🔐 雲端資料與帳本安全防線全面升級：新建公帳主動產生獨立應急安全碼並加密保管、舊帳本沿用預設碼即亮燈提醒更換，搭配邀請碼效期上限、防連續猜測鎖定與嚴格家庭資料隔離。',
