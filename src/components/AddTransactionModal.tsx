@@ -2019,7 +2019,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               </View>
             )}
 
-            {/* 支出 / 收入 / 轉帳 / 撥零用錢 / 記事 切換鈕 */}
+            {/* 支出 / 收入 / 轉帳 / 撥款 / 記事 五大獨立分頁切換鈕 */}
             <View style={styles.typeSelector}>
               <TouchableOpacity
                 style={[styles.typeBtn, mode === 'expense' && styles.typeBtnActiveExpense]}
@@ -2032,7 +2032,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               >
                 <Text
                   style={[styles.typeBtnText, mode === 'expense' && styles.typeBtnTextActive]}
-                  maxFontSizeMultiplier={1.15}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  maxFontSizeMultiplier={1.12}
                 >
                   支出
                 </Text>
@@ -2049,24 +2051,59 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               >
                 <Text
                   style={[styles.typeBtnText, mode === 'income' && styles.typeBtnTextActive]}
-                  maxFontSizeMultiplier={1.15}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  maxFontSizeMultiplier={1.12}
                 >
                   收入
                 </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.typeBtn, mode === 'transfer' && styles.typeBtnActiveTransfer]}
+                style={[
+                  styles.typeBtn,
+                  mode === 'transfer' && transferTargetType === 'account' && styles.typeBtnActiveTransfer,
+                ]}
                 onPress={() => {
                   setMode('transfer');
                   setType('transfer');
+                  setTransferTargetType('account');
                 }}
               >
                 <Text
-                  style={[styles.typeBtnText, mode === 'transfer' && styles.typeBtnTextActiveTransfer]}
-                  maxFontSizeMultiplier={1.15}
+                  style={[
+                    styles.typeBtnText,
+                    mode === 'transfer' && transferTargetType === 'account' && styles.typeBtnTextActiveTransfer,
+                  ]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  maxFontSizeMultiplier={1.12}
                 >
-                  ⇄ 轉帳
+                  轉帳
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.typeBtn,
+                  mode === 'transfer' && transferTargetType === 'member' && styles.typeBtnActiveAllowance,
+                ]}
+                onPress={() => {
+                  setMode('transfer');
+                  setType('transfer');
+                  setTransferTargetType('member');
+                }}
+              >
+                <Text
+                  style={[
+                    styles.typeBtnText,
+                    mode === 'transfer' && transferTargetType === 'member' && styles.typeBtnTextActiveAllowance,
+                  ]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  maxFontSizeMultiplier={1.12}
+                >
+                  撥款
                 </Text>
               </TouchableOpacity>
 
@@ -2079,55 +2116,14 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               >
                 <Text
                   style={[styles.typeBtnText, mode === 'memo' && styles.typeBtnTextActiveMemo]}
-                  maxFontSizeMultiplier={1.15}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  maxFontSizeMultiplier={1.12}
                 >
-                  📝 記事
+                  記事
                 </Text>
               </TouchableOpacity>
             </View>
-
-            {/* ⇄ 轉帳子目標切換：帳戶互轉 VS 轉給家人 / 撥零用錢 */}
-            {mode === 'transfer' && (
-              <View style={styles.transferTargetTypeContainer}>
-                <TouchableOpacity
-                  style={[
-                    styles.transferTargetTypeBtn,
-                    transferTargetType === 'account' && styles.transferTargetTypeBtnActive,
-                  ]}
-                  onPress={() => setTransferTargetType('account')}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    style={[
-                      styles.transferTargetTypeBtnText,
-                      transferTargetType === 'account' && styles.transferTargetTypeBtnTextActive,
-                    ]}
-                    maxFontSizeMultiplier={1.12}
-                  >
-                    🏦 帳戶互轉 / 提款 / 繳卡費
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.transferTargetTypeBtn,
-                    transferTargetType === 'member' && styles.transferTargetTypeBtnActiveAllowance,
-                  ]}
-                  onPress={() => setTransferTargetType('member')}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    style={[
-                      styles.transferTargetTypeBtnText,
-                      transferTargetType === 'member' && styles.transferTargetTypeBtnTextActive,
-                    ]}
-                    maxFontSizeMultiplier={1.12}
-                  >
-                    🎁 轉給家人 / 撥零用錢
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            )}
 
             {mode === 'memo' ? (
               <>
@@ -3310,9 +3306,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
                   {/* 撥款指示線 */}
                   <View style={styles.transferFlowDivider}>
-                    <View style={[styles.transferFlowDividerLine, { backgroundColor: isDark ? 'rgba(139, 92, 246, 0.25)' : '#E9D5FF' }]} />
-                    <View style={[styles.transferFlowDividerArrowBadge, { borderColor: isDark ? 'rgba(139, 92, 246, 0.4)' : '#DDD6FE' }]}>
-                      <Text style={[styles.transferFlowDividerArrowText, { color: isDark ? '#C084FC' : '#7C3AED' }]} maxFontSizeMultiplier={1.08}>
+                    <View style={styles.transferFlowDividerLine} />
+                    <View style={styles.transferFlowDividerArrowBadge}>
+                      <Text style={styles.transferFlowDividerArrowText} maxFontSizeMultiplier={1.08}>
                         ⇣ 撥款入帳
                       </Text>
                     </View>
@@ -3681,12 +3677,22 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       {paymentAccounts.filter(a => a.type === 'bank' || a.type === 'cash' || a.type === 'stored_value').map(account => {
                         const isSelected = transferFromAccountId === account.id;
                         const icon = account.type === 'bank' ? '🏦' : account.type === 'cash' ? '💵' : (account.icon || '🚌');
+                        const defaultLight = account.type === 'bank' ? '#8B5CF6' : account.type === 'cash' ? '#10B981' : '#0284C7';
+                        const defaultDark = account.type === 'bank' ? '#C4B5FD' : account.type === 'cash' ? '#34D399' : '#38BDF8';
+                        const accentColor = resolveCardAccentColor(account.color, isDark, defaultLight, defaultDark);
                         return (
                           <TouchableOpacity
                             key={account.id}
                             style={[
                               styles.transferFlowChip,
-                              isSelected && styles.transferFlowChipSelectedFrom,
+                              { borderLeftWidth: 4, borderLeftColor: accentColor },
+                              isSelected && {
+                                borderWidth: 1.5,
+                                borderLeftWidth: 4,
+                                borderColor: accentColor,
+                                borderLeftColor: accentColor,
+                                backgroundColor: isDark ? `${accentColor}28` : `${accentColor}16`,
+                              },
                             ]}
                             onPress={() => {
                               setTransferFromAccountId(account.id);
@@ -3700,11 +3706,14 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                             <Text style={styles.transferFlowChipIcon}>{icon}</Text>
                             <View style={styles.transferFlowChipInfo}>
                               <Text
-                                style={[styles.transferFlowChipTitle, isSelected && styles.transferFlowChipTitleSelectedFrom]}
+                                style={[
+                                  styles.transferFlowChipTitle,
+                                  isSelected && { color: accentColor, fontWeight: '700' },
+                                ]}
                                 numberOfLines={1}
                                 maxFontSizeMultiplier={1.15}
                               >
-                                {account.name}
+                                {isSelected ? '✓ ' : ''}{account.name}
                               </Text>
                               <Text style={styles.transferFlowChipSub} numberOfLines={1} maxFontSizeMultiplier={1.08}>
                                 餘額: NT$ {Number(account.balance || 0).toLocaleString()}
@@ -3738,12 +3747,22 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                         const isSelected = transferToAccountId === account.id;
                         const isCard = account.type === 'credit_card';
                         const icon = account.type === 'bank' ? '🏦' : account.type === 'cash' ? '💵' : isCard ? '💳' : (account.icon || '🚌');
+                        const defaultLight = isCard ? '#1E40AF' : account.type === 'bank' ? '#8B5CF6' : account.type === 'cash' ? '#10B981' : '#0284C7';
+                        const defaultDark = isCard ? '#60A5FA' : account.type === 'bank' ? '#C4B5FD' : account.type === 'cash' ? '#34D399' : '#38BDF8';
+                        const accentColor = resolveCardAccentColor(account.color, isDark, defaultLight, defaultDark);
                         return (
                           <TouchableOpacity
                             key={account.id}
                             style={[
                               styles.transferFlowChip,
-                              isSelected && styles.transferFlowChipSelectedTo,
+                              { borderLeftWidth: 4, borderLeftColor: accentColor },
+                              isSelected && {
+                                borderWidth: 1.5,
+                                borderLeftWidth: 4,
+                                borderColor: accentColor,
+                                borderLeftColor: accentColor,
+                                backgroundColor: isDark ? `${accentColor}28` : `${accentColor}16`,
+                              },
                             ]}
                             onPress={() => setTransferToAccountId(account.id)}
                             activeOpacity={0.7}
@@ -3751,11 +3770,14 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                             <Text style={styles.transferFlowChipIcon}>{icon}</Text>
                             <View style={styles.transferFlowChipInfo}>
                               <Text
-                                style={[styles.transferFlowChipTitle, isSelected && styles.transferFlowChipTitleSelectedTo]}
+                                style={[
+                                  styles.transferFlowChipTitle,
+                                  isSelected && { color: accentColor, fontWeight: '700' },
+                                ]}
                                 numberOfLines={1}
                                 maxFontSizeMultiplier={1.15}
                               >
-                                {account.name}{isCard ? ' (繳卡費)' : ''}
+                                {isSelected ? '✓ ' : ''}{account.name}{isCard ? ' (繳卡費)' : ''}
                               </Text>
                               <Text style={styles.transferFlowChipSub} numberOfLines={1} maxFontSizeMultiplier={1.08}>
                                 {isCard ? '折抵未核銷卡債' : `餘額: NT$ ${Number(account.balance || 0).toLocaleString()}`}
@@ -5195,8 +5217,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   typeBtn: {
     flex: 1,
+    minWidth: 0,
     paddingVertical: 7,
+    paddingHorizontal: 2,
     alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: 8,
   },
   typeBtnActiveExpense: {
@@ -5221,6 +5246,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   typeBtnTextActive: {
     color: '#FFFFFF',
+    fontWeight: '700',
   },
   typeBtnTextActiveTransfer: {
     color: '#FFFFFF',
@@ -5231,49 +5257,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '700',
   },
   typeBtnTextActiveMemo: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  transferTargetTypeContainer: {
-    flexDirection: 'row',
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
-    borderRadius: 12,
-    padding: 3,
-    marginBottom: 12,
-    gap: 4,
-    width: '100%',
-  },
-  transferTargetTypeBtn: {
-    flex: 1,
-    paddingVertical: 7,
-    paddingHorizontal: 4,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  transferTargetTypeBtnActive: {
-    backgroundColor: isDark ? '#0284C7' : '#0284C7',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.12,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  transferTargetTypeBtnActiveAllowance: {
-    backgroundColor: isDark ? '#8B5CF6' : '#8B5CF6',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.12,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  transferTargetTypeBtnText: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: isDark ? colors.text.secondary : '#64748B',
-    includeFontPadding: false,
-  },
-  transferTargetTypeBtnTextActive: {
     color: '#FFFFFF',
     fontWeight: '700',
   },
@@ -5358,7 +5341,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     maxWidth: '100%',
   },
   payerChipActive: {
-    backgroundColor: colors.brand.primarySubtle,
+    backgroundColor: colors.brand.primary,
     borderColor: colors.brand.primary,
   },
   payerAvatar: {
@@ -5371,7 +5354,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '500',
   },
   payerNameActive: {
-    color: colors.brand.primaryText,
+    color: colors.brand.onPrimary,
     fontWeight: '700',
   },
   sectionLabelRow: {
@@ -5913,11 +5896,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: isDark ? 'rgba(30, 41, 59, 0.9)' : '#F1F5F9',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1.5,
-    borderColor: isDark ? colors.border.default : '#E5E7EB',
+    borderColor: colors.border.default,
     borderTopWidth: 1,
-    borderTopColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#E2E8F0',
+    borderTopColor: colors.border.default,
     borderBottomLeftRadius: 12,
     borderBottomRightRadius: 12,
     paddingHorizontal: 8,
@@ -5931,9 +5914,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#FFFFFF',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#CBD5E1',
+    borderColor: colors.border.default,
     paddingHorizontal: 6,
     borderRadius: 8,
     gap: 4,
@@ -5943,20 +5926,20 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#FFFFFF',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#CBD5E1',
+    borderColor: colors.border.default,
     paddingHorizontal: 10,
     borderRadius: 8,
     gap: 4,
   },
   memoToolbarBtnActive: {
-    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.18)' : '#FEF3C7',
-    borderColor: isDark ? 'rgba(245, 158, 11, 0.55)' : '#F59E0B',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   memoToolbarBtnHighlight: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.2)' : '#EEF2FF',
-    borderColor: isDark ? 'rgba(99, 102, 241, 0.55)' : '#6366F1',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
   },
   memoToolbarBtnIcon: {
     fontSize: 13,
@@ -5964,14 +5947,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   memoToolbarBtnText: {
     fontSize: 12,
     fontWeight: '600',
-    color: isDark ? '#E2E8F0' : '#475569',
+    color: colors.text.primary,
   },
   memoToolbarBtnTextActive: {
-    color: isDark ? '#FBBF24' : '#B45309',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   memoToolbarBtnTextHighlight: {
-    color: isDark ? '#A5B4FC' : '#4338CA',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   memoToolbarBtnCamera: {
@@ -5979,14 +5962,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     height: 32,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#FFFFFF',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#CBD5E1',
+    borderColor: colors.border.default,
     borderRadius: 8,
   },
   memoToolbarBtnCameraActive: {
-    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5',
-    borderColor: isDark ? '#10B981' : '#059669',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   memoToolbarBtnCameraIcon: {
     fontSize: 14,
@@ -5996,9 +5979,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: isDark ? 'rgba(30, 41, 59, 0.75)' : '#F8FAFC',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : '#E2E8F0',
+    borderColor: colors.border.default,
     borderRadius: 10,
     padding: 6,
     paddingHorizontal: 8,
@@ -7584,7 +7567,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   dateInlineLabel: {
     fontSize: 12,
     fontWeight: '600',
-    color: isDark ? '#94A3B8' : '#64748B',
+    color: colors.text.secondary,
+    flexShrink: 0,
   },
   dateInlineScroll: {
     flexDirection: 'row',
@@ -7600,10 +7584,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginBottom: 10,
   },
   storeNoteCard: {
-    backgroundColor: isDark ? 'rgba(6, 78, 59, 0.15)' : '#F0FDF4',
+    backgroundColor: colors.background.cardSubtle,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(16, 185, 129, 0.3)' : '#BBF7D0',
+    borderColor: colors.border.default,
     padding: 10,
     marginBottom: 8,
     gap: 8,
@@ -7616,27 +7600,27 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   storeNoteCardTitle: {
     fontSize: 12,
     fontWeight: '700',
-    color: isDark ? '#6EE7B7' : '#047857',
+    color: colors.text.primary,
   },
   storeNoteCardSubtitle: {
     fontSize: 11,
     fontWeight: '600',
-    color: isDark ? '#34D399' : '#059669',
+    color: colors.text.muted,
   },
   headerReceiptBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#DCFCE7',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(16, 185, 129, 0.4)' : '#86EFAC',
+    borderColor: colors.border.default,
     borderRadius: 7,
     paddingHorizontal: 8,
     paddingVertical: 3,
   },
   headerReceiptBtnActive: {
-    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.3)' : '#BBF7D0',
-    borderColor: isDark ? '#10B981' : '#059669',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
   },
   headerReceiptBtnIcon: {
     fontSize: 12,
@@ -7644,10 +7628,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   headerReceiptBtnText: {
     fontSize: 11,
     fontWeight: '700',
-    color: isDark ? '#6EE7B7' : '#065F46',
+    color: colors.text.secondary,
   },
   headerReceiptBtnTextActive: {
-    color: isDark ? '#A7F3D0' : '#047857',
+    color: colors.brand.primaryText,
   },
   quickMerchantsRowContainer: {
     paddingTop: 2,
@@ -7666,6 +7650,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   storeInputIcon: {
     fontSize: 13,
     marginRight: 4,
+    color: colors.text.secondary,
   },
   storeTextInput: {
     flex: 1,
@@ -7717,7 +7702,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     gap: 8,
     paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#DCFCE7',
+    borderTopColor: colors.border.default,
   },
   invoiceToolbarBtn: {
     flex: 1,
@@ -7730,15 +7715,15 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     gap: 6,
   },
   invoiceToolbarBtnLeft: {
-    backgroundColor: isDark ? 'rgba(6, 78, 59, 0.35)' : '#F0FDF4',
-    borderColor: isDark ? 'rgba(16, 185, 129, 0.6)' : '#86EFAC',
+    backgroundColor: colors.background.card,
+    borderColor: colors.border.default,
   },
   invoiceToolbarBtnLeftActive: {
-    backgroundColor: isDark ? 'rgba(6, 78, 59, 0.6)' : '#DCFCE7',
-    borderColor: isDark ? '#10B981' : '#059669',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
   },
   invoiceToolbarBtnRight: {
-    backgroundColor: colors.background.cardSubtle,
+    backgroundColor: colors.background.card,
     borderColor: colors.border.default,
   },
   invoiceToolbarBtnIcon: {
@@ -7747,15 +7732,15 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   invoiceToolbarBtnTextLeft: {
     fontSize: 12.5,
     fontWeight: '700',
-    color: isDark ? '#34D399' : '#047857',
+    color: colors.text.primary,
   },
   invoiceToolbarBtnTextLeftActive: {
-    color: isDark ? '#6EE7B7' : '#065F46',
+    color: colors.brand.primaryText,
   },
   invoiceToolbarBtnTextRight: {
     fontSize: 12.5,
     fontWeight: '600',
-    color: colors.text.secondary,
+    color: colors.text.primary,
   },
   storeQuickChipsScroll: {
     flexDirection: 'row',
@@ -7843,28 +7828,28 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: isDark ? '#1E293B' : '#F1F5F9',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? '#334155' : '#E2E8F0',
+    borderColor: colors.border.default,
   },
   allowanceModeBtnCompactActive: {
-    backgroundColor: isDark ? 'rgba(139, 92, 246, 0.25)' : '#EDE9FE',
-    borderColor: '#8B5CF6',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   allowanceModeBtnTextCompact: {
     fontSize: 11.5,
     fontWeight: '600',
-    color: isDark ? '#94A3B8' : '#64748B',
+    color: colors.text.secondary,
   },
   allowanceModeBtnTextCompactActive: {
-    color: isDark ? '#C084FC' : '#6D28D9',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   allowanceCompactTip: {
-    backgroundColor: isDark ? 'rgba(139, 92, 246, 0.12)' : '#F5F3FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: isDark ? 'rgba(139, 92, 246, 0.35)' : '#DDD6FE',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 5,
@@ -7872,21 +7857,21 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   allowanceCompactTipText: {
     fontSize: 11,
-    color: isDark ? '#C084FC' : '#6D28D9',
+    color: colors.brand.primaryText,
     lineHeight: 16,
   },
   allowanceMembersCard: {
-    backgroundColor: isDark ? 'rgba(30, 41, 59, 0.45)' : '#FAF5FF',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(139, 92, 246, 0.35)' : '#E9D5FF',
+    borderColor: colors.border.default,
     borderRadius: 12,
     padding: 8,
     marginBottom: 8,
   },
   transferFlowCard: {
-    backgroundColor: isDark ? 'rgba(30, 41, 59, 0.45)' : '#F0F9FF',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(2, 132, 199, 0.35)' : '#BAE6FD',
+    borderColor: colors.border.default,
     borderRadius: 12,
     padding: 8,
     marginBottom: 8,
@@ -7904,13 +7889,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     includeFontPadding: false,
   },
   transferFlowLabelBlue: {
-    color: isDark ? '#38BDF8' : '#0284C7',
+    color: colors.text.secondary,
   },
   transferFlowLabelGreen: {
-    color: isDark ? '#34D399' : '#059669',
+    color: colors.status.income,
   },
   transferFlowLabelPurple: {
-    color: isDark ? '#C084FC' : '#7C3AED',
+    color: colors.text.secondary,
   },
   transferFlowScroll: {
     flexDirection: 'row',
@@ -7922,20 +7907,20 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: isDark ? '#1E293B' : '#FFFFFF',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? '#334155' : '#CBD5E1',
+    borderColor: colors.border.default,
     borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 5,
   },
   transferFlowChipSelectedFrom: {
-    backgroundColor: isDark ? 'rgba(2, 132, 199, 0.25)' : '#E0F2FE',
-    borderColor: '#0284C7',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   transferFlowChipSelectedTo: {
-    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.25)' : '#DCFCE7',
-    borderColor: '#10B981',
+    backgroundColor: colors.status.incomeBg,
+    borderColor: colors.status.incomeBorder,
   },
   transferFlowChipIcon: {
     fontSize: 13,
@@ -7946,17 +7931,17 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   transferFlowChipTitle: {
     fontSize: 12,
     fontWeight: '700',
-    color: isDark ? '#F1F5F9' : '#1E293B',
+    color: colors.text.primary,
   },
   transferFlowChipTitleSelectedFrom: {
-    color: isDark ? '#38BDF8' : '#0369A1',
+    color: colors.brand.primaryText,
   },
   transferFlowChipTitleSelectedTo: {
-    color: isDark ? '#34D399' : '#047857',
+    color: colors.status.income,
   },
   transferFlowChipSub: {
     fontSize: 10,
-    color: isDark ? '#94A3B8' : '#64748B',
+    color: colors.text.muted,
   },
   transferFlowDivider: {
     height: 22,
@@ -7971,12 +7956,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     left: 0,
     right: 0,
     height: 1,
-    backgroundColor: isDark ? 'rgba(51, 65, 85, 0.6)' : '#E2E8F0',
+    backgroundColor: colors.border.default,
   },
   transferFlowDividerArrowBadge: {
-    backgroundColor: isDark ? '#0F172A' : '#FFFFFF',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? '#334155' : '#CBD5E1',
+    borderColor: colors.border.default,
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 2,
@@ -7988,27 +7973,27 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 10,
     lineHeight: 14,
     fontWeight: '700',
-    color: isDark ? '#94A3B8' : '#64748B',
+    color: colors.text.muted,
     includeFontPadding: false,
   },
   payerChipCompactAllowanceActive: {
-    backgroundColor: '#8B5CF6',
-    borderColor: '#8B5CF6',
+    backgroundColor: colors.brand.primary,
+    borderColor: colors.brand.primary,
   },
   payerNameCompactAllowanceActive: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontWeight: '700',
   },
   payerChipCompactTransferActive: {
-    backgroundColor: '#0284C7',
-    borderColor: '#0284C7',
+    backgroundColor: colors.brand.primary,
+    borderColor: colors.brand.primary,
   },
   recipientChipCompactActive: {
-    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.25)' : '#DCFCE7',
-    borderColor: '#10B981',
+    backgroundColor: colors.status.incomeBg,
+    borderColor: colors.status.incomeBorder,
   },
   recipientNameCompactActive: {
-    color: isDark ? '#34D399' : '#047857',
+    color: colors.status.income,
     fontWeight: '700',
   },
   recipientBadgeCompact: {
@@ -8024,12 +8009,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '700',
   },
   dateChipActiveTransfer: {
-    backgroundColor: '#0284C7',
-    borderColor: '#0284C7',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   dateChipActiveAllowance: {
-    backgroundColor: '#8B5CF6',
-    borderColor: '#8B5CF6',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   feeInlineRow: {
     flexDirection: 'row',
@@ -8040,7 +8025,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   feeInlineLabel: {
     fontSize: 11.5,
     fontWeight: '600',
-    color: isDark ? '#94A3B8' : '#64748B',
+    color: colors.text.secondary,
     width: 58,
     flexShrink: 0,
     includeFontPadding: false,
@@ -8052,39 +8037,39 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingVertical: 2,
   },
   feeChipCompact: {
-    backgroundColor: isDark ? '#1E293B' : '#FFFFFF',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? '#334155' : '#E2E8F0',
+    borderColor: colors.border.default,
     borderRadius: 6,
     paddingHorizontal: 7,
     paddingVertical: 3,
   },
   feeChipCompactActive: {
-    backgroundColor: isDark ? 'rgba(2, 132, 199, 0.25)' : '#E0F2FE',
-    borderColor: '#0284C7',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   feeChipTextCompact: {
     fontSize: 11,
-    color: isDark ? '#94A3B8' : '#64748B',
+    color: colors.text.secondary,
     fontWeight: '500',
   },
   feeChipTextCompactActive: {
-    color: isDark ? '#38BDF8' : '#0369A1',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   transferNoteCard: {
-    backgroundColor: isDark ? 'rgba(30, 41, 59, 0.4)' : '#F8FAFC',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(51, 65, 85, 0.7)' : '#E2E8F0',
+    borderColor: colors.border.default,
     borderRadius: 12,
     padding: 8,
     marginBottom: 8,
     gap: 6,
   },
   allowanceNoteCard: {
-    backgroundColor: isDark ? 'rgba(30, 41, 59, 0.4)' : '#FAF5FF',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(139, 92, 246, 0.3)' : '#E9D5FF',
+    borderColor: colors.border.default,
     borderRadius: 12,
     padding: 8,
     marginBottom: 8,
@@ -8097,19 +8082,19 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingVertical: 2,
   },
   quickStoreChipActiveAllowance: {
-    backgroundColor: isDark ? 'rgba(139, 92, 246, 0.25)' : '#EDE9FE',
-    borderColor: '#8B5CF6',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   quickStoreChipTextActiveAllowance: {
-    color: isDark ? '#C084FC' : '#7C3AED',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   quickStoreChipActiveTransfer: {
-    backgroundColor: isDark ? 'rgba(2, 132, 199, 0.25)' : '#E0F2FE',
-    borderColor: '#0284C7',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   quickStoreChipTextActiveTransfer: {
-    color: isDark ? '#38BDF8' : '#0369A1',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   payerMethodInlineRow: {
@@ -8121,19 +8106,19 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   methodChipCompactText: {
     fontSize: 12,
     fontWeight: '500',
-    color: isDark ? '#E2E8F0' : '#1E293B',
+    color: colors.text.primary,
   },
   quickStoreChip: {
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
-    backgroundColor: isDark ? '#1E293B' : '#F3F4F6',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? '#334155' : '#E5E7EB',
+    borderColor: colors.border.default,
   },
   quickStoreChipText: {
     fontSize: 11,
-    color: isDark ? '#94A3B8' : '#4B5563',
+    color: colors.text.secondary,
   },
   methodChipCompactIcon: {
     fontSize: 13,

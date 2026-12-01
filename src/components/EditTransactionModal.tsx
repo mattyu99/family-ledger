@@ -4665,8 +4665,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderRadius: 14,
   },
   payerChipActive: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.2)' : '#EEF2FF',
-    borderColor: '#4F46E5',
+    backgroundColor: colors.brand.primary,
+    borderColor: colors.brand.primary,
   },
   payerAvatar: {
     fontSize: 14,
@@ -4678,7 +4678,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '500',
   },
   payerNameActive: {
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.onPrimary,
     fontWeight: '700',
   },
   sectionLabelRow: {
@@ -6361,11 +6361,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: isDark ? 'rgba(30, 41, 59, 0.9)' : '#F1F5F9',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1.5,
-    borderColor: isDark ? colors.border.default : '#E5E7EB',
+    borderColor: colors.border.default,
     borderTopWidth: 1,
-    borderTopColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#E2E8F0',
+    borderTopColor: colors.border.default,
     borderBottomLeftRadius: 12,
     borderBottomRightRadius: 12,
     paddingHorizontal: 8,
@@ -6379,9 +6379,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#FFFFFF',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#CBD5E1',
+    borderColor: colors.border.default,
     paddingHorizontal: 6,
     borderRadius: 8,
     gap: 4,
@@ -6391,20 +6391,20 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#FFFFFF',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#CBD5E1',
+    borderColor: colors.border.default,
     paddingHorizontal: 10,
     borderRadius: 8,
     gap: 4,
   },
   memoToolbarBtnActive: {
-    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.18)' : '#FEF3C7',
-    borderColor: isDark ? 'rgba(245, 158, 11, 0.55)' : '#F59E0B',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   memoToolbarBtnHighlight: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.2)' : '#EEF2FF',
-    borderColor: isDark ? 'rgba(99, 102, 241, 0.55)' : '#6366F1',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
   },
   memoToolbarBtnIcon: {
     fontSize: 13,
@@ -6412,14 +6412,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   memoToolbarBtnText: {
     fontSize: 12,
     fontWeight: '600',
-    color: isDark ? '#E2E8F0' : '#475569',
+    color: colors.text.primary,
   },
   memoToolbarBtnTextActive: {
-    color: isDark ? '#FBBF24' : '#B45309',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   memoToolbarBtnTextHighlight: {
-    color: isDark ? '#A5B4FC' : '#4338CA',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   memoToolbarBtnCamera: {
@@ -6427,14 +6427,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     height: 32,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#FFFFFF',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#CBD5E1',
+    borderColor: colors.border.default,
     borderRadius: 8,
   },
   memoToolbarBtnCameraActive: {
-    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5',
-    borderColor: isDark ? '#10B981' : '#059669',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
   },
   memoToolbarBtnCameraIcon: {
     fontSize: 14,
@@ -6444,9 +6444,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: isDark ? 'rgba(30, 41, 59, 0.75)' : '#F8FAFC',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : '#E2E8F0',
+    borderColor: colors.border.default,
     borderRadius: 10,
     padding: 6,
     paddingHorizontal: 8,
@@ -7058,7 +7058,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   dateInlineLabel: {
     fontSize: 12,
     fontWeight: '600',
-    color: isDark ? '#94A3B8' : '#64748B',
+    color: colors.text.secondary,
     flexShrink: 0,
   },
   dateInlineScroll: {
@@ -7075,10 +7075,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginBottom: 10,
   },
   storeNoteCard: {
-    backgroundColor: isDark ? 'rgba(6, 78, 59, 0.15)' : '#F0FDF4',
+    backgroundColor: colors.background.cardSubtle,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(16, 185, 129, 0.3)' : '#BBF7D0',
+    borderColor: colors.border.default,
     padding: 10,
     marginBottom: 8,
     gap: 8,
@@ -7091,27 +7091,27 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   storeNoteCardTitle: {
     fontSize: 12,
     fontWeight: '700',
-    color: isDark ? '#6EE7B7' : '#047857',
+    color: colors.text.primary,
   },
   storeNoteCardSubtitle: {
     fontSize: 11,
     fontWeight: '600',
-    color: isDark ? '#34D399' : '#059669',
+    color: colors.text.muted,
   },
   headerReceiptBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#DCFCE7',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(16, 185, 129, 0.4)' : '#86EFAC',
+    borderColor: colors.border.default,
     borderRadius: 7,
     paddingHorizontal: 8,
     paddingVertical: 3,
   },
   headerReceiptBtnActive: {
-    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.3)' : '#BBF7D0',
-    borderColor: isDark ? '#10B981' : '#059669',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
   },
   headerReceiptBtnIcon: {
     fontSize: 12,
@@ -7119,10 +7119,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   headerReceiptBtnText: {
     fontSize: 11,
     fontWeight: '700',
-    color: isDark ? '#6EE7B7' : '#065F46',
+    color: colors.text.secondary,
   },
   headerReceiptBtnTextActive: {
-    color: isDark ? '#A7F3D0' : '#047857',
+    color: colors.brand.primaryText,
   },
   quickMerchantsRowContainer: {
     paddingTop: 2,
@@ -7141,6 +7141,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   storeInputIcon: {
     fontSize: 13,
     marginRight: 4,
+    color: colors.text.secondary,
   },
   storeTextInput: {
     flex: 1,
@@ -7201,7 +7202,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     gap: 8,
     paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#DCFCE7',
+    borderTopColor: colors.border.default,
   },
   invoiceToolbarBtn: {
     flex: 1,
@@ -7216,15 +7217,15 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     gap: 4,
   },
   invoiceToolbarBtnLeft: {
-    backgroundColor: isDark ? 'rgba(6, 78, 59, 0.35)' : '#F0FDF4',
-    borderColor: isDark ? 'rgba(16, 185, 129, 0.6)' : '#86EFAC',
+    backgroundColor: colors.background.card,
+    borderColor: colors.border.default,
   },
   invoiceToolbarBtnLeftActive: {
-    backgroundColor: isDark ? 'rgba(6, 78, 59, 0.6)' : '#DCFCE7',
-    borderColor: isDark ? '#10B981' : '#059669',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
   },
   invoiceToolbarBtnRight: {
-    backgroundColor: colors.background.cardSubtle,
+    backgroundColor: colors.background.card,
     borderColor: colors.border.default,
   },
   invoiceToolbarBtnIcon: {
@@ -7233,15 +7234,15 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   invoiceToolbarBtnTextLeft: {
     fontSize: 12.5,
     fontWeight: '700',
-    color: isDark ? '#34D399' : '#047857',
+    color: colors.text.primary,
   },
   invoiceToolbarBtnTextLeftActive: {
-    color: isDark ? '#6EE7B7' : '#065F46',
+    color: colors.brand.primaryText,
   },
   invoiceToolbarBtnTextRight: {
     fontSize: 12.5,
     fontWeight: '600',
-    color: colors.text.secondary,
+    color: colors.text.primary,
   },
   storeQuickChipsScroll: {
     flexDirection: 'row',
