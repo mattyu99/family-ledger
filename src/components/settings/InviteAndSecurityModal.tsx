@@ -5,6 +5,8 @@ import { useTheme } from '../../theme/ThemeContext';
 import { showAlert, showConfirm, copyToClipboard } from '../../lib/alert';
 import { SettingsSheetModal } from './SettingsSheetModal';
 
+import type { InviteMeta, InviteCodeOptions } from '../../context/LedgerContext';
+
 export interface InviteAndSecurityModalProps {
   visible: boolean;
   onClose: () => void;
@@ -12,8 +14,9 @@ export interface InviteAndSecurityModalProps {
   realIsOwner: boolean;
   isAdminMode: boolean;
   inviteCode: string;
+  inviteMeta?: InviteMeta;
   getInviteLink: () => string;
-  regenerateInviteCode: () => Promise<string>;
+  regenerateInviteCode: (options?: InviteCodeOptions) => Promise<string>;
   adminPin: string;
   allowNewMembers: boolean;
   updateAllowNewMembers: (val: boolean) => Promise<{ success: boolean; message?: string }>;
@@ -29,6 +32,7 @@ export const InviteAndSecurityModal: React.FC<InviteAndSecurityModalProps> = ({
   realIsOwner,
   isAdminMode,
   inviteCode,
+  inviteMeta,
   getInviteLink,
   regenerateInviteCode,
   adminPin,
@@ -40,6 +44,19 @@ export const InviteAndSecurityModal: React.FC<InviteAndSecurityModalProps> = ({
 }) => {
   const { colors, isDark } = useTheme();
   const [showPinClear, setShowPinClear] = useState(false);
+
+  const isExpired = Boolean(inviteMeta?.expiresAt && new Date(inviteMeta.expiresAt).getTime() <= Date.now());
+  const isMaxUsesReached = Boolean(
+    inviteMeta?.maxUses != null && (inviteMeta.usedCount ?? 0) >= inviteMeta.maxUses
+  );
+  const formattedExpiry = inviteMeta?.expiresAt
+    ? (() => {
+        const d = new Date(inviteMeta.expiresAt);
+        return Number.isNaN(d.getTime())
+          ? inviteMeta.expiresAt
+          : `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+      })()
+    : null;
 
   return (
     <SettingsSheetModal
@@ -106,6 +123,51 @@ export const InviteAndSecurityModal: React.FC<InviteAndSecurityModalProps> = ({
             </TouchableOpacity>
           </View>
 
+          <View style={styles.inviteMetaRow}>
+            <View
+              style={[
+                styles.inviteMetaChip,
+                isExpired
+                  ? { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.2)' : '#FEE2E2', borderColor: '#FCA5A5' }
+                  : { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.inviteMetaText,
+                  { color: isExpired ? (isDark ? '#FCA5A5' : '#B91C1C') : colors.text.secondary },
+                ]}
+              >
+                {isExpired
+                  ? '⚠️ 邀請碼已過期，請重新產生'
+                  : formattedExpiry
+                  ? `⏳ 有效至 ${formattedExpiry}`
+                  : '♾️ 永久有效'}
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.inviteMetaChip,
+                isMaxUsesReached
+                  ? { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.2)' : '#FEE2E2', borderColor: '#FCA5A5' }
+                  : { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.inviteMetaText,
+                  { color: isMaxUsesReached ? (isDark ? '#FCA5A5' : '#B91C1C') : colors.text.secondary },
+                ]}
+              >
+                {inviteMeta?.maxUses != null
+                  ? isMaxUsesReached
+                    ? `⚠️ 已達上限 (${inviteMeta.usedCount}/${inviteMeta.maxUses} 次)`
+                    : `👥 已用 ${inviteMeta.usedCount} / ${inviteMeta.maxUses} 次`
+                  : `♾️ 不限次數${inviteMeta?.usedCount ? ` (已用 ${inviteMeta.usedCount} 次)` : ''}`}
+              </Text>
+            </View>
+          </View>
+
           <TouchableOpacity
             style={styles.copyLinkBtn}
             onPress={() =>
@@ -160,7 +222,7 @@ export const InviteAndSecurityModal: React.FC<InviteAndSecurityModalProps> = ({
                   }
                   showConfirm(
                     '重新產生邀請碼',
-                    '重新產生後，舊代碼將會作廢。確定要產生全新的一組隨機邀請碼嗎？',
+                    '重新產生後，舊代碼將會作廢（預設 1 年有效、不限次數，如需限時或限次可點「✏️ 自訂代碼」）。確定要產生全新的一組隨機邀請碼嗎？',
                     async () => {
                       const newCode = await regenerateInviteCode();
                       showAlert('已更新', `全新家庭邀請碼為：${newCode}`);
@@ -408,7 +470,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  inviteMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
     marginBottom: 12,
+  },
+  inviteMetaChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  inviteMetaText: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   inviteCodeLarge: {
     fontSize: 26,

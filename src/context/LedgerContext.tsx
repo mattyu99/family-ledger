@@ -57,6 +57,17 @@ import {
   isDemoLedgerId,
 } from '../constants/sweethomeDemo';
 
+export interface InviteMeta {
+  expiresAt: string | null;
+  maxUses: number | null;
+  usedCount: number;
+}
+
+export interface InviteCodeOptions {
+  expiresInDays?: number | null;
+  maxUses?: number | null;
+}
+
 // 判斷是否為示範體驗帳本 (包含舊 DEMO 與新 SWEETHOME)
 export { isDemoLedgerId };
 
@@ -457,8 +468,9 @@ interface LedgerContextType {
     message?: string;
     isGateLocked?: boolean;
   }>;
-  regenerateInviteCode: () => Promise<string>;
-  updateInviteCode: (customCode: string) => Promise<boolean>;
+  inviteMeta: InviteMeta;
+  regenerateInviteCode: (options?: InviteCodeOptions) => Promise<string>;
+  updateInviteCode: (customCode: string, options?: InviteCodeOptions) => Promise<boolean>;
   getInviteLink: () => string;
   pendingInviteCode: string | null;
   confirmPendingInvite: (name?: string, avatar?: string, claimedMember?: Profile) => Promise<void>;
@@ -676,6 +688,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [hasJoinedLedger, setHasJoinedLedger] = useState<boolean>(true);
   const [isLocalHydrated, setIsLocalHydrated] = useState<boolean>(false);
   const [inviteCode, setInviteCode] = useState<string>(SWEETHOME_INVITE_CODE);
+  const [inviteMeta, setInviteMeta] = useState<InviteMeta>({
+    expiresAt: null,
+    maxUses: null,
+    usedCount: 0,
+  });
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null);
 
   // 即時 App 內通知泡泡 (In-App Toast Notification)
@@ -2576,7 +2593,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const cloudQueriesPromise = (isConfigured && !isDemoLedgerId(targetLedger.id))
       ? Promise.all([
           safeQuery(supabase.from('ledgers').select('*').eq('id', targetLedger.id).maybeSingle()),
-          safeQuery(supabase.from('ledger_invites').select('invite_code').eq('ledger_id', targetLedger.id).order('created_at', { ascending: false }).limit(1)),
+          safeQuery(supabase.from('ledger_invites').select('invite_code, expires_at, max_uses, used_count').eq('ledger_id', targetLedger.id).order('created_at', { ascending: false }).limit(1)),
           safeQuery(supabase.from('categories').select('*').or(`ledger_id.eq.${targetLedger.id},ledger_id.is.null`).order('sort_order', { ascending: true })),
           safeQuery(
             supabase
@@ -2859,25 +2876,35 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     }
 
-    // (A) 載入或獲取邀請碼
+    // (A) 載入或獲取邀請碼與期限／次數上限中繼資料
     const inviteRows = inviteRes?.data;
     if (isDemoLedgerId(targetLedger.id)) {
       const demoCode = targetLedger.id === DEMO_LEDGER_ID ? 'FAM-8823' : SWEETHOME_INVITE_CODE;
       setInviteCode(demoCode);
+      setInviteMeta({ expiresAt: null, maxUses: null, usedCount: 0 });
       AsyncStorage.setItem(STORAGE_KEYS.INVITE_CODE, demoCode).catch(() => {});
     } else if (inviteRows && inviteRows.length > 0 && inviteRows[0].invite_code) {
-      setInviteCode(inviteRows[0].invite_code);
-      AsyncStorage.setItem(STORAGE_KEYS.INVITE_CODE, inviteRows[0].invite_code).catch(() => {});
+      const inv = inviteRows[0];
+      setInviteCode(inv.invite_code);
+      setInviteMeta({
+        expiresAt: inv.expires_at ?? null,
+        maxUses: typeof inv.max_uses === 'number' ? inv.max_uses : null,
+        usedCount: typeof inv.used_count === 'number' ? inv.used_count : 0,
+      });
+      AsyncStorage.setItem(STORAGE_KEYS.INVITE_CODE, inv.invite_code).catch(() => {});
     } else {
       const fallbackCode = 'FAM-' + (targetLedger.id ? targetLedger.id.replace(/-/g, '').slice(0, 4).toUpperCase() : '8823');
+      const fallbackExpiresAt = new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString();
       setInviteCode(fallbackCode);
+      setInviteMeta({ expiresAt: fallbackExpiresAt, maxUses: null, usedCount: 0 });
       AsyncStorage.setItem(STORAGE_KEYS.INVITE_CODE, fallbackCode).catch(() => {});
       if (isConfigured && !isDemoLedgerId(targetLedger.id)) {
         supabase.from('ledger_invites').upsert({
           ledger_id: targetLedger.id,
           invite_code: fallbackCode,
           created_by: authUserId,
-          expires_at: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString(),
+          expires_at: fallbackExpiresAt,
+          max_uses: null,
         }, { onConflict: 'ledger_id,invite_code' }).then();
       }
     }
@@ -6541,6 +6568,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             invite_code: newCode,
             created_by: creatorProfileId,
             expires_at: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString(),
+            max_uses: null,
           }),
           supabase.from('categories').insert(catsToInsert),
         ]);
@@ -6550,6 +6578,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setUserRole('owner');
       await AsyncStorage.setItem(STORAGE_KEYS.USER_ROLE, 'owner');
       setInviteCode(newCode);
+      setInviteMeta({
+        expiresAt: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString(),
+        maxUses: null,
+        usedCount: 0,
+      });
       await AsyncStorage.setItem(STORAGE_KEYS.INVITE_CODE, newCode);
       setAdminPin('8888');
       await AsyncStorage.setItem(STORAGE_KEYS.ADMIN_PIN, '8888');
@@ -7173,6 +7206,19 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               isGateLocked: true,
               message: rpcRes.message || '🔒 此家庭公帳已啟動門禁安全防護（已關閉新成員加入通道），無法加入。若您是家庭成員，請聯繫管理員暫時開啟門禁！',
             };
+          } else if (
+            rpcRes &&
+            !rpcRes.success &&
+            (rpcRes.error === 'invite_expired' ||
+              rpcRes.error === 'invite_max_uses_reached' ||
+              rpcRes.error === 'invite_lookup_locked' ||
+              rpcRes.is_expired ||
+              rpcRes.is_max_uses_reached)
+          ) {
+            return {
+              success: false,
+              message: rpcRes.message || '此邀請碼已過期或已達使用次數上限，請聯繫帳本管理員重新產生',
+            };
           }
         } catch (rpcErr) {
           console.warn('RPC 預覽邀請碼失敗，改用備用查詢:', rpcErr);
@@ -7310,9 +7356,15 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
-  // 重新產生邀請碼 (Owner 專屬，舊代碼作廢)
-  const regenerateInviteCode = async (): Promise<string> => {
+  // 重新產生邀請碼 (Owner 專屬，舊代碼作廢，支援可選效期與次數上限)
+  const regenerateInviteCode = async (options?: InviteCodeOptions): Promise<string> => {
     const newCode = 'FAM-' + Math.floor(1000 + Math.random() * 9000);
+    const expiresInDays = options?.expiresInDays === undefined ? 365 : options.expiresInDays;
+    const maxUses = options?.maxUses === undefined ? null : options.maxUses;
+    let resolvedExpiresAt: string | null =
+      expiresInDays === null || expiresInDays <= 0
+        ? null
+        : new Date(Date.now() + expiresInDays * 24 * 3600 * 1000).toISOString();
 
     if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
       try {
@@ -7327,9 +7379,14 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             p_invite_code: newCode,
             p_operator_id: uid,
             p_admin_pin: adminPin || undefined,
+            p_expires_in_days: expiresInDays,
+            p_max_uses: maxUses,
           });
           if (!rpcErr && rpcRes && rpcRes.success !== false) {
             rpcOk = true;
+            if ('expires_at' in rpcRes) {
+              resolvedExpiresAt = rpcRes.expires_at ?? null;
+            }
           }
         } catch {}
 
@@ -7340,7 +7397,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ledger_id: currentLedger.id,
             invite_code: newCode,
             created_by: uid,
-            expires_at: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString(),
+            expires_at: resolvedExpiresAt,
+            max_uses: maxUses,
+            used_count: 0,
           });
         }
       } catch (e) {
@@ -7349,17 +7408,29 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     setInviteCode(newCode);
+    setInviteMeta({
+      expiresAt: resolvedExpiresAt,
+      maxUses: maxUses && maxUses > 0 ? maxUses : null,
+      usedCount: 0,
+    });
     await AsyncStorage.setItem(STORAGE_KEYS.INVITE_CODE, newCode);
     return newCode;
   };
 
-  // 自訂邀請碼 (Owner 專屬)
-  const updateInviteCode = async (customCode: string): Promise<boolean> => {
+  // 自訂邀請碼 (Owner 專屬，支援設定有效期限與使用次數上限)
+  const updateInviteCode = async (customCode: string, options?: InviteCodeOptions): Promise<boolean> => {
     const clean = customCode.trim().toUpperCase();
     if (clean.length < 3 || clean.length > 15) {
       alert('邀請碼長度需在 3 至 15 個字元之間');
       return false;
     }
+
+    const expiresInDays = options?.expiresInDays === undefined ? 365 : options.expiresInDays;
+    const maxUses = options?.maxUses === undefined ? null : options.maxUses;
+    let resolvedExpiresAt: string | null =
+      expiresInDays === null || expiresInDays <= 0
+        ? null
+        : new Date(Date.now() + expiresInDays * 24 * 3600 * 1000).toISOString();
 
     if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
       try {
@@ -7374,12 +7445,17 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             p_invite_code: clean,
             p_operator_id: uid,
             p_admin_pin: adminPin || undefined,
+            p_expires_in_days: expiresInDays,
+            p_max_uses: maxUses,
           });
           if (!rpcErr && rpcRes) {
             rpcHandled = true;
             if (rpcRes.success === false) {
               alert(rpcRes.message || '此自訂代碼已被其他家庭使用，請換一個！');
               return false;
+            }
+            if ('expires_at' in rpcRes) {
+              resolvedExpiresAt = rpcRes.expires_at ?? null;
             }
           }
         } catch {}
@@ -7397,19 +7473,18 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             return false;
           }
 
-          // 若不是同一個既有代碼，作廢舊碼並寫入新碼
-          if (!existing) {
-            await supabaseAdmin.from('ledger_invites').delete().eq('ledger_id', currentLedger.id);
-            const { error } = await supabaseAdmin.from('ledger_invites').insert({
-              ledger_id: currentLedger.id,
-              invite_code: clean,
-              created_by: uid,
-              expires_at: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString(),
-            });
-            if (error) {
-              alert('此自訂代碼已被其他家庭使用，請換一個！');
-              return false;
-            }
+          await supabaseAdmin.from('ledger_invites').delete().eq('ledger_id', currentLedger.id);
+          const { error } = await supabaseAdmin.from('ledger_invites').insert({
+            ledger_id: currentLedger.id,
+            invite_code: clean,
+            created_by: uid,
+            expires_at: resolvedExpiresAt,
+            max_uses: maxUses,
+            used_count: 0,
+          });
+          if (error) {
+            alert('此自訂代碼已被其他家庭使用，請換一個！');
+            return false;
           }
         }
       } catch (e) {
@@ -7420,6 +7495,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     setInviteCode(clean);
+    setInviteMeta({
+      expiresAt: resolvedExpiresAt,
+      maxUses: maxUses && maxUses > 0 ? maxUses : null,
+      usedCount: 0,
+    });
     await AsyncStorage.setItem(STORAGE_KEYS.INVITE_CODE, clean);
     return true;
   };
@@ -10303,6 +10383,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         unlockAdmin: enableAdminMode,
         lockAdmin: disableAdminMode,
         inviteCode: currentLedger.id === SWEETHOME_LEDGER_ID ? SWEETHOME_INVITE_CODE : inviteCode,
+        inviteMeta: currentLedger.id === SWEETHOME_LEDGER_ID
+          ? { expiresAt: null, maxUses: null, usedCount: 0 }
+          : inviteMeta,
         adminPin,
         updateAdminPin,
         isReadOnly: Boolean(currentLedger.is_read_only),

@@ -246,11 +246,14 @@ CREATE TABLE IF NOT EXISTS public.ledger_invites (
     ledger_id UUID NOT NULL REFERENCES public.ledgers(id) ON DELETE CASCADE,
     invite_code TEXT UNIQUE NOT NULL,
     created_by UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
-    expires_at TIMESTAMPTZ NOT NULL,
-    max_uses INT DEFAULT 10,
+    expires_at TIMESTAMPTZ,
+    max_uses INT DEFAULT NULL,
     used_count INT DEFAULT 0,
     created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
 );
+
+ALTER TABLE public.ledger_invites ALTER COLUMN expires_at DROP NOT NULL;
+ALTER TABLE public.ledger_invites ALTER COLUMN max_uses DROP DEFAULT;
 
 -- 補齊高頻查詢外鍵索引（加速個人帳本清單、成員反查、分類／帳戶／邀請碼讀取）
 CREATE INDEX IF NOT EXISTS idx_ledgers_created_by
@@ -1080,11 +1083,16 @@ DECLARE
     v_invite_id UUID := NULL;
     v_invite_ledger_id UUID := NULL;
     v_invite_code TEXT := NULL;
+    v_invite_expires_at TIMESTAMPTZ := NULL;
+    v_invite_max_uses INT := NULL;
+    v_invite_used_count INT := 0;
 
     v_ledger_id UUID := NULL;
     v_ledger_name TEXT := NULL;
     v_ledger_created_by UUID := NULL;
     v_allow_new_members BOOLEAN := TRUE;
+    v_is_existing_member BOOLEAN := FALSE;
+    v_did_insert_member BOOLEAN := FALSE;
 
     assigned_role TEXT;
     v_pin_res JSONB;
@@ -1106,11 +1114,10 @@ BEGIN
         );
     END IF;
 
-    SELECT id, ledger_id, invite_code
-    INTO v_invite_id, v_invite_ledger_id, v_invite_code
+    SELECT id, ledger_id, invite_code, expires_at, max_uses, COALESCE(used_count, 0)
+    INTO v_invite_id, v_invite_ledger_id, v_invite_code, v_invite_expires_at, v_invite_max_uses, v_invite_used_count
     FROM public.ledger_invites
     WHERE UPPER(TRIM(invite_code)) = v_clean_code
-      AND (expires_at IS NULL OR expires_at > now())
     LIMIT 1;
 
     IF v_invite_ledger_id IS NOT NULL THEN
@@ -1119,6 +1126,7 @@ BEGIN
         FROM public.ledgers
         WHERE id = v_invite_ledger_id;
     ELSE
+        -- 備用：傳入 ledger UUID（僅允許示範帳本或已是該帳本成員，關閉陌生人 UUID 旁路）
         BEGIN
             SELECT id, name, created_by, COALESCE(allow_new_members, TRUE)
             INTO v_ledger_id, v_ledger_name, v_ledger_created_by, v_allow_new_members
@@ -1127,6 +1135,14 @@ BEGIN
         EXCEPTION WHEN others THEN
             v_ledger_id := NULL;
         END;
+
+        IF v_ledger_id IS NOT NULL THEN
+            v_is_existing_member := public.is_ledger_member(v_ledger_id)
+                OR (v_ledger_created_by IS NOT DISTINCT FROM auth.uid());
+            IF NOT v_is_demo_code AND NOT v_is_existing_member THEN
+                v_ledger_id := NULL;
+            END IF;
+        END IF;
     END IF;
 
     IF v_ledger_id IS NULL THEN
@@ -1144,20 +1160,37 @@ BEGIN
         RETURN jsonb_build_object('success', false, 'message', '找不到此邀請碼或邀請碼已失效');
     END IF;
 
-    IF NOT v_is_demo_code THEN
-        PERFORM public.record_invite_lookup_result(true);
-    END IF;
+    v_is_existing_member := public.is_ledger_member(v_ledger_id)
+        OR (v_ledger_created_by IS NOT DISTINCT FROM auth.uid());
 
-    -- 門禁安全鎖檢查：若帳本已關閉新成員加入，且呼叫者既非既有成員也非建立者，則阻斷加入
-    IF v_allow_new_members = FALSE THEN
-        IF NOT public.is_ledger_member(v_ledger_id)
-           AND v_ledger_created_by IS DISTINCT FROM auth.uid() THEN
+    -- 非既有成員檢查邀請碼效期與次數上限
+    IF v_invite_id IS NOT NULL AND NOT v_is_demo_code AND NOT v_is_existing_member THEN
+        IF v_invite_expires_at IS NOT NULL AND v_invite_expires_at <= NOW() THEN
             RETURN jsonb_build_object(
                 'success', false,
-                'is_gate_locked', true,
-                'message', '🔒 此家庭公帳已啟動門禁安全防護（已關閉新成員加入通道），無法加入。若您是家庭成員，請聯繫管理員暫時開啟門禁！'
+                'error', 'invite_expired',
+                'is_expired', true,
+                'message', '此邀請碼已過期，請聯繫帳本管理員重新產生'
             );
         END IF;
+
+        IF v_invite_max_uses IS NOT NULL AND v_invite_used_count >= v_invite_max_uses THEN
+            RETURN jsonb_build_object(
+                'success', false,
+                'error', 'invite_max_uses_reached',
+                'is_max_uses_reached', true,
+                'message', '此邀請碼已達使用次數上限，請聯繫帳本管理員重設'
+            );
+        END IF;
+    END IF;
+
+    -- 門禁安全鎖檢查
+    IF v_allow_new_members = FALSE AND NOT v_is_existing_member THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'is_gate_locked', true,
+            'message', '🔒 此家庭公帳已啟動門禁安全防護（已關閉新成員加入通道），無法加入。若您是家庭成員，請聯繫管理員暫時開啟門禁！'
+        );
     END IF;
 
     -- 若目前呼叫者為該帳本建立者，角色自動恢復為 'owner'
@@ -1202,12 +1235,13 @@ BEGIN
 
         INSERT INTO public.ledger_members (ledger_id, user_id, role)
         VALUES (v_ledger_id, auth.uid(), assigned_role);
+        v_did_insert_member := TRUE;
     END IF;
 
-    -- 累加已使用次數
-    IF v_invite_id IS NOT NULL THEN
+    -- 僅真正新增成員時才累加使用次數，避免老成員自動重連耗盡額度
+    IF v_invite_id IS NOT NULL AND v_did_insert_member THEN
         UPDATE public.ledger_invites
-        SET used_count = used_count + 1
+        SET used_count = COALESCE(used_count, 0) + 1
         WHERE id = v_invite_id;
     END IF;
 
@@ -1316,11 +1350,15 @@ DECLARE
 
     v_invite_ledger_id UUID := NULL;
     v_invite_code TEXT := NULL;
+    v_invite_expires_at TIMESTAMPTZ := NULL;
+    v_invite_max_uses INT := NULL;
+    v_invite_used_count INT := 0;
 
     v_ledger_id UUID := NULL;
     v_ledger_name TEXT := NULL;
     v_ledger_created_by UUID := NULL;
     v_allow_new_members BOOLEAN := TRUE;
+    v_is_existing_member BOOLEAN := FALSE;
 
     members_json JSONB;
 BEGIN
@@ -1333,12 +1371,11 @@ BEGIN
         );
     END IF;
 
-    -- 1. 先嘗試以邀請碼比對 (不分大小寫)
-    SELECT ledger_id, invite_code
-    INTO v_invite_ledger_id, v_invite_code
+    -- 1. 先嘗試以邀請碼比對 (暫不在 SQL 過濾期限，以便回傳清楚的過期或額滿原因)
+    SELECT ledger_id, invite_code, expires_at, max_uses, COALESCE(used_count, 0)
+    INTO v_invite_ledger_id, v_invite_code, v_invite_expires_at, v_invite_max_uses, v_invite_used_count
     FROM public.ledger_invites
     WHERE UPPER(TRIM(invite_code)) = v_clean_code
-      AND (expires_at IS NULL OR expires_at > now())
     LIMIT 1;
 
     IF v_invite_ledger_id IS NOT NULL THEN
@@ -1347,7 +1384,7 @@ BEGIN
         FROM public.ledgers
         WHERE id = v_invite_ledger_id;
     ELSE
-        -- 2. 備用：若傳入的是 ledger UUID
+        -- 2. 備用：傳入 ledger UUID（僅允許示範帳本或已是該帳本成員，關閉陌生人 UUID 旁路）
         BEGIN
             SELECT id, name, created_by, COALESCE(allow_new_members, TRUE)
             INTO v_ledger_id, v_ledger_name, v_ledger_created_by, v_allow_new_members
@@ -1356,6 +1393,14 @@ BEGIN
         EXCEPTION WHEN others THEN
             v_ledger_id := NULL;
         END;
+
+        IF v_ledger_id IS NOT NULL THEN
+            v_is_existing_member := public.is_ledger_member(v_ledger_id)
+                OR (auth.uid() IS NOT NULL AND v_ledger_created_by IS NOT DISTINCT FROM auth.uid());
+            IF NOT v_is_demo_code AND NOT v_is_existing_member THEN
+                v_ledger_id := NULL;
+            END IF;
+        END IF;
     END IF;
 
     IF v_ledger_id IS NULL THEN
@@ -1373,21 +1418,38 @@ BEGIN
         RETURN jsonb_build_object('success', false, 'message', '找不到此邀請碼對應的帳本或邀請碼已失效');
     END IF;
 
-    IF NOT v_is_demo_code THEN
-        PERFORM public.record_invite_lookup_result(true);
-    END IF;
+    v_is_existing_member := public.is_ledger_member(v_ledger_id)
+        OR (auth.uid() IS NOT NULL AND v_ledger_created_by IS NOT DISTINCT FROM auth.uid());
 
-    -- 門禁安全鎖檢查：若帳本已關閉新成員加入，且呼叫者既非既有成員也非建立者，直接阻斷預覽，保護成員名冊絕不外洩
-    IF v_allow_new_members = FALSE THEN
-        IF NOT public.is_ledger_member(v_ledger_id)
-           AND v_ledger_created_by IS DISTINCT FROM auth.uid() THEN
+    -- 非既有成員檢查邀請碼是否過期或已達次數上限
+    IF v_invite_ledger_id IS NOT NULL AND NOT v_is_demo_code AND NOT v_is_existing_member THEN
+        IF v_invite_expires_at IS NOT NULL AND v_invite_expires_at <= NOW() THEN
             RETURN jsonb_build_object(
                 'success', false,
-                'is_gate_locked', true,
-                'ledger_name', v_ledger_name,
-                'message', '🔒 此家庭公帳已啟動門禁安全防護（已關閉新成員加入通道），無法加入。若您是家庭成員，請聯繫管理員暫時開啟門禁！'
+                'error', 'invite_expired',
+                'is_expired', true,
+                'message', '此邀請碼已過期，請聯繫帳本管理員重新產生'
             );
         END IF;
+
+        IF v_invite_max_uses IS NOT NULL AND v_invite_used_count >= v_invite_max_uses THEN
+            RETURN jsonb_build_object(
+                'success', false,
+                'error', 'invite_max_uses_reached',
+                'is_max_uses_reached', true,
+                'message', '此邀請碼已達使用次數上限，請聯繫帳本管理員重設'
+            );
+        END IF;
+    END IF;
+
+    -- 門禁安全鎖檢查
+    IF v_allow_new_members = FALSE AND NOT v_is_existing_member THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'is_gate_locked', true,
+            'ledger_name', v_ledger_name,
+            'message', '🔒 此家庭公帳已啟動門禁安全防護（已關閉新成員加入通道），無法加入。若您是家庭成員，請聯繫管理員暫時開啟門禁！'
+        );
     END IF;
 
     -- 3. 查詢該帳本既有成員清單 (依 display_name 去重，保留最早加入者)
@@ -3616,23 +3678,30 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 REVOKE ALL ON FUNCTION public.secure_update_ledger(UUID, JSONB, UUID, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.secure_update_ledger(UUID, JSONB, UUID, TEXT) TO anon, authenticated, service_role;
 
--- 14. 安全重設或自訂邀請碼
+-- 14. 安全重設或自訂邀請碼（支援可選期限天數與使用次數上限）
+DROP FUNCTION IF EXISTS public.secure_set_invite_code(UUID, TEXT, UUID, TEXT);
+DROP FUNCTION IF EXISTS public.secure_set_invite_code(UUID, TEXT, UUID, TEXT, INT, INT);
+
 CREATE OR REPLACE FUNCTION public.secure_set_invite_code(
     p_ledger_id UUID,
     p_invite_code TEXT,
     p_operator_id UUID DEFAULT NULL,
-    p_admin_pin TEXT DEFAULT NULL
+    p_admin_pin TEXT DEFAULT NULL,
+    p_expires_in_days INT DEFAULT 365,
+    p_max_uses INT DEFAULT NULL
 )
 RETURNS JSONB AS $$
 DECLARE
     v_clean_code TEXT;
     v_is_authorized BOOLEAN := FALSE;
     v_pin_res JSONB;
+    v_expires_at TIMESTAMPTZ;
+    v_max_uses INT;
 BEGIN
     IF p_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
         RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本受保護，不可變更邀請碼');
     END IF;
-    v_clean_code := UPPER(TRIM(p_invite_code));
+    v_clean_code := UPPER(TRIM(COALESCE(p_invite_code, '')));
     IF LENGTH(v_clean_code) < 3 OR LENGTH(v_clean_code) > 15 THEN
         RETURN jsonb_build_object('success', false, 'error', 'invalid_code_length', 'message', '邀請碼長度需在 3 至 15 個字元之間');
     END IF;
@@ -3672,6 +3741,18 @@ BEGIN
         RETURN jsonb_build_object('success', false, 'error', 'code_taken', 'message', '此自訂邀請碼已被其他家庭使用，請換一個！');
     END IF;
 
+    IF p_expires_in_days IS NULL OR p_expires_in_days <= 0 THEN
+        v_expires_at := NULL;
+    ELSE
+        v_expires_at := NOW() + make_interval(days => LEAST(p_expires_in_days, 3650));
+    END IF;
+
+    IF p_max_uses IS NULL OR p_max_uses <= 0 THEN
+        v_max_uses := NULL;
+    ELSE
+        v_max_uses := LEAST(p_max_uses, 999);
+    END IF;
+
     DELETE FROM public.ledger_invites WHERE ledger_id = p_ledger_id;
 
     INSERT INTO public.ledger_invites (
@@ -3679,23 +3760,33 @@ BEGIN
         invite_code,
         created_by,
         expires_at,
+        max_uses,
+        used_count,
         created_at
     ) VALUES (
         p_ledger_id,
         v_clean_code,
         COALESCE(auth.uid(), p_operator_id),
-        NOW() + INTERVAL '1 year',
+        v_expires_at,
+        v_max_uses,
+        0,
         NOW()
     );
 
-    RETURN jsonb_build_object('success', true, 'invite_code', v_clean_code);
+    RETURN jsonb_build_object(
+        'success', true,
+        'invite_code', v_clean_code,
+        'expires_at', v_expires_at,
+        'max_uses', v_max_uses,
+        'used_count', 0
+    );
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('success', false, 'error', SQLERRM);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-REVOKE ALL ON FUNCTION public.secure_set_invite_code(UUID, TEXT, UUID, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.secure_set_invite_code(UUID, TEXT, UUID, TEXT) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.secure_set_invite_code(UUID, TEXT, UUID, TEXT, INT, INT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.secure_set_invite_code(UUID, TEXT, UUID, TEXT, INT, INT) TO anon, authenticated, service_role;
 
 -- 15. 安全移除成員與關聯資產安全移轉
 CREATE OR REPLACE FUNCTION public.secure_remove_member(
@@ -4688,5 +4779,6 @@ VALUES
     ('20261201_phase6_rate_limit_and_public_revoke', '第六波安全強化：新增管理員安全碼帳本級全域節流、邀請碼防猜測單帳號節流表、補齊全站 SECURITY DEFINER 函式 REVOKE FROM PUBLIC 權限收斂'),
     ('20261201_phase7_throttle_polish', '第七波安全收尾：封堵邀請碼成功查詢重置節流計數繞過，並為安全碼與邀請碼節流表補上索引與過期紀錄抽樣自動清理'),
     ('20261201_phase8_p0_null_guard_and_indexes', '第八波 P0 安全修復：修補三支管理函式 NULL 權限繞過並撤銷匿名執行權、修正門禁鎖 NULL 比較陷阱、補齊示範帳本分帳與墓碑唯讀鎖及 8 個高頻外鍵索引'),
-    ('20261201_phase9_profile_demo_guard_and_revoke', '第九波收官：profiles 更新政策排除官方示範帳本防止示範成員遭改名，並撤銷 add_family_member 匿名執行權')
+    ('20261201_phase9_profile_demo_guard_and_revoke', '第九波收官：profiles 更新政策排除官方示範帳本防止示範成員遭改名，並撤銷 add_family_member 匿名執行權'),
+    ('20261201_phase10_invite_limits_and_uuid_lock', '第十波安全強化：邀請碼支援效期與次數上限控管、老成員重連豁免免扣次數、並關閉陌生人 UUID 旁路')
 ON CONFLICT (version) DO UPDATE SET applied_at = NOW();

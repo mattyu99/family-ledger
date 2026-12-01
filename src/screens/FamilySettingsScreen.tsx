@@ -141,6 +141,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
     currentDeviceId,
     getMemberById,
     inviteCode,
+    inviteMeta,
     getInviteLink,
     regenerateInviteCode,
     adminPin,
@@ -1302,6 +1303,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
         realIsOwner={realIsOwner}
         isAdminMode={isAdminMode}
         inviteCode={inviteCode}
+        inviteMeta={inviteMeta}
         getInviteLink={getInviteLink}
         regenerateInviteCode={regenerateInviteCode}
         adminPin={adminPin}
