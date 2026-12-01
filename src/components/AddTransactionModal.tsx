@@ -8,10 +8,10 @@ import {
   KeyboardAvoidingView,
   Platform,
   Keyboard,
-  Alert,
   Image,
 } from 'react-native';
 import { Text, TextInput } from './common/Text';
+import { showAlert, showConfirm, showDialog } from '../lib/alert';
 
 import { HorizontalScrollView } from './HorizontalScrollView';
 
@@ -100,11 +100,7 @@ import {
 import { DEMO_USER_DAD } from '../constants/ledgerDefaults';
 
 const safeAlert = (title: string, message: string) => {
-  if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined') window.alert(`${title}\n\n${message}`);
-  } else {
-    Alert.alert(title, message);
-  }
+  showAlert(title, message);
 };
 
 let ImagePickerModule: any = null;
@@ -244,24 +240,13 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     if (DEFAULT_MEMO_QUICK_TAGS.includes(tag)) {
       return; // 內建核心標籤常駐保留在最前面
     }
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm(`是否將「${tag}」從自訂快捷標籤中移除？`)) {
-        removeRecentMemoTag(tag);
-      }
-    } else {
-      Alert.alert(
-        '移除自訂快捷標籤',
-        `確定要將「${tag}」從常用標籤中移除嗎？`,
-        [
-          { text: '取消', style: 'cancel' },
-          {
-            text: '確定移除',
-            style: 'destructive',
-            onPress: () => removeRecentMemoTag(tag),
-          },
-        ]
-      );
-    }
+    showConfirm(
+      '移除自訂快捷標籤',
+      `確定要將「${tag}」從常用標籤中移除嗎？`,
+      () => removeRecentMemoTag(tag),
+      undefined,
+      { confirmText: '確定移除', destructive: true }
+    );
   }, [removeRecentMemoTag]);
 
   const [mode, setMode] = useState<'expense' | 'income' | 'transfer' | 'allowance' | 'memo'>(
@@ -403,17 +388,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       return;
     }
 
-    if (Platform.OS === 'web') {
-      const choice = typeof window !== 'undefined' && window.confirm(`是否以「${template.title}」範本替換當前內容？\n\n【確定】：替換現有內容\n【取消】：接續在目前內容下方`);
-      if (choice) {
-        setNote(applyChecklistTemplate(template, undefined, false));
-      } else {
-        setNote(applyChecklistTemplate(template, note, true));
-      }
-      return;
-    }
-
-    Alert.alert(
+    showDialog(
       `帶入「${template.title}」範本`,
       '請問您希望替換當前已輸入的內容，還是接續在目前內容下方？',
       [
@@ -1985,18 +1960,10 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       const promptTitle = '⚠️ 偵測到重複發票';
       const promptMsg = `發票號碼「${formatInvoiceNumber(duplicateInvoiceTx.invoice_number || '')}」已於 ${dateStr} 由「${payer.display_name}」記錄過（${duplicateInvoiceTx.merchant || '消費'} NT$ ${duplicateInvoiceTx.amount.toLocaleString()}）。\n\n確定仍要重複新增這筆發票紀錄嗎？`;
 
-      if (Platform.OS === 'web') {
-        if (typeof window !== 'undefined') {
-          if (window.confirm(`${promptTitle}\n\n${promptMsg}`)) {
-            executeSaveTransaction();
-          }
-        }
-      } else {
-        Alert.alert(promptTitle, promptMsg, [
-          { text: '取消返回檢查', style: 'cancel' },
-          { text: '確定仍要新增', style: 'destructive', onPress: executeSaveTransaction },
-        ]);
-      }
+      showDialog(promptTitle, promptMsg, [
+        { text: '取消返回檢查', style: 'cancel' },
+        { text: '確定仍要新增', style: 'destructive', onPress: executeSaveTransaction },
+      ]);
       return;
     }
 

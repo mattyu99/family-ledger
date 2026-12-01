@@ -6,7 +6,6 @@ import {
   ScrollView,
   Keyboard,
   Platform,
-  Alert,
   StyleSheet,
   KeyboardAvoidingView,
   } from 'react-native';
@@ -18,27 +17,11 @@ import { useTheme } from '../../theme/ThemeContext';
 import { ThemeColors } from '../../theme/colors';
 import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY, isConfigured } from '../../lib/supabase';
 import { isDemoLedgerId } from '../../constants/sweethomeDemo';
+import { showAlert, showConfirm as showConfirmBase } from '../../lib/alert';
 // statementStorage helper removed
 
-const showAlert = (title: string, message: string) => {
-  if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined') window.alert(`${title}\n\n${message}`);
-  } else {
-    Alert.alert(title, message);
-  }
-};
-
 const showConfirm = (title: string, message: string, onConfirm: () => void) => {
-  if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) {
-      onConfirm();
-    }
-  } else {
-    Alert.alert(title, message, [
-      { text: '取消', style: 'cancel' },
-      { text: '確定', style: 'destructive', onPress: onConfirm },
-    ]);
-  }
+  showConfirmBase(title, message, onConfirm, undefined, { destructive: true });
 };
 
 export interface SwitchLedgerModalProps {

@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   ScrollView,
   Platform,
-  Alert,
   Linking,
   AppState,
   Image,
@@ -16,6 +15,7 @@ import {
   Clipboard,
 } from 'react-native';
 import { Text, TextInput } from './common/Text';
+import { showAlert, showConfirm as showConfirmBase } from '../lib/alert';
 
 import { PaymentAccount, Transaction } from '../types/database';
 import { useLedger } from '../context/LedgerContext';
@@ -83,27 +83,11 @@ const REBATE_PRESET_TAGS = [
   '商店退貨退刷',
 ];
 
-const showAlert = (title: string, message?: string) => {
-  if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined') {
-      window.alert(message ? `${title}\n\n${message}` : title);
-    }
-  } else {
-    Alert.alert(title, message);
-  }
-};
-
 const showConfirm = (title: string, message: string, onConfirm: () => void) => {
-  if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) {
-      onConfirm();
-    }
-  } else {
-    Alert.alert(title, message, [
-      { text: '取消', style: 'cancel' },
-      { text: '確定刪除', style: 'destructive', onPress: onConfirm },
-    ]);
-  }
+  showConfirmBase(title, message, onConfirm, undefined, {
+    confirmText: '確定刪除',
+    destructive: true,
+  });
 };
 
 export interface CreditCardReconciliationModalProps {

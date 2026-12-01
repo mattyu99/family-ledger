@@ -7,7 +7,6 @@ import {
   ScrollView,
   Dimensions,
   Platform,
-  Alert,
   Switch,
   KeyboardAvoidingView,
   Linking,
@@ -16,6 +15,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Text, TextInput } from './common/Text';
+import { showAlert, showConfirm as showConfirmBase } from '../lib/alert';
 
 import { RecurringRule, RecurringFrequency, RecurringAmountType, PaymentMethod, PaymentAccount, Profile, Category, Transaction } from '../types/database';
 import { useLedger } from '../context/LedgerContext';
@@ -58,28 +58,8 @@ import {
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
-const showAlert = (title: string, message: string, onOk?: () => void) => {
-  if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined') {
-      window.alert(`${title}\n\n${message}`);
-      if (onOk) onOk();
-    }
-  } else {
-    Alert.alert(title, message, [{ text: '確定', onPress: onOk }]);
-  }
-};
-
 const showConfirm = (title: string, message: string, onConfirm: () => void) => {
-  if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) {
-      onConfirm();
-    }
-  } else {
-    Alert.alert(title, message, [
-      { text: '取消', style: 'cancel' },
-      { text: '確定', style: 'destructive', onPress: onConfirm },
-    ]);
-  }
+  showConfirmBase(title, message, onConfirm, undefined, { destructive: true });
 };
 
 export interface RecurringBillsManageModalProps {

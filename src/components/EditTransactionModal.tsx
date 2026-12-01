@@ -7,7 +7,6 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   Keyboard,
   Image,
 } from 'react-native';
@@ -98,7 +97,7 @@ import {
 } from '../lib/receiptStorage';
 import { isDemoLedgerId } from '../constants/sweethomeDemo';
 import { isGroupOrderMemo } from '../lib/groupOrder';
-import { showConfirm } from '../lib/alert';
+import { showAlert, showConfirm, showDialog } from '../lib/alert';
 
 let ImagePickerModule: any = null;
 try {
@@ -117,11 +116,7 @@ try {
 }
 
 const safeAlert = (title: string, message: string) => {
-  if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined') window.alert(`${title}\n\n${message}`);
-  } else {
-    Alert.alert(title, message);
-  }
+  showAlert(title, message);
 };
 
 const CATEGORY_MERCHANT_PRESETS: Record<string, string[]> = {
@@ -219,24 +214,13 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     if (DEFAULT_MEMO_QUICK_TAGS.includes(tag)) {
       return; // 內建核心標籤常駐保留在最前面
     }
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm(`是否將「${tag}」從自訂快捷標籤中移除？`)) {
-        removeRecentMemoTag(tag);
-      }
-    } else {
-      Alert.alert(
-        '移除自訂快捷標籤',
-        `確定要將「${tag}」從常用標籤中移除嗎？`,
-        [
-          { text: '取消', style: 'cancel' },
-          {
-            text: '確定移除',
-            style: 'destructive',
-            onPress: () => removeRecentMemoTag(tag),
-          },
-        ]
-      );
-    }
+    showConfirm(
+      '移除自訂快捷標籤',
+      `確定要將「${tag}」從常用標籤中移除嗎？`,
+      () => removeRecentMemoTag(tag),
+      undefined,
+      { confirmText: '確定移除', destructive: true }
+    );
   }, [removeRecentMemoTag]);
 
   const [type, setType] = useState<TransactionType>(() => transaction?.type || 'expense');
@@ -263,17 +247,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       return;
     }
 
-    if (Platform.OS === 'web') {
-      const choice = typeof window !== 'undefined' && window.confirm(`是否以「${template.title}」範本替換當前內容？\n\n【確定】：替換現有內容\n【取消】：接續在目前內容下方`);
-      if (choice) {
-        setNote(applyChecklistTemplate(template, undefined, false));
-      } else {
-        setNote(applyChecklistTemplate(template, note, true));
-      }
-      return;
-    }
-
-    Alert.alert(
+    showDialog(
       `帶入「${template.title}」範本`,
       '請問您希望替換當前已輸入的內容，還是接續在目前內容下方？',
       [
@@ -1579,10 +1553,10 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           if (success) {
             onClose();
           } else {
-            alert('更新失敗，請檢查網路連線');
+            safeAlert('更新失敗', '更新失敗，請檢查網路連線');
           }
         } catch (err: any) {
-          alert(err.message || '更新回報時發生錯誤');
+          safeAlert('更新失敗', err.message || '更新回報時發生錯誤');
         } finally {
           setIsSubmitting(false);
         }
@@ -1590,14 +1564,13 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       }
 
       const msg = `權限不足：此筆紀錄由「${txPayerName}」記錄，僅本人或帳本管理者有權修改。`;
-      if (Platform.OS === 'web') alert(msg);
-      else Alert.alert('權限不足', msg);
+      safeAlert('權限不足', msg);
       return;
     }
 
     if (transaction.type === 'memo') {
       if (!note.trim()) {
-        alert('請輸入記事內容');
+        safeAlert('請輸入內容', '請輸入記事內容');
         return;
       }
       const canonicalPayer = getMemberById(transaction.paid_by);
@@ -1668,10 +1641,10 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
             safeAlert('PDF 已暫存本機', 'PDF 憑證雲端上傳逾時，已暫存本機，建議於網路穩定時重新附加。');
           }
         } else {
-          alert('更新失敗，請檢查網路連線');
+          safeAlert('更新失敗', '更新失敗，請檢查網路連線');
         }
       } catch (err: any) {
-        alert(err.message || '更新記事時發生錯誤');
+        safeAlert('更新失敗', err.message || '更新記事時發生錯誤');
       } finally {
         setIsSubmitting(false);
       }
@@ -1684,19 +1657,18 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     const numAmount = isNaN(rawNum) ? 0 : rawNum;
 
     if (parsedDiscount <= 0 && numAmount <= 0) {
-      alert('請輸入有效金額');
+      safeAlert('金額無效', '請輸入有效金額');
       return;
     }
 
     if (parsedDiscount > 0 && numAmount < 0) {
-      alert('金額不可為負數');
+      safeAlert('金額無效', '金額不可為負數');
       return;
     }
 
     if (parsedDiscount > 0 && discountCalcMode === 'subtract' && numAmount > 0 && parsedDiscount > numAmount) {
       const msg = '折抵金額不可大於商品原價（若上方已填折抵後的實付金額，請切換為「✅ 上方已填實付」）。';
-      if (Platform.OS === 'web') alert(msg);
-      else Alert.alert('折抵金額超出原價', msg);
+      safeAlert('折抵金額超出原價', msg);
       return;
     }
 
@@ -1734,7 +1706,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     const targetPayer = paidBy || canonicalPayer?.id || currentUser.id || members[0]?.id;
 
     if (!targetCategory) {
-      alert('請先選擇記帳分類');
+      safeAlert('尚未選擇分類', '請先選擇記帳分類');
       return;
     }
 
@@ -1804,10 +1776,10 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
             safeAlert('PDF 已暫存本機', 'PDF 憑證雲端上傳逾時，已暫存本機，建議於網路穩定時重新附加。');
           }
         } else {
-          alert('更新失敗，請檢查網路連線');
+          safeAlert('更新失敗', '更新失敗，請檢查網路連線');
         }
       } catch (err: any) {
-        alert(err.message || '更新記帳時發生錯誤');
+        safeAlert('更新失敗', err.message || '更新記帳時發生錯誤');
       } finally {
         setIsSubmitting(false);
       }
@@ -1820,18 +1792,10 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       const promptTitle = '⚠️ 偵測到重複發票';
       const promptMsg = `發票號碼「${formatInvoiceNumber(duplicateInvoiceTx.invoice_number || '')}」已於 ${dateStr} 由「${payer.display_name}」記錄過（${duplicateInvoiceTx.merchant || '消費'} NT$ ${duplicateInvoiceTx.amount.toLocaleString()}）。\n\n確定仍要將此筆紀錄更新為這筆重複發票嗎？`;
 
-      if (Platform.OS === 'web') {
-        if (typeof window !== 'undefined') {
-          if (window.confirm(`${promptTitle}\n\n${promptMsg}`)) {
-            executeUpdateTransaction();
-          }
-        }
-      } else {
-        Alert.alert(promptTitle, promptMsg, [
-          { text: '取消返回檢查', style: 'cancel' },
-          { text: '確定仍要儲存', style: 'destructive', onPress: executeUpdateTransaction },
-        ]);
-      }
+      showDialog(promptTitle, promptMsg, [
+        { text: '取消返回檢查', style: 'cancel' },
+        { text: '確定仍要儲存', style: 'destructive', onPress: executeUpdateTransaction },
+      ]);
       return;
     }
 
@@ -1843,32 +1807,24 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
 
     if (!canEdit) {
       const msg = `權限不足：此筆紀錄由「${txPayerName}」記錄，僅本人或帳本管理者有權刪除。`;
-      if (Platform.OS === 'web') alert(msg);
-      else Alert.alert('權限不足', msg);
+      safeAlert('權限不足', msg);
       return;
     }
 
     const title = transaction.type === 'memo' ? '刪除生活備忘' : '刪除記帳';
     const message = transaction.type === 'memo' ? '確定要刪除這筆生活記事備忘嗎？' : '確定要刪除這筆記帳紀錄嗎？';
 
-    if (Platform.OS === 'web') {
-      if (window.confirm(message)) {
-        deleteTransaction(transaction.id);
-        onClose();
-      }
-    } else {
-      Alert.alert(title, message, [
-        { text: '取消', style: 'cancel' },
-        {
-          text: '刪除',
-          style: 'destructive',
-          onPress: () => {
-            deleteTransaction(transaction.id);
-            onClose();
-          },
+    showDialog(title, message, [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '刪除',
+        style: 'destructive',
+        onPress: () => {
+          deleteTransaction(transaction.id);
+          onClose();
         },
-      ]);
-    }
+      },
+    ]);
   };
 
   if (!transaction) return null;

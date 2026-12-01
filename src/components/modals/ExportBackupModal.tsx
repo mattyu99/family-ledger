@@ -7,7 +7,6 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   StyleSheet,
   Clipboard,
   Dimensions,
@@ -18,7 +17,7 @@ import { Text, TextInput } from '../common/Text';
 import { useLedger } from '../../context/LedgerContext';
 import { useTheme } from '../../theme/ThemeContext';
 import { ThemeColors } from '../../theme/colors';
-import { showAlert } from '../../lib/alert';
+import { showAlert, showDialog } from '../../lib/alert';
 import { formatLastBackupText } from '../../lib/backup';
 import { authenticateWithBiometrics } from '../../lib/biometrics';
 import {
@@ -302,7 +301,7 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
       }
     } catch (err: any) {
       console.warn('DocumentPicker 讀取失敗，降級提示操作指引:', err);
-      Alert.alert(
+      showDialog(
         '📂 手機端檔案還原指引',
         '若手機系統未支援直接開檔，可使用剪貼簿快速還原：\n\n1. 請在手機檔案、雲端硬碟或 LINE 中開啟備份檔並「複製全部文字」\n2. 回到此處點擊「📋 讀取剪貼簿貼上」\n\n系統將自動秒速辨識並完成還原！',
         [
@@ -474,21 +473,14 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
     };
 
     if (restoreMode === 'overwrite') {
-      if (Platform.OS === 'web') {
-        const confirmed = window.confirm(
-          '⚠️ 注意：您選擇了「完全覆蓋」，這將以備份檔資料為準覆蓋現有成員名冊、卡片與明細。確定要繼續嗎？'
-        );
-        if (confirmed) await doRestore();
-      } else {
-        Alert.alert(
-          '⚠️ 確認完全覆蓋？',
-          '這將以備份檔資料為準覆蓋現有成員名冊、卡片與明細，確定要繼續嗎？',
-          [
-            { text: '取消', style: 'cancel' },
-            { text: '確定覆蓋', style: 'destructive', onPress: doRestore },
-          ]
-        );
-      }
+      showDialog(
+        '⚠️ 確認完全覆蓋？',
+        '這將以備份檔資料為準覆蓋現有成員名冊、卡片與明細，確定要繼續嗎？',
+        [
+          { text: '取消', style: 'cancel' },
+          { text: '確定覆蓋', style: 'destructive', onPress: () => { void doRestore(); } },
+        ]
+      );
     } else {
       await doRestore();
     }
@@ -1342,12 +1334,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderColor: isDark ? colors.border.default : '#E5E7EB',
     },
     restoreModeOptionActive: {
-      borderColor: '#10B981',
-      backgroundColor: isDark ? '#064E3B' : '#F0FDF4',
+      borderColor: colors.status.incomeBorder,
+      backgroundColor: colors.status.incomeBg,
     },
     restoreModeOptionActiveDanger: {
-      borderColor: '#EF4444',
-      backgroundColor: isDark ? '#450A0A' : '#FEF2F2',
+      borderColor: colors.status.expenseBorder,
+      backgroundColor: colors.status.expenseBg,
     },
     restoreModeOptionTitle: {
       fontSize: 13,
@@ -1356,10 +1348,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginBottom: 2,
     },
     restoreModeOptionTitleActive: {
-      color: '#059669',
+      color: isDark ? '#6EE7B7' : '#059669',
     },
     restoreModeOptionTitleActiveDanger: {
-      color: '#DC2626',
+      color: isDark ? '#FCA5A5' : '#DC2626',
     },
     restoreModeOptionDesc: {
       fontSize: 11,

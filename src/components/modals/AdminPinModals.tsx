@@ -6,7 +6,6 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   StyleSheet,
   } from 'react-native';
 import { Text, TextInput } from '../common/Text';
@@ -14,14 +13,7 @@ import { Text, TextInput } from '../common/Text';
 import { useLedger } from '../../context/LedgerContext';
 import { useTheme } from '../../theme/ThemeContext';
 import { ThemeColors } from '../../theme/colors';
-
-const showAlert = (title: string, message: string) => {
-  if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined') window.alert(`${title}\n\n${message}`);
-  } else {
-    Alert.alert(title, message);
-  }
-};
+import { showAlert } from '../../lib/alert';
 
 // ----------------------------------------------------
 // 1. ChangePinModal

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useMemo } from 'react';
-import { Platform, Alert, AppState, Linking } from 'react-native';
+import { Platform, AppState, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Transaction, Category, Ledger, Profile, TransactionType, CategoryType, PaymentMethod, PaymentAccount, AccountType, CustomPaymentMethod, RecurringRule, MemberDevice, LedgerBudget } from '../types/database';
 import { supabase, supabaseAdmin, isConfigured, SUPABASE_URL, SUPABASE_ANON_KEY } from '../lib/supabase';
@@ -2198,7 +2198,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               if (deletedUserId && myAuthId && deletedUserId === myAuthId) {
                 // 本機裝置已被管理員移出帳本！清理本地資料回到首頁
                 await leaveCurrentLedger();
-                alert('您已被管理員移出此帳本');
+                safeAlert('帳本通知', '您已被管理員移出此帳本');
                 return;
               }
 
@@ -6684,7 +6684,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return newLedger.id;
     } catch (err: any) {
       console.warn('建立帳本失敗:', err);
-      alert('建立帳本時發生錯誤: ' + (err.message || '請檢查網路連線'));
+      safeAlert('建立失敗', '建立帳本時發生錯誤: ' + (err.message || '請檢查網路連線'));
       throw err;
     }
   };
@@ -6821,7 +6821,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const updateLedgerName = async (newName: string): Promise<boolean> => {
     const clean = newName.trim();
     if (!clean) {
-      alert('帳本名稱不能為空');
+      safeAlert('提示', '帳本名稱不能為空');
       return false;
     }
     const updatedLedger = { ...currentLedger, name: clean };
@@ -7468,7 +7468,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const updateInviteCode = async (customCode: string, options?: InviteCodeOptions): Promise<boolean> => {
     const clean = customCode.trim().toUpperCase();
     if (clean.length < 3 || clean.length > 15) {
-      alert('邀請碼長度需在 3 至 15 個字元之間');
+      safeAlert('邀請碼設定', '邀請碼長度需在 3 至 15 個字元之間');
       return false;
     }
 
@@ -7498,7 +7498,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           if (!rpcErr && rpcRes) {
             rpcHandled = true;
             if (rpcRes.success === false) {
-              alert(rpcRes.message || '此自訂代碼已被其他家庭使用，請換一個！');
+              safeAlert('邀請碼設定', rpcRes.message || '此自訂代碼已被其他家庭使用，請換一個！');
               return false;
             }
             if ('expires_at' in rpcRes) {
@@ -7516,7 +7516,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             .maybeSingle();
 
           if (existing && existing.ledger_id !== currentLedger.id) {
-            alert('此自訂代碼已被其他家庭使用，請換一個！');
+            safeAlert('邀請碼設定', '此自訂代碼已被其他家庭使用，請換一個！');
             return false;
           }
 
@@ -7530,13 +7530,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             used_count: 0,
           });
           if (error) {
-            alert('此自訂代碼已被其他家庭使用，請換一個！');
+            safeAlert('邀請碼設定', '此自訂代碼已被其他家庭使用，請換一個！');
             return false;
           }
         }
       } catch (e) {
         console.warn('自訂邀請碼時發生錯誤:', e);
-        alert('變更邀請碼失敗，請稍後再試');
+        safeAlert('邀請碼設定', '變更邀請碼失敗，請稍後再試');
         return false;
       }
     }
@@ -10083,7 +10083,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const paidTxs = transactions.filter(t => t.paid_by === id);
     const paidTotal = paidTxs.reduce((sum, t) => sum + Number(t.amount || 0), 0);
     if (paidTotal > 0 && !transferToId) {
-      alert(`該成員尚有 ${paidTxs.length} 筆付款紀錄（合計 NT$ ${paidTotal.toLocaleString()}）。為確保帳目歷史準確，無法直接刪除。若要清理，請先將這些紀錄的付款人變更為其他成員。`);
+      safeAlert('無法刪除成員', `該成員尚有 ${paidTxs.length} 筆付款紀錄（合計 NT$ ${paidTotal.toLocaleString()}）。為確保帳目歷史準確，無法直接刪除。若要清理，請先將這些紀錄的付款人變更為其他成員。`);
       return false;
     }
 

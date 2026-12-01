@@ -23,6 +23,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { FontSizeProvider, useFontSize } from './src/theme/FontSizeContext';
 import { Text } from './src/components/common/Text';
+import { ThemedAlertHost } from './src/components/common/ThemedAlertHost';
 import { LedgerProvider, useLedger } from './src/context/LedgerContext';
 import { PrivacyProvider, usePrivacy } from './src/context/PrivacyContext';
 import { setupQuickActions, parseQuickAction, parseQuickActionUrl, QuickActionKind } from './src/lib/quickActions';
@@ -1716,6 +1717,7 @@ export default function App() {
               <AppContent />
             </PrivacyProvider>
           </LedgerProvider>
+          <ThemedAlertHost />
         </FontSizeProvider>
       </ThemeProvider>
     </RootErrorBoundary>

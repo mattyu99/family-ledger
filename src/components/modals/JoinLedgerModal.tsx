@@ -7,7 +7,6 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   StyleSheet,
   Image,
 } from 'react-native';
@@ -18,14 +17,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { ThemeColors } from '../../theme/colors';
 import { AvatarPicker } from '../AvatarPicker';
 import { Profile } from '../../types/database';
-
-const showAlert = (title: string, message: string) => {
-  if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined') window.alert(`${title}\n\n${message}`);
-  } else {
-    Alert.alert(title, message);
-  }
-};
+import { showAlert } from '../../lib/alert';
 
 const renderMemberAvatar = (avatar: string | undefined, textStyle?: any, size: number = 24) => {
   if (avatar && (avatar.startsWith('http://') || avatar.startsWith('https://'))) {

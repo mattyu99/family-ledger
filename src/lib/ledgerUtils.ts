@@ -1,5 +1,5 @@
-import { Platform, Alert } from 'react-native';
 import { Profile, Transaction, CustomPaymentMethod } from '../types/database';
+import { showAlert } from './alert';
 import {
   decodeInvoiceTag,
   formatInvoiceNumber,
@@ -14,11 +14,7 @@ import {
 } from '../constants/ledgerDefaults';
 
 export const safeAlert = (title: string, message: string) => {
-  if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined') window.alert(`${title}\n\n${message}`);
-  } else {
-    Alert.alert(title, message);
-  }
+  showAlert(title, message);
 };
 
 /**

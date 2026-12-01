@@ -8,11 +8,10 @@ import {
   SafeAreaView,
   Platform,
   StatusBar,
-  Alert,
   KeyboardAvoidingView,
 } from 'react-native';
 import { Text, TextInput } from './common/Text';
-import { showAlert } from '../lib/alert';
+import { showAlert, showConfirm, showDialog } from '../lib/alert';
 import { useTheme } from '../theme/ThemeContext';
 import { useLedger } from '../context/LedgerContext';
 import { LiveToastBanner } from './LiveToastBanner';
@@ -91,23 +90,14 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
     setEditingItem(item);
   };
 
-  // 跨平台確認對話框：Web 端相容 window.confirm，Native 端使用 Alert.alert
+  // 跨平台確認對話框：統一呼叫主題確認對話框
   const showCrossPlatformConfirm = (
     title: string,
     message: string,
     onConfirm: () => void,
     confirmText: string = '確定'
   ) => {
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) {
-        onConfirm();
-      }
-    } else {
-      Alert.alert(title, message, [
-        { text: '取消', style: 'cancel' },
-        { text: confirmText, onPress: onConfirm },
-      ]);
-    }
+    showConfirm(title, message, onConfirm, undefined, { confirmText });
   };
 
   const handleFinalizeVotePress = () => {
@@ -139,49 +129,18 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
   // 發起人長按方案卡片進行修改名稱或下架刪除 (支援已有人投票防呆)
   const handleVoteOptionLongPress = (opt: VoteOptionSummary, idx: number) => {
     if (opt.isDecided) {
-      if (Platform.OS === 'web') {
-        if (typeof window !== 'undefined') window.alert('此候選方案已拍板敲定為最終決策，無法再修改或下架刪除囉！');
-      } else {
-        Alert.alert('已敲定方案', '此候選方案已拍板敲定為最終決策，無法再修改或下架刪除囉！');
-      }
+      showAlert('已敲定方案', '此候選方案已拍板敲定為最終決策，無法再修改或下架刪除囉！');
       return;
     }
 
     if (!isOrganizer) {
-      if (Platform.OS === 'web') {
-        if (typeof window !== 'undefined') window.alert('只有發起人可以修改或下架刪除此候選方案喔！若需調整，請聯繫發起人。');
-      } else {
-        Alert.alert('方案管理權限', '只有發起人可以修改或下架刪除此候選方案喔！若需調整，請聯繫發起人。');
-      }
+      showAlert('方案管理權限', '只有發起人可以修改或下架刪除此候選方案喔！若需調整，請聯繫發起人。');
       return;
-    }
-
-    if (Platform.OS === 'web') {
-      if (opt.voteCount === 0) {
-        if (typeof window !== 'undefined') {
-          const wantDelete = window.confirm(`管理方案 · ${opt.title}\n\n目前尚無家人投票。\n【確定】：直接刪除此方案\n【取消】：開啟修改方案名稱`);
-          if (wantDelete) {
-            (onDeleteVoteOption || onDeleteItem)?.(opt.lineIndex);
-          } else {
-            setEditingVoteOption(opt);
-            setEditVoteTitle(opt.title);
-          }
-        }
-        return;
-      } else {
-        if (typeof window !== 'undefined') {
-          const wantDelete = window.confirm(`確定下架刪除方案？\n\n「${opt.title}」已有 ${opt.voteCount} 位家人投票（${opt.voters.join('、')}）。\n\n刪除後將會移除該方案並退回這些選票，家人可重新改投其他方案，確定要下架嗎？`);
-          if (wantDelete) {
-            (onDeleteVoteOption || onDeleteItem)?.(opt.lineIndex);
-          }
-        }
-        return;
-      }
     }
 
     if (opt.voteCount === 0) {
       // 0 票：尚無人投票，完全自由修改或直接刪除
-      Alert.alert(
+      showDialog(
         `管理方案 · ${opt.title}`,
         '目前尚無家人投票，您可以直接修改名稱或刪除此方案：',
         [
@@ -204,7 +163,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
       );
     } else {
       // > 0 票：已有家人投票，嚴格防呆
-      Alert.alert(
+      showDialog(
         `管理方案 · ${opt.title}`,
         `此方案已有 ${opt.voteCount} 位家人投票（${opt.voters.join('、')}）。`,
         [
@@ -212,9 +171,9 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
           {
             text: '✏️ 修改名稱 (已鎖定)',
             onPress: () => {
-              Alert.alert(
+              showAlert(
                 '無法直接修改名稱',
-                `為確保投票公平性，已有家人投過票的方案不可直接更改名稱。\n\n若店家有變動（例如公休），請點選「下架刪除」，方案移除後選票將會退回，家人可重新改投其他方案。`
+                '為確保投票公平性，已有家人投過票的方案不可直接更改名稱。\n\n若店家有變動（例如公休），請點選「下架刪除」，方案移除後選票將會退回，家人可重新改投其他方案。'
               );
             },
           },
@@ -222,19 +181,14 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
             text: '🗑️ 下架刪除此方案',
             style: 'destructive',
             onPress: () => {
-              Alert.alert(
+              showConfirm(
                 '確定下架刪除方案？',
                 `「${opt.title}」已有 ${opt.voteCount} 位家人投票（${opt.voters.join('、')}）。\n\n刪除後將會移除該方案並退回這些選票，家人可重新改投其他方案，確定要下架嗎？`,
-                [
-                  { text: '取消', style: 'cancel' },
-                  {
-                    text: '確定下架',
-                    style: 'destructive',
-                    onPress: () => {
-                      (onDeleteVoteOption || onDeleteItem)?.(opt.lineIndex);
-                    },
-                  },
-                ]
+                () => {
+                  (onDeleteVoteOption || onDeleteItem)?.(opt.lineIndex);
+                },
+                undefined,
+                { confirmText: '確定下架', destructive: true }
               );
             },
           },

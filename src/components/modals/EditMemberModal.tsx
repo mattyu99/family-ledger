@@ -274,7 +274,7 @@ export const EditMemberModal: React.FC<EditMemberModalProps> = ({
                       style={[
                         styles.authUnlinkBtn,
                         {
-                          backgroundColor: isDark ? colors.background.cardSubtle : '#F3F4F6',
+                          backgroundColor: isDark ? colors.background.card : '#FFFFFF',
                           borderColor: isDark ? colors.border.default : '#D1D5DB',
                         },
                       ]}
@@ -806,8 +806,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: 'bold',
     },
     authBoundCard: {
-      backgroundColor: isDark ? '#064E3B' : '#ECFDF5',
-      borderColor: '#10B981',
+      backgroundColor: colors.status.incomeBg,
+      borderColor: colors.status.incomeBorder,
       borderWidth: 1,
       borderRadius: 12,
       padding: 12,
@@ -824,23 +824,23 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     authBoundTitle: {
       fontSize: 14,
       fontWeight: 'bold',
-      color: '#065F46',
+      color: isDark ? '#6EE7B7' : '#065F46',
     },
     authBoundEmail: {
       fontSize: 12,
-      color: '#047857',
+      color: isDark ? '#A7F3D0' : '#047857',
     },
     authBoundDesc: {
       fontSize: 12,
-      color: isDark ? '#A7F3D0' : '#047857',
+      color: isDark ? colors.text.secondary : '#047857',
       lineHeight: 16,
       marginBottom: 10,
     },
     authBoundActionsRow: {},
     authUnlinkBtn: {
-      backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : '#FFFFFF',
+      backgroundColor: isDark ? colors.background.card : '#FFFFFF',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(248, 113, 113, 0.45)' : '#EF4444',
+      borderColor: isDark ? colors.status.expenseBorder : '#EF4444',
       borderRadius: 8,
       paddingVertical: 8,
       alignItems: 'center',
@@ -851,8 +851,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: '600',
     },
     authGuestCard: {
-      backgroundColor: isDark ? '#451A03' : '#FFFBEB',
-      borderColor: '#F59E0B',
+      backgroundColor: colors.status.warningBg,
+      borderColor: isDark ? 'rgba(245, 158, 11, 0.4)' : '#F59E0B',
       borderWidth: 1,
       borderRadius: 12,
       padding: 12,
@@ -869,11 +869,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     authGuestTitle: {
       fontSize: 13,
       fontWeight: 'bold',
-      color: '#92400E',
+      color: isDark ? '#FDE68A' : '#92400E',
     },
     authGuestDesc: {
       fontSize: 12,
-      color: '#B45309',
+      color: isDark ? '#FCD34D' : '#B45309',
       lineHeight: 16,
     },
     authClaimEntryBtn: {

@@ -7,7 +7,6 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   StyleSheet,
   } from 'react-native';
 import { Text, TextInput } from '../common/Text';
@@ -17,14 +16,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { ThemeColors } from '../../theme/colors';
 import { AvatarPicker } from '../AvatarPicker';
 import { generateRandomPin } from '../../lib/pinHash';
-
-const showAlert = (title: string, message: string) => {
-  if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined') window.alert(`${title}\n\n${message}`);
-  } else {
-    Alert.alert(title, message);
-  }
-};
+import { showAlert } from '../../lib/alert';
 
 export interface CreateLedgerModalProps {
   visible: boolean;

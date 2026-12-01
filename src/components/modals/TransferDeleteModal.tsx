@@ -106,8 +106,8 @@ export const TransferDeleteModal: React.FC<TransferDeleteModalProps> = ({
             <Text style={styles.transferAlertTitle}>⚠️ 包含付款紀錄</Text>
             <Text style={styles.transferAlertDesc}>
               成員「{memberToDelete.display_name}」尚有{' '}
-              <Text style={{ fontWeight: '700', color: '#B45309' }}>{paidTxs.length}</Text> 筆付款紀錄（合計{' '}
-              <Text style={{ fontWeight: '700', color: '#B45309' }}>NT$ {paidTotal.toLocaleString()}</Text>）。
+              <Text style={{ fontWeight: '700', color: isDark ? '#FCD34D' : '#B45309' }}>{paidTxs.length}</Text> 筆付款紀錄（合計{' '}
+              <Text style={{ fontWeight: '700', color: isDark ? '#FCD34D' : '#B45309' }}>NT$ {paidTotal.toLocaleString()}</Text>）。
             </Text>
             <Text style={[styles.transferAlertDesc, { marginTop: 4 }]}>
               為保持家庭公帳的收支平衡與歷史完整性，請選擇由哪位家人接收並承接這些款項：
@@ -233,8 +233,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: 'bold',
     },
     transferAlertBox: {
-      backgroundColor: isDark ? '#451A03' : '#FFFBEB',
-      borderColor: '#F59E0B',
+      backgroundColor: colors.status.warningBg,
+      borderColor: isDark ? 'rgba(245, 158, 11, 0.4)' : '#F59E0B',
       borderWidth: 1,
       borderRadius: 10,
       padding: 12,
@@ -243,7 +243,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     transferAlertTitle: {
       fontSize: 14,
       fontWeight: 'bold',
-      color: '#B45309',
+      color: isDark ? '#FDE68A' : '#B45309',
       marginBottom: 4,
     },
     transferAlertDesc: {

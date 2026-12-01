@@ -8,9 +8,9 @@ import {
   Platform,
   StyleSheet,
   Animated,
-  Alert,
 } from 'react-native';
 import { Text, TextInput } from '../components/common/Text';
+import { showAlert } from '../lib/alert';
 
 import { useLedger } from '../context/LedgerContext';
 import { usePrivacy } from '../context/PrivacyContext';
@@ -965,7 +965,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const handleTogglePinMemo = useCallback(async (tx: Transaction) => {
     const parsed = parseMemoNote(tx.note);
     if (isGroupOrderMemo(parsed.title || tx.category?.name, tx.note)) {
-      Alert.alert(
+      showAlert(
         '協作活動進行中',
         '此為進行中之家庭協作活動看板，系統已自動常駐於首頁最上方，拍板結案後將自動歸檔，不需也不佔用置頂名額。'
       );
@@ -980,7 +980,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         excludeTxId: tx.id,
       });
       if (!quota.canPin) {
-        Alert.alert(
+        showAlert(
           targetScope === 'personal' ? '個人置頂已達上限' : '全家置頂已達上限',
           quota.errorMessage || '置頂已達 5 筆上限，請先辦妥或取消現有置頂事項。'
         );

@@ -8,11 +8,11 @@ import {
   Dimensions,
   Platform,
   Linking,
-  Alert,
   useWindowDimensions,
 } from 'react-native';
 import { Text } from './common/Text';
 import { isPdfReceipt, extractReceiptFileName } from '../lib/receiptStorage';
+import { showAlert } from '../lib/alert';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -58,7 +58,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
       return;
     }
     Linking.openURL(imageUrl).catch(() => {
-      Alert.alert('無法開啟檔案', '請確認裝置是否支援開啟 PDF 檔案');
+      showAlert('無法開啟檔案', '請確認裝置是否支援開啟 PDF 檔案');
     });
   };
 

@@ -7,11 +7,11 @@ import {
   ScrollView,
   useWindowDimensions,
   Platform,
-  Alert,
   Keyboard,
   KeyboardAvoidingView,
 } from 'react-native';
 import { Text, TextInput } from './common/Text';
+import { showAlert, showConfirm } from '../lib/alert';
 
 import { PaymentAccount, AccountType } from '../types/database';
 import { useLedger } from '../context/LedgerContext';
@@ -68,14 +68,6 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
   const { height: windowHeight } = useWindowDimensions();
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
   const { currentLedger, paymentAccounts, addPaymentAccount, updatePaymentAccount, syncPaymentAccountsBillingDates, deletePaymentAccount, restoreDefaultAccounts, members, currentUser, isOwner, getMemberById } = useLedger();
-
-  const showAlert = (title: string, message: string) => {
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined') window.alert(`${title}\n\n${message}`);
-    } else {
-      Alert.alert(title, message);
-    }
-  };
 
   const [activeTab, setActiveTab] = useState<'credit_card' | 'stored_value' | 'bank' | 'cash' | 'carrier'>(initialTab || 'credit_card');
   const [isEditing, setIsEditing] = useState<boolean>(false);
@@ -449,16 +441,10 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
       return;
     }
     const confirmMessage = `確定要刪除「${acc.name}」嗎？此操作不會刪除歷史記帳明細。`;
-    if (Platform.OS === 'web') {
-      if (window.confirm(confirmMessage)) {
-        deletePaymentAccount(acc.id);
-      }
-    } else {
-      Alert.alert('刪除確認', confirmMessage, [
-        { text: '取消', style: 'cancel' },
-        { text: '刪除', style: 'destructive', onPress: () => deletePaymentAccount(acc.id) },
-      ]);
-    }
+    showConfirm('刪除確認', confirmMessage, () => deletePaymentAccount(acc.id), undefined, {
+      confirmText: '刪除',
+      destructive: true,
+    });
   };
 
   const handleRestoreDefaults = async () => {
@@ -469,20 +455,12 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
     const confirmMessage = '確定要補齊預設示範卡片（富邦 Costco、國泰 CUBE、悠遊卡）嗎？您已建立的自訂卡片不會受到影響。';
     const doRestore = async () => {
       await restoreDefaultAccounts();
-      if (Platform.OS === 'web') alert('已成功恢復預設卡片！');
-      else Alert.alert('完成', '已成功恢復預設卡片！');
+      showAlert('完成', '已成功恢復預設卡片！');
     };
 
-    if (Platform.OS === 'web') {
-      if (window.confirm(confirmMessage)) {
-        await doRestore();
-      }
-    } else {
-      Alert.alert('恢復預設卡片', confirmMessage, [
-        { text: '取消', style: 'cancel' },
-        { text: '確定補齊', onPress: doRestore },
-      ]);
-    }
+    showConfirm('恢復預設卡片', confirmMessage, () => { void doRestore(); }, undefined, {
+      confirmText: '確定補齊',
+    });
   };
 
   if (!visible) return null;

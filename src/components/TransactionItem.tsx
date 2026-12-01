@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, TouchableOpacity, Linking, Alert, Platform, useWindowDimensions } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, Linking, Platform, useWindowDimensions } from 'react-native';
 import { Text } from './common/Text';
+import { showAlert } from '../lib/alert';
 
 import { Transaction } from '../types/database';
 import { useLedger } from '../context/LedgerContext';
@@ -373,11 +374,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                   const isCreator = transaction.creator_id === currentUser?.id || transaction.paid_by === currentUser?.id;
                   if (groupOrderSummary.deadlineInfo?.isExpired && !isCreator) {
                     const msg = `開團時間已過截止時限 (${groupOrderSummary.deadlineInfo.rawText} 截止) 囉！\n若仍有加點需求，請直接跟發起人確認。`;
-                    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-                      window.alert(msg);
-                    } else {
-                      Alert.alert('開團已截止收單', msg);
-                    }
+                    showAlert('開團已截止收單', msg);
                     return;
                   }
                   setIsGroupOrderAppendOpen(true);

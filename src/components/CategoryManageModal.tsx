@@ -9,10 +9,10 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   Keyboard,
 } from 'react-native';
 import { Text, TextInput } from './common/Text';
+import { showAlert, showConfirm } from '../lib/alert';
 
 
 import { useLedger } from '../context/LedgerContext';
@@ -114,30 +114,6 @@ export const CategoryManageModal: React.FC<CategoryManageModalProps> = ({ visibl
   const dynamicBottomPadding = keyboardOffset > 0
     ? (keyboardOffset + 24)
     : 30;
-
-  // 跨平台確認彈窗
-  const showConfirm = (title: string, message: string, onConfirm: () => void) => {
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) {
-        onConfirm();
-      }
-    } else {
-      Alert.alert(title, message, [
-        { text: '取消', style: 'cancel' },
-        { text: '確定', onPress: onConfirm },
-      ]);
-    }
-  };
-
-  const showAlert = (title: string, message?: string) => {
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined') {
-        window.alert(message ? `${title}\n\n${message}` : title);
-      }
-    } else {
-      Alert.alert(title, message);
-    }
-  };
 
   const filteredCategories = categories.filter((c) => c.type === activeType);
 

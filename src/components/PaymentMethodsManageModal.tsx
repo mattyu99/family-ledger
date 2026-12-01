@@ -7,9 +7,7 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  Dimensions,
   Platform,
-  Alert,
   Keyboard,
   KeyboardAvoidingView,
 } from 'react-native';
@@ -17,8 +15,7 @@ import { Text, TextInput } from './common/Text';
 
 import { CustomPaymentMethod } from '../types/database';
 import { useLedger } from '../context/LedgerContext';
-
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+import { showAlert, showDialog } from '../lib/alert';
 
 const PRESET_ICONS = [
   '📱', '🟢', '🔵', '🩵', '🟣', '💳', '💵', '🚌',
@@ -60,14 +57,6 @@ export const PaymentMethodsManageModal: React.FC<PaymentMethodsManageModalProps>
     reorderPaymentMethods,
     restoreDefaultPaymentMethods,
   } = useLedger();
-
-  const showAlert = (title: string, message: string) => {
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined') window.alert(`${title}\n\n${message}`);
-    } else {
-      Alert.alert(title, message);
-    }
-  };
 
   const [isEditing, setIsEditing] = useState<boolean>(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -194,20 +183,14 @@ export const PaymentMethodsManageModal: React.FC<PaymentMethodsManageModalProps>
       showAlert('已刪除', `已刪除付款方式「${method.name}」`);
     };
 
-    if (Platform.OS === 'web') {
-      if (window.confirm(`確定要刪除「${method.name}」嗎？歷史已記錄的交易不受影響。`)) {
-        doDelete();
-      }
-    } else {
-      Alert.alert(
-        '刪除付款方式',
-        `確定要刪除「${method.name}」嗎？歷史已記錄的交易不受影響。`,
-        [
-          { text: '取消', style: 'cancel' },
-          { text: '確定刪除', style: 'destructive', onPress: doDelete },
-        ]
-      );
-    }
+    showDialog(
+      '刪除付款方式',
+      `確定要刪除「${method.name}」嗎？歷史已記錄的交易不受影響。`,
+      [
+        { text: '取消', style: 'cancel' },
+        { text: '確定刪除', style: 'destructive', onPress: () => { void doDelete(); } },
+      ]
+    );
   };
 
   const handleMove = (index: number, direction: 'up' | 'down') => {
@@ -230,20 +213,14 @@ export const PaymentMethodsManageModal: React.FC<PaymentMethodsManageModalProps>
       showAlert('已恢復', '已恢復為系統預設的付款方式清單！');
     };
 
-    if (Platform.OS === 'web') {
-      if (window.confirm('確定要將所有付款方式恢復為系統預設值嗎？')) {
-        doRestore();
-      }
-    } else {
-      Alert.alert(
-        '恢復預設值',
-        '確定要將所有付款方式恢復為系統預設值嗎？',
-        [
-          { text: '取消', style: 'cancel' },
-          { text: '確定恢復', style: 'destructive', onPress: doRestore },
-        ]
-      );
-    }
+    showDialog(
+      '恢復預設值',
+      '確定要將所有付款方式恢復為系統預設值嗎？',
+      [
+        { text: '取消', style: 'cancel' },
+        { text: '確定恢復', style: 'destructive', onPress: () => { void doRestore(); } },
+      ]
+    );
   };
 
   return (
@@ -598,9 +575,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     maxHeight: '90%',
-    minHeight: SCREEN_HEIGHT * 0.62,
+    width: '100%',
+    maxWidth: 600,
+    alignSelf: 'center',
     paddingTop: 16,
     paddingHorizontal: 16,
+    paddingBottom: Platform.OS === 'ios' ? 24 : 12,
     borderTopWidth: isDark ? 1 : 0,
     borderTopColor: isDark ? colors.border.default : 'transparent',
   },
@@ -635,7 +615,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     lineHeight: 16,
   },
   listScroll: {
-    flex: 1,
+    flexShrink: 1,
+    width: '100%',
   },
   listContent: {
     paddingTop: 14,
@@ -827,7 +808,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     backgroundColor: isDark ? colors.background.cardSubtle : '#F9FAFB',
   },
   formScroll: {
-    flex: 1,
+    flexShrink: 1,
+    width: '100%',
   },
   formContent: {
     paddingTop: 14,
