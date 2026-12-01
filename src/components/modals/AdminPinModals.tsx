@@ -124,7 +124,7 @@ export const ClaimAdminModal: React.FC<ClaimAdminModalProps> = ({ visible, onClo
 
   const handleSubmit = async () => {
     if (!pin.trim()) {
-      showAlert('請輸入 PIN 碼', '請輸入管理員 4 位數安全 PIN 碼');
+      showAlert('請輸入 PIN 碼', '請輸入管理員 4～8 位數安全 PIN 碼');
       return;
     }
     setIsSubmitting(true);
@@ -158,7 +158,7 @@ export const ClaimAdminModal: React.FC<ClaimAdminModalProps> = ({ visible, onClo
           </View>
 
           <Text style={styles.formHint}>
-            請輸入本家庭公帳的 4 位數管理員安全 PIN 碼（預設為 8888）。驗證通過後，此手機將立即獲得管理員特權。
+            請輸入本家庭公帳的 4～8 位數管理員安全 PIN 碼（預設為 8888）。驗證通過後，此手機將立即獲得管理員特權。
           </Text>
 
           <View style={styles.formLabelRow}>
@@ -166,7 +166,7 @@ export const ClaimAdminModal: React.FC<ClaimAdminModalProps> = ({ visible, onClo
           </View>
           <TextInput
             style={styles.modalInput}
-            placeholder="請輸入 4 位數 PIN 碼 (預設 8888)"
+            placeholder="請輸入 4～8 位數 PIN 碼 (預設 8888)"
             placeholderTextColor={isDark ? colors.text.muted : '#9CA3AF'}
             value={pin}
             keyboardType="number-pad"
@@ -237,7 +237,7 @@ export const AdminModeModal: React.FC<AdminModeModalProps> = ({ visible, onClose
           </View>
 
           <Text style={styles.formHint}>
-            本機目前處於「日常成員模式」。請輸入 4 位數管理員安全 PIN 碼（預設 8888）以啟用管理員模式：
+            本機目前處於「日常成員模式」。請輸入 4～8 位數管理員安全 PIN 碼（預設 8888）以啟用管理員模式：
           </Text>
 
           <View style={styles.formLabelRow}>
@@ -245,7 +245,7 @@ export const AdminModeModal: React.FC<AdminModeModalProps> = ({ visible, onClose
           </View>
           <TextInput
             style={styles.modalInput}
-            placeholder="請輸入 4 位數 PIN 碼 (預設 8888)"
+            placeholder="請輸入 4～8 位數 PIN 碼 (預設 8888)"
             placeholderTextColor={isDark ? colors.text.muted : '#9CA3AF'}
             value={pin}
             keyboardType="number-pad"

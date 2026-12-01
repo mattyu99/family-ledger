@@ -92,7 +92,7 @@ export const AppLockOverlay: React.FC = () => {
           ) : (
             <View style={styles.pinContainer}>
               <Text style={[styles.pinPrompt, { color: colors.text.secondary }]}>
-                請輸入 4 碼解鎖安全 PIN 碼：
+                請輸入 4～8 碼解鎖安全 PIN 碼：
               </Text>
               <TextInput
                 style={[
