@@ -252,6 +252,18 @@ CREATE TABLE IF NOT EXISTS public.ledger_invites (
     created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
+-- 補齊高頻查詢外鍵索引（加速個人帳本清單、成員反查、分類／帳戶／邀請碼讀取）
+CREATE INDEX IF NOT EXISTS idx_ledgers_created_by
+    ON public.ledgers (created_by);
+CREATE INDEX IF NOT EXISTS idx_ledger_members_user_id
+    ON public.ledger_members (user_id);
+CREATE INDEX IF NOT EXISTS idx_categories_ledger_id
+    ON public.categories (ledger_id);
+CREATE INDEX IF NOT EXISTS idx_payment_accounts_ledger_id
+    ON public.payment_accounts (ledger_id);
+CREATE INDEX IF NOT EXISTS idx_ledger_invites_ledger_id
+    ON public.ledger_invites (ledger_id);
+
 -- ==============================================================================
 -- 安全機制：Row Level Security (RLS 行級權限控制)
 -- 只有帳本成員能讀取、新增、修改該帳本的任何資料，防止跨家庭外洩
@@ -724,7 +736,14 @@ CREATE POLICY "Members can view splits" ON public.transaction_splits FOR SELECT
 
 DROP POLICY IF EXISTS "Members can manage splits" ON public.transaction_splits;
 CREATE POLICY "Members can manage splits" ON public.transaction_splits FOR ALL 
-  USING (EXISTS (SELECT 1 FROM public.transactions t WHERE t.id = transaction_splits.transaction_id AND public.is_ledger_member(t.ledger_id)));
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.transactions t
+      WHERE t.id = transaction_splits.transaction_id
+        AND t.ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+        AND public.is_ledger_member(t.ledger_id)
+    )
+  );
 
 -- Invites 規則 (僅所屬帳本成員可檢視自家邀請碼，新訪客統一走 get_ledger_invite_preview / join_ledger_by_invite RPC)
 DROP POLICY IF EXISTS "Anyone can verify invite code" ON public.ledger_invites;
@@ -1069,6 +1088,14 @@ DECLARE
     assigned_role TEXT;
     v_pin_res JSONB;
 BEGIN
+    IF auth.uid() IS NULL THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'error', 'unauthorized',
+            'message', '請先建立連線身分後再加入帳本'
+        );
+    END IF;
+
     IF NOT v_is_demo_code AND public.is_invite_lookup_locked() THEN
         RETURN jsonb_build_object(
             'success', false,
@@ -1120,12 +1147,10 @@ BEGIN
         PERFORM public.record_invite_lookup_result(true);
     END IF;
 
-    -- 門禁安全鎖檢查：若帳本已關閉新成員加入，且呼叫者既非建立者也非既有成員，則阻斷加入
+    -- 門禁安全鎖檢查：若帳本已關閉新成員加入，且呼叫者既非既有成員也非建立者，則阻斷加入
     IF v_allow_new_members = FALSE THEN
-        IF (v_ledger_created_by IS NULL OR v_ledger_created_by != auth.uid()) AND NOT EXISTS (
-            SELECT 1 FROM public.ledger_members
-            WHERE ledger_id = v_ledger_id AND user_id = auth.uid()
-        ) THEN
+        IF NOT public.is_ledger_member(v_ledger_id)
+           AND v_ledger_created_by IS DISTINCT FROM auth.uid() THEN
             RETURN jsonb_build_object(
                 'success', false,
                 'is_gate_locked', true,
@@ -1207,31 +1232,39 @@ CREATE OR REPLACE FUNCTION public.update_admin_pin(
 )
 RETURNS JSONB AS $$
 DECLARE
-    clean_pin TEXT := TRIM(new_pin);
+    clean_pin TEXT := TRIM(COALESCE(new_pin, ''));
 BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM public.ledger_members 
-        WHERE ledger_id = target_ledger_id 
-          AND user_id = auth.uid() 
-          AND role IN ('owner', 'admin')
-    ) AND (SELECT created_by FROM public.ledgers WHERE id = target_ledger_id) != auth.uid() THEN
-        RETURN jsonb_build_object('success', false, 'message', '只有帳本管理員才能修改安全 PIN 碼');
+    IF target_ledger_id IS NULL THEN
+        RETURN jsonb_build_object('success', false, 'error', 'ledger_not_found', 'message', '找不到指定的帳本');
+    END IF;
+
+    IF target_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
+        RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本受唯讀保護，無法修改安全 PIN 碼');
+    END IF;
+
+    IF auth.uid() IS NULL OR NOT public.is_ledger_admin(target_ledger_id) THEN
+        RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '只有帳本管理員才能修改安全 PIN 碼');
     END IF;
 
     IF length(clean_pin) < 4 OR length(clean_pin) > 8 THEN
-        RETURN jsonb_build_object('success', false, 'message', 'PIN 碼長度需在 4 至 8 碼之間');
+        RETURN jsonb_build_object('success', false, 'error', 'invalid_pin_length', 'message', 'PIN 碼長度需在 4 至 8 碼之間');
     END IF;
 
     UPDATE public.ledgers
-    SET admin_pin = clean_pin
+    SET admin_pin = clean_pin,
+        updated_at = NOW()
     WHERE id = target_ledger_id;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('success', false, 'error', 'ledger_not_found', 'message', '找不到指定的帳本');
+    END IF;
 
     RETURN jsonb_build_object('success', true, 'pin', clean_pin);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-REVOKE ALL ON FUNCTION public.update_admin_pin(UUID, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.update_admin_pin(UUID, TEXT) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.update_admin_pin(UUID, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.update_admin_pin(UUID, TEXT) TO authenticated, service_role;
 
 -- 切換家庭門禁安全鎖 (僅限 Owner/Admin 操作)
 DROP FUNCTION IF EXISTS public.update_allow_new_members(UUID, BOOLEAN);
@@ -1242,25 +1275,33 @@ CREATE OR REPLACE FUNCTION public.update_allow_new_members(
 )
 RETURNS JSONB AS $$
 BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM public.ledger_members 
-        WHERE ledger_id = target_ledger_id 
-          AND user_id = auth.uid() 
-          AND role IN ('owner', 'admin')
-    ) AND (SELECT created_by FROM public.ledgers WHERE id = target_ledger_id) != auth.uid() THEN
-        RETURN jsonb_build_object('success', false, 'message', '只有帳本管理員才能調整門禁安全設定');
+    IF target_ledger_id IS NULL THEN
+        RETURN jsonb_build_object('success', false, 'error', 'ledger_not_found', 'message', '找不到指定的帳本');
+    END IF;
+
+    IF target_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
+        RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本受唯讀保護，無法調整門禁安全設定');
+    END IF;
+
+    IF auth.uid() IS NULL OR NOT public.is_ledger_admin(target_ledger_id) THEN
+        RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '只有帳本管理員才能調整門禁安全設定');
     END IF;
 
     UPDATE public.ledgers
-    SET allow_new_members = is_allowed
+    SET allow_new_members = COALESCE(is_allowed, TRUE),
+        updated_at = NOW()
     WHERE id = target_ledger_id;
 
-    RETURN jsonb_build_object('success', true, 'allow_new_members', is_allowed);
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('success', false, 'error', 'ledger_not_found', 'message', '找不到指定的帳本');
+    END IF;
+
+    RETURN jsonb_build_object('success', true, 'allow_new_members', COALESCE(is_allowed, TRUE));
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-REVOKE ALL ON FUNCTION public.update_allow_new_members(UUID, BOOLEAN) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.update_allow_new_members(UUID, BOOLEAN) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.update_allow_new_members(UUID, BOOLEAN) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.update_allow_new_members(UUID, BOOLEAN) TO authenticated, service_role;
 
 -- 取得帳本邀請預覽與成員名冊 (SECURITY DEFINER 供訪客在加入前預覽帳本資訊與認領成員)
 DROP FUNCTION IF EXISTS public.get_ledger_invite_preview(TEXT);
@@ -1335,12 +1376,10 @@ BEGIN
         PERFORM public.record_invite_lookup_result(true);
     END IF;
 
-    -- 門禁安全鎖檢查：若帳本已關閉新成員加入，且呼叫者既非建立者也非既有成員，直接阻斷預覽，保護成員名冊絕不外洩
+    -- 門禁安全鎖檢查：若帳本已關閉新成員加入，且呼叫者既非既有成員也非建立者，直接阻斷預覽，保護成員名冊絕不外洩
     IF v_allow_new_members = FALSE THEN
-        IF (v_ledger_created_by IS NULL OR v_ledger_created_by != auth.uid()) AND NOT EXISTS (
-            SELECT 1 FROM public.ledger_members
-            WHERE ledger_id = v_ledger_id AND user_id = auth.uid()
-        ) THEN
+        IF NOT public.is_ledger_member(v_ledger_id)
+           AND v_ledger_created_by IS DISTINCT FROM auth.uid() THEN
             RETURN jsonb_build_object(
                 'success', false,
                 'is_gate_locked', true,
@@ -1442,25 +1481,34 @@ CREATE OR REPLACE FUNCTION public.set_member_role(
 )
 RETURNS JSONB AS $$
 DECLARE
-    target_ledger RECORD;
+    v_created_by UUID;
 BEGIN
-    SELECT * INTO target_ledger FROM public.ledgers WHERE id = target_ledger_id;
-    IF NOT FOUND THEN
-        RETURN jsonb_build_object('success', false, 'message', '找不到指定的帳本');
+    IF target_ledger_id IS NULL THEN
+        RETURN jsonb_build_object('success', false, 'error', 'ledger_not_found', 'message', '找不到指定的帳本');
     END IF;
 
-    -- 檢查目前呼叫者是否為該帳本管理員或建立者
-    IF NOT EXISTS (
-        SELECT 1 FROM public.ledger_members 
-        WHERE ledger_id = target_ledger_id 
-          AND user_id = auth.uid() 
-          AND role IN ('owner', 'admin')
-    ) AND target_ledger.created_by != auth.uid() THEN
-        RETURN jsonb_build_object('success', false, 'message', '只有帳本管理員才能變更成員權限');
+    IF target_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
+        RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本受唯讀保護，無法變更成員權限');
+    END IF;
+
+    IF new_role IS NULL OR new_role NOT IN ('owner', 'admin', 'member', 'viewer') THEN
+        RETURN jsonb_build_object('success', false, 'error', 'invalid_role', 'message', '不支援的成員角色類型');
+    END IF;
+
+    SELECT created_by INTO v_created_by
+    FROM public.ledgers
+    WHERE id = target_ledger_id;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('success', false, 'error', 'ledger_not_found', 'message', '找不到指定的帳本');
+    END IF;
+
+    IF auth.uid() IS NULL OR NOT public.is_ledger_admin(target_ledger_id) THEN
+        RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '只有帳本管理員才能變更成員權限');
     END IF;
 
     -- 原始建立者不能被降級
-    IF target_ledger.created_by = target_user_id AND new_role != 'owner' THEN
+    IF v_created_by IS NOT NULL AND v_created_by = target_user_id AND new_role <> 'owner' THEN
         RETURN jsonb_build_object('success', false, 'message', '帳本原始建立者不能被降為一般成員');
     END IF;
 
@@ -1468,12 +1516,16 @@ BEGIN
     SET role = new_role
     WHERE ledger_id = target_ledger_id AND user_id = target_user_id;
 
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('success', false, 'error', 'member_not_found', 'message', '找不到指定的家庭成員紀錄');
+    END IF;
+
     RETURN jsonb_build_object('success', true, 'role', new_role);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
-REVOKE ALL ON FUNCTION public.set_member_role(UUID, UUID, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.set_member_role(UUID, UUID, TEXT) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.set_member_role(UUID, UUID, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.set_member_role(UUID, UUID, TEXT) TO authenticated, service_role;
 
 -- ==============================================================================
 -- 自動化觸發器 (Triggers)：新使用者註冊時，自動建立 Profile (由使用者自行建立或加入帳本)
@@ -1582,7 +1634,10 @@ CREATE TABLE IF NOT EXISTS public.deleted_transactions (
     deleted_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 啟用 RLS 與開放帳本成員讀寫權限
+CREATE INDEX IF NOT EXISTS idx_deleted_transactions_ledger_id
+    ON public.deleted_transactions (ledger_id);
+
+-- 啟用 RLS 與開放帳本成員讀寫權限（示範帳本鎖定唯讀）
 ALTER TABLE public.deleted_transactions ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "帳本成員可檢視墓碑名單" ON public.deleted_transactions;
@@ -1591,11 +1646,17 @@ CREATE POLICY "帳本成員可檢視墓碑名單" ON public.deleted_transactions
 
 DROP POLICY IF EXISTS "帳本成員可記錄刪除墓碑" ON public.deleted_transactions;
 CREATE POLICY "帳本成員可記錄刪除墓碑" ON public.deleted_transactions
-    FOR INSERT WITH CHECK (public.is_ledger_member(ledger_id));
+    FOR INSERT WITH CHECK (
+        ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+        AND public.is_ledger_member(ledger_id)
+    );
 
 DROP POLICY IF EXISTS "帳本成員可刪除墓碑(還原備份用)" ON public.deleted_transactions;
 CREATE POLICY "帳本成員可刪除墓碑(還原備份用)" ON public.deleted_transactions
-    FOR DELETE USING (public.is_ledger_member(ledger_id));
+    FOR DELETE USING (
+        ledger_id <> 'ee100000-0000-4000-8000-000000000001'::uuid
+        AND public.is_ledger_member(ledger_id)
+    );
 
 -- 1. 當 transactions 有資料被刪除時，自動寫入 deleted_transactions 墓碑表
 CREATE OR REPLACE FUNCTION public.log_transaction_deletion()
@@ -1667,6 +1728,8 @@ ALTER TABLE public.recurring_rules ADD CONSTRAINT recurring_rules_frequency_chec
 
 -- 啟用 RLS
 ALTER TABLE public.recurring_rules ENABLE ROW LEVEL SECURITY;
+CREATE INDEX IF NOT EXISTS idx_recurring_rules_ledger_id
+    ON public.recurring_rules (ledger_id);
 
 DROP POLICY IF EXISTS "成員可讀取所屬帳本的週期規則" ON public.recurring_rules;
 CREATE POLICY "成員可讀取所屬帳本的週期規則" ON public.recurring_rules
@@ -1997,6 +2060,8 @@ CREATE TABLE IF NOT EXISTS public.payment_methods (
 
 -- 啟用 RLS
 ALTER TABLE public.payment_methods ENABLE ROW LEVEL SECURITY;
+CREATE INDEX IF NOT EXISTS idx_payment_methods_ledger_id
+    ON public.payment_methods (ledger_id);
 
 -- 政策：所屬帳本成員皆可讀取自訂付款方式
 DROP POLICY IF EXISTS "成員可讀取所屬帳本的付款方式" ON public.payment_methods;
@@ -4620,5 +4685,6 @@ VALUES
     ('20261130_phase4_deep_rls_storage_and_pin_throttle', '第四波精準無痛加固：收緊成員與帳本更新防越權、保護個人檔案與儲存桶寫刪列舉、新增安全碼防暴力破解節流、補齊示範帳本全表唯讀與高頻效能索引'),
     ('20261201_phase5_line_rpc_auth', '第五波 LINE 通知 RPC 權限閉環：新增 can_act_as_line_user 驗證防個人綁定劫持、設定偷看與任意解綁，並全面撤銷 6 支 LINE RPC 之匿名權限'),
     ('20261201_phase6_rate_limit_and_public_revoke', '第六波安全強化：新增管理員安全碼帳本級全域節流、邀請碼防猜測單帳號節流表、補齊全站 SECURITY DEFINER 函式 REVOKE FROM PUBLIC 權限收斂'),
-    ('20261201_phase7_throttle_polish', '第七波安全收尾：封堵邀請碼成功查詢重置節流計數繞過，並為安全碼與邀請碼節流表補上索引與過期紀錄抽樣自動清理')
+    ('20261201_phase7_throttle_polish', '第七波安全收尾：封堵邀請碼成功查詢重置節流計數繞過，並為安全碼與邀請碼節流表補上索引與過期紀錄抽樣自動清理'),
+    ('20261201_phase8_p0_null_guard_and_indexes', '第八波 P0 安全修復：修補三支管理函式 NULL 權限繞過並撤銷匿名執行權、修正門禁鎖 NULL 比較陷阱、補齊示範帳本分帳與墓碑唯讀鎖及 8 個高頻外鍵索引')
 ON CONFLICT (version) DO UPDATE SET applied_at = NOW();
