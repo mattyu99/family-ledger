@@ -11,6 +11,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
 import { getCategoryIcon } from '../lib/icons';
 import { getRollingPendingBills, getRollingBillDueInfo, RollingBillDueInfo } from '../lib/recurring';
+import { resolveCardAccentColor } from '../lib/payment';
 import { SettingsGroupCard, SettingsRowItem } from '../components/settings';
 
 const COLLAPSED_RECURRING_LIMIT = 5;
@@ -427,6 +428,12 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
               const badgeColor = isCard
                 ? colors.brand.primaryText
                 : colors.status.income;
+              const accentColor = resolveCardAccentColor(
+                acc.color,
+                isDark,
+                isCard ? '#1E40AF' : '#0284C7',
+                isCard ? '#60A5FA' : '#38BDF8'
+              );
 
               return (
                 <TouchableOpacity
@@ -435,6 +442,7 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
                   onPress={() => onOpenReconcileModal(isCard ? 'credit_card' : 'stored_value', acc.id, billsScope)}
                   activeOpacity={0.7}
                 >
+                  <View style={[styles.accountColorBar, { backgroundColor: accentColor }]} />
                   <View style={styles.listRowMain}>
                     <Text style={styles.listRowTitle} numberOfLines={1} ellipsizeMode="tail">
                       {acc.icon || (isCard ? '💳' : '🚌')} {acc.name}
@@ -696,6 +704,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       width: 7,
       height: 7,
       borderRadius: 4,
+      flexShrink: 0,
+    },
+    accountColorBar: {
+      width: 4,
+      height: 22,
+      borderRadius: 2,
       flexShrink: 0,
     },
     listRowTitle: {

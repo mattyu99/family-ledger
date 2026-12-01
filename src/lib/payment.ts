@@ -880,6 +880,43 @@ export const isTransferToMember = (
   return false;
 };
 
+/** 將深色十六進位色碼在深色模式下提亮為高對比柔和色彩 */
+export const resolveReadableDarkHex = (hex?: string, fallback = '#93C5FD'): string => {
+  if (!hex || typeof hex !== 'string') return fallback;
+  let cleaned = hex.trim();
+  if (!cleaned.startsWith('#')) return fallback;
+  if (cleaned.length === 4) {
+    cleaned = `#${cleaned[1]}${cleaned[1]}${cleaned[2]}${cleaned[2]}${cleaned[3]}${cleaned[3]}`;
+  }
+  if (!/^#[0-9a-fA-F]{6}$/.test(cleaned)) return fallback;
+
+  const r = parseInt(cleaned.slice(1, 3), 16);
+  const g = parseInt(cleaned.slice(3, 5), 16);
+  const b = parseInt(cleaned.slice(5, 7), 16);
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  if (lum >= 165) return cleaned;
+
+  const ratio = lum < 90 ? 0.58 : 0.42;
+  const nr = Math.round(r + (255 - r) * ratio);
+  const ng = Math.round(g + (255 - g) * ratio);
+  const nb = Math.round(b + (255 - b) * ratio);
+  return `#${nr.toString(16).padStart(2, '0')}${ng.toString(16).padStart(2, '0')}${nb.toString(16).padStart(2, '0')}`;
+};
+
+/** 依目前明暗模式解析卡片識別色（深色自動提亮確保可讀對比） */
+export const resolveCardAccentColor = (
+  rawColor: string | undefined,
+  isDark: boolean,
+  fallbackLight = '#1E40AF',
+  fallbackDark = '#60A5FA'
+): string => {
+  if (!isDark) {
+    return rawColor || fallbackLight;
+  }
+  return resolveReadableDarkHex(rawColor, fallbackDark);
+};
+
+
 
 
 

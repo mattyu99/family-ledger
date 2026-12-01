@@ -29,6 +29,8 @@ import {
   parseExpenseDiscount,
   DEFAULT_PAYMENT_METHODS,
   KNOWN_PAYMENT_METHOD_UUIDS,
+  resolveReadableDarkHex,
+  resolveCardAccentColor,
 } from '../lib/payment';
 import {
   CreditCardStatementFile,
@@ -50,29 +52,6 @@ import {
 } from '../lib/bankIssuer';
 import { buildPassbookEntries } from '../lib/statementPassbook';
 import { stripInvoiceTag } from '../lib/invoice';
-
-/** 將深色十六進位色碼在深色模式下提亮為高對比柔和色彩 */
-const resolveReadableDarkHex = (hex?: string, fallback = '#93C5FD'): string => {
-  if (!hex || typeof hex !== 'string') return fallback;
-  let cleaned = hex.trim();
-  if (!cleaned.startsWith('#')) return fallback;
-  if (cleaned.length === 4) {
-    cleaned = `#${cleaned[1]}${cleaned[1]}${cleaned[2]}${cleaned[2]}${cleaned[3]}${cleaned[3]}`;
-  }
-  if (!/^#[0-9a-fA-F]{6}$/.test(cleaned)) return fallback;
-
-  const r = parseInt(cleaned.slice(1, 3), 16);
-  const g = parseInt(cleaned.slice(3, 5), 16);
-  const b = parseInt(cleaned.slice(5, 7), 16);
-  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-  if (lum >= 165) return cleaned;
-
-  const ratio = lum < 90 ? 0.62 : 0.48;
-  const nr = Math.round(r + (255 - r) * ratio);
-  const ng = Math.round(g + (255 - g) * ratio);
-  const nb = Math.round(b + (255 - b) * ratio);
-  return `#${nr.toString(16).padStart(2, '0')}${ng.toString(16).padStart(2, '0')}${nb.toString(16).padStart(2, '0')}`;
-};
 
 const REBATE_PRESET_TAGS = [
   '現金回饋折抵',
@@ -1419,17 +1398,22 @@ export const CreditCardReconciliationModal: React.FC<CreditCardReconciliationMod
                   const isSelected = (currentCard?.id || activeCards[0]?.id) === card.id;
                   const cardholder = getMemberById(card.user_id);
                   const cardStmtCount = isCredit ? statements.filter(s => s.cardId === card.id).length : 0;
-                  const selectedAccentColor = isDark
-                    ? resolveReadableDarkHex(card.color, isCredit ? '#60A5FA' : '#38BDF8')
-                    : (card.color || (isCredit ? '#1E40AF' : '#0369A1'));
+                  const accentColor = resolveCardAccentColor(
+                    card.color,
+                    isDark,
+                    isCredit ? '#1E40AF' : '#0284C7',
+                    isCredit ? '#60A5FA' : '#38BDF8'
+                  );
                   return (
                     <TouchableOpacity
                       key={card.id}
                       style={[
                         styles.cardSelectChip,
+                        { borderLeftWidth: 4, borderLeftColor: accentColor },
                         isSelected && {
-                          borderColor: isDark ? selectedAccentColor : (card.color || (isCredit ? '#3B82F6' : '#0284C7')),
-                          backgroundColor: isDark ? `${selectedAccentColor}24` : (isCredit ? '#EFF6FF' : '#F0F9FF'),
+                          borderColor: accentColor,
+                          borderLeftColor: accentColor,
+                          backgroundColor: isDark ? `${accentColor}26` : `${accentColor}16`,
                         },
                       ]}
                       onPress={() => {
@@ -1445,13 +1429,13 @@ export const CreditCardReconciliationModal: React.FC<CreditCardReconciliationMod
                           style={[
                             styles.cardSelectName,
                             isSelected && {
-                              color: selectedAccentColor,
+                              color: accentColor,
                               fontWeight: '700',
                             },
                           ]}
                           maxFontSizeMultiplier={1.15}
                         >
-                          {card.name}{isCredit && card.last_four_digits ? ` (*${card.last_four_digits})` : ''}
+                          {isSelected ? '✓ ' : ''}{card.name}{isCredit && card.last_four_digits ? ` (*${card.last_four_digits})` : ''}
                           {cardStmtCount > 0 ? ` 📎${cardStmtCount}` : ''}
                         </Text>
                         <Text style={styles.cardSelectCycle} maxFontSizeMultiplier={1.15}>

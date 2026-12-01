@@ -28,6 +28,7 @@ import {
   parseExpenseDiscount,
   formatExpenseNoteWithDiscount,
   getSmartDiscountLabels,
+  resolveCardAccentColor,
 } from '../lib/payment';
 import { getCategoryIcon } from '../lib/icons';
 import {
@@ -3214,15 +3215,20 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                     {creditCards.map(card => {
                       const isCardSelected = selectedAccountId === card.id;
                       const cardholder = getMemberById(card.user_id);
+                      const accentColor = resolveCardAccentColor(card.color, isDark, '#1E40AF', '#60A5FA');
                       return (
                         <TouchableOpacity
                           key={card.id}
                           disabled={!canEdit}
                           style={[
                             styles.cardChip,
+                            { borderLeftWidth: 4, borderLeftColor: accentColor },
                             isCardSelected && {
-                              borderColor: card.color || '#3B82F6',
-                              backgroundColor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#EFF6FF',
+                              borderWidth: 1.5,
+                              borderLeftWidth: 4,
+                              borderColor: accentColor,
+                              borderLeftColor: accentColor,
+                              backgroundColor: isDark ? `${accentColor}28` : `${accentColor}16`,
                             },
                             !canEdit && !isCardSelected && styles.readOnlyUnselectedChip,
                           ]}
@@ -3235,13 +3241,13 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                               style={[
                                 styles.cardChipName,
                                 isCardSelected && {
-                                  color: isDark ? '#93C5FD' : (card.color || '#1E40AF'),
+                                  color: accentColor,
                                   fontWeight: '700',
                                 },
                               ]}
                               maxFontSizeMultiplier={1.15}
                             >
-                              {card.name}{card.last_four_digits ? ` (*${card.last_four_digits})` : ''}
+                              {isCardSelected ? '✓ ' : ''}{card.name}{card.last_four_digits ? ` (*${card.last_four_digits})` : ''}
                             </Text>
                             <Text style={styles.cardChipSub} maxFontSizeMultiplier={1.15}>
                               {cardholder ? cardholder.display_name : '全家通用'} · 每月{card.billing_cycle_date || 15}日結帳
@@ -3271,15 +3277,20 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                     {storedValueCards.map(card => {
                       const isCardSelected = selectedAccountId === card.id;
                       const cardholder = getMemberById(card.user_id);
+                      const accentColor = resolveCardAccentColor(card.color, isDark, '#0284C7', '#38BDF8');
                       return (
                         <TouchableOpacity
                           key={card.id}
                           disabled={!canEdit}
                           style={[
                             styles.cardChip,
+                            { borderLeftWidth: 4, borderLeftColor: accentColor },
                             isCardSelected && {
-                              borderColor: card.color || '#0284C7',
-                              backgroundColor: isDark ? 'rgba(14, 165, 233, 0.2)' : '#F0F9FF',
+                              borderWidth: 1.5,
+                              borderLeftWidth: 4,
+                              borderColor: accentColor,
+                              borderLeftColor: accentColor,
+                              backgroundColor: isDark ? `${accentColor}28` : `${accentColor}16`,
                             },
                             !canEdit && !isCardSelected && styles.readOnlyUnselectedChip,
                           ]}
@@ -3292,13 +3303,13 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                               style={[
                                 styles.cardChipName,
                                 isCardSelected && {
-                                  color: isDark ? '#7DD3FC' : (card.color || '#0284C7'),
+                                  color: accentColor,
                                   fontWeight: '700',
                                 },
                               ]}
                               maxFontSizeMultiplier={1.15}
                             >
-                              {card.name} (餘額: ${card.balance.toLocaleString()})
+                              {isCardSelected ? '✓ ' : ''}{card.name} (餘額: ${card.balance.toLocaleString()})
                             </Text>
                             <Text style={styles.cardChipSub} maxFontSizeMultiplier={1.15}>
                               持卡人：{cardholder ? cardholder.display_name : '全家通用'}
@@ -3328,15 +3339,20 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                     {bankAccounts.map(account => {
                       const isAccountSelected = selectedAccountId === account.id;
                       const cardholder = getMemberById(account.user_id);
+                      const accentColor = resolveCardAccentColor(account.color, isDark, '#8B5CF6', '#C4B5FD');
                       return (
                         <TouchableOpacity
                           key={account.id}
                           disabled={!canEdit}
                           style={[
                             styles.cardChip,
+                            { borderLeftWidth: 4, borderLeftColor: accentColor },
                             isAccountSelected && {
-                              borderColor: account.color || '#8B5CF6',
-                              backgroundColor: isDark ? 'rgba(139, 92, 246, 0.2)' : '#F5F3FF',
+                              borderWidth: 1.5,
+                              borderLeftWidth: 4,
+                              borderColor: accentColor,
+                              borderLeftColor: accentColor,
+                              backgroundColor: isDark ? `${accentColor}28` : `${accentColor}16`,
                             },
                             !canEdit && !isAccountSelected && styles.readOnlyUnselectedChip,
                           ]}
@@ -3349,13 +3365,13 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                               style={[
                                 styles.cardChipName,
                                 isAccountSelected && {
-                                  color: isDark ? '#C4B5FD' : (account.color || '#8B5CF6'),
+                                  color: accentColor,
                                   fontWeight: '700',
                                 },
                               ]}
                               maxFontSizeMultiplier={1.15}
                             >
-                              {account.name}{account.last_four_digits ? ` (*${account.last_four_digits})` : ''}
+                              {isAccountSelected ? '✓ ' : ''}{account.name}{account.last_four_digits ? ` (*${account.last_four_digits})` : ''}
                             </Text>
                             <Text style={styles.cardChipSub} maxFontSizeMultiplier={1.15}>
                               持卡人：{cardholder ? cardholder.display_name : '全家通用'}

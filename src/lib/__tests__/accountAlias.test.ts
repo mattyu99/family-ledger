@@ -205,6 +205,52 @@ describe('Account Member Alias Resolution Tests', () => {
       expect(res[0].id).toBe('card-b');
       expect(res[1].id).toBe('card-a');
     });
+
+    test('keeps card order stable when priorityAccountId is empty string (add transaction flow)', () => {
+      const zhiProfile: Profile = { id: 'p-zhi', display_name: '智爸', role: 'owner' };
+      const getMemberById = (id?: string) => (id === zhiProfile.id ? zhiProfile : undefined);
+
+      const card1: PaymentAccount = {
+        id: 'card-1',
+        ledger_id: 'ledger-test',
+        name: '富邦娃娃J卡',
+        type: 'credit_card',
+        user_id: zhiProfile.id,
+        sort_order: 1,
+        balance: 0,
+        created_at: '2026-10-10T12:30:00Z',
+      };
+      const card2: PaymentAccount = {
+        id: 'card-2',
+        ledger_id: 'ledger-test',
+        name: '聯邦賴點卡',
+        type: 'credit_card',
+        user_id: zhiProfile.id,
+        sort_order: 2,
+        balance: 0,
+        created_at: '2026-10-10T12:30:00Z',
+      };
+      const card3: PaymentAccount = {
+        id: 'card-3',
+        ledger_id: 'ledger-test',
+        name: '甜心粉卡',
+        type: 'credit_card',
+        user_id: zhiProfile.id,
+        sort_order: 3,
+        balance: 0,
+        created_at: '2026-10-10T12:30:00Z',
+      };
+
+      const res = filterAccountsForUser([card1, card2, card3], {
+        type: 'credit_card',
+        currentUser: zhiProfile,
+        selectedAccountId: 'card-3',
+        priorityAccountId: '',
+        getMemberById,
+      });
+
+      expect(res.map(c => c.id)).toEqual(['card-1', 'card-2', 'card-3']);
+    });
   });
 
   describe('buildMemberAliasMap Prefix & Substring Matching', () => {
