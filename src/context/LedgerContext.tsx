@@ -6,6 +6,7 @@ import { supabase, supabaseAdmin, isConfigured, SUPABASE_URL, SUPABASE_ANON_KEY 
 // 零金鑰架構：所有 REST/穿透呼叫皆採用標準 anonKey，由資料庫端 RLS 政策放行讀取
 const getStorageServiceToken = (): string => SUPABASE_ANON_KEY;
 import { generateUUID } from '../lib/uuid';
+import { hashPinForOffline, generateRandomPin } from '../lib/pinHash';
 import { DEMO_PAYMENT_ACCOUNTS, DEFAULT_PAYMENT_METHODS, isAccountBelongingToMember, KNOWN_PAYMENT_METHOD_UUIDS } from '../lib/payment';
 import { mergeCloudPaymentAccountsWithLocal } from '../lib/bankIssuer';
 import { DEFAULT_RECURRING_PRESETS, getCurrentPeriodKey, getBillPeriodLabel, getInstallmentInfo, appendPeriodKey } from '../lib/recurring';
@@ -449,7 +450,13 @@ interface LedgerContextType {
   allowNewMembers: boolean;
   updateAllowNewMembers: (allowed: boolean, targetLedgerId?: string) => Promise<{ success: boolean; message?: string }>;
   inviteCode: string;
-  createLedger: (name?: string, creatorName?: string, avatar?: string, isReadOnly?: boolean) => Promise<string | void>;
+  createLedger: (
+    name?: string,
+    creatorName?: string,
+    avatar?: string,
+    isReadOnly?: boolean,
+    initialAdminPin?: string
+  ) => Promise<string | void>;
   updateLedgerName: (newName: string) => Promise<boolean>;
   joinLedgerByCode: (
     codeOrUrl: string,
@@ -459,6 +466,8 @@ interface LedgerContextType {
     adminPin?: string
   ) => Promise<{ success: boolean; message?: string }>;
   adminPin: string;
+  pinStatus: { isDefaultPin: boolean; pinLength: number };
+  refreshPinStatus: (ledgerId?: string) => Promise<void>;
   updateAdminPin: (newPin: string) => Promise<boolean>;
   previewInvite: (codeOrUrl: string) => Promise<{
     success: boolean;
@@ -913,6 +922,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setUserRole,
     adminPin,
     setAdminPin,
+    pinStatus,
+    refreshPinStatus,
     isAdminMode,
     setIsAdminMode,
     verifyAdminPin,
@@ -1369,8 +1380,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setUserRole(savedRole as any);
         }
 
-        const savedPin = await AsyncStorage.getItem(STORAGE_KEYS.ADMIN_PIN);
-        if (savedPin) setAdminPin(savedPin);
+        await AsyncStorage.removeItem(STORAGE_KEYS.ADMIN_PIN).catch(() => {});
 
         const savedLastBackup = await AsyncStorage.getItem(STORAGE_KEYS.LAST_BACKUP_AT);
         if (savedLastBackup) setLastBackupAt(savedLastBackup);
@@ -2846,14 +2856,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ruleRes,
     ] = cloudQueriesPromise ? await cloudQueriesPromise : [null, null, null, null, null, null, null, null, null];
 
-    // (A-0) 載入帳本最新雲端資訊 (created_by, admin_pin, is_read_only, allow_new_members 等)
+    // (A-0) 載入帳本最新雲端資訊 (created_by, is_read_only, allow_new_members 等，並同步安全碼狀態)
+    refreshPinStatus(targetLedger.id).catch(() => {});
+    AsyncStorage.removeItem(`${STORAGE_KEYS.ADMIN_PIN}_${targetLedger.id}`).catch(() => {});
     const lData = ledgerRes?.data;
     if (lData) {
-      if (lData.admin_pin) {
-        setAdminPin(lData.admin_pin);
-        AsyncStorage.setItem(STORAGE_KEYS.ADMIN_PIN, lData.admin_pin).catch(() => {});
-        AsyncStorage.setItem(`${STORAGE_KEYS.ADMIN_PIN}_${targetLedger.id}`, lData.admin_pin).catch(() => {});
-      }
       let needsUpdate = false;
       const cloudReadOnly = Boolean(lData.is_read_only || lData.description?.includes('[READ_ONLY]'));
       if (cloudReadOnly !== Boolean(targetLedger.is_read_only)) {
@@ -5116,14 +5123,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           try {
             let foundLedger: any = null;
             const savedRole = (await AsyncStorage.getItem(STORAGE_KEYS.USER_ROLE)) || 'member';
-            const savedPin = (await AsyncStorage.getItem(STORAGE_KEYS.ADMIN_PIN)) || '8888';
 
-            // 1. 優先以邀請碼呼叫 RPC 重新綁定當前 Supabase Session (攜帶 PIN 碼)
+            // 1. 優先以邀請碼呼叫 RPC 重新綁定當前 Supabase Session（已屬原成員或建立者由後端自動識別，不傳入預設明文 PIN）
             if (savedCode) {
               const { data: rpcRes } = await supabase.rpc('join_ledger_by_invite', {
                 invite_code_input: savedCode.trim(),
                 claimed_role: savedRole,
-                admin_pin_input: savedPin,
+                admin_pin_input: null,
               });
               if (rpcRes?.success && rpcRes?.ledger_id) {
                 foundLedger = {
@@ -5169,7 +5175,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               const { data: rpcRes } = await supabase.rpc('join_ledger_by_invite', {
                 invite_code_input: savedLedgerId,
                 claimed_role: savedRole,
-                admin_pin_input: savedPin,
+                admin_pin_input: null,
               });
               if (rpcRes?.success && rpcRes?.ledger_id) {
                 foundLedger = {
@@ -6458,8 +6464,14 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [ledgers, currentLedger.id, isConfigured]);
 
-  // 建立新的家庭公帳 (Owner 發起，高效標準客戶端驗證秒開架構)
-  const createLedger = async (name: string = '幸福家庭帳本', creatorName?: string, avatar?: string, isReadOnly: boolean = false): Promise<string | void> => {
+  // 建立新的家庭公帳 (Owner 發起，高效標準客戶端驗證秒開架構，並啟用單向雜湊安全碼)
+  const createLedger = async (
+    name: string = '幸福家庭帳本',
+    creatorName?: string,
+    avatar?: string,
+    isReadOnly: boolean = false,
+    initialAdminPin?: string
+  ): Promise<string | void> => {
     try {
       let { data: { session } } = await supabase.auth.getSession();
       if (!session) {
@@ -6469,6 +6481,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const authUserId = session?.user?.id;
       const newLedgerId = generateUUID();
       const newCode = 'FAM-' + Math.floor(1000 + Math.random() * 9000);
+      const finalPin = (initialAdminPin || '').trim() || generateRandomPin(6);
 
       // 若有登入使用者，created_by 優先使用 authUserId 以符合 Supabase RLS (auth.uid() = created_by)
       const creatorProfileId = authUserId || generateUUID();
@@ -6527,14 +6540,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }).eq('id', creatorProfileId);
         }
 
-        // 步驟 2：透過標準 Supabase 客戶端建立 Ledger 主檔 (具備 session auth，符合 RLS check: auth.uid() = created_by)
+        // 步驟 2：透過標準 Supabase 客戶端建立 Ledger 主檔（不再寫入明文 admin_pin）
         const { error: lErr } = await supabase.from('ledgers').insert({
           id: newLedger.id,
           name: newLedger.name,
           description: newLedger.description,
           currency: newLedger.currency,
           created_by: creatorProfileId,
-          admin_pin: '8888',
           allow_new_members: true,
           is_read_only: isReadOnly,
         });
@@ -6572,9 +6584,22 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }),
           supabase.from('categories').insert(catsToInsert),
         ]);
+
+        // 步驟 3.1：建立管理員記錄後，透過安全 RPC 將應急安全碼單向雜湊寫入 ledger_secrets
+        try {
+          const { error: pinErr } = await supabase.rpc('secure_set_admin_pin', {
+            p_ledger_id: newLedger.id,
+            p_admin_pin: finalPin,
+          });
+          if (pinErr) {
+            console.warn('雲端設定新建帳本安全碼失敗:', pinErr);
+          }
+        } catch (pinRpcErr) {
+          console.warn('雲端設定新建帳本安全碼異常:', pinRpcErr);
+        }
       }
 
-      // 步驟 4：本地狀態與快取秒開初始化（0ms 極速切換，絕不殘留舊帳本之 332 或 1500 筆明細）
+      // 步驟 4：本地狀態與快取秒開初始化（0ms 極速切換，離線驗證改存單向 SHA-256 雜湊）
       setUserRole('owner');
       await AsyncStorage.setItem(STORAGE_KEYS.USER_ROLE, 'owner');
       setInviteCode(newCode);
@@ -6584,9 +6609,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         usedCount: 0,
       });
       await AsyncStorage.setItem(STORAGE_KEYS.INVITE_CODE, newCode);
-      setAdminPin('8888');
-      await AsyncStorage.setItem(STORAGE_KEYS.ADMIN_PIN, '8888');
-      await AsyncStorage.setItem(`${STORAGE_KEYS.ADMIN_PIN}_${newLedger.id}`, '8888');
+      const offlineHash = hashPinForOffline(newLedger.id, finalPin);
+      await AsyncStorage.setItem(STORAGE_KEYS.ADMIN_PIN_HASH, offlineHash);
+      await AsyncStorage.setItem(`${STORAGE_KEYS.ADMIN_PIN_HASH}_${newLedger.id}`, offlineHash);
+      await AsyncStorage.removeItem(STORAGE_KEYS.ADMIN_PIN).catch(() => {});
+      await AsyncStorage.removeItem(`${STORAGE_KEYS.ADMIN_PIN}_${newLedger.id}`).catch(() => {});
+      setAdminPin('');
+      await refreshPinStatus(newLedger.id);
       await AsyncStorage.setItem(STORAGE_KEYS.HAS_JOINED, 'true');
       setHasJoinedLedger(true);
       await AsyncStorage.setItem(`${STORAGE_KEYS.LEDGER_READ_ONLY}_${newLedger.id}`, String(isReadOnly));
@@ -6696,7 +6725,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               p_ledger_id: ledgerId,
               p_payload: { is_read_only: nextVal, description: newDesc },
               p_operator_id: currentUser?.id,
-              p_admin_pin: adminPin || undefined,
+              p_admin_pin: undefined,
             });
             if (!rpcErr && rpcRes && rpcRes.success !== false) {
               rpcOk = true;
@@ -6743,7 +6772,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             p_ledger_id: targetId,
             p_payload: { allow_new_members: allowed },
             p_operator_id: currentUser?.id,
-            p_admin_pin: adminPin || undefined,
+            p_admin_pin: undefined,
           });
           if (!rpcErr && rpcRes && rpcRes.success !== false) {
             rpcOk = true;
@@ -6809,7 +6838,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             p_ledger_id: currentLedger.id,
             p_payload: { name: clean },
             p_operator_id: currentUser?.id,
-            p_admin_pin: adminPin || undefined,
+            p_admin_pin: undefined,
           });
           if (!rpcErr && rpcRes && rpcRes.success !== false) {
             rpcOk = true;
@@ -7051,14 +7080,28 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      // 若非原始建立者，但試圖認領管理員身分，進行安全 PIN 碼核對
+      // 若非原始建立者，但試圖認領管理員身分，改由雲端安全碼雜湊 RPC 核對（不再於前端比對明文）
       if (!isCreator && isClaimingAdmin) {
-        const expectedPin = (targetLedger as any)?.admin_pin || '8888';
-        if (!adminPinInput || adminPinInput.trim() !== expectedPin.trim()) {
+        const cleanInputPin = adminPinInput?.trim() || '';
+        if (!cleanInputPin) {
           return {
             success: false,
-            message: '管理員安全 PIN 碼錯誤！若您是一般家庭成員，請直接點選其他家庭成員稱謂或建立新身分。',
+            message: '請輸入管理員安全碼！若您是一般家庭成員，請直接點選其他家庭成員稱謂或建立新身分。',
           };
+        }
+        if (isConfigured && !isDemoLedgerId(targetLedger.id)) {
+          const { data: verifyRes, error: verifyErr } = await supabase.rpc('verify_admin_pin', {
+            p_ledger_id: targetLedger.id,
+            p_pin: cleanInputPin,
+          });
+          if (verifyErr || !verifyRes?.verified) {
+            return {
+              success: false,
+              message:
+                verifyRes?.message ||
+                '管理員安全 PIN 碼錯誤！若您是一般家庭成員，請直接點選其他家庭成員稱謂或建立新身分。',
+            };
+          }
         }
       }
 
@@ -7111,12 +7154,16 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setPendingInviteCode(null);
       await AsyncStorage.setItem(STORAGE_KEYS.INVITE_CODE, code);
 
-      const finalVerifiedPin = (targetLedger as any)?.admin_pin || adminPinInput?.trim();
-      if (finalVerifiedPin) {
-        setAdminPin(finalVerifiedPin);
-        await AsyncStorage.setItem(STORAGE_KEYS.ADMIN_PIN, finalVerifiedPin);
-        await AsyncStorage.setItem(`${STORAGE_KEYS.ADMIN_PIN}_${targetLedger.id}`, finalVerifiedPin);
+      const cleanedInputPin = adminPinInput?.trim();
+      if (cleanedInputPin && (isCreator || isClaimingAdmin)) {
+        const offlineHash = hashPinForOffline(targetLedger.id, cleanedInputPin);
+        await AsyncStorage.setItem(STORAGE_KEYS.ADMIN_PIN_HASH, offlineHash);
+        await AsyncStorage.setItem(`${STORAGE_KEYS.ADMIN_PIN_HASH}_${targetLedger.id}`, offlineHash);
       }
+      await AsyncStorage.removeItem(STORAGE_KEYS.ADMIN_PIN).catch(() => {});
+      await AsyncStorage.removeItem(`${STORAGE_KEYS.ADMIN_PIN}_${targetLedger.id}`).catch(() => {});
+      setAdminPin('');
+      await refreshPinStatus(targetLedger.id);
 
       await AsyncStorage.setItem(STORAGE_KEYS.HAS_JOINED, 'true');
       setHasJoinedLedger(true);
@@ -7378,7 +7425,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             p_ledger_id: currentLedger.id,
             p_invite_code: newCode,
             p_operator_id: uid,
-            p_admin_pin: adminPin || undefined,
+            p_admin_pin: undefined,
             p_expires_in_days: expiresInDays,
             p_max_uses: maxUses,
           });
@@ -7444,7 +7491,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             p_ledger_id: currentLedger.id,
             p_invite_code: clean,
             p_operator_id: uid,
-            p_admin_pin: adminPin || undefined,
+            p_admin_pin: undefined,
             p_expires_in_days: expiresInDays,
             p_max_uses: maxUses,
           });
@@ -10072,7 +10119,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             p_user_id: id,
             p_transfer_to_id: finalTransferToId,
             p_operator_id: currentUser?.id,
-            p_admin_pin: adminPin || undefined,
+            p_admin_pin: undefined,
           });
           if (!rpcErr && rpcRes && rpcRes.success !== false) {
             rpcOk = true;
@@ -10387,6 +10434,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? { expiresAt: null, maxUses: null, usedCount: 0 }
           : inviteMeta,
         adminPin,
+        pinStatus,
+        refreshPinStatus,
         updateAdminPin,
         isReadOnly: Boolean(currentLedger.is_read_only),
         toggleLedgerReadOnly,

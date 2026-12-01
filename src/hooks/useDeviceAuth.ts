@@ -9,6 +9,7 @@ import { safeAlert, isRealAuthEmail } from '../lib/ledgerUtils';
 import { STORAGE_KEYS } from '../constants/ledgerDefaults';
 import { isDemoLedgerId, SWEETHOME_MEMBERS } from '../constants/sweethomeDemo';
 import { checkBiometricsCapability, authenticateWithBiometrics } from '../lib/biometrics';
+import { hashPinForOffline, verifyOfflinePinHash } from '../lib/pinHash';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../lib/supabase';
 // supabaseAdmin removed for zero-token architecture
 
@@ -45,7 +46,11 @@ export function useDeviceAuth({
   const [currentDeviceId, setCurrentDeviceId] = useState<string>('');
   const [isDeviceBound, setIsDeviceBound] = useState<boolean>(false);
   const [userRole, setUserRole] = useState<'owner' | 'admin' | 'member'>('owner');
-  const [adminPin, setAdminPin] = useState<string>('8888');
+  const [adminPin, setAdminPin] = useState<string>('');
+  const [pinStatus, setPinStatus] = useState<{ isDefaultPin: boolean; pinLength: number }>({
+    isDefaultPin: false,
+    pinLength: 4,
+  });
   const [isAdminMode, setIsAdminMode] = useState<boolean>(false);
   const [previewMember, setPreviewMember] = useState<Profile | null>(null);
   const [isGoogleAuthenticated, setIsGoogleAuthenticated] = useState<boolean>(false);
@@ -71,31 +76,87 @@ export function useDeviceAuth({
     setPreviewMember(null);
   }, []);
 
-  // 雲端優先驗證管理員安全 PIN 碼（透過 verify_admin_pin RPC 不外洩密碼明文，離線或舊雲端自動安全降級本機比對）
+  // 安全同步取得帳本 PIN 碼設定狀態（僅取得是否為預設碼與長度，不回傳明文或雜湊）
+  const refreshPinStatus = useCallback(async (targetLedgerId?: string): Promise<void> => {
+    const ledgerId = targetLedgerId || currentLedger?.id;
+    if (!ledgerId) return;
+
+    if (isDemoLedgerId(ledgerId)) {
+      setPinStatus({ isDefaultPin: true, pinLength: 4 });
+      return;
+    }
+
+    if (!isConfigured) {
+      const scopedHash = await AsyncStorage.getItem(`${STORAGE_KEYS.ADMIN_PIN_HASH}_${ledgerId}`);
+      const storedHash = scopedHash || (await AsyncStorage.getItem(STORAGE_KEYS.ADMIN_PIN_HASH));
+      setPinStatus({
+        isDefaultPin: storedHash ? verifyOfflinePinHash(ledgerId, '8888', storedHash) : false,
+        pinLength: storedHash ? 6 : 4,
+      });
+      return;
+    }
+
+    try {
+      const { data: statusRes, error: statusErr } = await supabase.rpc('get_ledger_pin_status', {
+        p_ledger_id: ledgerId,
+      });
+      if (!statusErr && statusRes && statusRes.success) {
+        setPinStatus({
+          isDefaultPin: Boolean(statusRes.is_default_pin),
+          pinLength: Number(statusRes.pin_length) || 4,
+        });
+      }
+    } catch (err) {
+      console.warn('查詢安全碼狀態異常:', err);
+    }
+  }, [currentLedger?.id, isConfigured, supabase]);
+
+  // 雲端優先驗證管理員安全 PIN 碼（透過 verify_admin_pin RPC 驗證 bcrypt 雜湊，離線時降級單向加鹽 SHA-256 雜湊比對）
   const verifyAdminPin = useCallback(async (inputPin: string, targetLedgerId?: string): Promise<boolean> => {
     const clean = (inputPin || '').trim();
     if (!clean) return false;
 
     const ledgerId = targetLedgerId || currentLedger?.id;
     const isDemo = isDemoLedgerId(ledgerId);
+    if (isDemo) {
+      return clean === '8888';
+    }
 
-    if (isConfigured && ledgerId && !isDemo) {
+    if (isConfigured && ledgerId) {
       try {
         const { data: rpcRes, error: rpcErr } = await supabase.rpc('verify_admin_pin', {
           p_ledger_id: ledgerId,
           p_pin: clean,
         });
         if (!rpcErr && rpcRes && rpcRes.success === true && typeof rpcRes.verified === 'boolean') {
-          return rpcRes.verified;
+          if (rpcRes.verified) {
+            const offlineHash = hashPinForOffline(ledgerId, clean);
+            await AsyncStorage.setItem(STORAGE_KEYS.ADMIN_PIN_HASH, offlineHash).catch(() => {});
+            await AsyncStorage.setItem(`${STORAGE_KEYS.ADMIN_PIN_HASH}_${ledgerId}`, offlineHash).catch(() => {});
+            await AsyncStorage.removeItem(STORAGE_KEYS.ADMIN_PIN).catch(() => {});
+            await AsyncStorage.removeItem(`${STORAGE_KEYS.ADMIN_PIN}_${ledgerId}`).catch(() => {});
+            setPinStatus({ isDefaultPin: clean === '8888', pinLength: clean.length });
+            return true;
+          }
+          // 伺服器已明確回應驗證失敗，嚴禁退回本機離線比對
+          return false;
+        }
+        if (!rpcErr && rpcRes && rpcRes.locked) {
+          safeAlert('安全碼已鎖定', rpcRes.message || '安全碼錯誤次數過多，請 15 分鐘後再試');
+          return false;
         }
       } catch (err) {
-        console.warn('雲端驗證管理員 PIN 碼異常，降級本機比對:', err);
+        console.warn('雲端驗證管理員 PIN 碼異常，降級離線雜湊比對:', err);
       }
     }
 
-    const expected = (((currentLedger as any)?.admin_pin || adminPin || '8888') as string).trim();
-    return clean === expected;
-  }, [currentLedger, adminPin, isConfigured, supabase]);
+    if (ledgerId) {
+      const scopedHash = await AsyncStorage.getItem(`${STORAGE_KEYS.ADMIN_PIN_HASH}_${ledgerId}`);
+      const fallbackHash = scopedHash || (await AsyncStorage.getItem(STORAGE_KEYS.ADMIN_PIN_HASH));
+      return verifyOfflinePinHash(ledgerId, clean, fallbackHash);
+    }
+    return false;
+  }, [currentLedger?.id, isConfigured, supabase]);
 
   const enableAdminMode = useCallback(async (inputPin: string): Promise<{ success: boolean; message?: string }> => {
     const clean = (inputPin || '').trim();
@@ -204,16 +265,15 @@ export function useDeviceAuth({
 
   const updateAdminPin = useCallback(async (newPin: string): Promise<boolean> => {
     const clean = newPin.trim();
-    if (!clean || clean.length < 4) {
-      safeAlert('PIN 碼格式錯誤', '管理員 PIN 碼至少需要 4 位數');
+    if (!clean || clean.length < 4 || clean.length > 8) {
+      safeAlert('PIN 碼格式錯誤', '管理員安全碼長度需在 4 至 8 碼之間');
       return false;
     }
-    setAdminPin(clean);
-    await AsyncStorage.setItem(STORAGE_KEYS.ADMIN_PIN, clean);
-    if (currentLedger?.id) {
-      await AsyncStorage.setItem(`${STORAGE_KEYS.ADMIN_PIN}_${currentLedger.id}`, clean);
+    if (isDemoLedgerId(currentLedger?.id)) {
+      safeAlert('無法修改', '示範帳本受唯讀保護，不支援修改安全碼');
+      return false;
     }
-    if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
+    if (isConfigured && currentLedger?.id) {
       try {
         const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_set_admin_pin', {
           p_ledger_id: currentLedger.id,
@@ -225,8 +285,21 @@ export function useDeviceAuth({
         }
       } catch (err) {
         console.warn('雲端更新管理員 PIN 碼失敗:', err);
+        safeAlert('雲端更新失敗', '請確認網路連線後再試一次');
+        return false;
       }
     }
+
+    const targetId = currentLedger?.id || 'local';
+    const offlineHash = hashPinForOffline(targetId, clean);
+    await AsyncStorage.setItem(STORAGE_KEYS.ADMIN_PIN_HASH, offlineHash);
+    if (currentLedger?.id) {
+      await AsyncStorage.setItem(`${STORAGE_KEYS.ADMIN_PIN_HASH}_${currentLedger.id}`, offlineHash);
+      await AsyncStorage.removeItem(`${STORAGE_KEYS.ADMIN_PIN}_${currentLedger.id}`).catch(() => {});
+    }
+    await AsyncStorage.removeItem(STORAGE_KEYS.ADMIN_PIN).catch(() => {});
+    setAdminPin('');
+    setPinStatus({ isDefaultPin: clean === '8888', pinLength: clean.length });
     return true;
   }, [currentLedger?.id, isConfigured, supabase]);
 
@@ -1104,6 +1177,8 @@ export function useDeviceAuth({
     setUserRole,
     adminPin,
     setAdminPin,
+    pinStatus,
+    refreshPinStatus,
     isAdminMode,
     setIsAdminMode,
     verifyAdminPin,

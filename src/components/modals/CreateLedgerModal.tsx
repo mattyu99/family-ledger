@@ -16,6 +16,7 @@ import { useLedger } from '../../context/LedgerContext';
 import { useTheme } from '../../theme/ThemeContext';
 import { ThemeColors } from '../../theme/colors';
 import { AvatarPicker } from '../AvatarPicker';
+import { generateRandomPin } from '../../lib/pinHash';
 
 const showAlert = (title: string, message: string) => {
   if (Platform.OS === 'web') {
@@ -44,6 +45,7 @@ export const CreateLedgerModal: React.FC<CreateLedgerModalProps> = ({
   const [creatorNickname, setCreatorNickname] = useState('爸爸 (我)');
   const [creatorAvatar, setCreatorAvatar] = useState('👨');
   const [newLedgerIsReadOnly, setNewLedgerIsReadOnly] = useState(false);
+  const [initialPin, setInitialPin] = useState(() => generateRandomPin(6));
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleCreateLedger = async () => {
@@ -51,24 +53,33 @@ export const CreateLedgerModal: React.FC<CreateLedgerModalProps> = ({
       showAlert('請輸入帳本名稱', '帳本名稱不能為空');
       return;
     }
+    const cleanPin = initialPin.trim();
+    if (!/^\d{4,8}$/.test(cleanPin)) {
+      showAlert('安全碼格式錯誤', '管理員應急安全碼需為 4 至 8 位數字（建議 6 位數）');
+      return;
+    }
     try {
       setIsSubmitting(true);
-      const createdId = await createLedger(
+      await createLedger(
         newLedgerName.trim(),
         creatorNickname.trim() || '爸爸 (我)',
         creatorAvatar,
-        newLedgerIsReadOnly
+        newLedgerIsReadOnly,
+        cleanPin
       );
+      const createdName = newLedgerName.trim();
       const wasReadOnly = newLedgerIsReadOnly;
+      const savedPinForAlert = cleanPin;
       setNewLedgerName('');
       setCreatorNickname('爸爸 (我)');
       setCreatorAvatar('👨');
       setNewLedgerIsReadOnly(false);
+      setInitialPin(generateRandomPin(6));
       onClose();
       onSuccess?.();
       showAlert(
         '建立成功！',
-        `已建立「${newLedgerName.trim()}」！\n${wasReadOnly ? '🔒 此帳本已啟用「唯讀保護模式」，所有紀錄僅供查詢檢視。\n' : ''}系統已為您產生專屬邀請碼，可至「家庭設定」分享給家人。`
+        `已建立「${createdName}」！\n${wasReadOnly ? '🔒 此帳本已啟用「唯讀封存模式」，所有紀錄僅供查詢檢視。\n' : ''}🔐 本帳本應急安全碼：${savedPinForAlert}\n系統採單向加密保護，之後不會再顯示明文，請妥善記下或存放於密碼管理器。`
       );
     } catch (err: any) {
       showAlert('建立失敗', err?.message || '建立帳本時發生錯誤');
@@ -128,6 +139,31 @@ export const CreateLedgerModal: React.FC<CreateLedgerModalProps> = ({
               selectedAvatar={creatorAvatar}
               onSelectAvatar={setCreatorAvatar}
             />
+
+            <Text style={styles.label}>🔐 管理員應急安全碼（4～8 位數字）</Text>
+            <View style={styles.pinInputRow}>
+              <TextInput
+                style={[styles.input, styles.pinInputField]}
+                placeholder="輸入 4～8 位數字安全碼"
+                placeholderTextColor={isDark ? colors.text.muted : '#9CA3AF'}
+                value={initialPin}
+                onChangeText={(text) => setInitialPin(text.replace(/\D/g, '').slice(0, 8))}
+                keyboardType="number-pad"
+                maxLength={8}
+                returnKeyType="done"
+                onSubmitEditing={Keyboard.dismiss}
+              />
+              <TouchableOpacity
+                style={styles.randomPinBtn}
+                onPress={() => setInitialPin(generateRandomPin(6))}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.randomPinBtnText}>🎲 換一組</Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.pinHint}>
+              系統採單向加密保護，建立後無法再檢視明文，請先記下此安全碼。
+            </Text>
 
             <TouchableOpacity
               style={[
@@ -236,6 +272,39 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontSize: 14,
       color: colors.text.primary,
       marginBottom: 6,
+    },
+    pinInputRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginBottom: 4,
+    },
+    pinInputField: {
+      flex: 1,
+      marginBottom: 0,
+      letterSpacing: 2,
+      fontWeight: '700',
+    },
+    randomPinBtn: {
+      backgroundColor: colors.background.cardSubtle,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: colors.border.default,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    randomPinBtnText: {
+      color: colors.text.primary,
+      fontSize: 13,
+      fontWeight: '700',
+    },
+    pinHint: {
+      fontSize: 11.5,
+      color: colors.text.muted,
+      lineHeight: 16,
+      marginBottom: 4,
     },
     readOnlyToggle: {
       flexDirection: 'row',

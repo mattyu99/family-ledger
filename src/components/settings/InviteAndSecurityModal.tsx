@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { View, TouchableOpacity, Switch, StyleSheet } from 'react-native';
 import { Text } from '../common/Text';
 import { useTheme } from '../../theme/ThemeContext';
@@ -17,7 +17,7 @@ export interface InviteAndSecurityModalProps {
   inviteMeta?: InviteMeta;
   getInviteLink: () => string;
   regenerateInviteCode: (options?: InviteCodeOptions) => Promise<string>;
-  adminPin: string;
+  pinStatus: { isDefaultPin: boolean; pinLength: number };
   allowNewMembers: boolean;
   updateAllowNewMembers: (val: boolean) => Promise<{ success: boolean; message?: string }>;
   onOpenEditLedgerModal: () => void;
@@ -35,7 +35,7 @@ export const InviteAndSecurityModal: React.FC<InviteAndSecurityModalProps> = ({
   inviteMeta,
   getInviteLink,
   regenerateInviteCode,
-  adminPin,
+  pinStatus,
   allowNewMembers,
   updateAllowNewMembers,
   onOpenEditLedgerModal,
@@ -43,7 +43,6 @@ export const InviteAndSecurityModal: React.FC<InviteAndSecurityModalProps> = ({
   onOpenChangePinModal,
 }) => {
   const { colors, isDark } = useTheme();
-  const [showPinClear, setShowPinClear] = useState(false);
 
   const isExpired = Boolean(inviteMeta?.expiresAt && new Date(inviteMeta.expiresAt).getTime() <= Date.now());
   const isMaxUsesReached = Boolean(
@@ -280,50 +279,56 @@ export const InviteAndSecurityModal: React.FC<InviteAndSecurityModalProps> = ({
           <View
             style={[
               styles.pinCardInner,
-              { backgroundColor: colors.background.modal, borderColor: colors.border.default },
+              {
+                backgroundColor: pinStatus.isDefaultPin
+                  ? (isDark ? 'rgba(245, 158, 11, 0.14)' : '#FFFBEB')
+                  : colors.background.modal,
+                borderColor: pinStatus.isDefaultPin
+                  ? (isDark ? 'rgba(245, 158, 11, 0.5)' : '#F59E0B')
+                  : colors.border.default,
+              },
             ]}
           >
-            <View>
+            <View style={{ flex: 1, marginRight: 10 }}>
               <Text style={[styles.pinCardLabel, { color: colors.text.secondary }]}>
-                目前安全 PIN 碼
+                安全碼保護狀態
               </Text>
-              <Text style={[styles.pinCardValue, { color: colors.text.primary }]}>
-                {showPinClear ? adminPin : `${adminPin.slice(0, 1)}••${adminPin.slice(-1)}`}
-              </Text>
-              <Text style={[styles.pinCardHint, { color: colors.text.muted }]}>
-                （共 {adminPin.length} 碼）
-              </Text>
+              {pinStatus.isDefaultPin ? (
+                <>
+                  <Text style={[styles.pinCardStatusWarn, { color: isDark ? '#FBBF24' : '#B45309' }]}>
+                    ⚠️ 目前仍使用預設安全碼 (8888)
+                  </Text>
+                  <Text style={[styles.pinCardHint, { color: isDark ? '#FDE68A' : '#92400E' }]}>
+                    建議立即更換為獨立的 6 位數安全碼以確保帳本安全
+                  </Text>
+                </>
+              ) : (
+                <>
+                  <Text style={[styles.pinCardValue, { color: colors.text.primary }]}>
+                    🔒 已設定自訂安全碼
+                  </Text>
+                  <Text style={[styles.pinCardHint, { color: colors.text.muted }]}>
+                    加密保護中（共 {pinStatus.pinLength} 碼，伺服器採單向雜湊驗證）
+                  </Text>
+                </>
+              )}
             </View>
-            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-              <TouchableOpacity
-                style={[
-                  styles.togglePinBtn,
-                  { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
-                ]}
-                onPress={() => setShowPinClear((prev) => !prev)}
-                activeOpacity={0.75}
-              >
-                <Text style={[styles.togglePinBtnText, { color: colors.text.primary }]}>
-                  {showPinClear ? '🙈 隱藏' : '👁️ 顯示'}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.changePinBtn, { backgroundColor: colors.brand.primary }]}
-                onPress={() => {
-                  if (!isAdminMode) {
-                    showAlert(
-                      '日常模式受限',
-                      '目前為日常檢視模式。如需修改應急安全碼，請先點擊首頁頂部的【🛡️ 日常模式】切換為管理員模式。'
-                    );
-                    return;
-                  }
-                  onOpenChangePinModal();
-                }}
-                activeOpacity={0.75}
-              >
-                <Text style={[styles.changePinBtnText, { color: colors.brand.onPrimary }]}>✏️ 修改</Text>
-              </TouchableOpacity>
-            </View>
+            <TouchableOpacity
+              style={[styles.changePinBtn, { backgroundColor: colors.brand.primary }]}
+              onPress={() => {
+                if (!isAdminMode) {
+                  showAlert(
+                    '日常模式受限',
+                    '目前為日常檢視模式。如需修改應急安全碼，請先點擊首頁頂部的【🛡️ 日常模式】切換為管理員模式。'
+                  );
+                  return;
+                }
+                onOpenChangePinModal();
+              }}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.changePinBtnText, { color: colors.brand.onPrimary }]}>✏️ 修改</Text>
+            </TouchableOpacity>
           </View>
         </View>
       )}
@@ -555,13 +560,19 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   pinCardValue: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
-    letterSpacing: 2,
+    letterSpacing: 0.5,
+    marginTop: 2,
+  },
+  pinCardStatusWarn: {
+    fontSize: 14,
+    fontWeight: '700',
     marginTop: 2,
   },
   pinCardHint: {
-    fontSize: 9,
+    fontSize: 11,
+    marginTop: 2,
   },
   togglePinBtn: {
     paddingHorizontal: 8,

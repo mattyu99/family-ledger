@@ -1238,6 +1238,7 @@ const EXCLUDED_SYSTEM_TABLES = new Set([
   'schema_migrations',
   'auth_session_links',
   'ledger_invites',
+  'ledger_secrets',
   'ledger_pin_attempts',
   'invite_lookup_attempts',
   'deleted_transactions',

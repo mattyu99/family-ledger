@@ -144,7 +144,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
     inviteMeta,
     getInviteLink,
     regenerateInviteCode,
-    adminPin,
+    pinStatus,
     allowNewMembers,
     updateAllowNewMembers,
     transactions,
@@ -582,7 +582,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
     if (!currentUser?.id || !currentLedger?.id || isDemoLedger) return;
     setIsSavingLineSettings(true);
     try {
-      const res = await generateLineBindCode(currentUser.id, 'group', currentLedger.id, adminPin);
+      const res = await generateLineBindCode(currentUser.id, 'group', currentLedger.id, undefined);
       if (!res.success || !res.code) {
         showAlert('無法產生群組綁定碼', res.message || '只有帳本管理員才能執行此操作');
         return;
@@ -611,7 +611,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
         enabled: patch.enabled,
         skipQuietDay: patch.skipQuietDay,
         includeCreditCards: patch.includeCreditCards,
-        adminPin,
+        adminPin: undefined,
       });
       if (!res.success) {
         showAlert('儲存失敗', res.message || '無法更新家庭群組播報設定');
@@ -631,7 +631,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
       async () => {
         setIsSavingLineSettings(true);
         try {
-          const res = await unbindLineGroup(currentLedger.id, currentUser.id, adminPin);
+          const res = await unbindLineGroup(currentLedger.id, currentUser.id, undefined);
           if (!res.success) {
             showAlert('解除失敗', res.message || '請稍後再試');
             return;
@@ -1306,7 +1306,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
         inviteMeta={inviteMeta}
         getInviteLink={getInviteLink}
         regenerateInviteCode={regenerateInviteCode}
-        adminPin={adminPin}
+        pinStatus={pinStatus}
         allowNewMembers={allowNewMembers}
         updateAllowNewMembers={updateAllowNewMembers}
         onOpenEditLedgerModal={() => closeSheetThen(onOpenEditLedgerModal)}

@@ -2,8 +2,9 @@
 -- 家庭共同記帳 APP (Family Ledger) - Supabase 資料庫建置腳本 (PostgreSQL + RLS)
 -- ==============================================================================
 
--- 啟用 UUID 擴充功能
+-- 啟用 UUID 與密碼學雜湊擴充功能
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 -- 0. 資料庫版本履歷管理表 (追蹤與查詢所有已執行的資料庫遷移腳本)
 CREATE TABLE IF NOT EXISTS public.schema_migrations (
@@ -65,11 +66,92 @@ CREATE TABLE IF NOT EXISTS public.ledgers (
     updated_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 為 ledgers 表新增 admin_pin 欄位（管理員安全碼，預設 8888 且不可為 NULL）
-ALTER TABLE public.ledgers ADD COLUMN IF NOT EXISTS admin_pin TEXT DEFAULT '8888';
-UPDATE public.ledgers SET admin_pin = '8888' WHERE admin_pin IS NULL OR TRIM(admin_pin) = '';
-ALTER TABLE public.ledgers ALTER COLUMN admin_pin SET DEFAULT '8888';
-ALTER TABLE public.ledgers ALTER COLUMN admin_pin SET NOT NULL;
+-- 保留 ledgers.admin_pin 欄位維持舊版相容（但不再設預設 8888 與 NOT NULL，且絕不存放明文，改由 ledger_secrets 單向雜湊隔離）
+ALTER TABLE public.ledgers ADD COLUMN IF NOT EXISTS admin_pin TEXT;
+ALTER TABLE public.ledgers ALTER COLUMN admin_pin DROP DEFAULT;
+ALTER TABLE public.ledgers ALTER COLUMN admin_pin DROP NOT NULL;
+
+-- 2.1 管理員安全碼私有雜湊表（0 公開 RLS Policy，僅限內部 SECURITY DEFINER 與 service_role 存取）
+CREATE TABLE IF NOT EXISTS public.ledger_secrets (
+    ledger_id UUID PRIMARY KEY REFERENCES public.ledgers(id) ON DELETE CASCADE,
+    admin_pin_hash TEXT NOT NULL,
+    pin_length INT NOT NULL DEFAULT 4,
+    is_default_pin BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.ledger_secrets ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE public.ledger_secrets FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.ledger_secrets TO service_role;
+
+-- 無損遷移既有帳本安全碼至 ledger_secrets，並清空 ledgers.admin_pin 明文
+DO $$
+DECLARE
+    v_row RECORD;
+    v_raw TEXT;
+BEGIN
+    PERFORM set_config('search_path', 'public, extensions', true);
+
+    FOR v_row IN
+        SELECT id, admin_pin
+        FROM public.ledgers
+    LOOP
+        v_raw := COALESCE(NULLIF(TRIM(v_row.admin_pin), ''), '8888');
+        INSERT INTO public.ledger_secrets (
+            ledger_id, admin_pin_hash, pin_length, is_default_pin, updated_at
+        )
+        VALUES (
+            v_row.id,
+            crypt(v_raw, gen_salt('bf')),
+            length(v_raw),
+            (v_raw = '8888'),
+            NOW()
+        )
+        ON CONFLICT (ledger_id) DO NOTHING;
+    END LOOP;
+
+    UPDATE public.ledgers
+    SET admin_pin = NULL
+    WHERE admin_pin IS NOT NULL;
+END $$;
+
+-- 新建帳本自動同步安全碼雜湊至 ledger_secrets，並清除 ledgers.admin_pin 明文
+CREATE OR REPLACE FUNCTION public.sync_new_ledger_pin_secret()
+RETURNS TRIGGER AS $$
+DECLARE
+    v_raw TEXT;
+BEGIN
+    v_raw := COALESCE(NULLIF(TRIM(NEW.admin_pin), ''), '8888');
+
+    INSERT INTO public.ledger_secrets (
+        ledger_id, admin_pin_hash, pin_length, is_default_pin, updated_at
+    )
+    VALUES (
+        NEW.id,
+        crypt(v_raw, gen_salt('bf')),
+        length(v_raw),
+        (v_raw = '8888'),
+        NOW()
+    )
+    ON CONFLICT (ledger_id) DO NOTHING;
+
+    IF NEW.admin_pin IS NOT NULL THEN
+        UPDATE public.ledgers
+        SET admin_pin = NULL
+        WHERE id = NEW.id;
+    END IF;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
+
+REVOKE ALL ON FUNCTION public.sync_new_ledger_pin_secret() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS trg_sync_new_ledger_pin_secret ON public.ledgers;
+CREATE TRIGGER trg_sync_new_ledger_pin_secret
+    AFTER INSERT ON public.ledgers
+    FOR EACH ROW EXECUTE FUNCTION public.sync_new_ledger_pin_secret();
 
 -- 2.1 管理員安全碼防暴力破解節流計數表（僅供內部 SECURITY DEFINER RPC 讀寫）
 CREATE TABLE IF NOT EXISTS public.ledger_pin_attempts (
@@ -815,7 +897,7 @@ EXCEPTION
         RAISE NOTICE 'Insufficient privilege to alter storage.objects policies directly: %', SQLERRM;
 END $$;
 
--- 管理員安全 PIN 碼防暴力破解檢核函式（單帳號 5 次 + 單一帳本全域 20 次雙重節流）
+-- 管理員安全 PIN 碼防暴力破解檢核函式（單帳號 5 次 + 單一帳本全域 20 次雙重節流，改查 ledger_secrets bcrypt 雜湊）
 CREATE OR REPLACE FUNCTION public.check_and_verify_ledger_pin(
     p_ledger_id UUID,
     p_input_pin TEXT
@@ -835,7 +917,7 @@ DECLARE
     v_global_first_failed_at TIMESTAMPTZ;
     v_global_locked_until TIMESTAMPTZ;
 
-    v_stored_pin TEXT;
+    v_pin_hash TEXT;
     v_clean_input TEXT := TRIM(COALESCE(p_input_pin, ''));
 
     v_next_count INT;
@@ -873,15 +955,15 @@ BEGIN
         );
     END IF;
 
-    SELECT TRIM(admin_pin) INTO v_stored_pin
-    FROM public.ledgers
-    WHERE id = p_ledger_id;
-
-    IF NOT FOUND THEN
+    IF NOT EXISTS (SELECT 1 FROM public.ledgers WHERE id = p_ledger_id) THEN
         RETURN jsonb_build_object('verified', false, 'locked', false, 'not_found', true, 'message', '找不到指定的帳本');
     END IF;
 
-    IF v_clean_input <> '' AND v_clean_input = COALESCE(NULLIF(v_stored_pin, ''), '8888') THEN
+    SELECT admin_pin_hash INTO v_pin_hash
+    FROM public.ledger_secrets
+    WHERE ledger_id = p_ledger_id;
+
+    IF v_clean_input <> '' AND v_pin_hash IS NOT NULL AND crypt(v_clean_input, v_pin_hash) = v_pin_hash THEN
         DELETE FROM public.ledger_pin_attempts
         WHERE ledger_id = p_ledger_id
           AND actor_key IN (v_actor_key, v_global_key);
@@ -1258,7 +1340,7 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 REVOKE ALL ON FUNCTION public.join_ledger_by_invite(TEXT, TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.join_ledger_by_invite(TEXT, TEXT, TEXT) TO anon, authenticated, service_role;
 
--- 修改管理員安全 PIN 碼的 RPC 函式 (僅限 Owner/Admin 操作)
+-- 修改管理員安全 PIN 碼的 RPC 函式 (僅限 Owner/Admin 操作，寫入 ledger_secrets 單向雜湊並清除明文)
 DROP FUNCTION IF EXISTS public.update_admin_pin(UUID, TEXT);
 
 CREATE OR REPLACE FUNCTION public.update_admin_pin(
@@ -1277,7 +1359,9 @@ BEGIN
         RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本受唯讀保護，無法修改安全 PIN 碼');
     END IF;
 
-    IF auth.uid() IS NULL OR NOT public.is_ledger_admin(target_ledger_id) THEN
+    IF coalesce(auth.role(), '') <> 'service_role'
+       AND (auth.uid() IS NULL OR NOT public.is_ledger_admin(target_ledger_id))
+    THEN
         RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '只有帳本管理員才能修改安全 PIN 碼');
     END IF;
 
@@ -1285,16 +1369,37 @@ BEGIN
         RETURN jsonb_build_object('success', false, 'error', 'invalid_pin_length', 'message', 'PIN 碼長度需在 4 至 8 碼之間');
     END IF;
 
-    UPDATE public.ledgers
-    SET admin_pin = clean_pin,
-        updated_at = NOW()
-    WHERE id = target_ledger_id;
-
-    IF NOT FOUND THEN
+    IF NOT EXISTS (SELECT 1 FROM public.ledgers WHERE id = target_ledger_id) THEN
         RETURN jsonb_build_object('success', false, 'error', 'ledger_not_found', 'message', '找不到指定的帳本');
     END IF;
 
-    RETURN jsonb_build_object('success', true, 'pin', clean_pin);
+    INSERT INTO public.ledger_secrets (
+        ledger_id, admin_pin_hash, pin_length, is_default_pin, updated_at
+    )
+    VALUES (
+        target_ledger_id,
+        crypt(clean_pin, gen_salt('bf')),
+        length(clean_pin),
+        (clean_pin = '8888'),
+        NOW()
+    )
+    ON CONFLICT (ledger_id) DO UPDATE SET
+        admin_pin_hash = EXCLUDED.admin_pin_hash,
+        pin_length = EXCLUDED.pin_length,
+        is_default_pin = EXCLUDED.is_default_pin,
+        updated_at = NOW();
+
+    UPDATE public.ledgers
+    SET admin_pin = NULL,
+        updated_at = NOW()
+    WHERE id = target_ledger_id;
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'ledger_id', target_ledger_id,
+        'pin_length', length(clean_pin),
+        'is_default_pin', (clean_pin = '8888')
+    );
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
 
@@ -3508,7 +3613,7 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 REVOKE ALL ON FUNCTION public.secure_deduplicate_ledger_categories(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.secure_deduplicate_ledger_categories(UUID) TO authenticated, service_role;
 
--- 12. 安全更新管理員 PIN 碼（僅限帳本管理員，強制 4~8 碼長度驗證）
+-- 12. 安全更新管理員 PIN 碼（僅限帳本管理員，強制 4~8 碼長度驗證，寫入 ledger_secrets bcrypt 雜湊並清空 ledgers.admin_pin）
 CREATE OR REPLACE FUNCTION public.secure_set_admin_pin(
     p_ledger_id UUID,
     p_admin_pin TEXT
@@ -3535,11 +3640,37 @@ BEGIN
         RETURN jsonb_build_object('success', false, 'error', 'invalid_pin_length', 'message', 'PIN 碼長度需在 4 至 8 碼之間');
     END IF;
 
-    UPDATE public.ledgers 
-    SET admin_pin = v_clean_pin, updated_at = NOW()
+    IF NOT EXISTS (SELECT 1 FROM public.ledgers WHERE id = p_ledger_id) THEN
+        RETURN jsonb_build_object('success', false, 'error', 'ledger_not_found', 'message', '找不到指定的帳本');
+    END IF;
+
+    INSERT INTO public.ledger_secrets (
+        ledger_id, admin_pin_hash, pin_length, is_default_pin, updated_at
+    )
+    VALUES (
+        p_ledger_id,
+        crypt(v_clean_pin, gen_salt('bf')),
+        length(v_clean_pin),
+        (v_clean_pin = '8888'),
+        NOW()
+    )
+    ON CONFLICT (ledger_id) DO UPDATE SET
+        admin_pin_hash = EXCLUDED.admin_pin_hash,
+        pin_length = EXCLUDED.pin_length,
+        is_default_pin = EXCLUDED.is_default_pin,
+        updated_at = NOW();
+
+    UPDATE public.ledgers
+    SET admin_pin = NULL,
+        updated_at = NOW()
     WHERE id = p_ledger_id;
 
-    RETURN jsonb_build_object('success', true, 'ledger_id', p_ledger_id);
+    RETURN jsonb_build_object(
+        'success', true,
+        'ledger_id', p_ledger_id,
+        'pin_length', length(v_clean_pin),
+        'is_default_pin', (v_clean_pin = '8888')
+    );
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('success', false, 'error', SQLERRM);
 END;
@@ -3547,6 +3678,52 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 
 REVOKE ALL ON FUNCTION public.secure_set_admin_pin(UUID, TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.secure_set_admin_pin(UUID, TEXT) TO authenticated, service_role;
+
+-- 12.0 安全查詢帳本安全碼設定狀態（僅回傳是否預設碼與位數，絕不外洩明文或雜湊）
+CREATE OR REPLACE FUNCTION public.get_ledger_pin_status(
+    p_ledger_id UUID
+)
+RETURNS JSONB AS $$
+DECLARE
+    v_secret RECORD;
+BEGIN
+    IF p_ledger_id IS NULL THEN
+        RETURN jsonb_build_object('success', false, 'error', 'ledger_id_required', 'message', '帳本 ID 不得為空');
+    END IF;
+
+    IF coalesce(auth.role(), '') <> 'service_role'
+       AND (auth.uid() IS NULL OR NOT public.is_ledger_member(p_ledger_id))
+    THEN
+        RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '無權查詢此帳本安全碼狀態');
+    END IF;
+
+    SELECT pin_length, is_default_pin, updated_at
+    INTO v_secret
+    FROM public.ledger_secrets
+    WHERE ledger_id = p_ledger_id;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object(
+            'success', true,
+            'has_pin', false,
+            'is_default_pin', true,
+            'pin_length', 4,
+            'updated_at', NULL
+        );
+    END IF;
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'has_pin', true,
+        'is_default_pin', COALESCE(v_secret.is_default_pin, true),
+        'pin_length', COALESCE(v_secret.pin_length, 4),
+        'updated_at', v_secret.updated_at
+    );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
+
+REVOKE ALL ON FUNCTION public.get_ledger_pin_status(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_ledger_pin_status(UUID) TO authenticated, service_role;
 
 -- 12.1 雲端驗證管理員安全 PIN 碼專用 RPC（接入防爆破節流，僅回傳 verified 布林值，不外洩密碼本身）
 CREATE OR REPLACE FUNCTION public.verify_admin_pin(
@@ -4101,10 +4278,9 @@ BEGIN
             l.currency,
             l.created_at,
             l.updated_at,
-            CASE
-                WHEN l.created_by = p.id OR lm.role IN ('owner', 'admin') THEN l.admin_pin
-                ELSE NULL
-            END AS admin_pin,
+            NULL::TEXT AS admin_pin,
+            COALESCE(ls.is_default_pin, TRUE) AS is_default_pin,
+            COALESCE(ls.pin_length, 4) AS pin_length,
             l.is_read_only,
             l.allow_new_members,
             l.created_by,
@@ -4112,6 +4288,7 @@ BEGIN
             COALESCE(NULLIF(trim(lm.custom_name), ''), p.display_name, '家庭成員') AS "userDisplayName",
             COALESCE(NULLIF(trim(lm.custom_avatar), ''), p.avatar_url, '👤') AS "userAvatar"
         FROM public.ledgers l
+        LEFT JOIN public.ledger_secrets ls ON ls.ledger_id = l.id
         LEFT JOIN public.ledger_members lm ON l.id = lm.ledger_id
         LEFT JOIN public.profiles p ON (lm.user_id = p.id OR l.created_by = p.id)
         WHERE (p.auth_email IS NOT NULL AND lower(trim(p.auth_email)) = v_clean_email)
@@ -4780,5 +4957,6 @@ VALUES
     ('20261201_phase7_throttle_polish', '第七波安全收尾：封堵邀請碼成功查詢重置節流計數繞過，並為安全碼與邀請碼節流表補上索引與過期紀錄抽樣自動清理'),
     ('20261201_phase8_p0_null_guard_and_indexes', '第八波 P0 安全修復：修補三支管理函式 NULL 權限繞過並撤銷匿名執行權、修正門禁鎖 NULL 比較陷阱、補齊示範帳本分帳與墓碑唯讀鎖及 8 個高頻外鍵索引'),
     ('20261201_phase9_profile_demo_guard_and_revoke', '第九波收官：profiles 更新政策排除官方示範帳本防止示範成員遭改名，並撤銷 add_family_member 匿名執行權'),
-    ('20261201_phase10_invite_limits_and_uuid_lock', '第十波安全強化：邀請碼支援效期與次數上限控管、老成員重連豁免免扣次數、並關閉陌生人 UUID 旁路')
+    ('20261201_phase10_invite_limits_and_uuid_lock', '第十波安全強化：邀請碼支援效期與次數上限控管、老成員重連豁免免扣次數、並關閉陌生人 UUID 旁路'),
+    ('20261201_phase11_ledger_secrets_pin_hash', '第十一波商用級安全升級：啟用 pgcrypto 並建立私有表 ledger_secrets 單向雜湊隔離管理員安全碼、清空 ledgers 明文、新增狀態查詢與自動同步觸發器')
 ON CONFLICT (version) DO UPDATE SET applied_at = NOW();

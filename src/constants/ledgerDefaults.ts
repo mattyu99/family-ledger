@@ -204,6 +204,7 @@ export const STORAGE_KEYS = {
   INVITE_CODE: '@family_ledger_invite_code',
   USER_ROLE: '@family_ledger_user_role',
   ADMIN_PIN: '@family_ledger_admin_pin',
+  ADMIN_PIN_HASH: '@family_ledger_admin_pin_hash',
   ALIAS_MAP: '@family_ledger_alias_map',
   DELETED_TX_IDS: '@family_ledger_deleted_tx_ids',
   LAST_BACKUP_AT: '@family_ledger_last_backup_at',
