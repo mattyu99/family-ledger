@@ -29,6 +29,8 @@ export interface TwoRowCategoryLayoutOptions {
   moreButtonLabel?: string;
   reserveMoreButton?: boolean;
   alwaysExpandAll?: boolean;
+  measuredWidths?: Record<string, number>;
+  measuredMoreWidth?: number;
 }
 
 export interface TwoRowCategoryLayoutResult<T> {
@@ -157,6 +159,8 @@ export function computeTwoRowCategoryLayout<T extends { id: string; name: string
     moreButtonLabel = '更多分類 ▾',
     reserveMoreButton = true,
     alwaysExpandAll = false,
+    measuredWidths,
+    measuredMoreWidth,
   } = options;
 
   const safeWidth = containerWidth > 0 ? containerWidth : 330;
@@ -170,7 +174,13 @@ export function computeTwoRowCategoryLayout<T extends { id: string; name: string
     safetyBuffer,
   };
 
-  const allWidths = categories.map(cat => estimateCategoryChipWidth(cat.name, widthOpts));
+  const allWidths = categories.map(cat => {
+    const measured = measuredWidths?.[cat.id];
+    if (typeof measured === 'number' && Number.isFinite(measured) && measured > 0) {
+      return measured;
+    }
+    return estimateCategoryChipWidth(cat.name, widthOpts);
+  });
 
   // 全部分類原本就能完整放進兩行以內：直接全數顯示，不佔一格「更多分類」
   if (canFitChipWidthsInRows(allWidths, safeWidth, gap, maxRows)) {
@@ -217,7 +227,12 @@ export function computeTwoRowCategoryLayout<T extends { id: string; name: string
     return { displayed: base, hasMore: true };
   }
 
-  const moreWidth = estimateCategoryChipWidth(moreButtonLabel, widthOpts);
+  const moreWidth =
+    typeof measuredMoreWidth === 'number' &&
+    Number.isFinite(measuredMoreWidth) &&
+    measuredMoreWidth > 0
+      ? measuredMoreWidth
+      : estimateCategoryChipWidth(moreButtonLabel, widthOpts);
 
   // 找最大 k，使前 k 顆分類 ＋ 末格「更多分類」總共不超過 maxRows 行
   let maxFitCount = 1;

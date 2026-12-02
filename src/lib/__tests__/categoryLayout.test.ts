@@ -139,4 +139,62 @@ describe('categoryLayout 兩行分類排版演算法', () => {
     expect(res.hasMore).toBe(true);
     expect(res.displayed).toHaveLength(EXPENSE_CATEGORIES.length);
   });
+
+  test('實測寬度模式（圖 1 中寬螢幕情境）：容器 380px、單顆實測 86px、更多 95px 時，第 1 行 4 顆 + 第 2 行 3 顆 + 更多分類（共 7 顆不留白）', () => {
+    const measuredWidths: Record<string, number> = {};
+    EXPENSE_CATEGORIES.forEach(c => {
+      measuredWidths[c.id] = 86;
+    });
+    const res = computeTwoRowCategoryLayout(EXPENSE_CATEGORIES, {
+      containerWidth: 380,
+      fontScale: 1.0,
+      gap: 6,
+      measuredWidths,
+      measuredMoreWidth: 95,
+    });
+    expect(res.hasMore).toBe(true);
+    expect(res.displayed).toHaveLength(7);
+    const widths = [...res.displayed.map(c => measuredWidths[c.id]), 95];
+    expect(countSimulatedRows(widths, 380, 6)).toBe(2);
+  });
+
+  test('實測寬度模式（圖 2 寬螢幕情境）：容器 465px、單顆實測 86px 時，9 顆分類排成 5 + 4 全數顯示且不出現更多分類', () => {
+    const measuredWidths: Record<string, number> = {};
+    EXPENSE_CATEGORIES.forEach(c => {
+      measuredWidths[c.id] = 86;
+    });
+    const res = computeTwoRowCategoryLayout(EXPENSE_CATEGORIES, {
+      containerWidth: 465,
+      fontScale: 1.0,
+      gap: 6,
+      measuredWidths,
+      measuredMoreWidth: 95,
+    });
+    expect(res.hasMore).toBe(false);
+    expect(res.displayed).toHaveLength(9);
+  });
+
+  test('實測寬度模式選中第 9 個較長分類時，自動替換至第 2 行「更多分類」前且仍嚴格 ≤ 2 行', () => {
+    const categories = [
+      ...EXPENSE_CATEGORIES.slice(0, 8),
+      { id: 'c9', name: '汽車保養與年度保險' },
+    ];
+    const measuredWidths: Record<string, number> = {};
+    categories.slice(0, 8).forEach(c => {
+      measuredWidths[c.id] = 86;
+    });
+    measuredWidths.c9 = 158;
+    const res = computeTwoRowCategoryLayout(categories, {
+      containerWidth: 380,
+      fontScale: 1.0,
+      selectedCategoryId: 'c9',
+      gap: 6,
+      measuredWidths,
+      measuredMoreWidth: 95,
+    });
+    expect(res.hasMore).toBe(true);
+    expect(res.displayed.some(c => c.id === 'c9')).toBe(true);
+    const widths = [...res.displayed.map(c => measuredWidths[c.id]), 95];
+    expect(countSimulatedRows(widths, 380, 6)).toBe(2);
+  });
 });

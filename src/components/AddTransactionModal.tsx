@@ -9,23 +9,18 @@ import {
   Platform,
   Keyboard,
   Image,
-  useWindowDimensions,
 } from 'react-native';
 import { Text, TextInput } from './common/Text';
 import { showAlert, showConfirm, showDialog } from '../lib/alert';
 
 import { HorizontalScrollView } from './HorizontalScrollView';
+import { TwoRowCategoryGrid } from './TwoRowCategoryGrid';
 
 import { useLedger } from '../context/LedgerContext';
 import { isDemoLedgerId } from '../constants/sweethomeDemo';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
-import { useFontSize } from '../theme/FontSizeContext';
 import { useDateAnchors } from '../hooks/useDateAnchors';
-import {
-  computeEffectiveFontScale,
-  computeTwoRowCategoryLayout,
-} from '../lib/categoryLayout';
 import { TransactionType, PaymentMethod } from '../types/database';
 import {
   DEFAULT_PAYMENT_METHODS,
@@ -447,9 +442,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   const [isCategoryDrawerOpen, setIsCategoryDrawerOpen] = useState<boolean>(false);
   const [categorySearchQuery, setCategorySearchQuery] = useState<string>('');
   const [isInvoiceExpanded, setIsInvoiceExpanded] = useState<boolean>(false);
-  const { width: windowWidth } = useWindowDimensions();
-  const { fontScale, followSystemFont, systemFontScale } = useFontSize();
-  const [categoryGridWidth, setCategoryGridWidth] = useState<number>(0);
 
   // 🔁 解析子項目接力路線（僅於有帶日期子項目時顯示接力開關與預覽）
   const relaySchedule = React.useMemo(() => {
@@ -988,27 +980,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   }, [allowancePayerId, members, effectivePaidBy]);
 
   const availableCategories = categories.filter(c => c.type === type);
-  const effectiveCategoryFontScale = computeEffectiveFontScale(
-    fontScale,
-    followSystemFont,
-    systemFontScale,
-    1.15
-  );
-  const resolvedCategoryGridWidth =
-    categoryGridWidth > 0 ? categoryGridWidth : Math.max(240, Math.min(windowWidth, 440) - 44);
-  // 📂 依字型大小與實際寬度動態控制在最多兩行，第二行最後一格固定為「更多分類」
-  const { displayed: displayedCategories, hasMore: hasMoreCategories } = React.useMemo(
-    () =>
-      computeTwoRowCategoryLayout(availableCategories, {
-        containerWidth: resolvedCategoryGridWidth,
-        fontScale: effectiveCategoryFontScale,
-        selectedCategoryId,
-        maxRows: 2,
-        gap: 6,
-        chipPaddingHorizontal: 8,
-      }),
-    [availableCategories, resolvedCategoryGridWidth, effectiveCategoryFontScale, selectedCategoryId]
-  );
 
   // 分類抽屜內關鍵字搜尋
   const filteredDrawerCategories = React.useMemo(() => {
@@ -3959,71 +3930,46 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               </>
             )) : (
               <>
-                {/* 分類選擇 (依字型與寬度動態控制在 2 行以內 ＋ 更多抽屜) */}
-                <View style={styles.sectionLabelRow}>
-                  <Text style={styles.sectionLabel} maxFontSizeMultiplier={1.15}>選擇分類</Text>
-                  {hasMoreCategories && (
-                    <TouchableOpacity
-                      onPress={() => setIsCategoryDrawerOpen(true)}
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={styles.categoryMoreHeaderLink} maxFontSizeMultiplier={1.08}>
-                        全部 {availableCategories.length} 個 ▾
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-                <View
-                  style={styles.categoryGrid}
-                  onLayout={e => {
-                    const w = Math.floor(e.nativeEvent.layout.width);
-                    if (w > 0) {
-                      setCategoryGridWidth(prev => (Math.abs(prev - w) > 1 ? w : prev));
-                    }
-                  }}
-                >
-                  {displayedCategories.map(cat => {
-                    const isSelected = selectedCategoryId === cat.id;
-                    return (
-                      <TouchableOpacity
-                        key={cat.id}
-                        style={[
-                          styles.categoryChip,
-                          isSelected && { backgroundColor: `${cat.color}25`, borderColor: cat.color },
-                        ]}
-                        onPress={() => setSelectedCategoryId(cat.id)}
-                      >
-                        <Text style={styles.categoryChipIcon}>{getCategoryIcon(cat.icon)}</Text>
-                        <Text
-                          style={[
-                            styles.categoryChipText,
-                            isSelected && { color: cat.color, fontWeight: '700' },
-                          ]}
-                          numberOfLines={1}
-                          maxFontSizeMultiplier={1.15}
-                        >
-                          {cat.name}
-                        </Text>
-                      </TouchableOpacity>
-                    );
+                {/* 分類選擇 (實測膠囊寬度動態控制在 2 行以內 ＋ 更多抽屜) */}
+                <TwoRowCategoryGrid
+                  categories={availableCategories}
+                  selectedCategoryId={selectedCategoryId}
+                  onSelectCategory={setSelectedCategoryId}
+                  onPressMore={() => setIsCategoryDrawerOpen(true)}
+                  gap={6}
+                  chipPaddingHorizontal={8}
+                  maxFontSizeMultiplier={1.15}
+                  gridStyle={styles.categoryGrid}
+                  chipStyle={styles.categoryChip}
+                  getSelectedChipStyle={cat => ({
+                    backgroundColor: `${cat.color}25`,
+                    borderColor: cat.color,
                   })}
-                  {hasMoreCategories && (
-                    <TouchableOpacity
-                      style={[
-                        styles.categoryChip,
-                        styles.categoryMoreChip,
-                      ]}
-                      onPress={() => setIsCategoryDrawerOpen(true)}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={styles.categoryChipIcon}>📂</Text>
-                      <Text style={styles.categoryMoreChipText} numberOfLines={1} maxFontSizeMultiplier={1.15}>
-                        更多分類 ▾
-                      </Text>
-                    </TouchableOpacity>
+                  chipIconStyle={styles.categoryChipIcon}
+                  chipTextStyle={styles.categoryChipText}
+                  getSelectedChipTextStyle={cat => ({
+                    color: cat.color,
+                    fontWeight: '700',
+                  })}
+                  moreChipStyle={styles.categoryMoreChip}
+                  moreTextStyle={styles.categoryMoreChipText}
+                  renderHeader={({ hasMore, totalCount }) => (
+                    <View style={styles.sectionLabelRow}>
+                      <Text style={styles.sectionLabel} maxFontSizeMultiplier={1.15}>選擇分類</Text>
+                      {hasMore && (
+                        <TouchableOpacity
+                          onPress={() => setIsCategoryDrawerOpen(true)}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          activeOpacity={0.7}
+                        >
+                          <Text style={styles.categoryMoreHeaderLink} maxFontSizeMultiplier={1.08}>
+                            全部 {totalCount} 個 ▾
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
                   )}
-                </View>
+                />
 
                 {/* 💳 付款成員與方式 (緊湊雙行左右對齊卡片) */}
                 <View style={styles.payerMethodCard}>

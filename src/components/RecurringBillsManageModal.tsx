@@ -13,7 +13,6 @@ import {
   AppState,
   Image,
   ActivityIndicator,
-  useWindowDimensions,
 } from 'react-native';
 import { Text, TextInput } from './common/Text';
 import { showAlert, showConfirm as showConfirmBase } from '../lib/alert';
@@ -24,10 +23,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useFontSize } from '../theme/FontSizeContext';
 import { ThemeColors } from '../theme/colors';
 import { useDateAnchors } from '../hooks/useDateAnchors';
-import {
-  computeEffectiveFontScale,
-  computeTwoRowCategoryLayout,
-} from '../lib/categoryLayout';
+import { TwoRowCategoryGrid } from './TwoRowCategoryGrid';
 import {
   isBillDueInMonth,
   getCurrentPeriodKey,
@@ -89,10 +85,8 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
   targetMemberId,
 }) => {
   const { isDark, colors } = useTheme();
-  const { width: windowWidth } = useWindowDimensions();
-  const { fontScale, followSystemFont, systemFontScale } = useFontSize();
+  const { fontScale } = useFontSize();
   const isLargeFont = fontScale >= 1.12;
-  const [ruleCategoryGridWidth, setRuleCategoryGridWidth] = useState<number>(0);
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
   const {
     recurringRules,
@@ -435,35 +429,6 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
   const expenseCategories = useMemo(
     () => categories.filter(c => c.type === 'expense'),
     [categories]
-  );
-
-  const effectiveRuleCatFontScale = computeEffectiveFontScale(
-    fontScale,
-    followSystemFont,
-    systemFontScale,
-    1.12
-  );
-  const resolvedRuleCategoryGridWidth =
-    ruleCategoryGridWidth > 0 ? ruleCategoryGridWidth : Math.max(240, Math.min(windowWidth, 440) - 44);
-
-  const { displayed: displayedRuleCategories, hasMore: hasMoreRuleCategories } = useMemo(
-    () =>
-      computeTwoRowCategoryLayout(expenseCategories, {
-        containerWidth: resolvedRuleCategoryGridWidth,
-        fontScale: effectiveRuleCatFontScale,
-        selectedCategoryId: formCategoryId,
-        maxRows: 2,
-        gap: 6,
-        chipPaddingHorizontal: 9,
-        alwaysExpandAll: showAllRuleCategories,
-      }),
-    [
-      expenseCategories,
-      resolvedRuleCategoryGridWidth,
-      effectiveRuleCatFontScale,
-      formCategoryId,
-      showAllRuleCategories,
-    ]
   );
 
   const getMethodFlags = useCallback((methodId: PaymentMethod) => {
@@ -2700,63 +2665,39 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
                     </View>
                   </View>
 
-                  {/* 區塊 C：記帳支出分類（依字型與寬度動態控制在兩行內＋更多展開） */}
-                  <View style={styles.ruleCategorySection}>
-                    <Text style={styles.ruleSectionLabel} maxFontSizeMultiplier={1.12}>
-                      記帳支出分類
-                    </Text>
-                    <View
-                      style={styles.ruleCategoryGrid}
-                      onLayout={e => {
-                        const w = Math.floor(e.nativeEvent.layout.width);
-                        if (w > 0) {
-                          setRuleCategoryGridWidth(prev => (Math.abs(prev - w) > 1 ? w : prev));
-                        }
-                      }}
-                    >
-                      {displayedRuleCategories.map(c => {
-                        const isSelected = formCategoryId === c.id;
-                        return (
-                          <TouchableOpacity
-                            key={c.id}
-                            style={[
-                              styles.ruleCategoryChip,
-                              isSelected && {
-                                backgroundColor: colors.brand.primarySubtle,
-                                borderColor: colors.brand.primary,
-                              },
-                            ]}
-                            onPress={() => setFormCategoryId(c.id)}
-                            activeOpacity={0.7}
-                          >
-                            <Text style={styles.ruleCategoryChipIcon}>{getCategoryIcon(c.icon)}</Text>
-                            <Text
-                              style={[
-                                styles.ruleCategoryChipText,
-                                isSelected && { color: colors.brand.primaryText, fontWeight: '700' },
-                              ]}
-                              numberOfLines={1}
-                              maxFontSizeMultiplier={1.12}
-                            >
-                              {c.name}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                      {hasMoreRuleCategories && (
-                        <TouchableOpacity
-                          style={[styles.ruleCategoryChip, styles.ruleCategoryMoreChip]}
-                          onPress={() => setShowAllRuleCategories(prev => !prev)}
-                          activeOpacity={0.7}
-                        >
-                          <Text style={styles.ruleCategoryChipIcon}>📂</Text>
-                          <Text style={styles.ruleCategoryMoreText} numberOfLines={1} maxFontSizeMultiplier={1.12}>
-                            {showAllRuleCategories ? '收起 ▲' : '更多分類 ▾'}
-                          </Text>
-                        </TouchableOpacity>
-                      )}
-                    </View>
-                  </View>
+                  {/* 區塊 C：記帳支出分類（實測寬度動態控制在兩行內＋更多展開） */}
+                  <TwoRowCategoryGrid
+                    categories={expenseCategories}
+                    selectedCategoryId={formCategoryId}
+                    onSelectCategory={setFormCategoryId}
+                    onPressMore={() => setShowAllRuleCategories(prev => !prev)}
+                    alwaysExpandAll={showAllRuleCategories}
+                    moreLabel={showAllRuleCategories ? '收起 ▲' : '更多分類 ▾'}
+                    measureMoreLabel="更多分類 ▾"
+                    gap={6}
+                    chipPaddingHorizontal={9}
+                    maxFontSizeMultiplier={1.12}
+                    containerStyle={styles.ruleCategorySection}
+                    gridStyle={styles.ruleCategoryGrid}
+                    chipStyle={styles.ruleCategoryChip}
+                    getSelectedChipStyle={() => ({
+                      backgroundColor: colors.brand.primarySubtle,
+                      borderColor: colors.brand.primary,
+                    })}
+                    chipIconStyle={styles.ruleCategoryChipIcon}
+                    chipTextStyle={styles.ruleCategoryChipText}
+                    getSelectedChipTextStyle={() => ({
+                      color: colors.brand.primaryText,
+                      fontWeight: '700',
+                    })}
+                    moreChipStyle={styles.ruleCategoryMoreChip}
+                    moreTextStyle={styles.ruleCategoryMoreText}
+                    renderHeader={() => (
+                      <Text style={styles.ruleSectionLabel} maxFontSizeMultiplier={1.12}>
+                        記帳支出分類
+                      </Text>
+                    )}
+                  />
 
                   {/* 卡片 D：排程設定合併卡（完全跟隨佈景主題） */}
                   <View style={styles.ruleGroupCard}>
