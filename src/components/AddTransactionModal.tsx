@@ -3043,10 +3043,10 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   >
                     {showTransferFeePanel
                       ? parsedTransferFeeAmount > 0
-                        ? `🏦 費 $${parsedTransferFeeAmount.toLocaleString()} ▴`
+                        ? `🏦 手續費 $${parsedTransferFeeAmount.toLocaleString()} ▴`
                         : '🏦 收起手續費 ▴'
                       : parsedTransferFeeAmount > 0
-                      ? `🏦 費 $${parsedTransferFeeAmount.toLocaleString()} ▾`
+                      ? `🏦 手續費 $${parsedTransferFeeAmount.toLocaleString()} ▾`
                       : '🏦 手續費'}
                   </Text>
                 </TouchableOpacity>

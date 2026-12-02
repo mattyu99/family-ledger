@@ -24,6 +24,7 @@ import { checkInvoiceWinning, syncLotteryDrawsAsync } from '../lib/lottery';
 import { APP_FULL_VERSION } from '../constants/version';
 import { getDeviceId, getDeviceName, getDevicePlatform } from '../lib/device';
 import { scheduleMemoReminderNotifications } from '../lib/billingNotifications';
+import { persistTransactionsSafely, readCachedTransactionsRaw } from '../lib/storageCache';
 import {
   OfflineMutation,
   getOfflineQueue,
@@ -688,16 +689,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const activeLoadingLedgerIdRef = useRef<string | null>(null);
   const inMemoryLedgerTxCacheRef = useRef<Map<string, Transaction[]>>(new Map());
 
-  // 本地快取儲存容量防禦：僅寫入最新 1,500 筆至 AsyncStorage / localStorage，安全避開瀏覽器 5MB 配額限制
+  // 本地快取儲存容量防禦：單份帳本專屬瘦身快取 + 滿載自動回收其他帳本/舊鍵，避開 Android 6MB / Web 5MB 配額觸發 SQLITE_FULL
   const persistTransactionsCache = async (txList: Transaction[], ledgerId: string) => {
-    try {
-      const safeList = txList.length > 1500 ? txList.slice(0, 1500) : txList;
-      const jsonStr = JSON.stringify(safeList);
-      await AsyncStorage.setItem(STORAGE_KEYS.TRANSACTIONS, jsonStr);
-      await AsyncStorage.setItem(`${STORAGE_KEYS.TRANSACTIONS}_${ledgerId}`, jsonStr);
-    } catch (err) {
-      console.warn('本機快取寫入容量防禦保護:', err);
-    }
+    await persistTransactionsSafely(txList, ledgerId);
   };
 
   const [hasJoinedLedger, setHasJoinedLedger] = useState<boolean>(true);
@@ -1261,7 +1255,16 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }
         } catch {}
 
-        const savedTx = await AsyncStorage.getItem(STORAGE_KEYS.TRANSACTIONS);
+        const savedTx = await readCachedTransactionsRaw(parsedLedgerId);
+        if (parsedLedgerId && savedTx) {
+          AsyncStorage.getItem(`${STORAGE_KEYS.TRANSACTIONS}_${parsedLedgerId}`)
+            .then((scopedExists) => {
+              if (scopedExists) {
+                AsyncStorage.removeItem(STORAGE_KEYS.TRANSACTIONS).catch(() => {});
+              }
+            })
+            .catch(() => {});
+        }
         if (savedTx) {
           const parsed = JSON.parse(savedTx);
           const validTx = parsed
@@ -3743,7 +3746,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     // 檢查本地是否有離線建立、尚未成功送至雲端的交易（僅補同步真正標記為 _isPendingSync 的離線新明細，絕不復活已被刪除的舊交易）
-    const localSavedTxStr = await AsyncStorage.getItem(STORAGE_KEYS.TRANSACTIONS);
+    const localSavedTxStr = await readCachedTransactionsRaw(targetLedger.id);
     if (localSavedTxStr && !isDemoLedgerId(targetLedger.id)) {
       try {
         const localTxList: Transaction[] = JSON.parse(localSavedTxStr);
@@ -6696,7 +6699,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setTransactions([]);
       inMemoryLedgerTxCacheRef.current.set(newLedger.id, []);
       await AsyncStorage.setItem(`${STORAGE_KEYS.TRANSACTIONS}_${newLedger.id}`, '[]');
-      await AsyncStorage.setItem(STORAGE_KEYS.TRANSACTIONS, '[]');
+      AsyncStorage.removeItem(STORAGE_KEYS.TRANSACTIONS).catch(() => {});
 
       setPaymentAccounts([]);
       await AsyncStorage.setItem(`${STORAGE_KEYS.PAYMENT_ACCOUNTS}_${newLedger.id}`, '[]');
@@ -8041,8 +8044,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       finalNote = cleanUserNote ? `${cleanUserNote} ${invoiceTag}` : invoiceTag;
     }
 
-    const { data: { session } } = await supabase.auth.getSession();
-    const authUserId = session?.user?.id;
+    let authUserId: string | undefined;
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      authUserId = session?.user?.id;
+    } catch {}
     let validCreatorId: string =
       effectiveCurrentUser?.id && isValidUUID(effectiveCurrentUser.id) && !effectiveCurrentUser.id.startsWith('20000000')
         ? effectiveCurrentUser.id
@@ -8459,8 +8465,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const parentTxId = generateUUID();
     const kidTxId = generateUUID();
 
-    const { data: { session } } = await supabase.auth.getSession();
-    const authUserId = session?.user?.id;
+    let authUserId: string | undefined;
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      authUserId = session?.user?.id;
+    } catch {}
     let validCreatorId: string =
       effectiveCurrentUser?.id && isValidUUID(effectiveCurrentUser.id) && !effectiveCurrentUser.id.startsWith('20000000')
         ? effectiveCurrentUser.id

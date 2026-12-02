@@ -2974,10 +2974,10 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                     >
                       {showTransferFeePanel
                         ? feeNum > 0
-                          ? `🏦 費 $${feeNum.toLocaleString()} ▴`
+                          ? `🏦 手續費 $${feeNum.toLocaleString()} ▴`
                           : '🏦 收起手續費 ▴'
                         : feeNum > 0
-                        ? `🏦 費 $${feeNum.toLocaleString()} ▾`
+                        ? `🏦 手續費 $${feeNum.toLocaleString()} ▾`
                         : '🏦 手續費'}
                     </Text>
                   </TouchableOpacity>

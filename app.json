@@ -102,7 +102,13 @@
           }
         }
       ],
-      "./plugins/withAndroidWidgets"
+      "./plugins/withAndroidWidgets",
+      [
+        "./plugins/withAsyncStorageSize",
+        {
+          "sizeInMB": 50
+        }
+      ]
     ],
     "web": {
       "favicon": "./assets/favicon.png"

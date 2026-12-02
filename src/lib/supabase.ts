@@ -2,6 +2,11 @@ import 'react-native-url-polyfill/auto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
+import {
+  isStorageFullError,
+  LEGACY_GLOBAL_TRANSACTIONS_KEY,
+  StorageLike,
+} from './storageCache';
 
 // 支援從 .env 讀取，若環境變數缺失則使用專案雲端 Supabase 設定作為備援
 export const SUPABASE_URL =
@@ -22,12 +27,64 @@ export const isConfigured = Boolean(
   SUPABASE_ANON_KEY !== 'your-publishable-key'
 );
 
+/**
+ * 具備 SQLITE_FULL 容錯與記憶體退避保護的 Supabase Auth Storage
+ * 即使本機 SQLite 空間已滿，getSession / refreshToken 寫入也不會拋出例外中斷記帳或轉帳
+ */
+export const createSafeAuthStorage = (baseStorage: StorageLike = AsyncStorage) => {
+  const memoryFallback = new Map<string, string>();
+
+  return {
+    getItem: async (key: string): Promise<string | null> => {
+      if (memoryFallback.has(key)) {
+        return memoryFallback.get(key) ?? null;
+      }
+      try {
+        const val = await baseStorage.getItem(key);
+        if (val !== null) {
+          memoryFallback.set(key, val);
+          return val;
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    },
+    setItem: async (key: string, value: string): Promise<void> => {
+      memoryFallback.set(key, value);
+      try {
+        await baseStorage.setItem(key, value);
+      } catch (err) {
+        if (isStorageFullError(err)) {
+          try {
+            await baseStorage.removeItem(LEGACY_GLOBAL_TRANSACTIONS_KEY);
+            await baseStorage.setItem(key, value);
+            return;
+          } catch (retryErr) {
+            console.warn('Supabase Auth 工作階段本機寫入已滿，安全退回記憶體保存:', retryErr);
+            return;
+          }
+        }
+        console.warn('Supabase Auth 工作階段本機寫入異常，安全退回記憶體保存:', err);
+      }
+    },
+    removeItem: async (key: string): Promise<void> => {
+      memoryFallback.delete(key);
+      try {
+        await baseStorage.removeItem(key);
+      } catch {}
+    },
+  };
+};
+
+export const safeAuthStorage = createSafeAuthStorage(AsyncStorage);
+
 export const supabase = createClient(
   isConfigured ? SUPABASE_URL : 'https://placeholder.supabase.co',
   isConfigured ? SUPABASE_ANON_KEY : 'placeholder-anon-key',
   {
     auth: {
-      storage: AsyncStorage,
+      storage: safeAuthStorage,
       autoRefreshToken: true,
       persistSession: true,
       detectSessionInUrl: Platform.OS === 'web',
