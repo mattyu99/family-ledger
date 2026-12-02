@@ -3222,68 +3222,67 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               </View>
             )}
 
-            {/* 🏦 轉帳手續費展開面板（比照點數折抵位置，平時收合、點選展開常用與自訂金額） */}
+            {/* 🏦 轉帳手續費展開面板（比照點數折抵位置，平時收合、點選展開單行輸入＋快捷膠囊） */}
             {mode === 'transfer' && transferTargetType === 'account' && showTransferFeePanel && (
               <View
                 style={styles.transferFeePanelBox}
                 onLayout={(e) => setTransferFeeSectionY(e.nativeEvent.layout.y)}
               >
-                <View style={styles.transferFeePresetsWrap}>
-                  {[
-                    { label: '免手續費 ($0)', fee: '0' },
-                    { label: '跨行提款 ($5)', fee: '5' },
-                    { label: '郵局跨行 ($10)', fee: '10' },
-                    { label: '跨行轉帳 ($15)', fee: '15' },
-                  ].map(opt => {
-                    const isFeeActive = parsedTransferFeeAmount === Number(opt.fee);
-                    return (
+                <View style={styles.transferFeeSingleRow}>
+                  <View style={styles.customFeeInputBox}>
+                    <Text style={styles.customFeePrefix} maxFontSizeMultiplier={1.08}>NT$</Text>
+                    <TextInput
+                      style={styles.customFeeInput}
+                      placeholder="0"
+                      placeholderTextColor="#9CA3AF"
+                      keyboardType="decimal-pad"
+                      value={transferFee === '0' ? '' : transferFee}
+                      onChangeText={(txt) => setTransferFee(txt.replace(/[^0-9.]/g, ''))}
+                      onFocus={() => scrollToInput(transferFeeSectionY + 20, 180)}
+                      maxFontSizeMultiplier={1.12}
+                      underlineColorAndroid="transparent"
+                    />
+                    {parsedTransferFeeAmount > 0 && (
                       <TouchableOpacity
-                        key={opt.fee}
-                        style={[styles.feeChipCompact, isFeeActive && styles.feeChipCompactActive]}
-                        onPress={() => setTransferFee(opt.fee)}
-                        activeOpacity={0.7}
+                        style={styles.storeClearBtn}
+                        onPress={() => setTransferFee('0')}
+                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                       >
-                        <Text
-                          style={[styles.feeChipTextCompact, isFeeActive && styles.feeChipTextCompactActive]}
-                          maxFontSizeMultiplier={1.08}
-                        >
-                          {opt.label}
-                        </Text>
+                        <Text style={styles.storeClearBtnText}>✕</Text>
                       </TouchableOpacity>
-                    );
-                  })}
-                </View>
+                    )}
+                  </View>
 
-                <View style={styles.transferFeeInputHeader}>
-                  <Text style={styles.customFeeLabel} maxFontSizeMultiplier={1.12}>🏦 手續費金額 (NT$)</Text>
-                  {keyboardOffset > 0 && (
-                    <TouchableOpacity onPress={Keyboard.dismiss} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                      <Text style={styles.dismissKeyboardText} maxFontSizeMultiplier={1.08}>收起鍵盤 ▾</Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-                <View style={styles.customFeeInputBox}>
-                  <Text style={styles.customFeePrefix} maxFontSizeMultiplier={1.12}>NT$</Text>
-                  <TextInput
-                    style={styles.customFeeInput}
-                    placeholder="0（或自訂輸入如 30）"
-                    placeholderTextColor="#9CA3AF"
-                    keyboardType="decimal-pad"
-                    value={transferFee === '0' ? '' : transferFee}
-                    onChangeText={(txt) => setTransferFee(txt.replace(/[^0-9.]/g, ''))}
-                    onFocus={() => scrollToInput(transferFeeSectionY + 20, 180)}
-                    maxFontSizeMultiplier={1.15}
-                    underlineColorAndroid="transparent"
-                  />
-                  {parsedTransferFeeAmount > 0 && (
-                    <TouchableOpacity
-                      style={styles.storeClearBtn}
-                      onPress={() => setTransferFee('0')}
-                      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                    >
-                      <Text style={styles.storeClearBtnText}>✕</Text>
-                    </TouchableOpacity>
-                  )}
+                  <HorizontalScrollView
+                    style={{ flex: 1, minWidth: 0 }}
+                    contentContainerStyle={styles.feeInlineScroll}
+                    showsHorizontalScrollIndicator={false}
+                  >
+                    {[
+                      { label: '提款 $5', fee: '5' },
+                      { label: '郵局 $10', fee: '10' },
+                      { label: '跨行 $15', fee: '15' },
+                      { label: '免 $0', fee: '0' },
+                    ].map(opt => {
+                      const isFeeActive = parsedTransferFeeAmount === Number(opt.fee);
+                      return (
+                        <TouchableOpacity
+                          key={opt.fee}
+                          style={[styles.feeChipCompact, isFeeActive && styles.feeChipCompactActive]}
+                          onPress={() => setTransferFee(opt.fee)}
+                          activeOpacity={0.7}
+                        >
+                          <Text
+                            style={[styles.feeChipTextCompact, isFeeActive && styles.feeChipTextCompactActive]}
+                            numberOfLines={1}
+                            maxFontSizeMultiplier={1.08}
+                          >
+                            {opt.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </HorizontalScrollView>
                 </View>
               </View>
             )}
@@ -6573,19 +6572,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.brand.primaryBorder,
     borderRadius: 12,
-    padding: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     marginBottom: 8,
-    gap: 8,
   },
-  transferFeePresetsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  transferFeeInputHeader: {
+  transferFeeSingleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 8,
   },
   discountPanelBox: {
     backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#F0FDF4',
@@ -8123,9 +8117,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   feeInlineScroll: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingVertical: 2,
-    paddingRight: 12,
+    gap: 6,
+    paddingVertical: 1,
+    paddingRight: 4,
   },
   customFeeRow: {
     flexDirection: 'row',
@@ -8141,15 +8135,16 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     includeFontPadding: false,
   },
   customFeeInputBox: {
-    width: '100%',
+    width: 106,
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.background.input,
     borderWidth: 1,
     borderColor: colors.border.default,
     borderRadius: 8,
-    paddingHorizontal: 10,
-    height: 36,
+    paddingHorizontal: 8,
+    height: 34,
   },
   customFeePrefix: {
     fontSize: 12,
@@ -8159,10 +8154,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   customFeeInput: {
     flex: 1,
+    minWidth: 0,
     fontSize: 13,
     fontWeight: '700',
     color: colors.text.primary,
     paddingVertical: 0,
+    paddingHorizontal: 0,
   },
   feeChipCompact: {
     backgroundColor: colors.background.card,
@@ -8170,7 +8167,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.border.default,
     borderRadius: 8,
     paddingHorizontal: 9,
-    paddingVertical: 5,
+    paddingVertical: 6,
+    flexShrink: 0,
   },
   feeChipCompactActive: {
     backgroundColor: colors.brand.primarySubtle,
