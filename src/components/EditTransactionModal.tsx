@@ -3299,13 +3299,24 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 >
                   {activePaymentMethods.map((opt) => {
                     const isSelected = paymentMethod === opt.id;
+                    const accentColor = resolveCardAccentColor(
+                      opt.color,
+                      isDark,
+                      colors.brand.primary,
+                      colors.brand.primary
+                    );
                     return (
                       <TouchableOpacity
                         key={opt.id}
                         disabled={!canEdit}
                         style={[
                           styles.methodChipCompact,
-                          isSelected && { borderColor: opt.color || '#4F46E5', backgroundColor: `${opt.color || '#4F46E5'}18` },
+                          { borderLeftWidth: 3.5, borderLeftColor: accentColor },
+                          isSelected && {
+                            borderColor: accentColor,
+                            borderLeftColor: accentColor,
+                            backgroundColor: isDark ? `${accentColor}28` : `${accentColor}16`,
+                          },
                           !canEdit && !isSelected && styles.readOnlyUnselectedChip,
                         ]}
                         onPress={() => handleMethodChange(opt.id as any)}
@@ -3315,7 +3326,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                         <Text
                           style={[
                             styles.methodChipTextCompact,
-                            isSelected && { color: opt.color || '#4F46E5', fontWeight: '700' },
+                            isSelected && { color: accentColor, fontWeight: '700' },
                           ]}
                           maxFontSizeMultiplier={1.12}
                         >

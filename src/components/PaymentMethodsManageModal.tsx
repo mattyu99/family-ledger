@@ -16,6 +16,7 @@ import { Text, TextInput } from './common/Text';
 import { CustomPaymentMethod } from '../types/database';
 import { useLedger } from '../context/LedgerContext';
 import { showAlert, showDialog } from '../lib/alert';
+import { resolveCardAccentColor } from '../lib/payment';
 
 const PRESET_ICONS = [
   '📱', '🟢', '🔵', '🩵', '🟣', '💳', '💵', '🚌',
@@ -261,14 +262,77 @@ export const PaymentMethodsManageModal: React.FC<PaymentMethodsManageModalProps>
                   {editingId ? `編輯「${name || '付款方式'}」` : '➕ 新增自訂付款方式'}
                 </Text>
 
+                {/* 即時預覽卡 */}
+                {(() => {
+                  const previewAccentColor = resolveCardAccentColor(
+                    color,
+                    isDark,
+                    colors.brand.primary,
+                    colors.brand.primary
+                  );
+                  return (
+                    <View style={styles.previewSection}>
+                      <Text style={styles.previewLabel} maxFontSizeMultiplier={1.08}>
+                        即時預覽
+                      </Text>
+                      <View
+                        style={[
+                          styles.previewCard,
+                          { borderLeftWidth: 4, borderLeftColor: previewAccentColor },
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.methodIconBox,
+                            {
+                              backgroundColor: isDark
+                                ? `${previewAccentColor}30`
+                                : `${previewAccentColor}22`,
+                              borderColor: `${previewAccentColor}75`,
+                            },
+                          ]}
+                        >
+                          <Text style={styles.methodItemIcon}>{icon}</Text>
+                        </View>
+                        <View style={styles.methodInfoCol}>
+                          <Text
+                            style={[
+                              styles.methodItemName,
+                              !name.trim() && { color: colors.text.muted },
+                            ]}
+                            maxFontSizeMultiplier={1.15}
+                          >
+                            {name.trim() || '輸入付款方式名稱'}
+                          </Text>
+                          <View style={styles.tagRow}>
+                            {supportsCreditCard ? (
+                              <View style={styles.cardAttrTag}>
+                                <Text style={styles.cardAttrTagText} maxFontSizeMultiplier={1.05}>
+                                  💳 支援綁卡對帳
+                                </Text>
+                              </View>
+                            ) : (
+                              <View style={styles.directAttrTag}>
+                                <Text style={styles.directAttrTagText} maxFontSizeMultiplier={1.05}>
+                                  ⚡ 直接扣款
+                                </Text>
+                              </View>
+                            )}
+                          </View>
+                        </View>
+                      </View>
+                    </View>
+                  );
+                })()}
+
                 {/* 名稱輸入 */}
                 <Text style={styles.inputLabel} maxFontSizeMultiplier={1.08}>
-                  付款方式名稱 <Text style={{ color: '#EF4444' }}>*</Text>
+                  付款方式名稱 <Text style={{ color: colors.status.expense }}>*</Text>
                 </Text>
                 <TextInput
                   style={styles.input}
                   placeholder="例如：OPEN 錢包、台灣 Pay、中油 Pay..."
-                  placeholderTextColor="#9CA3AF"
+                  placeholderTextColor={colors.text.muted}
                   value={name}
                   onChangeText={setName}
                   maxLength={16}
@@ -417,19 +481,34 @@ export const PaymentMethodsManageModal: React.FC<PaymentMethodsManageModalProps>
               {paymentMethods.map((method, index) => {
                 const isEnabledStatus = method.is_enabled !== false;
                 const isCash = method.id === 'cash';
+                const accentColor = resolveCardAccentColor(
+                  method.color,
+                  isDark,
+                  colors.brand.primary,
+                  colors.brand.primary
+                );
                 return (
                   <View
                     key={method.id}
                     style={[
                       styles.methodItem,
                       !isEnabledStatus && styles.methodItemDisabled,
+                      {
+                        borderLeftWidth: 4,
+                        borderLeftColor: isEnabledStatus ? accentColor : `${accentColor}55`,
+                      },
                     ]}
                   >
                     {/* 左側圖示 */}
                     <View
                       style={[
                         styles.methodIconBox,
-                        { backgroundColor: `${method.color || '#3B82F6'}18`, borderColor: `${method.color || '#3B82F6'}40` },
+                        {
+                          backgroundColor: isDark
+                            ? `${accentColor}${isEnabledStatus ? '30' : '18'}`
+                            : `${accentColor}${isEnabledStatus ? '22' : '12'}`,
+                          borderColor: `${accentColor}${isEnabledStatus ? '75' : '38'}`,
+                        },
                       ]}
                     >
                       <Text style={styles.methodItemIcon}>{method.icon}</Text>
@@ -441,7 +520,7 @@ export const PaymentMethodsManageModal: React.FC<PaymentMethodsManageModalProps>
                         <Text
                           style={[
                             styles.methodItemName,
-                            !isEnabledStatus && { color: '#9CA3AF' },
+                            !isEnabledStatus && { color: colors.text.muted },
                           ]}
                           maxFontSizeMultiplier={1.15}
                         >
@@ -453,8 +532,8 @@ export const PaymentMethodsManageModal: React.FC<PaymentMethodsManageModalProps>
                           </View>
                         )}
                         {isCash && (
-                          <View style={[styles.sysTag, { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }]}>
-                            <Text style={[styles.sysTagText, { color: '#B45309' }]} maxFontSizeMultiplier={1.05}>必選</Text>
+                          <View style={[styles.sysTag, styles.lockedBadge]}>
+                            <Text style={[styles.sysTagText, styles.lockedBadgeText]} maxFontSizeMultiplier={1.05}>必選</Text>
                           </View>
                         )}
                       </View>
@@ -567,7 +646,7 @@ export const PaymentMethodsManageModal: React.FC<PaymentMethodsManageModalProps>
 const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: isDark ? 'rgba(0,0,0,0.75)' : 'rgba(0,0,0,0.45)',
+    backgroundColor: colors.background.overlay,
     justifyContent: 'flex-end',
   },
   sheet: {
@@ -590,7 +669,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     alignItems: 'flex-start',
     paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: isDark ? colors.border.default : '#F3F4F6',
+    borderBottomColor: colors.border.subtle,
   },
   title: {
     fontSize: 18,
@@ -604,7 +683,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   closeBtn: {
     padding: 6,
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F3F4F6',
+    backgroundColor: colors.background.cardSubtle,
     borderRadius: 20,
     marginLeft: 8,
   },
@@ -648,8 +727,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   restoreBtn: {
     borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#E5E7EB',
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F9FAFB',
+    borderColor: colors.border.default,
+    backgroundColor: colors.background.cardSubtle,
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderRadius: 12,
@@ -660,8 +739,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '600',
   },
   infoBanner: {
-    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#F0FDF4',
-    borderColor: isDark ? 'rgba(16, 185, 129, 0.35)' : '#BBF7D0',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
     borderWidth: 1,
     borderRadius: 10,
     padding: 10,
@@ -669,7 +748,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   infoBannerText: {
     fontSize: 12,
-    color: isDark ? '#34D399' : '#166534',
+    color: colors.brand.primaryText,
     lineHeight: 17,
   },
   methodItem: {
@@ -677,21 +756,21 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#E5E7EB',
+    borderColor: colors.border.default,
     borderRadius: 14,
     padding: 12,
     marginBottom: 10,
   },
   methodItemDisabled: {
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F9FAFB',
-    borderColor: isDark ? colors.border.default : '#F3F4F6',
-    opacity: 0.75,
+    backgroundColor: colors.background.cardSubtle,
+    borderColor: colors.border.subtle,
+    opacity: 0.78,
   },
   methodIconBox: {
     width: 42,
     height: 42,
     borderRadius: 12,
-    borderWidth: 1,
+    borderWidth: 1.5,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
@@ -701,10 +780,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   methodInfoCol: {
     flex: 1,
+    minWidth: 0,
   },
   methodNameRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 6,
   },
   methodItemName: {
@@ -713,7 +794,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.primary,
   },
   sysTag: {
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F3F4F6',
+    backgroundColor: colors.background.cardSubtle,
     paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: 4,
@@ -723,8 +804,17 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.muted,
     fontWeight: '600',
   },
+  lockedBadge: {
+    backgroundColor: colors.status.warningBg,
+    borderColor: isDark ? 'rgba(245, 158, 11, 0.4)' : '#FDE68A',
+    borderWidth: 0.5,
+  },
+  lockedBadgeText: {
+    color: isDark ? colors.status.warning : '#B45309',
+  },
   tagRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     marginTop: 4,
     gap: 6,
   },
@@ -742,8 +832,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '600',
   },
   directAttrTag: {
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F3F4F6',
-    borderColor: isDark ? colors.border.default : '#E5E7EB',
+    backgroundColor: colors.background.cardSubtle,
+    borderColor: colors.border.default,
     borderWidth: 0.5,
     paddingHorizontal: 6,
     paddingVertical: 1.5,
@@ -757,7 +847,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   methodActionCol: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
+    marginLeft: 6,
   },
   toggleChip: {
     paddingHorizontal: 8,
@@ -766,29 +857,29 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderWidth: 1,
   },
   toggleChipActive: {
-    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#ECFDF5',
-    borderColor: isDark ? 'rgba(16, 185, 129, 0.4)' : '#A7F3D0',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
   },
   toggleChipInactive: {
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F3F4F6',
-    borderColor: isDark ? colors.border.default : '#E5E7EB',
+    backgroundColor: colors.background.cardSubtle,
+    borderColor: colors.border.default,
   },
   toggleChipText: {
     fontSize: 11,
     fontWeight: '700',
   },
   toggleChipTextActive: {
-    color: isDark ? '#34D399' : '#059669',
+    color: colors.brand.primaryText,
   },
   toggleChipTextInactive: {
     color: colors.text.muted,
   },
   toggleChipLocked: {
-    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7',
+    backgroundColor: colors.status.warningBg,
     borderColor: isDark ? 'rgba(245, 158, 11, 0.4)' : '#FDE68A',
   },
   toggleChipTextLocked: {
-    color: isDark ? '#FBBF24' : '#B45309',
+    color: isDark ? colors.status.warning : '#B45309',
   },
   sortCol: {
     flexDirection: 'column',
@@ -805,7 +896,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   iconActionBtn: {
     padding: 6,
     borderRadius: 8,
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F9FAFB',
+    backgroundColor: colors.background.cardSubtle,
   },
   formScroll: {
     flexShrink: 1,
@@ -820,13 +911,31 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#E5E7EB',
+    borderColor: colors.border.default,
   },
   formTitle: {
     fontSize: 16,
     fontWeight: '800',
     color: colors.text.primary,
-    marginBottom: 16,
+    marginBottom: 12,
+  },
+  previewSection: {
+    marginBottom: 6,
+  },
+  previewLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.text.secondary,
+    marginBottom: 6,
+  },
+  previewCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.background.cardSubtle,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    borderRadius: 14,
+    padding: 11,
   },
   inputLabel: {
     fontSize: 13,
@@ -837,13 +946,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   input: {
     borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#D1D5DB',
+    borderColor: colors.border.strong,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
     color: colors.text.primary,
-    backgroundColor: isDark ? colors.background.input : '#F9FAFB',
+    backgroundColor: colors.background.input,
   },
   iconGrid: {
     flexDirection: 'row',
@@ -855,8 +964,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     height: 40,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#E5E7EB',
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F9FAFB',
+    borderColor: colors.border.default,
+    backgroundColor: colors.background.cardSubtle,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -882,7 +991,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   colorChipActive: {
     borderWidth: 3,
-    borderColor: isDark ? colors.background.modal : '#FFFFFF',
+    borderColor: colors.background.modal,
     elevation: 4,
     shadowColor: '#000',
     shadowOpacity: 0.3,
@@ -899,8 +1008,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     padding: 12,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#E5E7EB',
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F9FAFB',
+    borderColor: colors.border.default,
+    backgroundColor: colors.background.cardSubtle,
     gap: 10,
   },
   attrSettingCardActive: {
@@ -931,7 +1040,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 18,
     borderRadius: 10,
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F3F4F6',
+    backgroundColor: colors.background.cardSubtle,
   },
   cancelBtnText: {
     fontSize: 13,

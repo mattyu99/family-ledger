@@ -619,14 +619,22 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
           >
             {activePaymentMethods.map(m => {
               const isSelected = selectedMethod === m.id;
+              const accentColor = resolveCardAccentColor(
+                m.color,
+                isDark,
+                colors.brand.primary,
+                colors.brand.primary
+              );
               return (
                 <TouchableOpacity
                   key={m.id}
                   style={[
                     styles.methodChipCompact,
+                    { borderLeftWidth: 3.5, borderLeftColor: accentColor },
                     isSelected && {
-                      backgroundColor: m.color ? `${m.color}18` : colors.brand.primarySubtle,
-                      borderColor: m.color || colors.brand.primary,
+                      backgroundColor: isDark ? `${accentColor}28` : `${accentColor}16`,
+                      borderColor: accentColor,
+                      borderLeftColor: accentColor,
                     },
                   ]}
                   onPress={() => {
@@ -639,7 +647,7 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
                   <Text
                     style={[
                       styles.methodChipText,
-                      isSelected && { color: m.color || colors.brand.primaryText, fontWeight: '700' },
+                      isSelected && { color: accentColor, fontWeight: '700' },
                     ]}
                     maxFontSizeMultiplier={1.12}
                   >
