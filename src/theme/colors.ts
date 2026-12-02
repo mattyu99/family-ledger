@@ -65,7 +65,7 @@ export const THEME_PRESET_OPTIONS: ThemePresetOption[] = [
     description: '淡雅鼠尾草底色搭配森林綠，舒緩自然如沐微風',
     preview: {
       light: { canvas: '#F3F8F5', hero: '#2A6F55', primary: '#2D7A5E' },
-      dark: { canvas: '#0D1813', hero: '#1B4D3A', primary: '#4ADE9F' },
+      dark: { canvas: '#0D1813', hero: '#1B4D3A', primary: '#189464' },
     },
   },
   {
@@ -466,7 +466,7 @@ export const THEME_PALETTES: Record<ThemePreset, { light: ThemeColors; dark: The
         strong: '#3E6252',
       },
       brand: {
-        primary: '#4ADE9F',
+        primary: '#189464',
         primaryText: '#6EE7B7',
         primarySubtle: 'rgba(74, 222, 159, 0.18)',
         primaryBorder: 'rgba(74, 222, 159, 0.40)',

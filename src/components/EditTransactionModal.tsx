@@ -4798,8 +4798,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderRadius: 14,
   },
   payerChipActive: {
-    backgroundColor: colors.brand.primary,
+    backgroundColor: colors.brand.primarySubtle,
     borderColor: colors.brand.primary,
+    borderWidth: 1.5,
   },
   payerAvatar: {
     fontSize: 14,
@@ -4811,7 +4812,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '500',
   },
   payerNameActive: {
-    color: colors.brand.onPrimary,
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   sectionLabelRow: {
@@ -7145,8 +7146,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.border.default,
   },
   payerChipCompactActive: {
-    backgroundColor: colors.brand.primary,
+    backgroundColor: colors.brand.primarySubtle,
     borderColor: colors.brand.primary,
+    borderWidth: 1.5,
   },
   payerAvatarCompact: {
     fontSize: 13,
@@ -7157,7 +7159,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.primary,
   },
   payerNameCompactActive: {
-    color: colors.brand.onPrimary,
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   payerMethodDivider: {

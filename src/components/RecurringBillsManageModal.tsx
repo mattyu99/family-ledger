@@ -4345,8 +4345,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.border.default,
   },
   payerChipCompactActive: {
-    backgroundColor: colors.brand.primary,
+    backgroundColor: colors.brand.primarySubtle,
     borderColor: colors.brand.primary,
+    borderWidth: 1.5,
   },
   payerChipCompactEmoji: {
     fontSize: 13,
@@ -4357,7 +4358,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.primary,
   },
   payerChipCompactTextActive: {
-    color: colors.brand.onPrimary,
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   methodChipCompact: {
