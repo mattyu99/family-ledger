@@ -19,6 +19,7 @@ import { useLedger } from '../context/LedgerContext';
 import { isDemoLedgerId } from '../constants/sweethomeDemo';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
+import { useDateAnchors } from '../hooks/useDateAnchors';
 import { TransactionType, PaymentMethod } from '../types/database';
 import {
   DEFAULT_PAYMENT_METHODS,
@@ -1039,28 +1040,14 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     [paymentAccounts, currentUser, inAdminMode, selectedAccountId, getMemberById, targetPayerId]
   );
 
-  const today = React.useMemo(() => new Date(), []);
-  const tomorrow = React.useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    return d;
-  }, []);
-  const yesterday = React.useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    return d;
-  }, []);
-  const dayBeforeYesterday = React.useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 2);
-    return d;
-  }, []);
-
-  const formatYmd = (d: Date) =>
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
-  const todayYmd = React.useMemo(() => formatYmd(new Date()), []);
-  const tomorrowYmd = React.useMemo(() => formatYmd(tomorrow), [tomorrow]);
+  const {
+    today,
+    tomorrow,
+    yesterday,
+    dayBeforeYesterday,
+    todayYmd,
+    tomorrowYmd,
+  } = useDateAnchors();
 
   const isSameDay = (d1: Date, d2: Date) =>
     d1.getFullYear() === d2.getFullYear() &&

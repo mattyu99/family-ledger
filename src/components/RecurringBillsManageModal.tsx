@@ -22,6 +22,7 @@ import { useLedger } from '../context/LedgerContext';
 import { useTheme } from '../theme/ThemeContext';
 import { useFontSize } from '../theme/FontSizeContext';
 import { ThemeColors } from '../theme/colors';
+import { useDateAnchors } from '../hooks/useDateAnchors';
 import {
   isBillDueInMonth,
   getCurrentPeriodKey,
@@ -720,7 +721,7 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
   const month = selectedDate.getMonth() + 1; // 1 ~ 12
 
   // 限制最早只能切換至「上個月」（當前真實時間的上一月份）
-  const now = useMemo(() => new Date(), []);
+  const { today: now } = useDateAnchors();
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth(); // 0 ~ 11
 

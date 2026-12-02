@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
+import { useDateAnchors } from '../hooks/useDateAnchors';
 import {
   View,
   Modal,
@@ -94,17 +95,7 @@ export const DatePickerModal: React.FC<DatePickerModalProps> = ({
     }
   }, [visible, selectedDate, effectiveInitialMode]);
 
-  const today = useMemo(() => new Date(), []);
-  const tomorrow = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    return d;
-  }, []);
-  const yesterday = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    return d;
-  }, []);
+  const { today, tomorrow, yesterday } = useDateAnchors();
 
   const isSameDay = (d1: Date, d2: Date) =>
     d1.getFullYear() === d2.getFullYear() &&
