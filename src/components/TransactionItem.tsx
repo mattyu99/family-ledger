@@ -1099,7 +1099,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
       shrinkPriority: 3,
     });
   }
-  if (isTransfer && parsedTransferFee?.hasFee) {
+  if (isTransfer && parsedTransferFee?.hasFee && !(isTransferIn && !isSelfTransfer)) {
     const feeTxt = parsedTransferFee.feeAmount.toLocaleString();
     rawBadges.push({
       key: 'fee',
@@ -1265,7 +1265,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
         >
           <Text style={styles.iconText}>
             {isTransferIn && !isSelfTransfer
-              ? (transaction.merchant?.includes('儲值') || transaction.merchant?.includes('加值') || !!linkedCard ? '🚌' : '🎁')
+              ? (isStoredValueTransfer ? (linkedCard?.icon || '🚌') : isAllowanceTransfer ? '🎁' : '📥')
               : isTransferOut
               ? '📤'
               : isTransfer
