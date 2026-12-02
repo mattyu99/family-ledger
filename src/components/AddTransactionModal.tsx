@@ -1613,7 +1613,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     }
 
     const defaultMemoCat = categories.find(c => c.name.includes('其他') || c.name.includes('日常')) || categories[0];
-    const targetPayer = effectivePaidBy || paidBy || currentUser?.id || members[0]?.id;
+    const targetPayer = memoReminderTarget === 'personal'
+      ? (currentUser?.id || effectivePaidBy || paidBy || members[0]?.id)
+      : (effectivePaidBy || paidBy || currentUser?.id || members[0]?.id);
 
     setIsSubmitting(true);
     try {
@@ -2162,7 +2164,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                             if (!memoIsPinned) {
                               const quota = checkMemoPinQuota(transactions, {
                                 targetScope: memoReminderTarget,
-                                memberId: effectivePaidBy || currentUser?.id,
+                                memberId: memoReminderTarget === 'personal' ? currentUser?.id : (effectivePaidBy || currentUser?.id),
                               });
                               if (!quota.canPin) {
                                 safeAlert(
@@ -2921,13 +2923,16 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                           if (memoIsPinned && memoReminderTarget !== 'personal') {
                             const quota = checkMemoPinQuota(transactions, {
                               targetScope: 'personal',
-                              memberId: effectivePaidBy || currentUser?.id,
+                              memberId: currentUser?.id,
                             });
                             if (!quota.canPin) {
                               safeAlert('個人置頂已達上限', `${quota.errorMessage}\n切換為個人專屬後已自動取消置頂。`);
                               setMemoIsPinned(false);
         setIsDemoPublicMemo(false);
                             }
+                          }
+                          if (currentUser?.id) {
+                            handleSelectPayer(currentUser.id);
                           }
                           setMemoReminderTarget('personal');
                         }}
@@ -2953,33 +2958,35 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   </Text>
                 </View>
 
-                {/* 負責 / 記錄成員 */}
-                <Text style={styles.sectionLabel} maxFontSizeMultiplier={1.15}>
-                  {memoReminderTarget === 'personal'
-                    ? (memoReminderDate ? '負責成員' : '專屬成員')
-                    : '記錄成員'}
-                </Text>
-                <View style={styles.payerRow}>
-                  {members.map(member => {
-                    const isSelected = effectivePaidBy === member.id;
-                    const isMe = member.id === currentUser.id || (!!currentUser.display_name && currentUser.display_name === member.display_name);
-                    return (
-                      <TouchableOpacity
-                        key={member.id}
-                        style={[styles.payerChip, isSelected && styles.payerChipActive]}
-                        onPress={() => handleSelectPayer(member.id)}
-                      >
-                        <Text style={styles.payerAvatar}>{member.avatar_url}</Text>
-                        <Text
-                          style={[styles.payerName, isSelected && styles.payerNameActive]}
-                          maxFontSizeMultiplier={1.15}
-                        >
-                          {member.display_name}{isMe ? ' (我)' : ''}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
+                {/* 記錄成員 (個人專屬自動鎖定本人，不另顯示切換列) */}
+                {memoReminderTarget !== 'personal' && (
+                  <>
+                    <Text style={styles.sectionLabel} maxFontSizeMultiplier={1.15}>
+                      記錄成員
+                    </Text>
+                    <View style={styles.payerRow}>
+                      {members.map(member => {
+                        const isSelected = effectivePaidBy === member.id;
+                        const isMe = member.id === currentUser.id || (!!currentUser.display_name && currentUser.display_name === member.display_name);
+                        return (
+                          <TouchableOpacity
+                            key={member.id}
+                            style={[styles.payerChip, isSelected && styles.payerChipActive]}
+                            onPress={() => handleSelectPayer(member.id)}
+                          >
+                            <Text style={styles.payerAvatar}>{member.avatar_url}</Text>
+                            <Text
+                              style={[styles.payerName, isSelected && styles.payerNameActive]}
+                              maxFontSizeMultiplier={1.15}
+                            >
+                              {member.display_name}{isMe ? ' (我)' : ''}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </>
+                )}
               </>
             ) : (
               <>

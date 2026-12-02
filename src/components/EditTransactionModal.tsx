@@ -1595,7 +1595,9 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         return;
       }
       const canonicalPayer = getMemberById(transaction.paid_by);
-      const targetPayer = paidBy || canonicalPayer?.id || currentUser.id || members[0]?.id;
+      const targetPayer = (memoReminderTarget === 'personal' && transaction.reminder_target !== 'personal' && currentUser?.id)
+        ? currentUser.id
+        : (paidBy || canonicalPayer?.id || currentUser.id || members[0]?.id);
       setIsSubmitting(true);
       try {
         let finalImageUrl: string | undefined = transaction.image_url;
@@ -1913,17 +1915,19 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           >
             {!canEdit && (
               <View style={styles.readOnlyTopBanner}>
-                <Text style={styles.readOnlyTopBannerIcon}>🔒</Text>
-                <View style={{ flex: 1 }}>
+                <View style={styles.readOnlyTopBannerHeader}>
+                  <Text style={styles.readOnlyTopBannerIcon}>🔒</Text>
                   <Text style={styles.readOnlyTopBannerTitle} maxFontSizeMultiplier={1.15}>
                     {(isReadOnly || currentLedger?.is_read_only) ? '唯讀封存保護中' : '此明細處於唯讀狀態 (純瀏覽)'}
                   </Text>
-                  <Text style={styles.readOnlyTopBannerDesc} maxFontSizeMultiplier={1.08}>
-                    {(isReadOnly || currentLedger?.is_read_only)
-                      ? '此帳本已開啟唯讀模式，所有歷史明細僅供查詢與統計，無法修改或刪除。'
-                      : `此紀錄出資付款人為「${txPayerName}」，僅付款人本人、代記帳人或帳本管理員具有編輯權限。如需代為修改，可至「家庭設定」開啟管理員模式。`}
-                  </Text>
                 </View>
+                <Text style={styles.readOnlyTopBannerDesc} maxFontSizeMultiplier={1.08}>
+                  {(isReadOnly || currentLedger?.is_read_only)
+                    ? '此帳本已開啟唯讀模式，所有歷史明細僅供查詢與統計，無法修改或刪除。'
+                    : transaction.type === 'memo'
+                      ? `此生活記事記錄人為「${txPayerName}」，僅本人、代記帳人或帳本管理員具有編輯權限。`
+                      : `此紀錄出資付款人為「${txPayerName}」，僅付款人本人、代記帳人或帳本管理員具有編輯權限。`}
+                </Text>
               </View>
             )}
             {transaction.type === 'memo' ? (
@@ -2120,7 +2124,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                               if (!isPinned) {
                                 const quota = checkMemoPinQuota(transactions, {
                                   targetScope: memoReminderTarget,
-                                  memberId: (paidBy || transaction.paid_by) || currentUser?.id,
+                                  memberId: memoReminderTarget === 'personal' ? (currentUser?.id || paidBy || transaction.paid_by) : ((paidBy || transaction.paid_by) || currentUser?.id),
                                   excludeTxId: transaction.id,
                                 });
                                 if (!quota.canPin) {
@@ -2800,13 +2804,16 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                           if (isPinned && memoReminderTarget !== 'personal') {
                             const quota = checkMemoPinQuota(transactions, {
                               targetScope: 'personal',
-                              memberId: (paidBy || transaction.paid_by) || currentUser?.id,
+                              memberId: currentUser?.id || paidBy || transaction.paid_by,
                               excludeTxId: transaction.id,
                             });
                             if (!quota.canPin) {
                               safeAlert('個人置頂已達上限', `${quota.errorMessage}\n切換為個人專屬後已自動取消置頂。`);
                               setIsPinned(false);
                             }
+                          }
+                          if (currentUser?.id) {
+                            setPaidBy(currentUser.id);
                           }
                           setMemoReminderTarget('personal');
                         }}
@@ -2832,34 +2839,36 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   </Text>
                 </View>
 
-                {/* 負責 / 記錄成員 */}
-                <Text style={styles.sectionLabel} maxFontSizeMultiplier={1.15}>
-                  {memoReminderTarget === 'personal'
-                    ? (memoReminderDate ? '負責成員 (僅該成員手機接收個人提醒)' : '專屬成員 (僅該成員可見此私人記事)')
-                    : '記錄成員'}
-                </Text>
-                <View style={styles.payerRow}>
-                  {members.map(member => {
-                    const isSelected = (paidBy || transaction.paid_by) === member.id;
-                    const isMe = member.id === currentUser.id || (!!currentUser.display_name && currentUser.display_name === member.display_name);
-                    return (
-                      <TouchableOpacity
-                        key={member.id}
-                        disabled={!canEdit}
-                        style={[styles.payerChip, isSelected && styles.payerChipActive]}
-                        onPress={() => setPaidBy(member.id)}
-                      >
-                        <Text style={styles.payerAvatar}>{member.avatar_url}</Text>
-                        <Text
-                          style={[styles.payerName, isSelected && styles.payerNameActive]}
-                          maxFontSizeMultiplier={1.15}
-                        >
-                          {member.display_name}{isMe ? ' (我)' : ''}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
+                {/* 記錄成員 (個人專屬自動鎖定本人，不另顯示切換列) */}
+                {memoReminderTarget !== 'personal' && (
+                  <>
+                    <Text style={styles.sectionLabel} maxFontSizeMultiplier={1.15}>
+                      記錄成員
+                    </Text>
+                    <View style={styles.payerRow}>
+                      {members.map(member => {
+                        const isSelected = (paidBy || transaction.paid_by) === member.id;
+                        const isMe = member.id === currentUser.id || (!!currentUser.display_name && currentUser.display_name === member.display_name);
+                        return (
+                          <TouchableOpacity
+                            key={member.id}
+                            disabled={!canEdit}
+                            style={[styles.payerChip, isSelected && styles.payerChipActive]}
+                            onPress={() => setPaidBy(member.id)}
+                          >
+                            <Text style={styles.payerAvatar}>{member.avatar_url}</Text>
+                            <Text
+                              style={[styles.payerName, isSelected && styles.payerNameActive]}
+                              maxFontSizeMultiplier={1.15}
+                            >
+                              {member.display_name}{isMe ? ' (我)' : ''}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </>
+                )}
               </>
             ) : (
               <>
@@ -4607,16 +4616,21 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: isDark ? 'rgba(245, 158, 11, 0.3)' : '#FCD34D',
     borderWidth: 1,
     borderRadius: 12,
-    padding: 10,
-    marginBottom: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 12,
+  },
+  readOnlyTopBannerHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 6,
   },
   readOnlyTopBannerIcon: {
-    fontSize: 20,
+    fontSize: 14,
+    lineHeight: 18,
   },
   readOnlyTopBannerTitle: {
+    flex: 1,
     fontSize: 13,
     fontWeight: '700',
     color: isDark ? '#FBBF24' : '#92400E',
@@ -4624,7 +4638,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   readOnlyTopBannerDesc: {
     fontSize: 11.5,
     color: isDark ? '#FCD34D' : '#B45309',
-    marginTop: 2,
+    marginTop: 4,
     lineHeight: 16,
   },
   readOnlyDateCard: {
