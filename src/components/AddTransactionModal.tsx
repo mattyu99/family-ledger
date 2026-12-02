@@ -2188,7 +2188,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   <TextInput
                     style={styles.memoContentInput}
                     multiline
-                    numberOfLines={6}
+                    numberOfLines={7}
                     placeholder="記錄今天的事情、靈感、採買備忘或家庭待辦..."
                     placeholderTextColor="#9CA3AF"
                     value={note}
@@ -2213,8 +2213,10 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       onPress={() => setNote(prev => insertChecklistCheckbox(prev))}
                       activeOpacity={0.7}
                     >
-                      <Text style={styles.memoToolbarBtnIcon}>☑</Text>
-                      <Text style={styles.memoToolbarBtnText} maxFontSizeMultiplier={1.08}>＋待辦</Text>
+                      <View style={styles.memoToolbarCheckBox}>
+                        <Text style={styles.memoToolbarCheckMark}>✓</Text>
+                      </View>
+                      <Text style={styles.memoToolbarBtnText} maxFontSizeMultiplier={1.08}>+待辦</Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
@@ -2226,9 +2228,10 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       <Text
                         style={[styles.memoToolbarBtnText, !!activeMemoTag && styles.memoToolbarBtnTextActive]}
                         numberOfLines={1}
+                        ellipsizeMode="tail"
                         maxFontSizeMultiplier={1.08}
                       >
-                        {getMemoTagDisplayLabel(activeMemoTag)} ▾
+                        {getMemoTagDisplayLabel(activeMemoTag)}▾
                       </Text>
                     </TouchableOpacity>
 
@@ -2249,9 +2252,10 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       <Text
                         style={[styles.memoToolbarBtnText, !!activeQuickBuilder && styles.memoToolbarBtnTextHighlight]}
                         numberOfLines={1}
+                        ellipsizeMode="tail"
                         maxFontSizeMultiplier={1.08}
                       >
-                        {activeQuickBuilder ? activeQuickBuilder.shortToggleLabel.replace('⚡ ', '') : '範本快選'} ▾
+                        {activeQuickBuilder ? activeQuickBuilder.shortToggleLabel.replace('⚡ ', '') : '範本快選'}▾
                       </Text>
                     </TouchableOpacity>
 
@@ -2868,77 +2872,79 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   </View>
                 )}
 
-                {/* 🎯 適用對象範圍切換 (方案 B: 精簡單行 + 下方親切說明) */}
+                {/* 🎯 適用對象範圍切換 (標題與兩按鈕同列 + 下方親切說明) */}
                 <View style={styles.memoTargetCard}>
-                  <View style={styles.memoRepeatHeaderRow}>
-                    <Text style={styles.memoRepeatTitle} maxFontSizeMultiplier={1.08}>
+                  <View style={styles.memoTargetHeaderRow}>
+                    <Text style={styles.memoTargetTitle} maxFontSizeMultiplier={1.08} numberOfLines={1}>
                       🎯 適用對象
                     </Text>
-                  </View>
-                  <View style={styles.memoTargetButtonsRow}>
-                    <TouchableOpacity
-                      style={[
-                        styles.memoTargetBtn,
-                        memoReminderTarget === 'family' && styles.memoTargetBtnActiveFamily,
-                      ]}
-                      onPress={() => {
-                        if (memoIsPinned && memoReminderTarget !== 'family') {
-                          const quota = checkMemoPinQuota(transactions, {
-                            targetScope: 'family',
-                            memberId: effectivePaidBy || currentUser?.id,
-                          });
-                          if (!quota.canPin) {
-                            safeAlert('全家置頂已達上限', `${quota.errorMessage}\n切換為全家共享後已自動取消置頂。`);
-                            setMemoIsPinned(false);
-      setIsDemoPublicMemo(false);
-                          }
-                        }
-                        setMemoReminderTarget('family');
-                      }}
-                      activeOpacity={0.7}
-                    >
-                      <Text
+                    <View style={styles.memoTargetButtonsRow}>
+                      <TouchableOpacity
                         style={[
-                          styles.memoTargetBtnText,
-                          memoReminderTarget === 'family' && styles.memoTargetBtnTextActive,
+                          styles.memoTargetBtn,
+                          memoReminderTarget === 'family' && styles.memoTargetBtnActiveFamily,
                         ]}
-                        maxFontSizeMultiplier={1.1}
+                        onPress={() => {
+                          if (memoIsPinned && memoReminderTarget !== 'family') {
+                            const quota = checkMemoPinQuota(transactions, {
+                              targetScope: 'family',
+                              memberId: effectivePaidBy || currentUser?.id,
+                            });
+                            if (!quota.canPin) {
+                              safeAlert('全家置頂已達上限', `${quota.errorMessage}\n切換為全家共享後已自動取消置頂。`);
+                              setMemoIsPinned(false);
+        setIsDemoPublicMemo(false);
+                            }
+                          }
+                          setMemoReminderTarget('family');
+                        }}
+                        activeOpacity={0.7}
                       >
-                        🌐 全家共享
-                      </Text>
-                    </TouchableOpacity>
+                        <Text
+                          style={[
+                            styles.memoTargetBtnText,
+                            memoReminderTarget === 'family' && styles.memoTargetBtnTextActive,
+                          ]}
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={1.05}
+                        >
+                          🌐 全家共享
+                        </Text>
+                      </TouchableOpacity>
 
-                    <TouchableOpacity
-                      style={[
-                        styles.memoTargetBtn,
-                        memoReminderTarget === 'personal' && styles.memoTargetBtnActivePersonal,
-                      ]}
-                      onPress={() => {
-                        if (memoIsPinned && memoReminderTarget !== 'personal') {
-                          const quota = checkMemoPinQuota(transactions, {
-                            targetScope: 'personal',
-                            memberId: effectivePaidBy || currentUser?.id,
-                          });
-                          if (!quota.canPin) {
-                            safeAlert('個人置頂已達上限', `${quota.errorMessage}\n切換為個人專屬後已自動取消置頂。`);
-                            setMemoIsPinned(false);
-      setIsDemoPublicMemo(false);
-                          }
-                        }
-                        setMemoReminderTarget('personal');
-                      }}
-                      activeOpacity={0.7}
-                    >
-                      <Text
+                      <TouchableOpacity
                         style={[
-                          styles.memoTargetBtnText,
-                          memoReminderTarget === 'personal' && styles.memoTargetBtnTextActive,
+                          styles.memoTargetBtn,
+                          memoReminderTarget === 'personal' && styles.memoTargetBtnActivePersonal,
                         ]}
-                        maxFontSizeMultiplier={1.1}
+                        onPress={() => {
+                          if (memoIsPinned && memoReminderTarget !== 'personal') {
+                            const quota = checkMemoPinQuota(transactions, {
+                              targetScope: 'personal',
+                              memberId: effectivePaidBy || currentUser?.id,
+                            });
+                            if (!quota.canPin) {
+                              safeAlert('個人置頂已達上限', `${quota.errorMessage}\n切換為個人專屬後已自動取消置頂。`);
+                              setMemoIsPinned(false);
+        setIsDemoPublicMemo(false);
+                            }
+                          }
+                          setMemoReminderTarget('personal');
+                        }}
+                        activeOpacity={0.7}
                       >
-                        👤 個人專屬
-                      </Text>
-                    </TouchableOpacity>
+                        <Text
+                          style={[
+                            styles.memoTargetBtnText,
+                            memoReminderTarget === 'personal' && styles.memoTargetBtnTextActive,
+                          ]}
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={1.05}
+                        >
+                          👤 個人專屬
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
                   <Text style={styles.memoTargetDescText} maxFontSizeMultiplier={1.08}>
                     {memoReminderTarget === 'family'
@@ -5958,7 +5964,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     padding: 12,
     fontSize: 15,
     color: colors.text.primary,
-    minHeight: 140,
+    minHeight: 166,
     marginBottom: 0,
   },
   memoEditorToolbar: {
@@ -5972,13 +5978,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderTopColor: colors.border.default,
     borderBottomLeftRadius: 12,
     borderBottomRightRadius: 12,
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
     paddingVertical: 6,
-    gap: 8,
+    gap: 5,
     marginBottom: 12,
   },
   memoToolbarBtn: {
     flex: 1,
+    minWidth: 0,
     height: 32,
     flexDirection: 'row',
     alignItems: 'center',
@@ -5988,7 +5995,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.border.default,
     paddingHorizontal: 6,
     borderRadius: 8,
-    gap: 4,
+    gap: 3,
   },
   memoToolbarBtnChecklist: {
     height: 32,
@@ -5998,9 +6005,26 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.background.card,
     borderWidth: 1,
     borderColor: colors.border.default,
-    paddingHorizontal: 10,
+    paddingHorizontal: 7,
     borderRadius: 8,
     gap: 4,
+  },
+  memoToolbarCheckBox: {
+    width: 14,
+    height: 14,
+    borderRadius: 3.5,
+    borderWidth: 1.5,
+    borderColor: isDark ? '#34D399' : '#059669',
+    backgroundColor: isDark ? 'rgba(52, 211, 153, 0.18)' : 'rgba(5, 150, 105, 0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  memoToolbarCheckMark: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: isDark ? '#6EE7B7' : '#059669',
+    lineHeight: 11,
+    includeFontPadding: false,
   },
   memoToolbarBtnActive: {
     backgroundColor: colors.brand.primarySubtle,
@@ -6017,6 +6041,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: colors.text.primary,
+    flexShrink: 1,
   },
   memoToolbarBtnTextActive: {
     color: colors.brand.primaryText,
@@ -6027,7 +6052,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '700',
   },
   memoToolbarBtnCamera: {
-    width: 36,
+    width: 32,
     height: 32,
     alignItems: 'center',
     justifyContent: 'center',
@@ -6483,20 +6508,37 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderWidth: 1,
     borderColor: isDark ? colors.border.default : '#E2E8F0',
     borderRadius: 12,
-    padding: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
     marginBottom: 14,
   },
-  memoTargetButtonsRow: {
+  memoTargetHeaderRow: {
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
     gap: 8,
-    marginTop: 2,
     marginBottom: 4,
+  },
+  memoTargetTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: isDark ? colors.text.primary : '#334155',
+    flexShrink: 0,
+  },
+  memoTargetButtonsRow: {
+    flex: 1,
+    minWidth: 184,
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 0,
+    marginBottom: 0,
   },
   memoTargetBtn: {
     flex: 1,
-    height: 36,
-    paddingHorizontal: 8,
-    borderRadius: 9,
+    height: 32,
+    paddingHorizontal: 6,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: isDark ? colors.background.cardSubtle : '#EDF2F7',
@@ -6524,7 +6566,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 11,
     color: isDark ? colors.text.muted : '#64748B',
     lineHeight: 16,
-    marginTop: 4,
+    marginTop: 2,
     paddingHorizontal: 2,
   },
   memoPinContainer: {
