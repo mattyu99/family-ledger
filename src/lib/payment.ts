@@ -1,4 +1,4 @@
-import { PaymentMethod, PaymentAccount, CustomPaymentMethod, Profile } from '../types/database';
+import { PaymentMethod, PaymentAccount, CustomPaymentMethod, Profile, Category } from '../types/database';
 
 export interface PaymentMethodOption {
   key: PaymentMethod;
@@ -914,6 +914,98 @@ export const resolveCardAccentColor = (
     return rawColor || fallbackLight;
   }
   return resolveReadableDarkHex(rawColor, fallbackDark);
+};
+
+export interface ParsedTransferFee {
+  hasFee: boolean;
+  feeAmount: number;
+  cleanNote: string;
+  badgeText: string;
+  shortBadgeText: string;
+}
+
+export const VIRTUAL_TRANSFER_FEE_CATEGORY: Category = {
+  id: '__virtual_transfer_fee__',
+  name: '轉帳手續費',
+  icon: '🏦',
+  color: '#64748B',
+  type: 'expense',
+  sort_order: 998,
+};
+
+const TRANSFER_FEE_TAG_REGEX =
+  /(?:【\s*(?:🏦\s*)?手續費\s*(?:NT\$\s*|\$\s*)?([\d,]+(?:\.\d+)?)\s*】|\[\s*(?:🏦\s*)?手續費\s*(?:NT\$\s*|\$\s*)?([\d,]+(?:\.\d+)?)\s*\])\s*/;
+
+export const parseTransferFee = (note?: string | null): ParsedTransferFee => {
+  const raw = note || '';
+  const match = raw.match(TRANSFER_FEE_TAG_REGEX);
+  if (!match) {
+    return {
+      hasFee: false,
+      feeAmount: 0,
+      cleanNote: raw,
+      badgeText: '',
+      shortBadgeText: '',
+    };
+  }
+
+  const numStr = match[1] || match[2] || '0';
+  const feeAmount = parseFloat(numStr.replace(/,/g, '')) || 0;
+  const cleanNote = raw.replace(TRANSFER_FEE_TAG_REGEX, '').trim();
+
+  if (feeAmount <= 0) {
+    return {
+      hasFee: false,
+      feeAmount: 0,
+      cleanNote,
+      badgeText: '',
+      shortBadgeText: '',
+    };
+  }
+
+  return {
+    hasFee: true,
+    feeAmount,
+    cleanNote,
+    badgeText: `🏦 手續費 $${feeAmount.toLocaleString()}`,
+    shortBadgeText: `🏦 費$${feeAmount.toLocaleString()}`,
+  };
+};
+
+export const formatTransferNoteWithFee = (
+  rawNote: string,
+  feeAmount?: number
+): string => {
+  const parsed = parseTransferFee(rawNote);
+  const clean = parsed.cleanNote;
+  const amt = Number(feeAmount || 0);
+  if (isNaN(amt) || amt <= 0) {
+    return clean;
+  }
+  const rounded = Math.round(amt * 100) / 100;
+  const prefix = `【🏦 手續費 $${rounded.toLocaleString()}】`;
+  return clean ? `${prefix}${clean}` : prefix;
+};
+
+export const getTransferFeeAmount = (
+  tx?: { type?: string; note?: string | null } | null
+): number => {
+  if (!tx || tx.type !== 'transfer') return 0;
+  return parseTransferFee(tx.note).feeAmount;
+};
+
+export const resolveTransferFeeCategory = (categories: Category[] = []): Category => {
+  const expenseCats = categories.filter(c => c.type === 'expense');
+  const exact = expenseCats.find(c => c.name === '金融稅保');
+  if (exact) return exact;
+  const matched = expenseCats.find(
+    c =>
+      c.name.includes('金融') ||
+      c.name.includes('稅保') ||
+      c.name.includes('手續') ||
+      c.name.includes('保險')
+  );
+  return matched || VIRTUAL_TRANSFER_FEE_CATEGORY;
 };
 
 

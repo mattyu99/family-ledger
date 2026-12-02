@@ -22,7 +22,7 @@ import { TransactionItem } from '../components/TransactionItem';
 import { NetWorthWidget } from '../components/NetWorthWidget';
 import { StoredValueWidget } from '../components/StoredValueWidget';
 import { HorizontalScrollView } from '../components/HorizontalScrollView';
-import { isTransferToMember } from '../lib/payment';
+import { isTransferToMember, getTransferFeeAmount } from '../lib/payment';
 import { getRollingPendingBills } from '../lib/recurring';
 import { getLocalDateYmd, isMemoPinned, checkMemoPinQuota, isValidMerchantName, parseMemoNote, getEffectiveMemoReminderDate } from '../lib/memo';
 import { isGroupOrderMemo } from '../lib/groupOrder';
@@ -918,19 +918,27 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         entry.expense += Number(t.amount);
       } else if (t.type === 'income') {
         entry.income += Number(t.amount);
-      } else if (t.type === 'transfer' && isMemberFilter) {
-        const isTransferIn = isTransferToMember(t, filterMemberId, targetMember?.display_name, paymentAccounts);
-        const isTransferOut = t.paid_by === filterMemberId;
-        if (isTransferIn && !isTransferOut) {
-          entry.income += Number(t.amount);
-        } else if (isTransferOut && !isTransferIn) {
-          entry.expense += Number(t.amount);
+      } else if (t.type === 'transfer') {
+        const fee = getTransferFeeAmount(t);
+        if (isMemberFilter) {
+          const isTransferIn = isTransferToMember(t, filterMemberId, targetMember?.display_name, paymentAccounts);
+          const isTransferOut = t.paid_by === filterMemberId;
+          if (isTransferIn && !isTransferOut) {
+            entry.income += Number(t.amount);
+          } else if (isTransferOut && !isTransferIn) {
+            entry.expense += Number(t.amount);
+          }
+          if (fee > 0 && isMatchedToTargetMember(t.paid_by, filterMemberId)) {
+            entry.expense += fee;
+          }
+        } else if (fee > 0) {
+          entry.expense += fee;
         }
       }
     });
 
     return map;
-  }, [normalTransactionsList, filterMemberId, members, currentUser, paymentAccounts]);
+  }, [normalTransactionsList, filterMemberId, members, currentUser, paymentAccounts, isMatchedToTargetMember]);
 
   const groupedNormalTransactions = useMemo(() => {
     const groupsMap = new Map<string, {
@@ -1028,13 +1036,21 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         totalExpense += Number(t.amount);
       } else if (t.type === 'income') {
         totalIncome += Number(t.amount);
-      } else if (t.type === 'transfer' && filterMemberId !== 'all') {
-        const isTransferIn = isTransferToMember(t, filterMemberId, targetMember?.display_name, paymentAccounts);
-        const isTransferOut = t.paid_by === filterMemberId;
-        if (isTransferIn && !isTransferOut) {
-          personalTransferIn += Number(t.amount);
-        } else if (isTransferOut && !isTransferIn) {
-          personalTransferOut += Number(t.amount);
+      } else if (t.type === 'transfer') {
+        const fee = getTransferFeeAmount(t);
+        if (filterMemberId !== 'all') {
+          const isTransferIn = isTransferToMember(t, filterMemberId, targetMember?.display_name, paymentAccounts);
+          const isTransferOut = t.paid_by === filterMemberId;
+          if (isTransferIn && !isTransferOut) {
+            personalTransferIn += Number(t.amount);
+          } else if (isTransferOut && !isTransferIn) {
+            personalTransferOut += Number(t.amount);
+          }
+          if (fee > 0 && isMatchedToTargetMember(t.paid_by, filterMemberId)) {
+            totalExpense += fee;
+          }
+        } else if (fee > 0) {
+          totalExpense += fee;
         }
       }
     });
@@ -1054,7 +1070,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       netBalance,
       isMemberFilter,
     };
-  }, [filteredTransactions, filterMemberId, members, currentUser, paymentAccounts]);
+  }, [filteredTransactions, filterMemberId, members, currentUser, paymentAccounts, isMatchedToTargetMember]);
 
   const selectedMember = members.find(m => m.id === filterMemberId);
   const selectedMonthObj = availableMonths.find(m => m.ym === filterMonth);

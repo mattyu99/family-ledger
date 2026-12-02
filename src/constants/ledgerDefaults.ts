@@ -23,10 +23,12 @@ export const DEFAULT_CATEGORIES: Category[] = [
   { id: '30000000-0000-4000-8000-000000000007', name: '育兒教育', icon: '👶', color: '#06B6D4', type: 'expense', sort_order: 7 },
   { id: '30000000-0000-4000-8000-000000000008', name: '衣飾美容', icon: '👕', color: '#8B5CF6', type: 'expense', sort_order: 8 },
   { id: '30000000-0000-4000-8000-000000000009', name: '數位３Ｃ', icon: '💻', color: '#6B7280', type: 'expense', sort_order: 9 },
-  { id: '30000000-0000-4000-8000-000000000010', name: '薪資收入', icon: '💰', color: '#059669', type: 'income', sort_order: 10 },
-  { id: '30000000-0000-4000-8000-000000000011', name: '投資理財', icon: '📈', color: '#2563EB', type: 'income', sort_order: 11 },
-  { id: '30000000-0000-4000-8000-000000000012', name: '零用錢', icon: '💵', color: '#10B981', type: 'income', sort_order: 12 },
-  { id: '30000000-0000-4000-8000-000000000013', name: '獎金回饋', icon: '🎁', color: '#F59E0B', type: 'income', sort_order: 13 },
+  { id: '30000000-0000-4000-8000-000000000010', name: '薪資收入', icon: '💰', color: '#059669', type: 'income', sort_order: 12 },
+  { id: '30000000-0000-4000-8000-000000000011', name: '投資理財', icon: '📈', color: '#2563EB', type: 'income', sort_order: 13 },
+  { id: '30000000-0000-4000-8000-000000000012', name: '零用錢', icon: '💵', color: '#10B981', type: 'income', sort_order: 14 },
+  { id: '30000000-0000-4000-8000-000000000013', name: '獎金回饋', icon: '🎁', color: '#F59E0B', type: 'income', sort_order: 15 },
+  { id: '30000000-0000-4000-8000-000000000014', name: '金融稅保', icon: '🛡️', color: '#475569', type: 'expense', sort_order: 10 },
+  { id: '30000000-0000-4000-8000-000000000015', name: '人情其他', icon: '🎁', color: '#D97706', type: 'expense', sort_order: 11 },
 ];
 
 export const DEFAULT_MEMBERS: Profile[] = [
@@ -259,5 +261,7 @@ export const KNOWN_CATEGORY_UUIDS: Record<string, Partial<Category>> = {
   '30000000-0000-4000-8000-000000000012': { name: '零用錢', icon: '💵', color: '#10B981', type: 'income' },
   'a7f4fe31-5670-4164-a479-bd1e000ee2f7': { name: '獎金回饋', icon: '🎁', color: '#F59E0B', type: 'income' },
   '30000000-0000-4000-8000-000000000013': { name: '獎金回饋', icon: '🎁', color: '#F59E0B', type: 'income' },
+  '30000000-0000-4000-8000-000000000014': { name: '金融稅保', icon: '🛡️', color: '#475569', type: 'expense' },
+  '30000000-0000-4000-8000-000000000015': { name: '人情其他', icon: '🎁', color: '#D97706', type: 'expense' },
 };
 

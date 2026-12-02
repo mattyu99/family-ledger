@@ -1,4 +1,5 @@
 import { Transaction } from '../types';
+import { getTransferFeeAmount } from './payment';
 
 export interface TrendPeriodDatum {
   key: string;
@@ -21,7 +22,7 @@ export interface ResolvedTrendSeries {
   selectedKey: string | null;
 }
 
-type TrendTransactionInput = Pick<Transaction, 'type' | 'amount' | 'transacted_at'>;
+type TrendTransactionInput = Pick<Transaction, 'type' | 'amount' | 'transacted_at' | 'note'>;
 
 interface MonthSlotSpec {
   ym: string;
@@ -65,7 +66,7 @@ function aggregateByMonthSpecs(
   specs.forEach(spec => bucketMap.set(spec.ym, { income: 0, expense: 0 }));
 
   transactions.forEach(t => {
-    if (t.type !== 'expense' && t.type !== 'income') return;
+    if (t.type !== 'expense' && t.type !== 'income' && t.type !== 'transfer') return;
     const d = parseValidDate(t.transacted_at);
     if (!d) return;
     const ym = formatYm(d.getFullYear(), d.getMonth() + 1);
@@ -74,8 +75,11 @@ function aggregateByMonthSpecs(
     const amt = Number(t.amount) || 0;
     if (t.type === 'expense') {
       entry.expense += amt;
-    } else {
+    } else if (t.type === 'income') {
       entry.income += amt;
+    } else if (t.type === 'transfer') {
+      const fee = getTransferFeeAmount(t);
+      if (fee > 0) entry.expense += fee;
     }
   });
 
@@ -132,7 +136,7 @@ export function buildAnalyticsTrendSeries(
     const yearMap = new Map<number, { income: number; expense: number }>();
 
     transactions.forEach(t => {
-      if (t.type !== 'expense' && t.type !== 'income') return;
+      if (t.type !== 'expense' && t.type !== 'income' && t.type !== 'transfer') return;
       const d = parseValidDate(t.transacted_at);
       if (!d) return;
       const year = d.getFullYear();
@@ -140,8 +144,11 @@ export function buildAnalyticsTrendSeries(
       const amt = Number(t.amount) || 0;
       if (t.type === 'expense') {
         entry.expense += amt;
-      } else {
+      } else if (t.type === 'income') {
         entry.income += amt;
+      } else if (t.type === 'transfer') {
+        const fee = getTransferFeeAmount(t);
+        if (fee > 0) entry.expense += fee;
       }
       yearMap.set(year, entry);
     });

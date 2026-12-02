@@ -18,6 +18,7 @@ import { getCategoryIcon } from '../lib/icons';
 import { buildAnalyticsTrendSeries } from '../lib/analyticsTrend';
 import { isValidMerchantName, stripMemoInternalTag } from '../lib/memo';
 import { stripInvoiceTag } from '../lib/invoice';
+import { getTransferFeeAmount, parseTransferFee, resolveTransferFeeCategory } from '../lib/payment';
 import { Transaction } from '../types';
 
 const COLLAPSED_CATEGORY_LIMIT = 6;
@@ -72,6 +73,7 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
   const {
     transactions,
     members,
+    categories,
     currentUser,
     getMemberById,
     getCategoryById,
@@ -175,6 +177,14 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
         paidByMembers[targetId] = (paidByMembers[targetId] || 0) + amt;
       } else if (t.type === 'income') {
         totalIncome += Number(t.amount) || 0;
+      } else if (t.type === 'transfer') {
+        const fee = getTransferFeeAmount(t);
+        if (fee > 0) {
+          totalExpense += fee;
+          const canonical = getMemberById(t.paid_by);
+          const targetId = canonical ? canonical.id : t.paid_by;
+          paidByMembers[targetId] = (paidByMembers[targetId] || 0) + fee;
+        }
       }
     });
 
@@ -287,10 +297,13 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
     const currentCatExpense: Record<string, number> = {};
     const prevCatExpense: Record<string, number> = {};
 
+    const transferFeeCat = resolveTransferFeeCategory(categories);
+
     scopedAllTransactions.forEach(t => {
       const tYm = getLocalYm(t.transacted_at);
       if (tYm !== analyticsMonth && tYm !== prevYm) return;
       const amt = Number(t.amount) || 0;
+      const transferFee = t.type === 'transfer' ? getTransferFeeAmount(t) : 0;
 
       if (tYm === analyticsMonth) {
         if (t.type === 'expense') {
@@ -304,6 +317,16 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
             });
           }
           currentCatExpense[key] = (currentCatExpense[key] || 0) + amt;
+        } else if (transferFee > 0) {
+          currentExpense += transferFee;
+          const key = transferFeeCat.id || transferFeeCat.name;
+          if (!catMetaMap.has(key)) {
+            catMetaMap.set(key, {
+              name: transferFeeCat.name,
+              icon: transferFeeCat.icon,
+            });
+          }
+          currentCatExpense[key] = (currentCatExpense[key] || 0) + transferFee;
         } else if (t.type === 'income') {
           currentIncome += amt;
         }
@@ -319,6 +342,16 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
             });
           }
           prevCatExpense[key] = (prevCatExpense[key] || 0) + amt;
+        } else if (transferFee > 0) {
+          prevExpense += transferFee;
+          const key = transferFeeCat.id || transferFeeCat.name;
+          if (!catMetaMap.has(key)) {
+            catMetaMap.set(key, {
+              name: transferFeeCat.name,
+              icon: transferFeeCat.icon,
+            });
+          }
+          prevCatExpense[key] = (prevCatExpense[key] || 0) + transferFee;
         } else if (t.type === 'income') {
           prevIncome += amt;
         }
@@ -360,7 +393,7 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
       topIncreasedCategory,
       topDecreasedCategory,
     };
-  }, [isSingleMonth, analyticsMonth, scopedAllTransactions, getCategoryById]);
+  }, [isSingleMonth, analyticsMonth, scopedAllTransactions, getCategoryById, categories]);
 
   const analyticsMemberPaymentRanking = useMemo(() => {
     const totalExp = analyticsSummary.totalExpense;
@@ -425,6 +458,8 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
       }
     >();
 
+    const transferFeeCat = resolveTransferFeeCategory(categories);
+
     analyticsTransactions.forEach(t => {
       if (t.type === analyticsCategoryType) {
         const amt = Number(t.amount) || 0;
@@ -456,6 +491,33 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
             txList: [t],
           });
         }
+      } else if (analyticsCategoryType === 'expense' && t.type === 'transfer') {
+        const fee = getTransferFeeAmount(t);
+        if (fee <= 0) return;
+        const parsedFee = parseTransferFee(t.note);
+        const feeTx: Transaction = {
+          ...t,
+          amount: fee,
+          merchant: t.merchant ? `${t.merchant}（手續費）` : '轉帳手續費',
+          note: parsedFee.cleanNote,
+        };
+        const key = transferFeeCat.id || transferFeeCat.name || 'transfer_fee';
+        const existing = categoryMap.get(key);
+        if (existing) {
+          existing.amount += fee;
+          existing.count += 1;
+          existing.txList.push(feeTx);
+        } else {
+          categoryMap.set(key, {
+            id: key,
+            name: transferFeeCat.name,
+            icon: transferFeeCat.icon,
+            color: transferFeeCat.color,
+            amount: fee,
+            count: 1,
+            txList: [feeTx],
+          });
+        }
       }
     });
 
@@ -485,6 +547,7 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
     analyticsSummary.totalExpense,
     analyticsSummary.totalIncome,
     getCategoryById,
+    categories,
   ]);
 
   const visibleCategories = isCategoriesExpanded

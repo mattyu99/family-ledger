@@ -7,7 +7,13 @@ import { supabase, supabaseAdmin, isConfigured, SUPABASE_URL, SUPABASE_ANON_KEY 
 const getStorageServiceToken = (): string => SUPABASE_ANON_KEY;
 import { generateUUID } from '../lib/uuid';
 import { hashPinForOffline, generateRandomPin } from '../lib/pinHash';
-import { DEMO_PAYMENT_ACCOUNTS, DEFAULT_PAYMENT_METHODS, isAccountBelongingToMember, KNOWN_PAYMENT_METHOD_UUIDS } from '../lib/payment';
+import {
+  DEMO_PAYMENT_ACCOUNTS,
+  DEFAULT_PAYMENT_METHODS,
+  isAccountBelongingToMember,
+  KNOWN_PAYMENT_METHOD_UUIDS,
+  getTransferFeeAmount,
+} from '../lib/payment';
 import { mergeCloudPaymentAccountsWithLocal } from '../lib/bankIssuer';
 import { DEFAULT_RECURRING_PRESETS, getCurrentPeriodKey, getBillPeriodLabel, getInstallmentInfo, appendPeriodKey } from '../lib/recurring';
 import { parseMemoNote, encodeMemoMerchantTag, decodeMemoMerchantTag, DEFAULT_MEMO_QUICK_TAGS, extractMemoTag, toggleChecklistItem, isChecklistOnlyChange, stripMemoInternalTag, isValidMerchantName, computeNextRelayReminderDate, isMemoActionTag, isMemoRelayEnabled, getMemoRelayOffsetDays } from '../lib/memo';
@@ -1123,6 +1129,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     currentUser,
     isOwner: effectiveIsOwner,
     transactions,
+    categories,
     getCategoryById,
     getMemberById,
     isConfigured,
@@ -1188,6 +1195,14 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           try {
             const parsed = JSON.parse(savedCategories);
             if (Array.isArray(parsed) && parsed.length > 0) {
+              if (!parsed.some((c: any) => c.type === 'expense' && (c.name === '金融稅保' || c.name.includes('金融') || c.name.includes('稅保') || c.name.includes('保險') || c.name.includes('手續')))) {
+                const financeCat = DEFAULT_CATEGORIES.find(c => c.name === '金融稅保');
+                if (financeCat) parsed.push(financeCat);
+              }
+              if (!parsed.some((c: any) => c.type === 'expense' && (c.name === '人情其他' || c.name.includes('人情') || c.name.includes('其他')))) {
+                const socialCat = DEFAULT_CATEGORIES.find(c => c.name === '人情其他');
+                if (socialCat) parsed.push(socialCat);
+              }
               if (!parsed.some((c: any) => c.type === 'income' && (c.name.includes('零用') || c.name === '零用錢'))) {
                 const allowanceCat = DEFAULT_CATEGORIES.find(c => c.name === '零用錢');
                 if (allowanceCat) parsed.push(allowanceCat);
@@ -2953,7 +2968,63 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (activeCatRows.length > 0) {
         let finalCats = applyCategoriesList(activeCatRows, targetLedger.id);
         let appendedCat = false;
-        const canAutoSyncMissingDefaults = Boolean(!catRes?.error && isConfigured);
+        const canAutoSyncMissingDefaults = Boolean(!catRes?.error && isConfigured && !isDemoLedgerId(targetLedger.id));
+
+        const hasFinanceTaxInsurance = finalCats.some(
+          c => c.type === 'expense' && (c.name === '金融稅保' || c.name.includes('金融') || c.name.includes('稅保') || c.name.includes('保險') || c.name.includes('手續'))
+        );
+        if (!hasFinanceTaxInsurance && canAutoSyncMissingDefaults) {
+          const financeCat = {
+            id: generateUUID(),
+            ledger_id: targetLedger.id,
+            name: '金融稅保',
+            icon: '🛡️',
+            color: '#475569',
+            type: 'expense' as CategoryType,
+            sort_order: 10,
+          };
+          try {
+            supabase.from('categories').insert(financeCat).then(({ error }) => {
+              if (error) console.warn('自動同步金融稅保分類失敗:', error.message);
+            });
+            finalCats.push(financeCat);
+            appendedCat = true;
+          } catch {}
+        } else if (!hasFinanceTaxInsurance) {
+          const defaultFinance = DEFAULT_CATEGORIES.find(c => c.name === '金融稅保');
+          if (defaultFinance) {
+            finalCats.push(defaultFinance);
+            appendedCat = true;
+          }
+        }
+
+        const hasSocialOther = finalCats.some(
+          c => c.type === 'expense' && (c.name === '人情其他' || c.name.includes('人情') || c.name.includes('其他'))
+        );
+        if (!hasSocialOther && canAutoSyncMissingDefaults) {
+          const socialCat = {
+            id: generateUUID(),
+            ledger_id: targetLedger.id,
+            name: '人情其他',
+            icon: '🎁',
+            color: '#D97706',
+            type: 'expense' as CategoryType,
+            sort_order: 11,
+          };
+          try {
+            supabase.from('categories').insert(socialCat).then(({ error }) => {
+              if (error) console.warn('自動同步人情其他分類失敗:', error.message);
+            });
+            finalCats.push(socialCat);
+            appendedCat = true;
+          } catch {}
+        } else if (!hasSocialOther) {
+          const defaultSocial = DEFAULT_CATEGORIES.find(c => c.name === '人情其他');
+          if (defaultSocial) {
+            finalCats.push(defaultSocial);
+            appendedCat = true;
+          }
+        }
 
         const hasAllowance = finalCats.some(c => c.type === 'income' && (c.name.includes('零用') || c.name === '零用錢'));
         if (!hasAllowance && canAutoSyncMissingDefaults) {
@@ -8691,53 +8762,72 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }
         }
       } else if (targetTx.type === 'transfer') {
-        // 1. 若為自儲值卡轉出扣款 (如發放零用錢選擇用儲值卡付款)
-        if (targetTx.payment_method === 'stored_value' && targetTx.account_id) {
-          const delta = targetTx.amount; // 刪除轉出紀錄，應補回卡片餘額
-          let finalNewBalance: number | undefined;
-          setPaymentAccounts((prev) => {
-            const updated = prev.map(acc => {
-              if (acc.id === targetTx.account_id) {
-                finalNewBalance = Number((acc.balance + delta).toFixed(2));
-                return { ...acc, balance: finalNewBalance };
-              }
-              return acc;
-            });
-            savePaymentAccountsToStorage(updated).catch(() => {});
-            return updated;
-          });
-          if (isConfigured && !isDemoLedgerId(currentLedger.id) && !targetTx.account_id.startsWith('50000000')) {
-            const targetAcc = paymentAccounts.find(a => a.id === targetTx.account_id);
-            const newBal = finalNewBalance !== undefined ? finalNewBalance : (targetAcc ? Number((targetAcc.balance + delta).toFixed(2)) : undefined);
-            if (newBal !== undefined) {
-              syncAccountBalanceToCloud(targetTx.account_id, newBal);
-            }
-          }
+        const transferFee = getTransferFeeAmount(targetTx);
+        const linkedToAcc = targetTx.linked_transaction_id
+          ? paymentAccounts.find(a => a.id === targetTx.linked_transaction_id)
+          : undefined;
+        const fromAcc = targetTx.account_id
+          ? paymentAccounts.find(a => a.id === targetTx.account_id)
+          : undefined;
+
+        const isAccountTransfer = Boolean(linkedToAcc);
+        const shouldRefundFrom =
+          fromAcc &&
+          fromAcc.type !== 'credit_card' &&
+          (isAccountTransfer || targetTx.payment_method === 'stored_value');
+
+        const fallbackToAcc =
+          linkedToAcc ||
+          paymentAccounts.find(
+            a =>
+              a.type === 'stored_value' &&
+              (targetTx.merchant === `${a.name}儲值` ||
+                targetTx.merchant === `${a.name}加值` ||
+                targetTx.note?.includes(`存入【${a.name}】`))
+          );
+
+        const shouldDeductTo =
+          fallbackToAcc &&
+          (fallbackToAcc.type === 'bank' ||
+            fallbackToAcc.type === 'cash' ||
+            fallbackToAcc.type === 'stored_value');
+
+        const deltaMap = new Map<string, number>();
+        if (shouldRefundFrom && fromAcc) {
+          deltaMap.set(fromAcc.id, (deltaMap.get(fromAcc.id) || 0) + targetTx.amount + transferFee);
         }
-        // 2. 若為加值轉存入儲值卡 (例如信用卡或現金加值悠遊卡)
-        const targetAcc = paymentAccounts.find(a =>
-          (targetTx.linked_transaction_id && a.id === targetTx.linked_transaction_id) ||
-          targetTx.merchant === `${a.name}儲值` ||
-          targetTx.merchant === `${a.name}加值` ||
-          targetTx.note?.includes(`存入【${a.name}】`)
-        );
-        if (targetAcc && targetAcc.type === 'stored_value') {
-          const delta = -targetTx.amount; // 刪除加值紀錄，應扣回加值的金額
-          let finalNewBalance: number | undefined;
+        if (shouldDeductTo && fallbackToAcc) {
+          deltaMap.set(fallbackToAcc.id, (deltaMap.get(fallbackToAcc.id) || 0) - targetTx.amount);
+        }
+
+        if (deltaMap.size > 0) {
+          const finalBalances = new Map<string, number>();
           setPaymentAccounts((prev) => {
             const updated = prev.map(acc => {
-              if (acc.id === targetAcc.id) {
-                finalNewBalance = Number((acc.balance + delta).toFixed(2));
-                return { ...acc, balance: finalNewBalance };
+              const delta = deltaMap.get(acc.id);
+              if (delta !== undefined && delta !== 0) {
+                const newBal = Number((acc.balance + delta).toFixed(2));
+                finalBalances.set(acc.id, newBal);
+                return { ...acc, balance: newBal };
               }
               return acc;
             });
             savePaymentAccountsToStorage(updated).catch(() => {});
             return updated;
           });
-          if (isConfigured && !isDemoLedgerId(currentLedger.id) && !targetAcc.id.startsWith('50000000')) {
-            const newBal = finalNewBalance !== undefined ? finalNewBalance : Number((targetAcc.balance + delta).toFixed(2));
-            syncAccountBalanceToCloud(targetAcc.id, newBal);
+
+          if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
+            deltaMap.forEach((delta, accId) => {
+              if (!accId.startsWith('50000000') && delta !== 0) {
+                const accObj = paymentAccounts.find(a => a.id === accId);
+                const newBal =
+                  finalBalances.get(accId) ??
+                  (accObj ? Number((accObj.balance + delta).toFixed(2)) : undefined);
+                if (newBal !== undefined) {
+                  syncAccountBalanceToCloud(accId, newBal);
+                }
+              }
+            });
           }
         }
       }
@@ -9930,6 +10020,18 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       } else if (t.type === 'income') {
         totalIncome += Number(t.amount);
+      } else if (t.type === 'transfer') {
+        const fee = getTransferFeeAmount(t);
+        if (fee > 0) {
+          totalExpense += fee;
+          const canonical = getMemberById(t.paid_by);
+          const targetId = canonical ? canonical.id : t.paid_by;
+          if (paidByMembers[targetId] !== undefined) {
+            paidByMembers[targetId] += fee;
+          } else {
+            paidByMembers[targetId] = fee;
+          }
+        }
       }
     });
 

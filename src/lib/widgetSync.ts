@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { Transaction, Ledger } from '../types';
 import { getLocalDateYmd, decodeMemoMerchantTag, parseMemoNote, isMemoPinned, getEffectiveMemoReminderDate } from './memo';
+import { getTransferFeeAmount } from './payment';
 import { QUICK_ACTIONS_CONFIG, QuickActionKind } from './quickActions';
 
 export const WIDGET_SNAPSHOT_STORAGE_KEY = '@family_ledger_widget_snapshot';
@@ -169,8 +170,13 @@ export function extractWidgetSnapshot(
   const currentMonthPrefix = todayYmd.slice(0, 7); // e.g. "2026-10"
   let monthlyExpense = 0;
   for (const t of transactions) {
-    if (t.type === 'expense' && (t.transacted_at || '').startsWith(currentMonthPrefix)) {
-      monthlyExpense += Number(t.amount) || 0;
+    if ((t.transacted_at || '').startsWith(currentMonthPrefix)) {
+      if (t.type === 'expense') {
+        monthlyExpense += Number(t.amount) || 0;
+      } else if (t.type === 'transfer') {
+        const fee = getTransferFeeAmount(t);
+        if (fee > 0) monthlyExpense += fee;
+      }
     }
   }
 

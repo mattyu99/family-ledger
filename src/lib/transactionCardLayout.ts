@@ -1,4 +1,4 @@
-export type CardBadgeKey = 'invoice' | 'memo' | 'image';
+export type CardBadgeKey = 'invoice' | 'memo' | 'image' | 'fee';
 
 export type CardBadgeLevel = 'full' | 'compact' | 'icon';
 

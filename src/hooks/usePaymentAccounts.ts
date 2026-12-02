@@ -11,7 +11,13 @@ import {
 } from '../types/database';
 import { generateUUID } from '../lib/uuid';
 import { safeAlert, isAccountBoundToUser } from '../lib/ledgerUtils';
-import { isAccountBelongingToMember, DEFAULT_PAYMENT_METHODS, KNOWN_PAYMENT_METHOD_UUIDS } from '../lib/payment';
+import {
+  isAccountBelongingToMember,
+  DEFAULT_PAYMENT_METHODS,
+  KNOWN_PAYMENT_METHOD_UUIDS,
+  formatTransferNoteWithFee,
+  resolveTransferFeeCategory,
+} from '../lib/payment';
 import { STORAGE_KEYS, DEFAULT_CATEGORIES } from '../constants/ledgerDefaults';
 import { isDemoLedgerId } from '../constants/sweethomeDemo';
 import { scheduleBillingReminderNotifications } from '../lib/billingNotifications';
@@ -958,8 +964,12 @@ export function usePaymentAccounts({
         ? `從【${fromAcc.name}】轉帳繳清卡費`
         : `從【${fromAcc.name}】轉帳至【${toAcc.name}】`;
 
-      const transferCat = categories.find(c => c.name.includes('轉帳') || c.name.includes('金融') || c.name.includes('交通') || c.name.includes('其他'))
-        || categories[0];
+      const transferCat =
+        resolveTransferFeeCategory(categories) ||
+        categories.find(c => c.name.includes('轉帳') || c.name.includes('金融') || c.name.includes('交通') || c.name.includes('其他')) ||
+        categories[0];
+
+      const mergedNote = formatTransferNoteWithFee(defaultNote, fee);
 
       const createdTxId = await addTransaction({
         amount,
@@ -969,25 +979,9 @@ export function usePaymentAccounts({
         account_id: fromAccountId,
         linked_transaction_id: toAccountId,
         merchant: defaultMerchant,
-        note: defaultNote,
+        note: mergedNote,
         transacted_at: txTime,
       });
-
-      if (fee > 0) {
-        const feeCat = categories.find(c => c.name.includes('手續') || c.name.includes('金融') || c.name.includes('其他'))
-          || categories[0];
-
-        await addTransaction({
-          amount: fee,
-          type: 'expense',
-          category_id: feeCat?.id || categories[0]?.id,
-          paid_by: effectivePayer,
-          account_id: fromAccountId,
-          merchant: '銀行跨行手續費',
-          note: `【${fromAcc.name}】跨行轉帳至【${toAcc.name}】手續費`,
-          transacted_at: txTime,
-        });
-      }
 
       return { success: true, transactionId: createdTxId };
     } catch (err: any) {

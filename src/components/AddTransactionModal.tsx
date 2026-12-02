@@ -136,12 +136,20 @@ const CATEGORY_MERCHANT_PRESETS: Record<string, string[]> = {
   entertainment: ['威秀影城', 'Netflix', 'Spotify', 'KTV', 'Steam', 'YouTube'],
   medical: ['診所', '大樹藥局', '屈臣氏', '康是美', '醫院', '健保局'],
   education: ['幼兒園', '安親班', '誠品', '金石堂', '補習班'],
+  finance: ['國泰人壽', '富邦產險', '綜合所得稅', '房屋地價稅', '汽機車牌照稅', '跨行手續費', '信用卡年費'],
+  social: ['紅包禮金', '伴手禮盒', '喜帖禮金', '親友聚餐', '公益捐款', '郵局寄件'],
   income: ['公司薪資', '年終獎金', '股票股利', '銀行利息', '現金回饋折抵', '小樹點折抵', '好市多好多金', '副業兼職'],
 };
 
 const getCategoryPresetMerchants = (catName?: string, type?: TransactionType): string[] => {
   const name = (catName || '').toLowerCase();
   if (type === 'income') return CATEGORY_MERCHANT_PRESETS.income;
+  if (name.includes('金融') || name.includes('稅') || name.includes('保') || name.includes('手續')) {
+    return CATEGORY_MERCHANT_PRESETS.finance;
+  }
+  if (name.includes('人情') || name.includes('禮') || name.includes('其他')) {
+    return CATEGORY_MERCHANT_PRESETS.social;
+  }
   if (name.includes('餐') || name.includes('伙') || name.includes('食') || name.includes('吃') || name.includes('喝')) {
     return CATEGORY_MERCHANT_PRESETS.food;
   }
@@ -273,6 +281,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   const [transferFromAccountId, setTransferFromAccountId] = useState<string>('');
   const [transferToAccountId, setTransferToAccountId] = useState<string>('');
   const [transferFee, setTransferFee] = useState<string>('0');
+  const [isCustomFeeMode, setIsCustomFeeMode] = useState<boolean>(false);
 
   // 📎 收據/保固/PDF 憑證附件狀態 (階段 B)
   const [receiptPhotoUri, setReceiptPhotoUri] = useState<string>('');
@@ -562,6 +571,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   const [noteSectionY, setNoteSectionY] = useState<number>(0);
   const [invoiceSectionY, setInvoiceSectionY] = useState<number>(0);
   const [allowanceNoteSectionY, setAllowanceNoteSectionY] = useState<number>(0);
+  const [transferNoteSectionY, setTransferNoteSectionY] = useState<number>(0);
   const activeInputScrollYRef = useRef<number | null>(null);
 
   // 統一發票資訊狀態
@@ -850,6 +860,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
         setTimeout(() => {
           scrollViewRef.current?.scrollTo({ y: target, animated: true });
         }, 60);
+        setTimeout(() => {
+          scrollViewRef.current?.scrollTo({ y: target, animated: true });
+        }, 180);
       }
     });
 
@@ -872,6 +885,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             setTimeout(() => {
               scrollViewRef.current?.scrollTo({ y: target, animated: true });
             }, 60);
+            setTimeout(() => {
+              scrollViewRef.current?.scrollTo({ y: target, animated: true });
+            }, 180);
           }
         } else {
           setKeyboardOffset(0);
@@ -893,10 +909,10 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
   // 點選輸入框時，平滑滑動至該輸入框所在位置，避免強行 scrollToEnd 導致上方輸入框被頂出可見範圍
   const scrollToInput = (targetY: number, defaultY = 0, delay = 80) => {
-    // Web 版具有自然視窗佈局，點擊輸入框嚴禁強制捲動避免將輸入框頂出視野
-    if (Platform.OS === 'web') return;
     const scrollY = Math.max(0, (targetY > 0 ? targetY : defaultY) - 15);
     activeInputScrollYRef.current = scrollY;
+    // 桌面 Web 具有足夠視窗高度，僅於手機瀏覽器 visualViewport 縮小（虛擬鍵盤彈出）時由監聽器捲動
+    if (Platform.OS === 'web') return;
     setTimeout(() => {
       scrollViewRef.current?.scrollTo({ y: scrollY, animated: true });
     }, delay);
@@ -1176,6 +1192,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     setDiscountCalcMode('subtract');
     setAllowanceMode('transfer');
     setTransferFee('0');
+    setIsCustomFeeMode(false);
     clearReceiptAttachment();
     setReceiptSourceModalVisible(false);
     setViewingPhotoModal(false);
@@ -3238,6 +3255,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       出資家長
                     </Text>
                     <HorizontalScrollView
+                      style={styles.payerMethodScroll}
                       showsHorizontalScrollIndicator={false}
                       contentContainerStyle={styles.transferFlowScroll}
                       keyboardShouldPersistTaps="handled"
@@ -3292,6 +3310,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       受款成員
                     </Text>
                     <HorizontalScrollView
+                      style={styles.payerMethodScroll}
                       showsHorizontalScrollIndicator={false}
                       contentContainerStyle={styles.transferFlowScroll}
                       keyboardShouldPersistTaps="handled"
@@ -3331,8 +3350,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 <View style={styles.payerMethodInlineRow}>
                   <Text style={styles.payerMethodLabel} numberOfLines={1} maxFontSizeMultiplier={1.12}>出資方式</Text>
                   <HorizontalScrollView
+                    style={styles.payerMethodScroll}
                     showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.payerMethodScroll}
+                    contentContainerStyle={styles.payerMethodChipsScroll}
                     keyboardShouldPersistTaps="handled"
                   >
                     {activePaymentMethods.map((opt) => {
@@ -3534,6 +3554,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 <View style={styles.dateInlineContainer}>
                   <Text style={styles.dateInlineLabel} maxFontSizeMultiplier={1.12}>發放日期</Text>
                   <HorizontalScrollView
+                    style={styles.payerMethodScroll}
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.dateInlineScroll}
                     keyboardShouldPersistTaps="handled"
@@ -3582,8 +3603,30 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   </HorizontalScrollView>
                 </View>
 
-                {/* 🌟 核心亮點 5：事由備註整合卡片 (含 6 個常用快選標籤) */}
+                {/* 🌟 核心亮點 5：事由備註整合卡片 (輸入框上方、6 個常用快選標籤於下方) */}
                 <View style={styles.allowanceNoteCard} onLayout={(e) => setAllowanceNoteSectionY(e.nativeEvent.layout.y)}>
+                  <View style={styles.storeInputInner}>
+                    <Text style={styles.storeInputIcon}>🎁</Text>
+                    <TextInput
+                      style={styles.storeTextInput}
+                      placeholder="發放事由（例如：每週零用錢、考試進步獎勵）"
+                      placeholderTextColor="#9CA3AF"
+                      value={note}
+                      onChangeText={setNote}
+                      onFocus={() => scrollToInput(allowanceNoteSectionY, 300)}
+                      maxFontSizeMultiplier={1.15}
+                      underlineColorAndroid="transparent"
+                    />
+                    {!!note && (
+                      <TouchableOpacity
+                        style={styles.storeClearBtn}
+                        onPress={() => setNote('')}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <Text style={styles.storeClearBtnText}>✕</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
                   <HorizontalScrollView
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.quickTagsScroll}
@@ -3608,28 +3651,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       );
                     })}
                   </HorizontalScrollView>
-                  <View style={styles.storeInputInner}>
-                    <Text style={styles.storeInputIcon}>🎁</Text>
-                    <TextInput
-                      style={styles.storeTextInput}
-                      placeholder="發放事由（例如：每週零用錢、考試進步獎勵）"
-                      placeholderTextColor="#9CA3AF"
-                      value={note}
-                      onChangeText={setNote}
-                      onFocus={() => scrollToInput(allowanceNoteSectionY, 300)}
-                      maxFontSizeMultiplier={1.15}
-                      underlineColorAndroid="transparent"
-                    />
-                    {!!note && (
-                      <TouchableOpacity
-                        style={styles.storeClearBtn}
-                        onPress={() => setNote('')}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                      >
-                        <Text style={styles.storeClearBtnText}>✕</Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
                 </View>
               </>
             ) : (
@@ -3642,6 +3663,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       轉出扣款
                     </Text>
                     <HorizontalScrollView
+                      style={styles.payerMethodScroll}
                       showsHorizontalScrollIndicator={false}
                       contentContainerStyle={styles.transferFlowScroll}
                       keyboardShouldPersistTaps="handled"
@@ -3711,6 +3733,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       轉入去向
                     </Text>
                     <HorizontalScrollView
+                      style={styles.payerMethodScroll}
                       showsHorizontalScrollIndicator={false}
                       contentContainerStyle={styles.transferFlowScroll}
                       keyboardShouldPersistTaps="handled"
@@ -3766,6 +3789,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 <View style={styles.dateInlineContainer}>
                   <Text style={styles.dateInlineLabel} maxFontSizeMultiplier={1.12}>轉帳日期</Text>
                   <HorizontalScrollView
+                    style={styles.payerMethodScroll}
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.dateInlineScroll}
                     keyboardShouldPersistTaps="handled"
@@ -3818,8 +3842,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 <View style={styles.payerMethodInlineRow}>
                   <Text style={styles.payerMethodLabel} numberOfLines={1} maxFontSizeMultiplier={1.12}>經手成員</Text>
                   <HorizontalScrollView
+                    style={styles.payerMethodScroll}
                     showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.payerMethodScroll}
+                    contentContainerStyle={styles.payerMethodChipsScroll}
                     keyboardShouldPersistTaps="handled"
                   >
                     {members.map(member => {
@@ -3845,12 +3870,13 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   </HorizontalScrollView>
                 </View>
 
-                {/* 🌟 核心亮點 4：手續費與備註整合卡片 (含 5 個常用事由快選標籤) */}
-                <View style={styles.transferNoteCard}>
+                {/* 🌟 核心亮點 4：手續費與備註整合卡片 (事由輸入框上方、5 個常用事由快選標籤於下方) */}
+                <View style={styles.transferNoteCard} onLayout={(e) => setTransferNoteSectionY(e.nativeEvent.layout.y)}>
                   {/* 手續費一行化 */}
                   <View style={styles.feeInlineRow}>
                     <Text style={styles.feeInlineLabel} numberOfLines={1} maxFontSizeMultiplier={1.12}>手續費</Text>
                     <HorizontalScrollView
+                      style={styles.payerMethodScroll}
                       showsHorizontalScrollIndicator={false}
                       contentContainerStyle={styles.feeInlineScroll}
                       keyboardShouldPersistTaps="handled"
@@ -3861,12 +3887,15 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                         { label: '跨行提款 ($5)', fee: '5' },
                         { label: '郵局跨行 ($10)', fee: '10' },
                       ].map(opt => {
-                        const isFeeActive = transferFee === opt.fee;
+                        const isFeeActive = !isCustomFeeMode && transferFee === opt.fee;
                         return (
                           <TouchableOpacity
                             key={opt.fee}
                             style={[styles.feeChipCompact, isFeeActive && styles.feeChipCompactActive]}
-                            onPress={() => setTransferFee(opt.fee)}
+                            onPress={() => {
+                              setIsCustomFeeMode(false);
+                              setTransferFee(opt.fee);
+                            }}
                             activeOpacity={0.7}
                           >
                             <Text style={[styles.feeChipTextCompact, isFeeActive && styles.feeChipTextCompactActive]} maxFontSizeMultiplier={1.08}>
@@ -3875,10 +3904,93 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                           </TouchableOpacity>
                         );
                       })}
+                      {(() => {
+                        const presetFees = ['0', '15', '5', '10'];
+                        const isCustomActive = isCustomFeeMode || !presetFees.includes(transferFee);
+                        const parsedCustomNum = parseFloat(transferFee);
+                        const hasCustomVal = isCustomActive && !isNaN(parsedCustomNum) && parsedCustomNum > 0;
+                        return (
+                          <TouchableOpacity
+                            style={[styles.feeChipCompact, isCustomActive && styles.feeChipCompactActive]}
+                            onPress={() => {
+                              if (!isCustomFeeMode) {
+                                setIsCustomFeeMode(true);
+                                if (transferFee === '0') {
+                                  setTransferFee('');
+                                }
+                              } else {
+                                setIsCustomFeeMode(false);
+                                if (!transferFee.trim()) {
+                                  setTransferFee('0');
+                                }
+                              }
+                            }}
+                            activeOpacity={0.7}
+                          >
+                            <Text style={[styles.feeChipTextCompact, isCustomActive && styles.feeChipTextCompactActive]} maxFontSizeMultiplier={1.08}>
+                              {hasCustomVal ? `✏️ 自訂 ($${parsedCustomNum})` : '✏️ 自訂'}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })()}
                     </HorizontalScrollView>
                   </View>
 
-                  {/* 常用轉帳事由快選標籤列 */}
+                  {/* 自訂手續費展開輸入列 */}
+                  {(isCustomFeeMode || !['0', '15', '5', '10'].includes(transferFee)) && (
+                    <View style={styles.customFeeRow}>
+                      <Text style={styles.customFeeLabel} maxFontSizeMultiplier={1.12}>🏦 自訂手續費</Text>
+                      <View style={styles.customFeeInputBox}>
+                        <Text style={styles.customFeePrefix} maxFontSizeMultiplier={1.12}>NT$</Text>
+                        <TextInput
+                          style={styles.customFeeInput}
+                          placeholder="輸入手續費（如 30）"
+                          placeholderTextColor="#9CA3AF"
+                          keyboardType="decimal-pad"
+                          value={transferFee === '0' ? '' : transferFee}
+                          onChangeText={(txt) => setTransferFee(txt.replace(/[^0-9.]/g, ''))}
+                          onFocus={() => scrollToInput(transferNoteSectionY, 320)}
+                          maxFontSizeMultiplier={1.15}
+                          underlineColorAndroid="transparent"
+                        />
+                        {!!transferFee && transferFee !== '0' && (
+                          <TouchableOpacity
+                            style={styles.storeClearBtn}
+                            onPress={() => setTransferFee('')}
+                            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                          >
+                            <Text style={styles.storeClearBtnText}>✕</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    </View>
+                  )}
+
+                  {/* 備註輸入框 */}
+                  <View style={styles.storeInputInner}>
+                    <Text style={styles.storeInputIcon}>⇄</Text>
+                    <TextInput
+                      style={styles.storeTextInput}
+                      placeholder="轉帳事由 / 備註（例如：ATM 提款放皮夾、線上繳富邦卡費）"
+                      placeholderTextColor="#9CA3AF"
+                      value={note}
+                      onChangeText={setNote}
+                      onFocus={() => scrollToInput(transferNoteSectionY, 320)}
+                      maxFontSizeMultiplier={1.15}
+                      underlineColorAndroid="transparent"
+                    />
+                    {!!note && (
+                      <TouchableOpacity
+                        style={styles.storeClearBtn}
+                        onPress={() => setNote('')}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <Text style={styles.storeClearBtnText}>✕</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+
+                  {/* 常用轉帳事由快選標籤列（置於事由輸入框下方） */}
                   <HorizontalScrollView
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.quickTagsScroll}
@@ -3903,29 +4015,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       );
                     })}
                   </HorizontalScrollView>
-
-                  {/* 備註輸入框 */}
-                  <View style={styles.storeInputInner}>
-                    <Text style={styles.storeInputIcon}>⇄</Text>
-                    <TextInput
-                      style={styles.storeTextInput}
-                      placeholder="轉帳事由 / 備註（例如：ATM 提款放皮夾、線上繳富邦卡費）"
-                      placeholderTextColor="#9CA3AF"
-                      value={note}
-                      onChangeText={setNote}
-                      maxFontSizeMultiplier={1.15}
-                      underlineColorAndroid="transparent"
-                    />
-                    {!!note && (
-                      <TouchableOpacity
-                        style={styles.storeClearBtn}
-                        onPress={() => setNote('')}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                      >
-                        <Text style={styles.storeClearBtnText}>✕</Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
                 </View>
               </>
             )) : (
@@ -4268,6 +4357,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 <View style={styles.dateInlineContainer}>
                   <Text style={styles.dateInlineLabel} maxFontSizeMultiplier={1.12}>日期</Text>
                   <HorizontalScrollView
+                    style={styles.payerMethodScroll}
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.dateInlineScroll}
                     keyboardShouldPersistTaps="handled"
@@ -7456,12 +7546,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   payerMethodScroll: {
     flex: 1,
+    minWidth: 0,
   },
   payerMethodChipsScroll: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingVertical: 2,
+    paddingRight: 12,
   },
   payerChipCompact: {
     flexDirection: 'row',
@@ -7531,6 +7623,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingVertical: 2,
+    paddingRight: 12,
   },
   memoReminderDateScroll: {
     flexDirection: 'row',
@@ -7858,6 +7951,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingVertical: 2,
+    paddingRight: 12,
   },
   transferFlowChip: {
     flexDirection: 'row',
@@ -7991,6 +8085,45 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     paddingVertical: 2,
+    paddingRight: 12,
+  },
+  customFeeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 2,
+  },
+  customFeeLabel: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: colors.text.secondary,
+    flexShrink: 0,
+    includeFontPadding: false,
+  },
+  customFeeInputBox: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.background.input,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    height: 34,
+  },
+  customFeePrefix: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.text.muted,
+    marginRight: 4,
+  },
+  customFeeInput: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.text.primary,
+    paddingVertical: 0,
   },
   feeChipCompact: {
     backgroundColor: colors.background.card,
@@ -8036,6 +8169,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingVertical: 2,
+    paddingRight: 12,
   },
   quickStoreChipActiveAllowance: {
     backgroundColor: colors.brand.primarySubtle,

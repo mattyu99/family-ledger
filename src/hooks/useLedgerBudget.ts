@@ -4,6 +4,11 @@ import { LedgerBudget, Profile, Transaction, Category } from '../types/database'
 import { STORAGE_KEYS } from '../constants/ledgerDefaults';
 import { isDemoLedgerId } from '../constants/sweethomeDemo';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../lib/supabase';
+import {
+  getTransferFeeAmount,
+  resolveTransferFeeCategory,
+  VIRTUAL_TRANSFER_FEE_CATEGORY,
+} from '../lib/payment';
 // supabaseAdmin removed for zero-token security
 
 export interface UseLedgerBudgetProps {
@@ -12,6 +17,7 @@ export interface UseLedgerBudgetProps {
   currentUser?: Profile;
   isOwner: boolean;
   transactions: Transaction[];
+  categories?: Category[];
   getCategoryById: (id?: string) => Category;
   getMemberById: (id?: string) => Profile | undefined;
   isConfigured: boolean;
@@ -24,6 +30,7 @@ export function useLedgerBudget({
   currentUser,
   isOwner,
   transactions,
+  categories = [],
   getCategoryById,
   getMemberById,
   isConfigured,
@@ -255,17 +262,21 @@ export function useLedgerBudget({
       totalBudget = currentBudget?.monthly_total || 0;
     }
 
-    const monthTransactions = transactions.filter(t => {
-      if (t.type !== 'expense') return false;
+    const spentAmount = transactions.reduce((acc, t) => {
       const tYm = t.transacted_at ? t.transacted_at.slice(0, 7) : '';
-      if (tYm !== ym) return false;
-      if (isMemberPerspective && targetMemberId) {
-        return t.paid_by === targetMemberId;
+      if (tYm !== ym) return acc;
+      if (isMemberPerspective && targetMemberId && t.paid_by !== targetMemberId) {
+        return acc;
       }
-      return true;
-    });
-
-    const spentAmount = monthTransactions.reduce((acc, t) => acc + (Number(t.amount) || 0), 0);
+      if (t.type === 'expense') {
+        return acc + (Number(t.amount) || 0);
+      }
+      if (t.type === 'transfer') {
+        const fee = getTransferFeeAmount(t);
+        return fee > 0 ? acc + fee : acc;
+      }
+      return acc;
+    }, 0);
     const remainingAmount = Math.max(0, totalBudget - spentAmount);
     const spentRatio = totalBudget > 0 ? (spentAmount / totalBudget) * 100 : 0;
     const isOverBudget = isEnabled && totalBudget > 0 && spentAmount > totalBudget;
@@ -321,13 +332,19 @@ export function useLedgerBudget({
     const currentCatExpense: Record<string, number> = {};
     const prevCatExpense: Record<string, number> = {};
 
+    const transferFeeCat = resolveTransferFeeCategory(categories);
+
     transactions.forEach(t => {
       const tYm = t.transacted_at ? t.transacted_at.slice(0, 7) : '';
       const amt = Number(t.amount) || 0;
+      const fee = t.type === 'transfer' ? getTransferFeeAmount(t) : 0;
       if (tYm === currentYm) {
         if (t.type === 'expense') {
           currentExpense += amt;
           currentCatExpense[t.category_id] = (currentCatExpense[t.category_id] || 0) + amt;
+        } else if (fee > 0) {
+          currentExpense += fee;
+          currentCatExpense[transferFeeCat.id] = (currentCatExpense[transferFeeCat.id] || 0) + fee;
         } else if (t.type === 'income') {
           currentIncome += amt;
         }
@@ -335,6 +352,9 @@ export function useLedgerBudget({
         if (t.type === 'expense') {
           prevExpense += amt;
           prevCatExpense[t.category_id] = (prevCatExpense[t.category_id] || 0) + amt;
+        } else if (fee > 0) {
+          prevExpense += fee;
+          prevCatExpense[transferFeeCat.id] = (prevCatExpense[transferFeeCat.id] || 0) + fee;
         } else if (t.type === 'income') {
           prevIncome += amt;
         }
@@ -358,7 +378,7 @@ export function useLedgerBudget({
       const cAmt = currentCatExpense[catId] || 0;
       const pAmt = prevCatExpense[catId] || 0;
       const diff = cAmt - pAmt;
-      const cat = getCategoryById(catId);
+      const cat = catId === VIRTUAL_TRANSFER_FEE_CATEGORY.id ? VIRTUAL_TRANSFER_FEE_CATEGORY : getCategoryById(catId);
       if (diff > maxIncDiff && diff > 0) {
         maxIncDiff = diff;
         topIncreaseCat = { name: cat.name, icon: cat.icon, diff };
@@ -383,7 +403,7 @@ export function useLedgerBudget({
       topIncreasedCategory: topIncreaseCat,
       topDecreasedCategory: topDecreaseCat,
     };
-  }, [transactions, getCategoryById]);
+  }, [transactions, getCategoryById, categories]);
 
   const getSixMonthTrend = useCallback(() => {
     const now = new Date();
@@ -408,6 +428,9 @@ export function useLedgerBudget({
           entry.expense += amt;
         } else if (t.type === 'income') {
           entry.income += amt;
+        } else if (t.type === 'transfer') {
+          const fee = getTransferFeeAmount(t);
+          if (fee > 0) entry.expense += fee;
         }
       }
     });

@@ -37,7 +37,7 @@ describe('categoryUtils', () => {
       // 故意把較晚建立的放在前面測試優先序判斷
       const result = deduplicateCategories([...dupSet, ...oldSet], ledgerId);
 
-      expect(result.categories).toHaveLength(13);
+      expect(result.categories).toHaveLength(DEFAULT_CATEGORIES.length);
       expect(result.categories.every(c => c.id.startsWith('old-uuid-'))).toBe(true);
       DEFAULT_CATEGORIES.forEach((_, idx) => {
         expect(result.aliasMap[`dup-uuid-${idx + 1}`]).toBe(`old-uuid-${idx + 1}`);

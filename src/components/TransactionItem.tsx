@@ -8,7 +8,7 @@ import { useLedger } from '../context/LedgerContext';
 import { useTheme } from '../theme/ThemeContext';
 import { useFontSize } from '../theme/FontSizeContext';
 import { getCategoryIcon } from '../lib/icons';
-import { formatPaymentLabel, parseExpenseDiscount, isTransferToMember } from '../lib/payment';
+import { formatPaymentLabel, parseExpenseDiscount, parseTransferFee, isTransferToMember } from '../lib/payment';
 import { parseMemoNote, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, isMemoPinned, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, formatLinkedTransactionSummary, updateChecklistItemReply, MemoChecklistItem } from '../lib/memo';
 import { MemoItemReplyModal } from './MemoItemReplyModal';
 import { formatMemoReminderBadge } from '../lib/lunar';
@@ -922,8 +922,11 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
          || transactions.find(t => t.type === 'memo' && t.linked_transaction_id === transaction.id))
       : transactions.find(t => t.type === 'memo' && t.linked_transaction_id === transaction.id));
   const parsedDiscount = isExpense ? parseExpenseDiscount(transaction.note) : null;
+  const parsedTransferFee = isTransfer ? parseTransferFee(transaction.note) : null;
   const rawUserNote = parsedDiscount?.hasDiscount
     ? parsedDiscount.cleanNote
+    : parsedTransferFee?.hasFee
+    ? parsedTransferFee.cleanNote
     : transaction.note || '';
   const displayNote = stripInvoiceTag(rawUserNote).trim();
   const singleLineNote = displayNote.replace(/\s*\r?\n\s*/g, ' ').trim();
@@ -1068,6 +1071,16 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
       shrinkPriority: 3,
     });
   }
+  if (isTransfer && parsedTransferFee?.hasFee) {
+    const feeTxt = parsedTransferFee.feeAmount.toLocaleString();
+    rawBadges.push({
+      key: 'fee',
+      fullText: `🏦 手續費 $${feeTxt}`,
+      compactText: `🏦 費$${feeTxt}`,
+      iconText: `🏦$${feeTxt}`,
+      shrinkPriority: 2,
+    });
+  }
 
   const { row1Badges, row3Badges } = allocateTransactionCardBadges({
     contentWidth,
@@ -1133,6 +1146,23 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
           ]}
         >
           <Text style={[styles.expenseLinkedMemoTagText, isDark && { color: '#FCD34D' }]} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+            {badge.text}
+          </Text>
+        </View>
+      );
+    }
+
+    if (badge.key === 'fee') {
+      return (
+        <View
+          key={`${keyPrefix}-fee`}
+          style={[
+            styles.transferFeeBadge,
+            isIconOnly && styles.badgeIconOnly,
+            isDark && { backgroundColor: 'rgba(100, 116, 139, 0.25)', borderColor: 'rgba(148, 163, 184, 0.45)' },
+          ]}
+        >
+          <Text style={[styles.transferFeeBadgeText, isDark && { color: '#CBD5E1' }]} numberOfLines={1} maxFontSizeMultiplier={1.08}>
             {badge.text}
           </Text>
         </View>
@@ -1890,6 +1920,20 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: '700',
     color: '#059669',
+  },
+  transferFeeBadge: {
+    backgroundColor: '#F1F5F9',
+    borderWidth: 0.5,
+    borderColor: '#CBD5E1',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    flexShrink: 0,
+  },
+  transferFeeBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#475569',
   },
   checklistProgressRow: {
     flexDirection: 'row',

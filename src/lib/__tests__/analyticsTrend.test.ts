@@ -184,4 +184,27 @@ describe('analyticsTrend 統計頁走勢資料建構測試', () => {
     expect(res.items[0]).toMatchObject({ key: '2017', label: '2017', expense: 300 });
     expect(res.items[9]).toMatchObject({ key: '2026', label: '2026', expense: 1200 });
   });
+
+  test('含手續費的轉帳交易應自動將手續費計入該月與該年總支出', () => {
+    const txsWithFee = [
+      makeTx('expense', 1000, 2026, 11),
+      {
+        ...makeTx('transfer', 5000, 2026, 11),
+        note: '【🏦 手續費 $15】跨行轉帳',
+      },
+      {
+        ...makeTx('transfer', 3000, 2025, 4),
+        note: '【🏦 手續費 $30】臨櫃匯款',
+      },
+    ];
+
+    const resMonth = buildAnalyticsTrendSeries(txsWithFee, '2026-11', fixedNow);
+    expect(resMonth.items[5]).toMatchObject({ key: '2026-11', expense: 1015 });
+
+    const resAll = buildAnalyticsTrendSeries(txsWithFee, 'all', fixedNow);
+    expect(resAll.items).toEqual([
+      expect.objectContaining({ key: '2025', expense: 30 }),
+      expect.objectContaining({ key: '2026', expense: 1015 }),
+    ]);
+  });
 });

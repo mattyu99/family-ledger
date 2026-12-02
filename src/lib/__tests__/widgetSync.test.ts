@@ -201,4 +201,37 @@ describe('Android 桌面小工具快照萃取與待辦隱私分流測試 (widget
     expect(snapshot.pendingMemos[1].id).toBe('memo-pinned');
     expect(snapshot.pendingMemos[1].title).toContain('📌 重要家庭置頂事項');
   });
+
+  it('本月總支出 (monthlyExpense) 應包含一般支出與轉帳內含手續費', () => {
+    const nowIso = new Date().toISOString();
+    const txsWithFee: Transaction[] = [
+      {
+        id: 'tx-exp-1',
+        ledger_id: 'l1',
+        type: 'expense',
+        amount: 500,
+        creator_id: 'user-dad',
+        paid_by: 'user-dad',
+        category_id: 'c1',
+        transacted_at: nowIso,
+        created_at: nowIso,
+        is_settled: false,
+      },
+      {
+        id: 'tx-tr-fee',
+        ledger_id: 'l1',
+        type: 'transfer',
+        amount: 10000,
+        creator_id: 'user-dad',
+        paid_by: 'user-dad',
+        category_id: 'c1',
+        note: '【🏦 手續費 $15】跨行轉帳',
+        transacted_at: nowIso,
+        created_at: nowIso,
+        is_settled: true,
+      },
+    ];
+    const snapshot = extractWidgetSnapshot(mockLedger, txsWithFee, mockMembers, 'user-dad');
+    expect(snapshot.monthlyExpense).toBe(515);
+  });
 });

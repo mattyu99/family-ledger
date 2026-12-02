@@ -43,10 +43,12 @@ export const SWEETHOME_CATEGORIES: Category[] = [
   { id: 'ee300000-0000-4000-8000-000000000007', ledger_id: SWEETHOME_LEDGER_ID, name: '育兒教育', icon: '👶', color: '#06B6D4', type: 'expense', sort_order: 7 },
   { id: 'ee300000-0000-4000-8000-000000000008', ledger_id: SWEETHOME_LEDGER_ID, name: '衣飾美容', icon: '👕', color: '#8B5CF6', type: 'expense', sort_order: 8 },
   { id: 'ee300000-0000-4000-8000-000000000009', ledger_id: SWEETHOME_LEDGER_ID, name: '數位３Ｃ', icon: '💻', color: '#6B7280', type: 'expense', sort_order: 9 },
-  { id: 'ee300000-0000-4000-8000-000000000010', ledger_id: SWEETHOME_LEDGER_ID, name: '薪資收入', icon: '💰', color: '#059669', type: 'income', sort_order: 10 },
-  { id: 'ee300000-0000-4000-8000-000000000011', ledger_id: SWEETHOME_LEDGER_ID, name: '投資理財', icon: '📈', color: '#2563EB', type: 'income', sort_order: 11 },
-  { id: 'ee300000-0000-4000-8000-000000000012', ledger_id: SWEETHOME_LEDGER_ID, name: '零用錢', icon: '💵', color: '#10B981', type: 'income', sort_order: 12 },
-  { id: 'ee300000-0000-4000-8000-000000000013', ledger_id: SWEETHOME_LEDGER_ID, name: '生活備忘', icon: '📌', color: '#8B5CF6', type: 'expense', sort_order: 14 },
+  { id: 'ee300000-0000-4000-8000-000000000014', ledger_id: SWEETHOME_LEDGER_ID, name: '金融稅保', icon: '🛡️', color: '#475569', type: 'expense', sort_order: 10 },
+  { id: 'ee300000-0000-4000-8000-000000000015', ledger_id: SWEETHOME_LEDGER_ID, name: '人情其他', icon: '🎁', color: '#D97706', type: 'expense', sort_order: 11 },
+  { id: 'ee300000-0000-4000-8000-000000000010', ledger_id: SWEETHOME_LEDGER_ID, name: '薪資收入', icon: '💰', color: '#059669', type: 'income', sort_order: 12 },
+  { id: 'ee300000-0000-4000-8000-000000000011', ledger_id: SWEETHOME_LEDGER_ID, name: '投資理財', icon: '📈', color: '#2563EB', type: 'income', sort_order: 13 },
+  { id: 'ee300000-0000-4000-8000-000000000012', ledger_id: SWEETHOME_LEDGER_ID, name: '零用錢', icon: '💵', color: '#10B981', type: 'income', sort_order: 14 },
+  { id: 'ee300000-0000-4000-8000-000000000013', ledger_id: SWEETHOME_LEDGER_ID, name: '生活備忘', icon: '📌', color: '#8B5CF6', type: 'expense', sort_order: 16 },
 ];
 
 export const SWEETHOME_ACCOUNTS: PaymentAccount[] = [
