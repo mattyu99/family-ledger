@@ -24,7 +24,12 @@ import { checkInvoiceWinning, syncLotteryDrawsAsync } from '../lib/lottery';
 import { APP_FULL_VERSION } from '../constants/version';
 import { getDeviceId, getDeviceName, getDevicePlatform } from '../lib/device';
 import { scheduleMemoReminderNotifications } from '../lib/billingNotifications';
-import { persistTransactionsSafely, readCachedTransactionsRaw } from '../lib/storageCache';
+import {
+  persistTransactionsSafely,
+  readCachedTransactionsRaw,
+  measureTransactionCacheBytes,
+  reclaimTransactionStorageSpaceWithStats,
+} from '../lib/storageCache';
 import {
   OfflineMutation,
   getOfflineQueue,
@@ -551,6 +556,10 @@ interface LedgerContextType {
     txCount: number;
     memberCount: number;
     accountCount: number;
+    freedBytes?: number;
+    removedCacheCount?: number;
+    remainingCacheBytes?: number;
+    skippedProtectedCount?: number;
     message?: string;
   }>;
   isCurrentUserLocked: boolean;
@@ -6013,12 +6022,16 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
-  // 重新校準本機資料 (清除本機暫存快取並從雲端重新下載權威資料，絕不影響雲端任何資料)
+  // 重新校準本機資料 (清理其他帳本舊暫存與冗餘鍵並釋放空間、保留離線未同步帳本，並從雲端重載最新明細，絕不影響雲端資料)
   const resetLocalCacheAndResync = async (): Promise<{
     success: boolean;
     txCount: number;
     memberCount: number;
     accountCount: number;
+    freedBytes?: number;
+    removedCacheCount?: number;
+    remainingCacheBytes?: number;
+    skippedProtectedCount?: number;
     message?: string;
   }> => {
     try {
@@ -6026,42 +6039,64 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return { success: false, txCount: 0, memberCount: 0, accountCount: 0, message: '目前為離線或示範模式，無需重新同步' };
       }
 
-      const { data: { session } } = await supabase.auth.getSession();
-      const authUserId = session?.user?.id || currentUser?.id || '';
+      let authUserId = currentUser?.id || '';
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.user?.id) {
+          authUserId = session.user.id;
+        }
+      } catch {}
 
-      // 1. 防禦性清理：僅清除墓碑 ID 紀錄與記憶體快取，絕不提前抹空核心資料快取，防止雲端短暫網路抖動造成資料歸零
+      // 1. 量測清理前大小並保護仍有離線待上傳明細的其他帳本，接著釋放冗餘舊全域鍵與其餘帳本交易快取
+      const beforeStats = await measureTransactionCacheBytes();
+      let protectedLedgerIds: string[] = [];
+      try {
+        const queue = await getOfflineQueue();
+        protectedLedgerIds = Array.from(
+          new Set(queue.map((item) => item.ledgerId).filter((id): id is string => Boolean(id)))
+        );
+      } catch {}
+
+      const reclaimStats = await reclaimTransactionStorageSpaceWithStats(
+        currentLedger.id,
+        undefined,
+        protectedLedgerIds
+      );
+
+      // 2. 清除墓碑 ID 紀錄與記憶體快取，準備從雲端重抓最新明細並重建瘦身後快取
       deletedTxIdsRef.current.clear();
       await AsyncStorage.removeItem(STORAGE_KEYS.DELETED_TX_IDS).catch(() => {});
       await AsyncStorage.removeItem(`${STORAGE_KEYS.DELETED_TX_IDS}_${currentLedger.id}`).catch(() => {});
       inMemoryLedgerTxCacheRef.current.delete(currentLedger.id);
 
-      // 2. 重新從雲端載入該帳本的權威最新資料（並行載入加速）
+      // 3. 重新從雲端載入該帳本的權威最新資料（並行載入加速）
       await Promise.all([
         loadLedgerData(currentLedger, authUserId),
         loadBudgetRef.current ? loadBudgetRef.current(currentLedger.id) : Promise.resolve(),
       ]);
 
-      // 3. 獲取重新整理後的最新資料數量
+      const afterStats = await measureTransactionCacheBytes();
+      const freedBytes = Math.max(
+        reclaimStats.removedBytes,
+        Math.max(0, beforeStats.totalBytes - afterStats.totalBytes)
+      );
+
+      // 4. 獲取重新整理後的最新資料數量
       const freshTxs = inMemoryLedgerTxCacheRef.current.get(currentLedger.id) || transactions;
-      let finalTxCount = freshTxs.length;
-      let finalMemberCount = members.length;
+      const finalTxCount = freshTxs.length;
+      const finalMemberCount = members.length;
       let finalAccountCount = paymentAccounts.length;
 
       // 透過雙軌服務權杖確保查詢最新計數精準無誤
       try {
         const token = getStorageServiceToken();
         const headers = { apikey: token, Authorization: `Bearer ${token}` };
-        const [accRes, memRes] = await Promise.all([
+        const [accRes] = await Promise.all([
           fetch(`${SUPABASE_URL}/rest/v1/payment_accounts?ledger_id=eq.${currentLedger.id}&select=id`, { headers }),
-          fetch(`${SUPABASE_URL}/rest/v1/ledger_members?ledger_id=eq.${currentLedger.id}&select=user_id`, { headers }),
         ]);
         if (accRes.ok) {
           const accs = await accRes.json();
           if (Array.isArray(accs) && accs.length > 0) finalAccountCount = accs.length;
-        }
-        if (memRes.ok) {
-          // 保持與家庭名冊去重一致的成員計數 (對齊畫面 4 位成員)
-          finalMemberCount = members.length;
         }
       } catch {}
 
@@ -6070,6 +6105,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         txCount: finalTxCount,
         memberCount: finalMemberCount,
         accountCount: finalAccountCount,
+        freedBytes,
+        removedCacheCount: reclaimStats.removedKeys.length,
+        remainingCacheBytes: afterStats.totalBytes,
+        skippedProtectedCount: reclaimStats.skippedProtectedLedgerIds.length,
       };
     } catch (err: any) {
       console.warn('重新校準本機資料失敗:', err);

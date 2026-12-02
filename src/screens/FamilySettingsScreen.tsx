@@ -17,6 +17,7 @@ import { usePrivacy } from '../context/PrivacyContext';
 import { MemberAvatar } from '../components/MemberAvatar';
 import { showAlert, showConfirm, copyToClipboard } from '../lib/alert';
 import { formatLastBackupText } from '../lib/backup';
+import { formatStorageBytes } from '../lib/storageCache';
 import { APP_FULL_VERSION as APP_VERSION } from '../constants/version';
 import { Profile, MemberDevice } from '../types';
 import { parseMemoNote, getLocalDateYmd, getEffectiveMemoReminderDate } from '../lib/memo';
@@ -687,15 +688,31 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
   const handleResetLocalCache = () => {
     showConfirm(
       '清除本機快取並重新同步',
-      '確定要清除手機上的本機暫存快取嗎？\n\n系統將保留雲端資料不動，重新為此手機下載最新完整的明細、成員名冊與支付卡片。',
+      '確定要清除手機上的本機暫存快取嗎？\n\n系統將清理其他帳本的舊暫存並重新下載目前帳本最新明細，雲端資料與登入狀態皆完全不受影響。',
       async () => {
         setIsResettingCache(true);
         try {
           const res = await resetLocalCacheAndResync();
           if (res.success) {
+            const summaryLines: string[] = [];
+            if ((res.freedBytes ?? 0) > 0) {
+              const countText = (res.removedCacheCount ?? 0) > 0 ? `（清理 ${res.removedCacheCount} 份舊快取）` : '';
+              summaryLines.push(`🧹 已釋放約 ${formatStorageBytes(res.freedBytes!)} 本機空間${countText}`);
+            } else {
+              summaryLines.push('✨ 本機快取已維持精簡狀態');
+            }
+            if (res.remainingCacheBytes !== undefined) {
+              summaryLines.push(`📦 目前本機暫存約 ${formatStorageBytes(res.remainingCacheBytes)}`);
+            }
+            if ((res.skippedProtectedCount ?? 0) > 0) {
+              summaryLines.push(`🛡️ 已自動保留 ${res.skippedProtectedCount} 個尚有離線待同步紀錄的帳本暫存`);
+            }
+            summaryLines.push(
+              `\n已從雲端載入最新的 ${res.txCount} 筆明細、${res.memberCount} 位成員與 ${res.accountCount} 張支付卡片。`
+            );
             showAlert(
               '✅ 本機快取已重整校準完成！',
-              `已從雲端載入最新的 ${res.txCount} 筆明細、${res.memberCount} 位成員與 ${res.accountCount} 張支付卡片。`
+              summaryLines.join('\n')
             );
           } else {
             showAlert('重整失敗', res.message || '無法重新載入雲端資料，請檢查網路連線');

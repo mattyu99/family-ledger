@@ -5,6 +5,10 @@ import {
   isStorageFullError,
   compactTransactionForCache,
   reclaimTransactionStorageSpace,
+  reclaimTransactionStorageSpaceWithStats,
+  measureTransactionCacheBytes,
+  estimateUtf8ByteSize,
+  formatStorageBytes,
   persistTransactionsSafely,
   readCachedTransactionsRaw,
   StorageLike,
@@ -248,5 +252,64 @@ describe('本機快取瘦身與 SQLITE_FULL 滿載防禦 (storageCache)', () => 
     expect(sizeProps).toEqual([
       { type: 'property', key: 'AsyncStorage_db_size_in_MB', value: '50' },
     ]);
+  });
+
+  test('estimateUtf8ByteSize 與 formatStorageBytes 正確計算 UTF-8 位元組並格式化為 B / KB / MB', () => {
+    expect(estimateUtf8ByteSize('')).toBe(0);
+    expect(estimateUtf8ByteSize('abc')).toBe(3);
+    expect(estimateUtf8ByteSize('手續費')).toBe(9);
+    expect(formatStorageBytes(0)).toBe('0 B');
+    expect(formatStorageBytes(512)).toBe('512 B');
+    expect(formatStorageBytes(1536)).toBe('1.5 KB');
+    expect(formatStorageBytes(2.5 * 1024 * 1024)).toBe('2.50 MB');
+  });
+
+  test('measureTransactionCacheBytes 僅統計交易快取鍵並排除其他系統設定鍵', async () => {
+    const ledgerA = '11111111-1111-4111-8111-111111111111';
+    const ledgerB = '22222222-2222-4222-8222-222222222222';
+    const strGlobal = '[{"id":"g"}]';
+    const strA = '[{"id":"a","note":"早餐"}]';
+    const storage = createMemoryStorage({
+      [LEGACY_GLOBAL_TRANSACTIONS_KEY]: strGlobal,
+      [`${LEGACY_GLOBAL_TRANSACTIONS_KEY}_${ledgerA}`]: strA,
+      [`${LEGACY_GLOBAL_TRANSACTIONS_KEY}_${ledgerB}`]: '',
+      '@family_ledger_theme_mode': 'dark',
+    });
+
+    const stats = await measureTransactionCacheBytes(storage);
+    expect(stats.keyCount).toBe(2);
+    expect(stats.totalBytes).toBe(estimateUtf8ByteSize(strGlobal) + estimateUtf8ByteSize(strA));
+  });
+
+  test('reclaimTransactionStorageSpaceWithStats 累加釋放位元組並跳過有離線待同步紀錄的保護帳本', async () => {
+    const activeId = '11111111-1111-4111-8111-111111111111';
+    const cleanOtherId = '22222222-2222-4222-8222-222222222222';
+    const dirtyOtherId = '33333333-3333-4333-8333-333333333333';
+
+    const legacyVal = '[{"id":"old-global","note":"冗餘全域"}]';
+    const cleanOtherVal = '[{"id":"clean","note":"可清理舊帳本"}]';
+    const dirtyOtherVal = '[{"id":"dirty","note":"離線待同步保護"}]';
+
+    const storage = createMemoryStorage({
+      [LEGACY_GLOBAL_TRANSACTIONS_KEY]: legacyVal,
+      [`${LEGACY_GLOBAL_TRANSACTIONS_KEY}_${activeId}`]: '[{"id":"keep-active"}]',
+      [`${LEGACY_GLOBAL_TRANSACTIONS_KEY}_${cleanOtherId}`]: cleanOtherVal,
+      [`${LEGACY_GLOBAL_TRANSACTIONS_KEY}_${dirtyOtherId}`]: dirtyOtherVal,
+    });
+
+    const res = await reclaimTransactionStorageSpaceWithStats(activeId, storage, [dirtyOtherId]);
+
+    expect(res.removedKeys).toEqual([
+      LEGACY_GLOBAL_TRANSACTIONS_KEY,
+      `${LEGACY_GLOBAL_TRANSACTIONS_KEY}_${cleanOtherId}`,
+    ]);
+    expect(res.removedBytes).toBe(
+      estimateUtf8ByteSize(legacyVal) + estimateUtf8ByteSize(cleanOtherVal)
+    );
+    expect(res.skippedProtectedLedgerIds).toEqual([dirtyOtherId]);
+    expect(storage.store.has(`${LEGACY_GLOBAL_TRANSACTIONS_KEY}_${activeId}`)).toBe(true);
+    expect(storage.store.has(`${LEGACY_GLOBAL_TRANSACTIONS_KEY}_${dirtyOtherId}`)).toBe(true);
+    expect(storage.store.has(`${LEGACY_GLOBAL_TRANSACTIONS_KEY}_${cleanOtherId}`)).toBe(false);
+    expect(storage.store.has(LEGACY_GLOBAL_TRANSACTIONS_KEY)).toBe(false);
   });
 });
