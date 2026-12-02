@@ -569,6 +569,8 @@ const AppContent: React.FC = () => {
   // 帳單與支付
   const [accountsManageModalVisible, setAccountsManageModalVisible] = useState(false);
   const [accountsManageModalScope, setAccountsManageModalScope] = useState<'all' | 'my'>('my');
+  const [accountsManageModalInitialTab, setAccountsManageModalInitialTab] = useState<'credit_card' | 'stored_value' | 'bank' | 'cash' | 'carrier' | undefined>(undefined);
+  const modalSwitchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [paymentMethodsModalVisible, setPaymentMethodsModalVisible] = useState(false);
   const [categoryModalVisible, setCategoryModalVisible] = useState(false);
   const [recurringModalVisible, setRecurringModalVisible] = useState(false);
@@ -647,11 +649,26 @@ const AppContent: React.FC = () => {
     fetchMemberDevices(currentLedger.id, member.id).catch(() => {});
   };
 
+  useEffect(() => {
+    return () => {
+      if (modalSwitchTimerRef.current) {
+        clearTimeout(modalSwitchTimerRef.current);
+      }
+    };
+  }, []);
+
   // 開啟對帳看板
-  const openReconcileModalForCurrentFilter = (accountType: 'credit_card' | 'stored_value', accountId?: string) => {
+  const openReconcileModalForCurrentFilter = (
+    accountType: 'credit_card' | 'stored_value',
+    accountId?: string,
+    scopeOverride?: 'my' | 'all'
+  ) => {
     setReconcileAccountType(accountType);
     setReconcileAccountId(accountId);
-    if (filterMemberId === 'all') {
+    if (scopeOverride) {
+      setReconcileModalScope(scopeOverride);
+      setReconcileModalTargetMemberId(undefined);
+    } else if (filterMemberId === 'all') {
       setReconcileModalScope('all');
       setReconcileModalTargetMemberId(undefined);
     } else {
@@ -668,6 +685,39 @@ const AppContent: React.FC = () => {
       }
     }
     setReconcileModalVisible(true);
+  };
+
+  // 對帳 ⇄ 卡片帳戶管理 平滑雙向跳轉
+  const handleSwitchReconcileToManageAccounts = (
+    initialTab: 'credit_card' | 'stored_value',
+    scope: 'my' | 'all'
+  ) => {
+    if (modalSwitchTimerRef.current) {
+      clearTimeout(modalSwitchTimerRef.current);
+    }
+    setReconcileModalVisible(false);
+    setReconcileModalTargetMemberId(undefined);
+    const delay = Platform.OS === 'ios' ? 220 : 60;
+    modalSwitchTimerRef.current = setTimeout(() => {
+      setAccountsManageModalScope(scope);
+      setAccountsManageModalInitialTab(initialTab);
+      setAccountsManageModalVisible(true);
+    }, delay);
+  };
+
+  const handleSwitchManageAccountsToReconcile = (
+    accountType: 'credit_card' | 'stored_value',
+    scope: 'my' | 'all'
+  ) => {
+    if (modalSwitchTimerRef.current) {
+      clearTimeout(modalSwitchTimerRef.current);
+    }
+    setAccountsManageModalVisible(false);
+    setAccountsManageModalInitialTab(undefined);
+    const delay = Platform.OS === 'ios' ? 220 : 60;
+    modalSwitchTimerRef.current = setTimeout(() => {
+      openReconcileModalForCurrentFilter(accountType, undefined, scope);
+    }, delay);
   };
 
   // 1. 若尚未加入或建立帳本，呈現歡迎與引導卡片
@@ -1055,6 +1105,7 @@ const AppContent: React.FC = () => {
             }}
             onOpenAccountsManageModal={(scope) => {
               setAccountsManageModalScope(scope || 'all');
+              setAccountsManageModalInitialTab(undefined);
               setAccountsManageModalVisible(true);
             }}
             onOpenRecurringModal={(scope, targetMemberId, initialTab) => {
@@ -1093,8 +1144,9 @@ const AppContent: React.FC = () => {
 
         {activeTab === 'bills' && (
           <BillsScreen
-            onOpenAccountsManageModal={(scope) => {
+            onOpenAccountsManageModal={(scope, initialTab) => {
               setAccountsManageModalScope(scope || 'my');
+              setAccountsManageModalInitialTab(initialTab);
               setAccountsManageModalVisible(true);
             }}
             onOpenPaymentMethodsModal={() => setPaymentMethodsModalVisible(true)}
@@ -1457,12 +1509,18 @@ const AppContent: React.FC = () => {
         initialAccountId={reconcileAccountId}
         scope={reconcileModalScope}
         targetMemberId={reconcileModalTargetMemberId}
+        onOpenManageAccounts={handleSwitchReconcileToManageAccounts}
       />
 
       <PaymentAccountsManageModal
         visible={accountsManageModalVisible}
-        onClose={() => setAccountsManageModalVisible(false)}
+        onClose={() => {
+          setAccountsManageModalVisible(false);
+          setAccountsManageModalInitialTab(undefined);
+        }}
+        initialTab={accountsManageModalInitialTab}
         scope={accountsManageModalScope}
+        onOpenReconcile={handleSwitchManageAccountsToReconcile}
       />
 
       <PaymentMethodsManageModal

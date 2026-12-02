@@ -13,6 +13,7 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Clipboard,
+  useWindowDimensions,
 } from 'react-native';
 import { Text, TextInput } from './common/Text';
 import { showAlert, showConfirm as showConfirmBase } from '../lib/alert';
@@ -20,6 +21,7 @@ import { showAlert, showConfirm as showConfirmBase } from '../lib/alert';
 import { PaymentAccount, Transaction } from '../types/database';
 import { useLedger } from '../context/LedgerContext';
 import { useTheme } from '../theme/ThemeContext';
+import { useFontSize } from '../theme/FontSizeContext';
 import { ThemeColors } from '../theme/colors';
 import {
   getCreditCardBillingCycles,
@@ -77,6 +79,7 @@ export interface CreditCardReconciliationModalProps {
   initialAccountId?: string;
   scope?: 'my' | 'all';
   targetMemberId?: string;
+  onOpenManageAccounts?: (initialTab: 'credit_card' | 'stored_value', scope: 'my' | 'all') => void;
 }
 
 // 輔助函式：判斷是否為特定悠遊卡/儲值卡加值存入紀錄
@@ -143,8 +146,12 @@ export const CreditCardReconciliationModal: React.FC<CreditCardReconciliationMod
   initialAccountId,
   scope = 'my',
   targetMemberId,
+  onOpenManageAccounts,
 }) => {
   const { isDark, colors } = useTheme();
+  const { fontScale } = useFontSize();
+  const { width: windowWidth } = useWindowDimensions();
+  const isNarrowLargeFont = windowWidth < 380 && fontScale >= 1.12;
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
   const {
     currentLedger,
@@ -918,8 +925,8 @@ export const CreditCardReconciliationModal: React.FC<CreditCardReconciliationMod
         <View style={styles.sheet}>
           {/* 標頭 */}
           <View style={styles.header}>
-            <View style={{ flex: 1, marginRight: 10 }}>
-              <Text style={styles.title} maxFontSizeMultiplier={1.15}>
+            <View style={{ flex: 1, minWidth: 0, marginRight: 6 }}>
+              <Text style={[styles.title, isNarrowLargeFont && { fontSize: 14.5 }]} maxFontSizeMultiplier={1.08}>
                 {targetMemberObj && isTargetingOtherMember
                   ? (isCredit ? `💳 ${targetMemberObj.display_name} 的信用卡對帳` : `🚌 ${targetMemberObj.display_name} 的悠遊卡對帳`)
                   : (isCredit ? '💳 信用卡帳單精確對帳' : '🚌 悠遊卡自然月對帳')}
@@ -941,9 +948,22 @@ export const CreditCardReconciliationModal: React.FC<CreditCardReconciliationMod
               </Text>
             </View>
 
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <Text style={styles.closeText} maxFontSizeMultiplier={1.15}>✕</Text>
-            </TouchableOpacity>
+            <View style={styles.headerActions}>
+              {onOpenManageAccounts && !isTargetingOtherMember && (
+                <TouchableOpacity
+                  style={styles.headerJumpBtn}
+                  onPress={() => onOpenManageAccounts(accountType, scope)}
+                  activeOpacity={0.75}
+                >
+                  <Text style={styles.headerJumpBtnText} maxFontSizeMultiplier={1.08} numberOfLines={1}>
+                    ⚙️ 管理
+                  </Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+                <Text style={styles.closeText} maxFontSizeMultiplier={1.15}>✕</Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
           {/* 模式分頁切換 Tab */}
@@ -2333,8 +2353,29 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   vaultToggleBtnTextActive: {
     color: colors.brand.onPrimary,
   },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 0,
+  },
+  headerJumpBtn: {
+    backgroundColor: colors.brand.primarySubtle,
+    borderWidth: 1,
+    borderColor: colors.brand.primaryBorder,
+    borderRadius: 9,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerJumpBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.brand.primaryText,
+  },
   closeBtn: {
-    padding: 6,
+    padding: 4,
   },
   closeText: {
     fontSize: 18,

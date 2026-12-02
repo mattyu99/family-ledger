@@ -1258,20 +1258,38 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
           <View style={styles.header}>
             <View style={[styles.headerTitleContainer, { marginRight: 8 }]}>
               <Text style={styles.headerTitle} maxFontSizeMultiplier={1.15}>
-                {targetMemberObj && isTargetingOtherMember
-                  ? `🗓️ ${targetMemberObj.display_name} 的週期扣款`
-                  : scope === 'my'
-                  ? '🗓️ 我的週期固定帳單'
-                  : '🗓️ 全家週期固定帳單'}
+                {showStatementVault
+                  ? '📂 固定帳單歸檔庫'
+                  : activeTab === 'rules'
+                  ? (targetMemberObj && isTargetingOtherMember
+                      ? `⚙️ ${targetMemberObj.display_name} 的週期規則`
+                      : scope === 'my'
+                      ? '⚙️ 我的週期規則設定'
+                      : '⚙️ 全家週期規則設定')
+                  : (targetMemberObj && isTargetingOtherMember
+                      ? `🗓️ ${targetMemberObj.display_name} 的固定帳單`
+                      : scope === 'my'
+                      ? '🗓️ 我的週期固定帳單'
+                      : '🗓️ 全家週期固定帳單')}
               </Text>
-              <Text style={styles.headerSubtitle} maxFontSizeMultiplier={1.08}>
-                {targetMemberObj && isTargetingOtherMember
-                  ? `檢視 ${targetMemberObj.display_name} 負責扣繳之各項固定帳單與分期`
-                  : scope === 'my'
-                  ? '水電、瓦斯、電信費手動確認入帳與個人規則自主管理'
-                  : (isOwner
-                      ? '全家固定扣繳規則與待繳帳單管理'
-                      : '全家固定扣繳一覽（純瀏覽模式，僅管理員可異動規則）')}
+              <Text style={styles.headerSubtitle} maxFontSizeMultiplier={1.08} numberOfLines={2}>
+                {showStatementVault
+                  ? `水電瓦斯與固定帳單雲端附件（已歸檔 ${statements.length} 份）`
+                  : activeTab === 'rules'
+                  ? (targetMemberObj && isTargetingOtherMember
+                      ? `檢視 ${targetMemberObj.display_name} 負責扣繳之定期項目與分期`
+                      : scope === 'my'
+                      ? '新增、編輯或停用個人固定扣款與分期規則'
+                      : (isOwner
+                          ? '管理全家固定扣款週期、扣款帳戶與分期進度'
+                          : '全家固定扣款規則一覽（純瀏覽模式）'))
+                  : (targetMemberObj && isTargetingOtherMember
+                      ? `檢視 ${targetMemberObj.display_name} 本期應繳與已繳固定帳單`
+                      : scope === 'my'
+                      ? '核對本期水電、電信與分期帳單，點選確認即入帳'
+                      : (isOwner
+                          ? '核對與管理全家每期應繳固定帳單'
+                          : '全家每期固定帳單一覽（純瀏覽模式）'))}
               </Text>
             </View>
             <TouchableOpacity style={styles.closeButton} onPress={onClose}>
@@ -1279,20 +1297,94 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
             </TouchableOpacity>
           </View>
 
-          {/* 固定帳單歸檔庫獨立切換列 */}
-          <View style={styles.vaultBarRow}>
-            <TouchableOpacity
-              style={[styles.vaultToggleBtn, showStatementVault && styles.vaultToggleBtnActive]}
-              onPress={() => {
-                setShowStatementVault(prev => !prev);
-                setVaultFilterRuleId('');
-              }}
-              activeOpacity={0.7}
-            >
-              <Text style={[styles.vaultToggleBtnText, showStatementVault && styles.vaultToggleBtnTextActive]} maxFontSizeMultiplier={1.08} numberOfLines={1}>
-                {showStatementVault ? '← 返回待繳核對與規則清單' : `📂 固定帳單歸檔庫${statements.length > 0 ? ` (${statements.length})` : ''}`}
-              </Text>
-            </TouchableOpacity>
+          {/* 精巧快捷切換列（取代原歸檔橫條＋雙分頁列） */}
+          <View style={styles.quickSwitchRow}>
+            {showStatementVault ? (
+              <TouchableOpacity
+                style={[styles.vaultToggleBtn, styles.vaultToggleBtnActive]}
+                onPress={() => {
+                  setShowStatementVault(false);
+                  setVaultFilterRuleId('');
+                }}
+                activeOpacity={0.7}
+              >
+                <Text
+                  style={[styles.vaultToggleBtnText, styles.vaultToggleBtnTextActive]}
+                  maxFontSizeMultiplier={1.08}
+                  numberOfLines={1}
+                >
+                  {activeTab === 'rules' ? '← 返回週期規則設定' : '← 返回當期固定帳單'}
+                </Text>
+              </TouchableOpacity>
+            ) : activeTab === 'pending' ? (
+              <>
+                <TouchableOpacity
+                  style={[styles.vaultToggleBtn, styles.quickSwitchHalfBtn]}
+                  onPress={() => setActiveTab('rules')}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.vaultToggleBtnText} maxFontSizeMultiplier={1.08} numberOfLines={1}>
+                    ⚙️ 規則設定 ({scopedRules.length})
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.vaultToggleBtn, styles.quickSwitchHalfBtn]}
+                  onPress={() => {
+                    setVaultFilterRuleId('');
+                    setShowStatementVault(true);
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.vaultToggleBtnText} maxFontSizeMultiplier={1.08} numberOfLines={1}>
+                    📂 帳單歸檔{statements.length > 0 ? ` (${statements.length})` : ''}
+                  </Text>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                <TouchableOpacity
+                  style={[
+                    styles.vaultToggleBtn,
+                    styles.quickSwitchHalfBtn,
+                    pendingBills.length > 0 && styles.quickSwitchPendingAlertBtn,
+                  ]}
+                  onPress={() => setActiveTab('pending')}
+                  activeOpacity={0.7}
+                >
+                  <View style={styles.quickSwitchBtnInner}>
+                    <Text
+                      style={[
+                        styles.vaultToggleBtnText,
+                        pendingBills.length > 0 && styles.quickSwitchPendingAlertText,
+                      ]}
+                      maxFontSizeMultiplier={1.08}
+                      numberOfLines={1}
+                    >
+                      📋 當期帳單
+                    </Text>
+                    {pendingBills.length > 0 && (
+                      <View style={styles.quickSwitchBadge}>
+                        <Text style={styles.quickSwitchBadgeText} maxFontSizeMultiplier={1.05} numberOfLines={1}>
+                          {pendingBills.length}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.vaultToggleBtn, styles.quickSwitchHalfBtn]}
+                  onPress={() => {
+                    setVaultFilterRuleId('');
+                    setShowStatementVault(true);
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.vaultToggleBtnText} maxFontSizeMultiplier={1.08} numberOfLines={1}>
+                    📂 帳單歸檔{statements.length > 0 ? ` (${statements.length})` : ''}
+                  </Text>
+                </TouchableOpacity>
+              </>
+            )}
           </View>
 
           {/* 若處於水電瓦斯與固定帳單歸檔庫模式 */}
@@ -1504,33 +1596,7 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
             </View>
           ) : (
             <>
-              {/* Tab 切換器 */}
-          <View style={styles.tabBar}>
-            <TouchableOpacity
-              style={[styles.tabItem, activeTab === 'pending' && styles.tabItemActive]}
-              onPress={() => setActiveTab('pending')}
-            >
-              <Text style={[styles.tabText, activeTab === 'pending' && styles.tabTextActive]} maxFontSizeMultiplier={1.08} numberOfLines={1}>
-                📋 待繳核對清單
-              </Text>
-              {pendingBills.length > 0 && (
-                <View style={styles.tabBadge}>
-                  <Text style={styles.tabBadgeText} maxFontSizeMultiplier={1.05} numberOfLines={1}>{pendingBills.length}</Text>
-                </View>
-              )}
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.tabItem, activeTab === 'rules' && styles.tabItemActive]}
-              onPress={() => setActiveTab('rules')}
-            >
-              <Text style={[styles.tabText, activeTab === 'rules' && styles.tabTextActive]} maxFontSizeMultiplier={1.08} numberOfLines={1}>
-                ⚙️ 規則設定 ({scopedRules.length})
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Tab 1: 待繳清單 */}
+              {/* Tab 1: 待繳清單 */}
           {activeTab === 'pending' && (
             <View style={styles.tabContent}>
               {/* 月份切換列（限制最多到上個月） */}
@@ -4758,9 +4824,44 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.secondary,
     fontWeight: '600',
   },
-  vaultBarRow: {
+  quickSwitchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     paddingHorizontal: 20,
     marginBottom: 10,
+  },
+  quickSwitchHalfBtn: {
+    flex: 1,
+    width: undefined,
+    paddingHorizontal: 10,
+  },
+  quickSwitchBtnInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  quickSwitchPendingAlertBtn: {
+    backgroundColor: isDark ? 'rgba(239, 68, 68, 0.16)' : '#FEF2F2',
+    borderColor: isDark ? 'rgba(248, 113, 113, 0.45)' : '#FECACA',
+  },
+  quickSwitchPendingAlertText: {
+    color: isDark ? '#FCA5A5' : '#DC2626',
+  },
+  quickSwitchBadge: {
+    backgroundColor: '#EF4444',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 9,
+    minWidth: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickSwitchBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '700',
   },
   vaultToggleBtn: {
     width: '100%',

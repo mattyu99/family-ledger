@@ -54,6 +54,7 @@ interface PaymentAccountsManageModalProps {
   onClose: () => void;
   initialTab?: 'credit_card' | 'stored_value' | 'bank' | 'cash' | 'carrier';
   scope?: 'my' | 'all';
+  onOpenReconcile?: (accountType: 'credit_card' | 'stored_value', scope: 'my' | 'all') => void;
 }
 
 export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProps> = ({
@@ -61,6 +62,7 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
   onClose,
   initialTab,
   scope = 'my',
+  onOpenReconcile,
 }) => {
   const { isDark, colors } = useTheme();
   const { fontScale } = useFontSize();
@@ -493,7 +495,7 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
         >
           {/* 標頭 */}
           <View style={styles.header}>
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
               <Text style={styles.title} maxFontSizeMultiplier={1.15}>
                 {isEditing
                   ? (editingId ? '✏️ 編輯卡片設定' : '＋ 新增卡片或帳戶')
@@ -531,22 +533,38 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
                           : '全家一覽瀏覽模式（僅帳本管理員可新增、修改或刪除悠遊卡）')}
               </Text>
             </View>
-            <TouchableOpacity
-              onPress={() => {
-                Keyboard.dismiss();
-                if (isEditing) {
-                  setIsEditing(false);
-                  setEditingId(null);
-                } else {
-                  onClose();
-                }
-              }}
-              style={styles.closeBtn}
-            >
-              <Text style={styles.closeText} maxFontSizeMultiplier={1.15}>
-                {isEditing ? '返回' : '✕'}
-              </Text>
-            </TouchableOpacity>
+            <View style={styles.headerActions}>
+              {!isEditing && onOpenReconcile && (
+                <TouchableOpacity
+                  style={styles.headerJumpBtn}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    onOpenReconcile(activeTab === 'stored_value' ? 'stored_value' : 'credit_card', scope);
+                  }}
+                  activeOpacity={0.75}
+                >
+                  <Text style={styles.headerJumpBtnText} maxFontSizeMultiplier={1.08} numberOfLines={1}>
+                    📊 對帳
+                  </Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                onPress={() => {
+                  Keyboard.dismiss();
+                  if (isEditing) {
+                    setIsEditing(false);
+                    setEditingId(null);
+                  } else {
+                    onClose();
+                  }
+                }}
+                style={styles.closeBtn}
+              >
+                <Text style={styles.closeText} maxFontSizeMultiplier={1.15}>
+                  {isEditing ? '返回' : '✕'}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
           {/* 模式分頁切換 Tab */}
@@ -1502,6 +1520,27 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 11.5,
     color: colors.text.muted,
     marginTop: 2,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  headerJumpBtn: {
+    backgroundColor: colors.brand.primarySubtle,
+    borderWidth: 1,
+    borderColor: colors.brand.primaryBorder,
+    borderRadius: 9,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerJumpBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.brand.primaryText,
   },
   closeBtn: {
     padding: 6,

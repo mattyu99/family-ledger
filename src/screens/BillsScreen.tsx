@@ -18,7 +18,10 @@ const COLLAPSED_RECURRING_LIMIT = 5;
 const COLLAPSED_ACCOUNTS_LIMIT = 5;
 
 export interface BillsScreenProps {
-  onOpenAccountsManageModal: (scope?: 'all' | 'my') => void;
+  onOpenAccountsManageModal: (
+    scope?: 'all' | 'my',
+    initialTab?: 'credit_card' | 'stored_value' | 'bank' | 'cash' | 'carrier'
+  ) => void;
   onOpenRecurringModal: (scope: 'all' | 'my', targetMemberId?: string, initialTab?: 'bills' | 'pending' | 'installments') => void;
   onOpenPaymentMethodsModal: () => void;
   onOpenCategoryModal: () => void;
@@ -221,34 +224,13 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
             🗓️ 週期固定帳單 ({displayedRecurringRules.length})
           </Text>
           <View style={styles.sectionActionGroup}>
-            {activePendingBillsCount > 0 && (
-              <TouchableOpacity
-                style={[
-                  styles.actionBtn,
-                  {
-                    backgroundColor: isDark ? 'rgba(239, 68, 68, 0.2)' : '#FEE2E2',
-                    borderColor: isDark ? 'rgba(248, 113, 113, 0.45)' : '#FECACA',
-                  },
-                ]}
-                onPress={() => onOpenRecurringModal(billsScope, undefined, 'pending')}
-                activeOpacity={0.75}
-              >
-                <Text
-                  style={[styles.actionBtnText, { color: isDark ? '#FCA5A5' : '#DC2626' }]}
-                  allowFontScaling={false}
-                  maxFontSizeMultiplier={1.08}
-                >
-                  🔔 待核對 ({activePendingBillsCount})
-                </Text>
-              </TouchableOpacity>
-            )}
             <TouchableOpacity
               style={styles.actionBtn}
               onPress={() => onOpenRecurringModal(billsScope, undefined, 'bills')}
               activeOpacity={0.75}
             >
               <Text style={styles.actionBtnText} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
-                {billsScope === 'my' || isOwner ? '⚙️ 規則' : '👀 查看'}
+                {billsScope === 'my' || isOwner ? '⚙️ 管理' : '👀 查看'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -381,15 +363,6 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
           <View style={styles.sectionActionGroup}>
             <TouchableOpacity
               style={styles.actionBtn}
-              onPress={() => onOpenReconcileModal('credit_card', undefined, billsScope)}
-              activeOpacity={0.75}
-            >
-              <Text style={styles.actionBtnText} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
-                📊 對帳
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.actionBtn}
               onPress={() => onOpenAccountsManageModal(billsScope)}
               activeOpacity={0.75}
             >
@@ -402,9 +375,9 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
 
         <Text style={styles.sectionHeaderDesc}>
           {billsScope === 'my'
-            ? `僅列出「${currentUser?.display_name || '我'}」專屬之卡片與帳戶，點擊即可對帳`
+            ? `僅列出「${currentUser?.display_name || '我'}」專屬之卡片與帳戶，點卡片可對帳`
             : isOwner
-            ? '管理信用卡結帳週期、悠遊卡／一卡通餘額與帳單對帳'
+            ? '管理信用卡結帳週期、悠遊卡／銀行帳戶與發票載具設定'
             : '查看全家信用卡結帳日與悠遊卡即時餘額（全家純瀏覽模式）'}
         </Text>
 
@@ -412,40 +385,64 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
           <View style={styles.listContainer}>
             {visiblePaymentAccounts.map((acc, index) => {
               const isCard = acc.type === 'credit_card';
+              const isStoredValue = acc.type === 'stored_value';
+              const canReconcileAccount = isCard || isStoredValue;
               const cardholder = acc.user_id ? getMemberById(acc.user_id) : null;
               const last4 = acc.last_four_digits || acc.card_number;
               const isLast = index === visiblePaymentAccounts.length - 1 && hiddenAccountsCount === 0;
 
+              const defaultIcon = isCard
+                ? '💳'
+                : isStoredValue
+                ? '🚌'
+                : acc.type === 'bank'
+                ? '🏦'
+                : acc.type === 'cash'
+                ? '💵'
+                : '🛍️';
+
               const badgeText = isCard && acc.billing_cycle_date
                 ? `每月${acc.billing_cycle_date}日結`
-                : !isCard
+                : isStoredValue || acc.type === 'bank' || acc.type === 'cash'
                 ? `$${(acc.balance || 0).toLocaleString()}`
+                : acc.type === 'carrier'
+                ? '載具'
                 : null;
 
-              const badgeBg = isCard
+              const badgeBg = isCard || acc.type === 'carrier'
                 ? colors.brand.primarySubtle
                 : colors.status.incomeBg;
-              const badgeColor = isCard
+              const badgeColor = isCard || acc.type === 'carrier'
                 ? colors.brand.primaryText
                 : colors.status.income;
               const accentColor = resolveCardAccentColor(
                 acc.color,
                 isDark,
-                isCard ? '#1E40AF' : '#0284C7',
-                isCard ? '#60A5FA' : '#38BDF8'
+                isCard ? '#1E40AF' : acc.type === 'bank' ? '#7C3AED' : '#0284C7',
+                isCard ? '#60A5FA' : acc.type === 'bank' ? '#C4B5FD' : '#38BDF8'
               );
 
               return (
                 <TouchableOpacity
                   key={acc.id}
                   style={[styles.listRow, !isLast && styles.listRowBorder]}
-                  onPress={() => onOpenReconcileModal(isCard ? 'credit_card' : 'stored_value', acc.id, billsScope)}
+                  onPress={() => {
+                    if (canReconcileAccount) {
+                      onOpenReconcileModal(isCard ? 'credit_card' : 'stored_value', acc.id, billsScope);
+                    } else {
+                      const targetTab =
+                        acc.type === 'bank' || acc.type === 'cash' || acc.type === 'carrier'
+                          ? acc.type
+                          : 'credit_card';
+                      onOpenAccountsManageModal(billsScope, targetTab);
+                    }
+                  }}
                   activeOpacity={0.7}
                 >
                   <View style={[styles.accountColorBar, { backgroundColor: accentColor }]} />
                   <View style={styles.listRowMain}>
                     <Text style={styles.listRowTitle} numberOfLines={1} ellipsizeMode="tail">
-                      {acc.icon || (isCard ? '💳' : '🚌')} {acc.name}
+                      {acc.icon || defaultIcon} {acc.name}
                       {last4 ? ` (*${last4.slice(-4)})` : ''}
                       {billsScope === 'all' && cardholder?.display_name ? ` · ${cardholder.display_name}` : ''}
                     </Text>
