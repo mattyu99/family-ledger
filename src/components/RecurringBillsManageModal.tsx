@@ -13,6 +13,7 @@ import {
   AppState,
   Image,
   ActivityIndicator,
+  useWindowDimensions,
 } from 'react-native';
 import { Text, TextInput } from './common/Text';
 import { showAlert, showConfirm as showConfirmBase } from '../lib/alert';
@@ -23,6 +24,10 @@ import { useTheme } from '../theme/ThemeContext';
 import { useFontSize } from '../theme/FontSizeContext';
 import { ThemeColors } from '../theme/colors';
 import { useDateAnchors } from '../hooks/useDateAnchors';
+import {
+  computeEffectiveFontScale,
+  computeTwoRowCategoryLayout,
+} from '../lib/categoryLayout';
 import {
   isBillDueInMonth,
   getCurrentPeriodKey,
@@ -84,8 +89,10 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
   targetMemberId,
 }) => {
   const { isDark, colors } = useTheme();
-  const { fontScale } = useFontSize();
+  const { width: windowWidth } = useWindowDimensions();
+  const { fontScale, followSystemFont, systemFontScale } = useFontSize();
   const isLargeFont = fontScale >= 1.12;
+  const [ruleCategoryGridWidth, setRuleCategoryGridWidth] = useState<number>(0);
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
   const {
     recurringRules,
@@ -430,15 +437,34 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
     [categories]
   );
 
-  const displayedRuleCategories = useMemo(() => {
-    if (showAllRuleCategories || expenseCategories.length <= 8) return expenseCategories;
-    const top = expenseCategories.slice(0, 7);
-    if (formCategoryId && !top.some(c => c.id === formCategoryId)) {
-      const selected = expenseCategories.find(c => c.id === formCategoryId);
-      if (selected) return [...top.slice(0, 6), selected];
-    }
-    return top;
-  }, [expenseCategories, showAllRuleCategories, formCategoryId]);
+  const effectiveRuleCatFontScale = computeEffectiveFontScale(
+    fontScale,
+    followSystemFont,
+    systemFontScale,
+    1.12
+  );
+  const resolvedRuleCategoryGridWidth =
+    ruleCategoryGridWidth > 0 ? ruleCategoryGridWidth : Math.max(240, Math.min(windowWidth, 440) - 44);
+
+  const { displayed: displayedRuleCategories, hasMore: hasMoreRuleCategories } = useMemo(
+    () =>
+      computeTwoRowCategoryLayout(expenseCategories, {
+        containerWidth: resolvedRuleCategoryGridWidth,
+        fontScale: effectiveRuleCatFontScale,
+        selectedCategoryId: formCategoryId,
+        maxRows: 2,
+        gap: 6,
+        chipPaddingHorizontal: 9,
+        alwaysExpandAll: showAllRuleCategories,
+      }),
+    [
+      expenseCategories,
+      resolvedRuleCategoryGridWidth,
+      effectiveRuleCatFontScale,
+      formCategoryId,
+      showAllRuleCategories,
+    ]
+  );
 
   const getMethodFlags = useCallback((methodId: PaymentMethod) => {
     const list = paymentMethods && paymentMethods.length > 0 ? paymentMethods : DEFAULT_PAYMENT_METHODS;
@@ -2674,12 +2700,20 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
                     </View>
                   </View>
 
-                  {/* 區塊 C：記帳支出分類（雙排緊湊膠囊＋更多展開） */}
+                  {/* 區塊 C：記帳支出分類（依字型與寬度動態控制在兩行內＋更多展開） */}
                   <View style={styles.ruleCategorySection}>
                     <Text style={styles.ruleSectionLabel} maxFontSizeMultiplier={1.12}>
                       記帳支出分類
                     </Text>
-                    <View style={styles.ruleCategoryGrid}>
+                    <View
+                      style={styles.ruleCategoryGrid}
+                      onLayout={e => {
+                        const w = Math.floor(e.nativeEvent.layout.width);
+                        if (w > 0) {
+                          setRuleCategoryGridWidth(prev => (Math.abs(prev - w) > 1 ? w : prev));
+                        }
+                      }}
+                    >
                       {displayedRuleCategories.map(c => {
                         const isSelected = formCategoryId === c.id;
                         return (
@@ -2701,6 +2735,7 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
                                 styles.ruleCategoryChipText,
                                 isSelected && { color: colors.brand.primaryText, fontWeight: '700' },
                               ]}
+                              numberOfLines={1}
                               maxFontSizeMultiplier={1.12}
                             >
                               {c.name}
@@ -2708,14 +2743,14 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
                           </TouchableOpacity>
                         );
                       })}
-                      {expenseCategories.length > 8 && (
+                      {hasMoreRuleCategories && (
                         <TouchableOpacity
                           style={[styles.ruleCategoryChip, styles.ruleCategoryMoreChip]}
                           onPress={() => setShowAllRuleCategories(prev => !prev)}
                           activeOpacity={0.7}
                         >
                           <Text style={styles.ruleCategoryChipIcon}>📂</Text>
-                          <Text style={styles.ruleCategoryMoreText} maxFontSizeMultiplier={1.12}>
+                          <Text style={styles.ruleCategoryMoreText} numberOfLines={1} maxFontSizeMultiplier={1.12}>
                             {showAllRuleCategories ? '收起 ▲' : '更多分類 ▾'}
                           </Text>
                         </TouchableOpacity>

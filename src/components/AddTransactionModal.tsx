@@ -9,6 +9,7 @@ import {
   Platform,
   Keyboard,
   Image,
+  useWindowDimensions,
 } from 'react-native';
 import { Text, TextInput } from './common/Text';
 import { showAlert, showConfirm, showDialog } from '../lib/alert';
@@ -19,7 +20,12 @@ import { useLedger } from '../context/LedgerContext';
 import { isDemoLedgerId } from '../constants/sweethomeDemo';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
+import { useFontSize } from '../theme/FontSizeContext';
 import { useDateAnchors } from '../hooks/useDateAnchors';
+import {
+  computeEffectiveFontScale,
+  computeTwoRowCategoryLayout,
+} from '../lib/categoryLayout';
 import { TransactionType, PaymentMethod } from '../types/database';
 import {
   DEFAULT_PAYMENT_METHODS,
@@ -441,6 +447,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   const [isCategoryDrawerOpen, setIsCategoryDrawerOpen] = useState<boolean>(false);
   const [categorySearchQuery, setCategorySearchQuery] = useState<string>('');
   const [isInvoiceExpanded, setIsInvoiceExpanded] = useState<boolean>(false);
+  const { width: windowWidth } = useWindowDimensions();
+  const { fontScale, followSystemFont, systemFontScale } = useFontSize();
+  const [categoryGridWidth, setCategoryGridWidth] = useState<number>(0);
 
   // 🔁 解析子項目接力路線（僅於有帶日期子項目時顯示接力開關與預覽）
   const relaySchedule = React.useMemo(() => {
@@ -979,22 +988,27 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   }, [allowancePayerId, members, effectivePaidBy]);
 
   const availableCategories = categories.filter(c => c.type === type);
-  // 📂 常用 2 行 8 格精選分類：當分類大於 8 個時，固定前 7 顆 + 1 顆更多，且選中項若在第 8 顆之後則動態置換進前 7 顆
-  const displayedCategories = React.useMemo(() => {
-    if (availableCategories.length <= 8) {
-      return availableCategories;
-    }
-    const top7 = availableCategories.slice(0, 7);
-    const isSelectedInTop7 = top7.some(c => c.id === selectedCategoryId);
-    if (isSelectedInTop7 || !selectedCategoryId) {
-      return top7;
-    }
-    const selectedCat = availableCategories.find(c => c.id === selectedCategoryId);
-    if (selectedCat) {
-      return [...top7.slice(0, 6), selectedCat];
-    }
-    return top7;
-  }, [availableCategories, selectedCategoryId]);
+  const effectiveCategoryFontScale = computeEffectiveFontScale(
+    fontScale,
+    followSystemFont,
+    systemFontScale,
+    1.15
+  );
+  const resolvedCategoryGridWidth =
+    categoryGridWidth > 0 ? categoryGridWidth : Math.max(240, Math.min(windowWidth, 440) - 44);
+  // 📂 依字型大小與實際寬度動態控制在最多兩行，第二行最後一格固定為「更多分類」
+  const { displayed: displayedCategories, hasMore: hasMoreCategories } = React.useMemo(
+    () =>
+      computeTwoRowCategoryLayout(availableCategories, {
+        containerWidth: resolvedCategoryGridWidth,
+        fontScale: effectiveCategoryFontScale,
+        selectedCategoryId,
+        maxRows: 2,
+        gap: 6,
+        chipPaddingHorizontal: 8,
+      }),
+    [availableCategories, resolvedCategoryGridWidth, effectiveCategoryFontScale, selectedCategoryId]
+  );
 
   // 分類抽屜內關鍵字搜尋
   const filteredDrawerCategories = React.useMemo(() => {
@@ -3945,10 +3959,10 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               </>
             )) : (
               <>
-                {/* 分類選擇 (常用 2 行 8 格精選 ＋ 更多抽屜) */}
+                {/* 分類選擇 (依字型與寬度動態控制在 2 行以內 ＋ 更多抽屜) */}
                 <View style={styles.sectionLabelRow}>
                   <Text style={styles.sectionLabel} maxFontSizeMultiplier={1.15}>選擇分類</Text>
-                  {availableCategories.length > 8 && (
+                  {hasMoreCategories && (
                     <TouchableOpacity
                       onPress={() => setIsCategoryDrawerOpen(true)}
                       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -3960,7 +3974,15 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     </TouchableOpacity>
                   )}
                 </View>
-                <View style={styles.categoryGrid}>
+                <View
+                  style={styles.categoryGrid}
+                  onLayout={e => {
+                    const w = Math.floor(e.nativeEvent.layout.width);
+                    if (w > 0) {
+                      setCategoryGridWidth(prev => (Math.abs(prev - w) > 1 ? w : prev));
+                    }
+                  }}
+                >
                   {displayedCategories.map(cat => {
                     const isSelected = selectedCategoryId === cat.id;
                     return (
@@ -3978,6 +4000,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                             styles.categoryChipText,
                             isSelected && { color: cat.color, fontWeight: '700' },
                           ]}
+                          numberOfLines={1}
                           maxFontSizeMultiplier={1.15}
                         >
                           {cat.name}
@@ -3985,7 +4008,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       </TouchableOpacity>
                     );
                   })}
-                  {availableCategories.length > 8 && (
+                  {hasMoreCategories && (
                     <TouchableOpacity
                       style={[
                         styles.categoryChip,
@@ -3995,7 +4018,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       activeOpacity={0.7}
                     >
                       <Text style={styles.categoryChipIcon}>📂</Text>
-                      <Text style={styles.categoryMoreChipText} maxFontSizeMultiplier={1.15}>
+                      <Text style={styles.categoryMoreChipText} numberOfLines={1} maxFontSizeMultiplier={1.15}>
                         更多分類 ▾
                       </Text>
                     </TouchableOpacity>
