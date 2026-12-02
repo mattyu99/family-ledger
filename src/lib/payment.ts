@@ -1008,6 +1008,24 @@ export const resolveTransferFeeCategory = (categories: Category[] = []): Categor
   return matched || VIRTUAL_TRANSFER_FEE_CATEGORY;
 };
 
+/**
+ * 去除轉帳交易 merchant 的外層包裹（例如 "轉入【洋-郵局】" -> "洋-郵局"），
+ * 讓卡片標題與目標流向簡潔易讀、避免過早被截斷。
+ */
+export const stripTransferMerchantWrapper = (merchant?: string | null): string => {
+  const raw = (merchant || '').trim();
+  if (!raw) return '';
+  const payCardMatch = raw.match(/^繳納【([^】]+)】卡費$/);
+  if (payCardMatch && payCardMatch[1]) {
+    return `繳${payCardMatch[1].trim()}卡費`;
+  }
+  const wrapMatch = raw.match(/^(?:轉入|存入|轉出)「?【([^】]+)】」?$/);
+  if (wrapMatch && wrapMatch[1]) {
+    return wrapMatch[1].trim();
+  }
+  return raw;
+};
+
 
 
 

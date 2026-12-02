@@ -3,6 +3,7 @@ import {
   formatTransferNoteWithFee,
   getTransferFeeAmount,
   resolveTransferFeeCategory,
+  stripTransferMerchantWrapper,
   VIRTUAL_TRANSFER_FEE_CATEGORY,
 } from '../payment';
 import { DEFAULT_CATEGORIES } from '../../constants/ledgerDefaults';
@@ -54,5 +55,13 @@ describe('轉帳手續費解析、格式化與分類解析測試 (transferFee)',
     const fallback = resolveTransferFeeCategory(legacyCats);
     expect(fallback.id).toBe(VIRTUAL_TRANSFER_FEE_CATEGORY.id);
     expect(fallback.name).toBe('轉帳手續費');
+  });
+
+  test('stripTransferMerchantWrapper 應去除轉入與存入包裹並精簡繳卡費標題', () => {
+    expect(stripTransferMerchantWrapper('轉入【洋-郵局】')).toBe('洋-郵局');
+    expect(stripTransferMerchantWrapper('存入【洋手環】')).toBe('洋手環');
+    expect(stripTransferMerchantWrapper('繳納【富邦】卡費')).toBe('繳富邦卡費');
+    expect(stripTransferMerchantWrapper('街利存')).toBe('街利存');
+    expect(stripTransferMerchantWrapper('')).toBe('');
   });
 });

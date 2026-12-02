@@ -8,7 +8,7 @@ import { useLedger } from '../context/LedgerContext';
 import { useTheme } from '../theme/ThemeContext';
 import { useFontSize } from '../theme/FontSizeContext';
 import { getCategoryIcon } from '../lib/icons';
-import { formatPaymentLabel, parseExpenseDiscount, parseTransferFee, isTransferToMember } from '../lib/payment';
+import { formatPaymentLabel, parseExpenseDiscount, parseTransferFee, isTransferToMember, stripTransferMerchantWrapper } from '../lib/payment';
 import { parseMemoNote, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, isMemoPinned, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, formatLinkedTransactionSummary, updateChecklistItemReply, MemoChecklistItem } from '../lib/memo';
 import { MemoItemReplyModal } from './MemoItemReplyModal';
 import { formatMemoReminderBadge } from '../lib/lunar';
@@ -118,7 +118,31 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
 
   const account = transaction.payment_account || (transaction.account_id ? getAccountById(transaction.account_id) : undefined);
   const linkedCard = transaction.linked_transaction_id ? getAccountById(transaction.linked_transaction_id) : undefined;
-  const paymentLabel = formatPaymentLabel(transaction.payment_method, account, paymentMethods);
+  const rawPaymentLabel = formatPaymentLabel(transaction.payment_method, account, paymentMethods);
+  const paymentLabel = (() => {
+    if (!isTransfer) return rawPaymentLabel;
+    if (account) {
+      const icon =
+        account.icon ||
+        (account.type === 'bank'
+          ? '🏦'
+          : account.type === 'cash'
+          ? '💵'
+          : account.type === 'stored_value'
+          ? '🚌'
+          : '💳');
+      return {
+        icon,
+        text: account.name,
+        shortText: account.name,
+        color: account.color || rawPaymentLabel.color,
+      };
+    }
+    if (rawPaymentLabel.text === '轉帳' || rawPaymentLabel.text === '銀行轉帳') {
+      return null;
+    }
+    return rawPaymentLabel;
+  })();
 
   if (transaction.type === 'memo') {
     const isCompleted = !!transaction.is_settled;
@@ -940,14 +964,19 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
   const contentWidth = Math.max(200, windowWidth - 28 - 24 - 50);
 
   // 第 2 行右側：成員／轉帳流向與付款方式寬度自適應降級
+  const cleanTransferTarget = linkedCard?.name || stripTransferMerchantWrapper(transaction.merchant);
   const payerDisplayText = isSelfTransfer
-    ? `➔ ${linkedCard?.name || transaction.merchant || '儲值卡'}`
+    ? `➔ ${cleanTransferTarget || '儲值卡'}`
     : isTransferIn
     ? `由 ${payer?.avatar_url || '👤'}${payer?.display_name || '出資人'}`
     : isTransferOut
-    ? `➔ ${recipient?.avatar_url || '👤'}${recipient?.display_name || transaction.merchant}`
+    ? recipient
+      ? `➔ ${recipient.avatar_url || '👤'}${recipient.display_name}`
+      : `➔ ${cleanTransferTarget || '帳戶'}`
     : isTransfer && recipient
     ? `${payer?.avatar_url || '👤'}${payer?.display_name || '出資'}➔${recipient?.avatar_url || '👤'}${recipient?.display_name || transaction.merchant}`
+    : isTransfer && cleanTransferTarget
+    ? `➔ ${cleanTransferTarget}`
     : `${payer?.avatar_url || '👤'} ${payer?.display_name || '成員'}`;
 
   const payerWidth = estimateTextWidth(payerDisplayText, 11, fontScale) + 14;
@@ -968,16 +997,15 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
     : '';
 
   // 第 1 行金額前精簡徽章（折抵或轉帳類型，兩者互斥）
-  const isStoredValueTransfer =
-    transaction.merchant?.includes('儲值') ||
-    transaction.merchant?.includes('加值') ||
-    !!linkedCard;
+  const isStoredValueTransfer = linkedCard
+    ? linkedCard.type === 'stored_value'
+    : Boolean(transaction.merchant?.includes('儲值') || transaction.merchant?.includes('加值'));
   const isAllowanceTransfer =
     transaction.merchant?.includes('零用') ||
     transaction.note?.includes('零用') ||
     category?.name?.includes('零用');
   const transferBadgeLabel = isSelfTransfer
-    ? '🚌 儲值'
+    ? (isStoredValueTransfer ? '🚌 儲值' : '⇄ 轉帳')
     : isTransferIn
     ? (isStoredValueTransfer ? '🚌 加值' : (isAllowanceTransfer ? '🎁 零用' : '📥 轉入'))
     : isTransferOut
@@ -995,7 +1023,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
     : '';
 
   const titleText = isTransfer
-    ? (transaction.merchant || recipient?.display_name || category?.name || '內部轉帳')
+    ? (stripTransferMerchantWrapper(transaction.merchant) || linkedCard?.name || recipient?.display_name || category?.name || '內部轉帳')
     : (transaction.merchant || category?.name || '其他');
 
   const amountPrefix = isExpense
@@ -1357,7 +1385,13 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
           )}
           <View style={styles.metaRow}>
             {!!paymentLabel && (
-              <View style={[styles.paymentBadge, { borderColor: `${paymentLabel.color}35`, backgroundColor: `${paymentLabel.color}12` }]}>
+              <View
+                style={[
+                  styles.paymentBadge,
+                  isTransfer && styles.transferSourceBadge,
+                  { borderColor: `${paymentLabel.color}35`, backgroundColor: `${paymentLabel.color}12` },
+                ]}
+              >
                 <Text style={styles.paymentBadgeIcon}>{paymentLabel.icon}</Text>
                 <Text
                   style={[styles.paymentBadgeText, { color: paymentLabel.color }]}
@@ -1595,6 +1629,9 @@ const styles = StyleSheet.create({
     borderWidth: 0.5,
     gap: 3,
     flexShrink: 1,
+  },
+  transferSourceBadge: {
+    maxWidth: 105,
   },
   paymentBadgeIcon: {
     fontSize: 10,
