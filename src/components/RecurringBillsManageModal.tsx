@@ -229,7 +229,7 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
   const [formCategoryId, setFormCategoryId] = useState<string>('');
   const [formAmountType, setFormAmountType] = useState<RecurringAmountType>('variable');
   const [formDefaultAmount, setFormDefaultAmount] = useState<string>('');
-  const [formFrequency, setFormFrequency] = useState<RecurringFrequency>('bimonthly');
+  const [formFrequency, setFormFrequency] = useState<RecurringFrequency>('monthly');
   const [formBimonthlyStartMonth, setFormBimonthlyStartMonth] = useState<1 | 2>(2);
   const [formDueDay, setFormDueDay] = useState<number>(15);
   const [formPaidBy, setFormPaidBy] = useState<string>('');
@@ -1009,7 +1009,7 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
       setFormCategoryId(utilityCat?.id || '');
       setFormAmountType('variable');
       setFormDefaultAmount('');
-      setFormFrequency('bimonthly');
+      setFormFrequency('monthly');
       setFormBimonthlyStartMonth(2);
       setFormDueDay(15);
       setFormPaidBy(currentUser.id);
@@ -2565,11 +2565,7 @@ export const RecurringBillsManageModal: React.FC<RecurringBillsManageModalProps>
                       styles.ruleModeTab,
                       formIsInstallment && { backgroundColor: '#8B5CF6' },
                     ]}
-                    onPress={() => {
-                      setFormIsInstallment(true);
-                      setFormAmountType('fixed');
-                      setFormFrequency('monthly');
-                    }}
+                    onPress={() => setFormIsInstallment(true)}
                     activeOpacity={0.75}
                   >
                     <Text
