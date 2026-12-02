@@ -21,7 +21,7 @@ if (!hasMessage) {
     const revMatch = rawVersion.match(/APP_BUILD_REVISION\s*=\s*(\d+)/);
     const rev = revMatch ? revMatch[1] : '0';
     const appJson = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'app.json'), 'utf-8'));
-    const baseVersion = appJson?.expo?.version || '1.0.13';
+    const baseVersion = appJson?.expo?.version || '1.0.19';
     const fullVersion = `${baseVersion}.${rev}`;
 
     let commitMsg = '';
@@ -31,7 +31,7 @@ if (!hasMessage) {
 
     defaultMessage = commitMsg ? `v${fullVersion}: ${commitMsg}` : `v${fullVersion} OTA update`;
   } catch (err) {
-    defaultMessage = 'v1.0.18.93 OTA update';
+    defaultMessage = 'v1.0.19.0 OTA update';
   }
 }
 
