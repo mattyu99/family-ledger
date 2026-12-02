@@ -16,7 +16,6 @@ import { showAlert, showConfirm } from '../lib/alert';
 import { PaymentAccount, AccountType } from '../types/database';
 import { useLedger } from '../context/LedgerContext';
 import { useTheme } from '../theme/ThemeContext';
-import { useFontSize } from '../theme/FontSizeContext';
 import { ThemeColors } from '../theme/colors';
 import { sortAccountsByUser } from '../lib/payment';
 import { buildPaymentAccountPayloads } from '../lib/paymentAccountForm';
@@ -65,8 +64,6 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
   onOpenReconcile,
 }) => {
   const { isDark, colors } = useTheme();
-  const { fontScale } = useFontSize();
-  const isLargeFont = fontScale >= 1.12;
   const { height: windowHeight } = useWindowDimensions();
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
   const { currentLedger, paymentAccounts, addPaymentAccount, updatePaymentAccount, syncPaymentAccountsBillingDates, deletePaymentAccount, restoreDefaultAccounts, members, currentUser, isOwner, getMemberById } = useLedger();
@@ -1155,37 +1152,37 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
                       const detected = detectIssuerBank(card.name, card.issuer_bank);
                       const issuerDisplay = card.issuer_bank || (detected ? detected.shortName : null);
                       return (
-                        <View key={card.id} style={[styles.cardItemRow, isLargeFont && styles.cardItemRowLargeFont, { borderLeftColor: card.color || '#3B82F6' }]}>
-                          <View style={[styles.cardInfoCol, !isLargeFont && { marginRight: 8 }]}>
-                            <View style={styles.cardNameRow}>
-                              <Text style={styles.cardNameText}>{card.name}</Text>
-                              {!!card.last_four_digits && (
-                                <View style={styles.tagBadge}>
-                                  <Text style={styles.tagBadgeText}>*{card.last_four_digits}</Text>
-                                </View>
-                              )}
-                              {!!issuerDisplay && (
-                                <View style={styles.issuerBadge}>
-                                  <Text style={styles.issuerBadgeText}>🏛️ {issuerDisplay}</Text>
-                                </View>
-                              )}
-                            </View>
+                        <View key={card.id} style={[styles.cardItemRow, { borderLeftColor: card.color || '#3B82F6' }]}>
+                          <View style={styles.cardNameRow}>
+                            <Text style={styles.cardNameText}>{card.name}</Text>
+                            {!!card.last_four_digits && (
+                              <View style={styles.tagBadge}>
+                                <Text style={styles.tagBadgeText}>*{card.last_four_digits}</Text>
+                              </View>
+                            )}
+                            {!!issuerDisplay && (
+                              <View style={styles.issuerBadge}>
+                                <Text style={styles.issuerBadgeText}>🏛️ {issuerDisplay}</Text>
+                              </View>
+                            )}
+                          </View>
+                          <View style={styles.cardFooterRow}>
                             <Text style={styles.cardSubText}>
                               {cardholder ? `${cardholder.avatar_url || '👤'} ${cardholder.display_name} · ` : '🏠 全家通用 · '}
                               每月 {card.billing_cycle_date || 15} 號結帳
                               {card.payment_due_day ? ` · ${card.payment_due_day} 號繳款` : ''}
                             </Text>
+                            {canEditCard && (
+                              <View style={styles.cardActionGroup}>
+                                <TouchableOpacity style={styles.editBtn} onPress={() => handleOpenEdit(card)}>
+                                  <Text style={styles.editText}>編輯</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity style={styles.delBtn} onPress={() => handleDelete(card)}>
+                                  <Text style={styles.delText}>刪除</Text>
+                                </TouchableOpacity>
+                              </View>
+                            )}
                           </View>
-                          {canEditCard && (
-                            <View style={[styles.cardActionGroup, isLargeFont && styles.cardActionGroupLargeFont]}>
-                              <TouchableOpacity style={styles.editBtn} onPress={() => handleOpenEdit(card)}>
-                                <Text style={styles.editText}>編輯</Text>
-                              </TouchableOpacity>
-                              <TouchableOpacity style={styles.delBtn} onPress={() => handleDelete(card)}>
-                                <Text style={styles.delText}>刪除</Text>
-                              </TouchableOpacity>
-                            </View>
-                          )}
                         </View>
                       );
                     })
@@ -1226,34 +1223,34 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
                       const isMyCard = isMatchedToCurrentUser(card.user_id);
                       const canEditCard = isOwner || (scope === 'my' && isMyCard);
                       return (
-                        <View key={card.id} style={[styles.cardItemRow, isLargeFont && styles.cardItemRowLargeFont, { borderLeftColor: card.color || '#0284C7' }]}>
-                          <View style={[styles.cardInfoCol, !isLargeFont && { marginRight: 8 }]}>
-                            <View style={styles.cardNameRow}>
-                              <Text style={styles.cardNameText}>{card.name}</Text>
-                              {(card.last_four_digits || card.card_number) && (
-                                <View style={styles.tagBadge}>
-                                  <Text style={styles.tagBadgeText}>
-                                    *{(card.last_four_digits || card.card_number)?.slice(-4)}
-                                  </Text>
-                                </View>
-                              )}
-                              <Text style={styles.balanceTag}>餘額: NT$ {Number(card.balance).toLocaleString()}</Text>
-                            </View>
+                        <View key={card.id} style={[styles.cardItemRow, { borderLeftColor: card.color || '#0284C7' }]}>
+                          <View style={styles.cardNameRow}>
+                            <Text style={styles.cardNameText}>{card.name}</Text>
+                            {(card.last_four_digits || card.card_number) && (
+                              <View style={styles.tagBadge}>
+                                <Text style={styles.tagBadgeText}>
+                                  *{(card.last_four_digits || card.card_number)?.slice(-4)}
+                                </Text>
+                              </View>
+                            )}
+                            <Text style={styles.balanceTag}>餘額: NT$ {Number(card.balance).toLocaleString()}</Text>
+                          </View>
+                          <View style={styles.cardFooterRow}>
                             <Text style={styles.cardSubText}>
                               {cardholder ? `${cardholder.avatar_url || '👤'} ${cardholder.display_name}` : '🏠 全家通用'}
                               {card.card_number ? ` · 卡號: ${card.card_number}` : ''}
                             </Text>
+                            {canEditCard && (
+                              <View style={styles.cardActionGroup}>
+                                <TouchableOpacity style={styles.editBtn} onPress={() => handleOpenEdit(card)}>
+                                  <Text style={styles.editText}>編輯</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity style={styles.delBtn} onPress={() => handleDelete(card)}>
+                                  <Text style={styles.delText}>刪除</Text>
+                                </TouchableOpacity>
+                              </View>
+                            )}
                           </View>
-                          {canEditCard && (
-                            <View style={[styles.cardActionGroup, isLargeFont && styles.cardActionGroupLargeFont]}>
-                              <TouchableOpacity style={styles.editBtn} onPress={() => handleOpenEdit(card)}>
-                                <Text style={styles.editText}>編輯</Text>
-                              </TouchableOpacity>
-                              <TouchableOpacity style={styles.delBtn} onPress={() => handleDelete(card)}>
-                                <Text style={styles.delText}>刪除</Text>
-                              </TouchableOpacity>
-                            </View>
-                          )}
                         </View>
                       );
                     })
@@ -1294,31 +1291,31 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
                       const isMyAccount = isMatchedToCurrentUser(acc.user_id);
                       const canEditAccount = isOwner || (scope === 'my' && isMyAccount);
                       return (
-                        <View key={acc.id} style={[styles.cardItemRow, isLargeFont && styles.cardItemRowLargeFont, { borderLeftColor: acc.color || '#8B5CF6' }]}>
-                          <View style={[styles.cardInfoCol, !isLargeFont && { marginRight: 8 }]}>
-                            <View style={styles.cardNameRow}>
-                              <Text style={styles.cardNameText}>{acc.name}</Text>
-                              {!!acc.last_four_digits && (
-                                <View style={styles.tagBadge}>
-                                  <Text style={styles.tagBadgeText}>*{acc.last_four_digits}</Text>
-                                </View>
-                              )}
-                            </View>
+                        <View key={acc.id} style={[styles.cardItemRow, { borderLeftColor: acc.color || '#8B5CF6' }]}>
+                          <View style={styles.cardNameRow}>
+                            <Text style={styles.cardNameText}>{acc.name}</Text>
+                            {!!acc.last_four_digits && (
+                              <View style={styles.tagBadge}>
+                                <Text style={styles.tagBadgeText}>*{acc.last_four_digits}</Text>
+                              </View>
+                            )}
+                          </View>
+                          <View style={styles.cardFooterRow}>
                             <Text style={styles.cardSubText}>
                               {holder ? `${holder.avatar_url || '👤'} ${holder.display_name} · ` : '🏠 全家通用 · '}
                               存款餘額：NT$ {(acc.balance || 0).toLocaleString()}
                             </Text>
+                            {canEditAccount && (
+                              <View style={styles.cardActionGroup}>
+                                <TouchableOpacity style={styles.editBtn} onPress={() => handleOpenEdit(acc)}>
+                                  <Text style={styles.editText}>編輯</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity style={styles.delBtn} onPress={() => handleDelete(acc)}>
+                                  <Text style={styles.delText}>刪除</Text>
+                                </TouchableOpacity>
+                              </View>
+                            )}
                           </View>
-                          {canEditAccount && (
-                            <View style={[styles.cardActionGroup, isLargeFont && styles.cardActionGroupLargeFont]}>
-                              <TouchableOpacity style={styles.editBtn} onPress={() => handleOpenEdit(acc)}>
-                                <Text style={styles.editText}>編輯</Text>
-                              </TouchableOpacity>
-                              <TouchableOpacity style={styles.delBtn} onPress={() => handleDelete(acc)}>
-                                <Text style={styles.delText}>刪除</Text>
-                              </TouchableOpacity>
-                            </View>
-                          )}
                         </View>
                       );
                     })
@@ -1359,26 +1356,26 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
                       const isMyAccount = isMatchedToCurrentUser(acc.user_id);
                       const canEditAccount = isOwner || (scope === 'my' && isMyAccount);
                       return (
-                        <View key={acc.id} style={[styles.cardItemRow, isLargeFont && styles.cardItemRowLargeFont, { borderLeftColor: acc.color || '#10B981' }]}>
-                          <View style={[styles.cardInfoCol, !isLargeFont && { marginRight: 8 }]}>
-                            <View style={styles.cardNameRow}>
-                              <Text style={styles.cardNameText}>{acc.name}</Text>
-                            </View>
+                        <View key={acc.id} style={[styles.cardItemRow, { borderLeftColor: acc.color || '#10B981' }]}>
+                          <View style={styles.cardNameRow}>
+                            <Text style={styles.cardNameText}>{acc.name}</Text>
+                          </View>
+                          <View style={styles.cardFooterRow}>
                             <Text style={styles.cardSubText}>
                               {holder ? `${holder.avatar_url || '👤'} ${holder.display_name} · ` : '🏠 全家通用 · '}
                               目前現金：NT$ {(acc.balance || 0).toLocaleString()}
                             </Text>
+                            {canEditAccount && (
+                              <View style={styles.cardActionGroup}>
+                                <TouchableOpacity style={styles.editBtn} onPress={() => handleOpenEdit(acc)}>
+                                  <Text style={styles.editText}>編輯</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity style={styles.delBtn} onPress={() => handleDelete(acc)}>
+                                  <Text style={styles.delText}>刪除</Text>
+                                </TouchableOpacity>
+                              </View>
+                            )}
                           </View>
-                          {canEditAccount && (
-                            <View style={[styles.cardActionGroup, isLargeFont && styles.cardActionGroupLargeFont]}>
-                              <TouchableOpacity style={styles.editBtn} onPress={() => handleOpenEdit(acc)}>
-                                <Text style={styles.editText}>編輯</Text>
-                              </TouchableOpacity>
-                              <TouchableOpacity style={styles.delBtn} onPress={() => handleDelete(acc)}>
-                                <Text style={styles.delText}>刪除</Text>
-                              </TouchableOpacity>
-                            </View>
-                          )}
                         </View>
                       );
                     })
@@ -1422,31 +1419,31 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
                       const isMyAccount = isMatchedToCurrentUser(acc.user_id);
                       const canEditAccount = isOwner || (scope === 'my' && isMyAccount);
                       return (
-                        <View key={acc.id} style={[styles.cardItemRow, isLargeFont && styles.cardItemRowLargeFont, { borderLeftColor: acc.color || '#EC4899' }]}>
-                          <View style={[styles.cardInfoCol, !isLargeFont && { marginRight: 8 }]}>
-                            <View style={styles.cardNameRow}>
-                              <Text style={styles.cardNameText}>{acc.name}</Text>
-                              {!!acc.card_number && (
-                                <View style={[styles.tagBadge, { backgroundColor: '#FCE7F3' }]}>
-                                  <Text style={[styles.tagBadgeText, { color: '#BE185D' }]}>{acc.card_number}</Text>
-                                </View>
-                              )}
-                            </View>
+                        <View key={acc.id} style={[styles.cardItemRow, { borderLeftColor: acc.color || '#EC4899' }]}>
+                          <View style={styles.cardNameRow}>
+                            <Text style={styles.cardNameText}>{acc.name}</Text>
+                            {!!acc.card_number && (
+                              <View style={[styles.tagBadge, { backgroundColor: '#FCE7F3' }]}>
+                                <Text style={[styles.tagBadgeText, { color: '#BE185D' }]}>{acc.card_number}</Text>
+                              </View>
+                            )}
+                          </View>
+                          <View style={styles.cardFooterRow}>
                             <Text style={styles.cardSubText}>
                               {holder ? `${holder.avatar_url || '👤'} ${holder.display_name} · ` : '🏠 全家通用 · '}
                               自動分流發票
                             </Text>
+                            {canEditAccount && (
+                              <View style={styles.cardActionGroup}>
+                                <TouchableOpacity style={styles.editBtn} onPress={() => handleOpenEdit(acc)}>
+                                  <Text style={styles.editText}>編輯</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity style={styles.delBtn} onPress={() => handleDelete(acc)}>
+                                  <Text style={styles.delText}>刪除</Text>
+                                </TouchableOpacity>
+                              </View>
+                            )}
                           </View>
-                          {canEditAccount && (
-                            <View style={[styles.cardActionGroup, isLargeFont && styles.cardActionGroupLargeFont]}>
-                              <TouchableOpacity style={styles.editBtn} onPress={() => handleOpenEdit(acc)}>
-                                <Text style={styles.editText}>編輯</Text>
-                              </TouchableOpacity>
-                              <TouchableOpacity style={styles.delBtn} onPress={() => handleDelete(acc)}>
-                                <Text style={styles.delText}>刪除</Text>
-                              </TouchableOpacity>
-                            </View>
-                          )}
                         </View>
                       );
                     })
@@ -1636,9 +1633,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '700',
   },
   cardItemRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 6,
     backgroundColor: colors.background.cardSubtle,
     borderRadius: 12,
     padding: 12,
@@ -1647,14 +1644,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border.default,
   },
-  cardItemRowLargeFont: {
-    flexDirection: 'column',
-    alignItems: 'stretch',
+  cardFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 8,
-  },
-  cardInfoCol: {
-    flex: 1,
-    minWidth: 0,
   },
   cardNameRow: {
     flexDirection: 'row',
@@ -1684,17 +1678,15 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.brand.primaryText,
   },
   cardSubText: {
+    flex: 1,
+    minWidth: 0,
     fontSize: 11,
     color: colors.text.muted,
-    marginTop: 2,
   },
   cardActionGroup: {
     flexDirection: 'row',
     gap: 6,
     flexShrink: 0,
-  },
-  cardActionGroupLargeFont: {
-    justifyContent: 'flex-end',
   },
   editBtn: {
     paddingHorizontal: 8,
