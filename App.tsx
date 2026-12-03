@@ -1034,6 +1034,7 @@ const AppContent: React.FC = () => {
               recurringModalVisible ||
               reconcileModalVisible ||
               createLedgerModalVisible ||
+              appearanceModalVisible ||
               !!editingTransaction ||
               !!completingMemo
             }
@@ -1051,6 +1052,7 @@ const AppContent: React.FC = () => {
               }
             }}
             onEditName={() => handleStartEditMember(currentUser)}
+            onOpenAppearance={() => setAppearanceModalVisible(true)}
             onAddExpense={() => {
               setModalMode('expense');
               setModalRecipientId(undefined);

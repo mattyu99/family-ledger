@@ -4,6 +4,7 @@ import { getOfficialLotteryDraws } from '../lib/lottery';
 import { DEMO_LEDGER_ID } from './ledgerDefaults';
 
 export const SWEETHOME_LEDGER_ID = 'ee100000-0000-4000-8000-000000000001';
+export const SWEETHOME_RELAY_MEMO_ID = 'ee400000-0000-4000-8000-000000000036';
 export const SWEETHOME_INVITE_CODE = 'SWEETHOME';
 
 // 判斷是否為示範體驗帳本 (包含舊 DEMO 與新 SWEETHOME)
@@ -705,7 +706,7 @@ export const getSweethomeInitialTransactions = (): Transaction[] => {
       created_at: new Date(txBaseTime - 3600000 * 7).toISOString(),
     },
     {
-      id: 'ee400000-0000-4000-8000-000000000036',
+      id: SWEETHOME_RELAY_MEMO_ID,
       ledger_id: SWEETHOME_LEDGER_ID,
       creator_id: SWEETHOME_MEMBERS[0].id,
       paid_by: SWEETHOME_MEMBERS[0].id,
@@ -938,4 +939,35 @@ export const getSweethomeRecurringRules = (): RecurringRule[] => {
       updated_at: now.toISOString(),
     },
   ];
+};
+
+/**
+ * 判斷是否為缺乏子檢核項目 (- [ ] / - [x]) 之舊版慢箋純文字示範記事
+ */
+export const isLegacyDemoRelayMemo = (tx?: { id?: string; note?: string | null } | null): boolean => {
+  if (!tx || tx.id !== SWEETHOME_RELAY_MEMO_ID) return false;
+  return !/^\s*[-*]\s*\[[ xX]\]/m.test(tx.note || '');
+};
+
+/**
+ * 將本機快取中舊版純文字慢箋記事無痛升級為最新多期接力清單版本，
+ * 若使用者已包含子項目或試玩進度 (- [ ] / - [x]) 則嚴格保留不覆蓋。
+ */
+export const upgradeLegacyDemoRelayMemo = <T extends { id?: string; note?: string | null }>(
+  txs: T[],
+  freshDemoTxs: Transaction[] = getSweethomeInitialTransactions()
+): T[] => {
+  if (!Array.isArray(txs) || txs.length === 0) return txs;
+  const freshRelay = freshDemoTxs.find((t) => t.id === SWEETHOME_RELAY_MEMO_ID);
+  if (!freshRelay) return txs;
+
+  let changed = false;
+  const next = txs.map((t) => {
+    if (isLegacyDemoRelayMemo(t)) {
+      changed = true;
+      return { ...t, ...freshRelay } as T;
+    }
+    return t;
+  });
+  return changed ? next : txs;
 };

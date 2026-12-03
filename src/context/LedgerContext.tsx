@@ -60,6 +60,7 @@ import {
 
 import {
   SWEETHOME_LEDGER_ID,
+  SWEETHOME_RELAY_MEMO_ID,
   SWEETHOME_INVITE_CODE,
   SWEETHOME_LEDGER,
   SWEETHOME_CATEGORIES,
@@ -68,6 +69,8 @@ import {
   getSweethomeInitialTransactions,
   getSweethomeRecurringRules,
   isDemoLedgerId,
+  isLegacyDemoRelayMemo,
+  upgradeLegacyDemoRelayMemo,
 } from '../constants/sweethomeDemo';
 
 export interface InviteMeta {
@@ -1275,7 +1278,12 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             .catch(() => {});
         }
         if (savedTx) {
-          const parsed = JSON.parse(savedTx);
+          const parsedRaw = JSON.parse(savedTx);
+          const parsed =
+            Array.isArray(parsedRaw) &&
+            (parsedLedgerId === SWEETHOME_LEDGER_ID || parsedRaw.some((t: any) => t?.ledger_id === SWEETHOME_LEDGER_ID))
+              ? upgradeLegacyDemoRelayMemo(parsedRaw)
+              : parsedRaw;
           const validTx = parsed
             .filter((t: any) => isValidUUID(t.id) && isValidUUID(t.ledger_id))
             .map((t: any) => {
@@ -2753,6 +2761,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               if (idx0026 !== -1 && fresh0026 && (!matching[idx0026].note?.includes('Costco') && !matching[idx0026].note?.includes('好市多'))) {
                 matching[idx0026] = { ...fresh0026 };
               }
+              matching = upgradeLegacyDemoRelayMemo(matching, freshDemoTxs);
               // 清理協作看板舊版置頂殘留 (協作活動天然常駐首頁最上方，不需也不佔置頂名額)
               matching = matching.map((t: any) => {
                 if (t.id === 'ee400000-0000-4000-8000-000000000031' || t.id === 'ee400000-0000-4000-8000-000000000032') {
@@ -3837,6 +3846,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const idx0026 = finalTx.findIndex(t => t.id === 'ee400000-0000-4000-8000-000000000026');
         if (idx0026 !== -1 && fresh0026 && (!finalTx[idx0026].note?.includes('Costco') && !finalTx[idx0026].note?.includes('好市多'))) {
           finalTx[idx0026] = transformSingleTx(fresh0026);
+        }
+        const fresh0036 = freshDemoTxs.find(t => t.id === SWEETHOME_RELAY_MEMO_ID);
+        const idx0036 = finalTx.findIndex(t => t.id === SWEETHOME_RELAY_MEMO_ID);
+        if (idx0036 !== -1 && fresh0036 && isLegacyDemoRelayMemo(finalTx[idx0036])) {
+          finalTx[idx0036] = transformSingleTx(fresh0036);
         }
         finalTx = finalTx.map(t => {
           if (t.id === 'ee400000-0000-4000-8000-000000000031' || t.id === 'ee400000-0000-4000-8000-000000000032') {

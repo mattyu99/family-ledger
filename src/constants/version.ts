@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.19';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.19 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 15;
+export const APP_BUILD_REVISION = 16;
 
-// 完整版本字串 (例如 "1.0.19.15")
+// 完整版本字串 (例如 "1.0.19.16")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-03',
     title: '帳單支付頁精簡改版、週期固定帳單動線優化、生活記事與唯讀體驗升級及全站配色一致性強化',
     highlights: [
+      '🧭 示範探索指南升級九大任務與慢箋修復：新增「九款佈景主題」體驗任務、動態顯示當前稱呼並自動升級舊版慢箋快取，確保慢箋接力隨時可正常打勾推進。',
       '🎮 示範體驗介面獨立識別與防撞色：探索指南、體驗徽章與底部橫條改為獨立體驗紫配虛線框，不隨主題變色防混淆；切換薰衣草紫主題時自動轉為湖水青避撞。',
       '🎨 全站功能彈窗佈景主題大補齊：發票對獎中心、掃描發票、憑證檢視、待辦總覽、頭像選單、自訂邀請碼與同步通知全面套用九款佈景與深淺配色。',
       '🧋 協作看板與開團卡片主題與排版優化：點餐看板、登記視窗與開團待辦全面套用九款主題並修復遮擋；開團橫幅改為上下分層、按鈕靠右且「＋我也要」置於最右，手機大字也不再擠成一團。',

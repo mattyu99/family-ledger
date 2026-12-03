@@ -28,6 +28,7 @@ export interface DemoQuestBannerProps {
   onMarkQuestCompleted?: (questId: string) => void;
   onSwitchMember?: (member: Profile) => void;
   onEditName: () => void;
+  onOpenAppearance?: () => void;
   onAddExpense: () => void;
   onOpenLottery: () => void;
   onOpenBills: () => void;
@@ -40,6 +41,21 @@ export interface DemoQuestBannerProps {
 }
 
 export const STORAGE_KEY_QUESTS = '@sweethome_completed_quests';
+
+const DEMO_QUEST_IDS = [
+  'quest_name',
+  'quest_theme',
+  'quest_expense',
+  'quest_lottery',
+  'quest_bill',
+  'quest_reconcile',
+  'quest_memo',
+  'quest_relay_memo',
+  'quest_public_memo',
+] as const;
+
+const TOTAL_DEMO_QUESTS = DEMO_QUEST_IDS.length;
+const VALID_DEMO_QUEST_ID_SET = new Set<string>(DEMO_QUEST_IDS);
 
 interface QuestItem {
   id: string;
@@ -60,6 +76,7 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
   onMarkQuestCompleted,
   onSwitchMember,
   onEditName,
+  onOpenAppearance,
   onAddExpense,
   onOpenLottery,
   onOpenBills,
@@ -132,8 +149,9 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
           const parsed = JSON.parse(val);
           if (Array.isArray(parsed)) {
             setInternalCompletedQuestIds(parsed);
-            // 若 8 項任務皆已通關，預設自動折疊收合，避免畫面過長遮擋內容
-            if (parsed.length >= 8) {
+            // 若全套任務皆已通關，預設自動折疊收合，避免畫面過長遮擋內容
+            const validCount = parsed.filter((id) => typeof id === 'string' && VALID_DEMO_QUEST_ID_SET.has(id)).length;
+            if (validCount >= TOTAL_DEMO_QUESTS) {
               setIsCollapsed(true);
             }
           }
@@ -161,7 +179,8 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
       if (prev.includes(questId)) return prev;
       const updated = [...prev, questId];
       AsyncStorage.setItem(STORAGE_KEY_QUESTS, JSON.stringify(updated));
-      if (updated.length >= 8 && !hasShownCelebration) {
+      const validCount = updated.filter((id) => VALID_DEMO_QUEST_ID_SET.has(id)).length;
+      if (validCount >= TOTAL_DEMO_QUESTS && !hasShownCelebration) {
         if (isInputModalOpen) {
           // 🛡️ 畫面上仍有主要操作彈窗，暫緩慶祝，待彈窗關閉回首頁才彈出
           setPendingCelebration(true);
@@ -181,18 +200,30 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
     }, 50);
   };
 
+  const activeMemberObj =
+    activeMembersList.find((m) => m.id === currentUser?.id) || activeMembersList[0];
+  const activeMemberShortName = (activeMemberObj?.display_name || '智爸').replace(/\s*\(.*?\)/, '');
+
   const quests: QuestItem[] = [
     {
       id: 'quest_name',
       tag: '✏️ 任務 1',
       title: '換成我的專屬暱稱',
-      desc: '把「智爸」換成您平時的稱呼，3 秒建立代入感',
+      desc: `把「${activeMemberShortName}」換成您平時的稱呼，3 秒建立代入感`,
       actionText: '改名字',
       action: () => handleQuestAction('quest_name', onEditName),
     },
     {
+      id: 'quest_theme',
+      tag: '🎨 任務 2',
+      title: '換上專屬佈景主題',
+      desc: '試試九款質感色調與深淺模式，薰衣草紫還會智慧防撞色',
+      actionText: '挑主題',
+      action: () => handleQuestAction('quest_theme', () => onOpenAppearance?.()),
+    },
+    {
       id: 'quest_expense',
-      tag: '⚡ 任務 2',
+      tag: '⚡ 任務 3',
       title: '試記一筆今日花費',
       desc: '輸入咖啡 85 元，體驗極速分類與滑順大算盤',
       actionText: '記一筆',
@@ -200,7 +231,7 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
     },
     {
       id: 'quest_lottery',
-      tag: '🎉 任務 3',
+      tag: '🎉 任務 4',
       title: '查看中獎 200 元發票',
       desc: '已為您預備一張命中六獎的發票，體驗一鍵領獎',
       actionText: '去對獎',
@@ -208,7 +239,7 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
     },
     {
       id: 'quest_bill',
-      tag: '⏰ 任務 4',
+      tag: '⏰ 任務 5',
       title: '查看 3 天後電費帳單',
       desc: '台電電費即將扣款，點擊「確認記帳」自動入帳',
       actionText: '銷帳單',
@@ -216,7 +247,7 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
     },
     {
       id: 'quest_reconcile',
-      tag: '💳 任務 5',
+      tag: '💳 任務 6',
       title: '信用卡打勾對帳',
       desc: '國泰卡點擊未對帳消費，看金額即時扣減',
       actionText: '去對帳',
@@ -224,7 +255,7 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
     },
     {
       id: 'quest_memo',
-      tag: '📝 任務 6',
+      tag: '📝 任務 7',
       title: '體驗五大記事協作看板',
       desc: '試玩點餐開團、家事懸賞發零用錢、家庭投票與推車採買',
       actionText: '看看板',
@@ -232,15 +263,15 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
     },
     {
       id: 'quest_relay_memo',
-      tag: '💊 任務 7',
+      tag: '💊 任務 8',
       title: '試玩慢箋接力提醒',
-      desc: '阿公降血壓藥打勾辦妥，親睹粉紫泡泡自動推算接力',
+      desc: '阿公降血壓藥第 2 次打勾辦妥，親睹提醒日自動推算下一期',
       actionText: '去打勾',
       action: () => handleQuestAction('quest_relay_memo', () => (onOpenRelayMemo ? onOpenRelayMemo() : onOpenMemos())),
     },
     {
       id: 'quest_public_memo',
-      tag: '💌 任務 8',
+      tag: '💌 任務 9',
       title: '發布全台看板留言',
       desc: '在迎賓留言板留下試用心得，或發布生活記事至全台看板',
       actionText: '寫留言',
@@ -248,10 +279,9 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
     },
   ];
 
-  const completedCount = completedQuestIds.length;
-  const progressPercent = Math.round((completedCount / 8) * 100);
-  const activeMemberObj =
-    activeMembersList.find((m) => m.id === currentUser?.id) || activeMembersList[0];
+  const totalQuests = quests.length;
+  const completedCount = completedQuestIds.filter((id) => VALID_DEMO_QUEST_ID_SET.has(id)).length;
+  const progressPercent = Math.round((completedCount / totalQuests) * 100);
 
   const handleOpenManual = () => {
     Linking.openURL('https://mattyu99.github.io/family-ledger/manual.html');
@@ -286,7 +316,7 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
             numberOfLines={1}
             maxFontSizeMultiplier={1.15}
           >
-            🎮 探索指南 ({completedCount}/8)
+            🎮 探索指南 ({completedCount}/{totalQuests})
           </Text>
           {isCollapsed && activeMemberObj && (
             <View style={[styles.collapsedMemberPill, isDark && styles.collapsedMemberPillDark]}>
@@ -559,7 +589,7 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
               }}
             >
               <Text style={styles.secondaryModalBtnText}>
-                📖 翻閱官方使用者手冊 (14 大模組規格)
+                📖 翻閱官方使用者手冊 (10 大章節)
               </Text>
             </TouchableOpacity>
 
@@ -587,7 +617,7 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
               太棒了！您已通關全套體驗！
             </Text>
             <Text style={[styles.celebrationBody, isDark && styles.textMutedDark]}>
-              您已經親自體驗了改名、極速記帳、發票對獎、水電銷帳、信用卡對帳、共享生活手帳、慢箋自動接力與全台看板交流。{'\n\n'}
+              您已經親自體驗了改名、九款佈景換色、極速記帳、發票對獎、水電銷帳、信用卡對帳、共享生活手帳、慢箋自動接力與全台看板交流。{'\n\n'}
               記帳不再是一個人孤軍奮戰，現在就為您的家人建立一個溫馨專屬的家庭記帳本吧！
             </Text>
 
