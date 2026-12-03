@@ -553,7 +553,7 @@ export const InvoiceLotteryModal: React.FC<InvoiceLotteryModalProps> = ({
 const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: isDark ? 'rgba(0, 0, 0, 0.75)' : 'rgba(15, 23, 42, 0.65)',
+    backgroundColor: isDark ? 'rgba(0, 0, 0, 0.75)' : colors.background.overlay,
     justifyContent: 'flex-end',
   },
   modalBox: {
@@ -855,11 +855,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     lineHeight: 16,
   },
   pendingDrawCard: {
-    backgroundColor: isDark ? 'rgba(2, 132, 199, 0.15)' : '#F0F9FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(2, 132, 199, 0.35)' : '#BAE6FD',
+    borderColor: colors.brand.primaryBorder,
     alignItems: 'center',
     marginBottom: 14,
   },
@@ -875,8 +875,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   pendingDrawSub: {
     fontSize: 12,
-    color: colors.brand.primaryText,
-    opacity: 0.85,
+    color: colors.text.secondary,
     textAlign: 'center',
     lineHeight: 18,
   },

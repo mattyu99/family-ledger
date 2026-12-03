@@ -18,6 +18,7 @@ import {
 } from '../lib/invoice';
 import { recognizeInvoiceWithGemini, isGeminiAIAvailable } from '../lib/geminiInvoice';
 import { useLedger } from '../context/LedgerContext';
+import { useTheme } from '../theme/ThemeContext';
 
 // 安全動態載入原生相機與影像模組，避免舊版 APK 缺少二進位驅動時啟動黑屏
 let CameraViewComponent: any = null;
@@ -73,6 +74,7 @@ const FallbackScannerModal: React.FC<{ visible: boolean; onClose: () => void }> 
   visible,
   onClose,
 }) => {
+  const { isDark, colors } = useTheme();
   if (!visible) return null;
 
   return (
@@ -83,45 +85,80 @@ const FallbackScannerModal: React.FC<{ visible: boolean; onClose: () => void }> 
       onRequestClose={onClose}
       statusBarTranslucent={true}
     >
-      <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-      <View style={styles.container}>
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} translucent backgroundColor="transparent" />
+      <View style={[styles.container, { backgroundColor: colors.background.canvas }]}>
         {/* 頂部操作列 */}
-        <View style={styles.topBar}>
+        <View
+          style={[
+            styles.topBar,
+            {
+              backgroundColor: colors.background.modal,
+              borderBottomWidth: 1,
+              borderBottomColor: colors.border.default,
+            },
+          ]}
+        >
           <TouchableOpacity
-            style={styles.closeBtn}
+            style={[
+              styles.closeBtn,
+              {
+                backgroundColor: colors.background.cardSubtle,
+                borderColor: colors.border.default,
+              },
+            ]}
             onPress={onClose}
             hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
             activeOpacity={0.7}
           >
-            <Text style={styles.closeBtnText}>✕ 關閉</Text>
+            <Text style={[styles.closeBtnText, { color: colors.text.primary }]}>✕ 關閉</Text>
           </TouchableOpacity>
-          <Text style={styles.topTitle}>📷 掃描發票</Text>
+          <Text style={[styles.topTitle, { color: colors.text.primary }]}>📷 掃描發票</Text>
           <View style={{ width: 60 }} />
         </View>
 
-        <View style={styles.fallbackContainer}>
-          <View style={styles.fallbackCard}>
+        <View style={[styles.fallbackContainer, { backgroundColor: colors.background.canvas }]}>
+          <View
+            style={[
+              styles.fallbackCard,
+              {
+                backgroundColor: colors.background.modal,
+                borderColor: colors.border.default,
+              },
+            ]}
+          >
             <Text style={styles.fallbackIcon}>📦</Text>
-            <Text style={styles.fallbackTitle}>需要安裝最新 App (APK)</Text>
-            <Text style={styles.fallbackSubtitle}>相機硬體驅動需透過安裝檔更新</Text>
+            <Text style={[styles.fallbackTitle, { color: colors.text.primary }]}>需要安裝最新 App (APK)</Text>
+            <Text style={[styles.fallbackSubtitle, { color: colors.brand.primaryText }]}>相機硬體驅動需透過安裝檔更新</Text>
 
-            <View style={styles.fallbackDivider} />
+            <View style={[styles.fallbackDivider, { backgroundColor: colors.border.default }]} />
 
-            <Text style={styles.fallbackDesc}>
+            <Text style={[styles.fallbackDesc, { color: colors.text.secondary }]}>
               「發票雙 QR Code 智慧掃描」包含最新的相機硬體原生驅動。
               {'\n\n'}
               您目前手機安裝的 App 為較早版本，已透過雲端為您排程編譯最新版安裝檔 (APK)，安裝後即可啟用完整相機掃描！
             </Text>
 
-            <View style={styles.fallbackTipBox}>
-              <Text style={styles.fallbackTipTitle}>💡 免等安裝，現在即可使用：</Text>
-              <Text style={styles.fallbackTipText}>
+            <View
+              style={[
+                styles.fallbackTipBox,
+                {
+                  backgroundColor: colors.background.cardSubtle,
+                  borderLeftColor: colors.brand.primary,
+                },
+              ]}
+            >
+              <Text style={[styles.fallbackTipTitle, { color: colors.brand.primaryText }]}>💡 免等安裝，現在即可使用：</Text>
+              <Text style={[styles.fallbackTipText, { color: colors.text.muted }]}>
                 在記帳頁面點擊「📋 貼上」按鈕，直接貼上電子發票或載具之 77 碼條碼文字，系統將自動解析號碼、金額與明細！
               </Text>
             </View>
 
-            <TouchableOpacity style={styles.fallbackCloseActionBtn} onPress={onClose} activeOpacity={0.8}>
-              <Text style={styles.fallbackCloseActionBtnText}>我知道了，回記帳頁</Text>
+            <TouchableOpacity
+              style={[styles.fallbackCloseActionBtn, { backgroundColor: colors.brand.primary }]}
+              onPress={onClose}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.fallbackCloseActionBtnText, { color: colors.brand.onPrimary }]}>我知道了，回記帳頁</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -136,6 +173,7 @@ const NativeCameraModalContent: React.FC<InvoiceScannerModalProps> = ({
   onClose,
   onScanSuccess,
 }) => {
+  const { colors } = useTheme();
   const { taxIdMerchantMap } = useLedger();
   const [permission, requestPermission] = useCameraPermissionsSafe();
   const [enableTorch, setEnableTorch] = useState<boolean>(false);
@@ -490,18 +528,31 @@ const NativeCameraModalContent: React.FC<InvoiceScannerModalProps> = ({
 
         {/* 相機預覽或權限請求畫面 */}
         {!permission?.granted ? (
-          <View style={styles.permissionBox}>
+          <View style={[styles.permissionBox, { backgroundColor: colors.background.canvas }]}>
             <Text style={styles.permissionIcon}>📷</Text>
-            <Text style={styles.permissionTitle}>需要相機權限</Text>
-            <Text style={styles.permissionDesc}>
+            <Text style={[styles.permissionTitle, { color: colors.text.primary }]}>需要相機權限</Text>
+            <Text style={[styles.permissionDesc, { color: colors.text.secondary }]}>
               請允許開啟相機鏡頭，以便為您自動掃描並帶入電子發票資訊
             </Text>
-            <TouchableOpacity style={styles.permissionBtn} onPress={requestPermission}>
-              <Text style={styles.permissionBtnText}>開啟相機授權</Text>
+            <TouchableOpacity
+              style={[styles.permissionBtn, { backgroundColor: colors.brand.primary }]}
+              onPress={requestPermission}
+            >
+              <Text style={[styles.permissionBtnText, { color: colors.brand.onPrimary }]}>開啟相機授權</Text>
             </TouchableOpacity>
             {isImagePickerAvailable && (
-              <TouchableOpacity style={styles.permissionPhotoBtn} onPress={handlePickImage}>
-                <Text style={styles.permissionPhotoBtnText}>🖼️ 改從相簿選取截圖</Text>
+              <TouchableOpacity
+                style={[
+                  styles.permissionPhotoBtn,
+                  {
+                    backgroundColor: colors.background.cardSubtle,
+                    borderWidth: 1,
+                    borderColor: colors.border.default,
+                  },
+                ]}
+                onPress={handlePickImage}
+              >
+                <Text style={[styles.permissionPhotoBtnText, { color: colors.text.primary }]}>🖼️ 改從相簿選取截圖</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -634,17 +685,17 @@ const NativeCameraModalContent: React.FC<InvoiceScannerModalProps> = ({
 
               {isImagePickerAvailable && (
                 <TouchableOpacity
-                  style={styles.photoPickerBtn}
+                  style={[styles.photoPickerBtn, { backgroundColor: colors.brand.primary }]}
                   onPress={handlePickImage}
                   disabled={processingImage}
                   activeOpacity={0.7}
                 >
                   {processingImage ? (
-                    <ActivityIndicator color="#FFFFFF" size="small" />
+                    <ActivityIndicator color={colors.brand.onPrimary} size="small" />
                   ) : (
                     <>
                       <Text style={styles.photoPickerBtnIcon}>🖼️</Text>
-                      <Text style={styles.photoPickerBtnText}>從相簿選取截圖</Text>
+                      <Text style={[styles.photoPickerBtnText, { color: colors.brand.onPrimary }]}>從相簿選取截圖</Text>
                     </>
                   )}
                 </TouchableOpacity>

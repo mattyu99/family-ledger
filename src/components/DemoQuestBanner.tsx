@@ -15,6 +15,8 @@ import { Profile } from '../types/database';
 import { SWEETHOME_MEMBERS } from '../constants/sweethomeDemo';
 import { showConfirm } from '../lib/alert';
 import { HorizontalScrollView } from './HorizontalScrollView';
+import { useTheme } from '../theme/ThemeContext';
+import { ThemeColors } from '../theme/colors';
 
 export interface DemoQuestBannerProps {
   isDark: boolean;
@@ -68,6 +70,9 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
   onCreateLedger,
   onResetDemo,
 }) => {
+  const { colors, isDark: themeIsDark } = useTheme();
+  const effectiveDark = isDark ?? themeIsDark;
+  const styles = useMemo(() => getStyles(effectiveDark, colors), [effectiveDark, colors]);
   const [internalCompletedQuestIds, setInternalCompletedQuestIds] = useState<string[]>([]);
   const completedQuestIds = useMemo(() => {
     const set = new Set([...internalCompletedQuestIds, ...(completedQuestIdsOverride || [])]);
@@ -624,7 +629,7 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   container: {
     marginHorizontal: 12,
     marginTop: 6,
@@ -632,18 +637,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: 14,
-    backgroundColor: '#FAF5FF',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: '#E9D5FF',
-    shadowColor: '#8B5CF6',
+    borderColor: colors.brand.primaryBorder,
+    shadowColor: colors.brand.primary,
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.06,
     shadowRadius: 4,
     elevation: 2,
   },
   containerDark: {
-    backgroundColor: '#261C3B',
-    borderColor: '#4C1D95',
+    backgroundColor: colors.background.card,
+    borderColor: colors.brand.primaryBorder,
   },
   headerRow: {
     flexDirection: 'row',
@@ -661,31 +666,31 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 13.5,
     fontWeight: '800',
-    color: '#1F2937',
+    color: colors.text.primary,
     flexShrink: 1,
   },
   collapsedMemberPill: {
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 10,
-    backgroundColor: '#EDE9FE',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: '#DDD6FE',
+    borderColor: colors.brand.primaryBorder,
   },
   collapsedMemberPillDark: {
-    backgroundColor: '#3B1F6E',
-    borderColor: '#5B21B6',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
   },
   collapsedMemberText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#7C3AED',
+    color: colors.brand.primaryText,
   },
   textDark: {
-    color: '#F9FAFB',
+    color: colors.text.primary,
   },
   textMutedDark: {
-    color: '#9CA3AF',
+    color: colors.text.muted,
   },
   headerRight: {
     flexDirection: 'row',
@@ -696,32 +701,34 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 3.5,
     borderRadius: 7,
-    backgroundColor: '#F3E8FF',
+    backgroundColor: colors.brand.primarySubtle,
+    borderWidth: 1,
+    borderColor: colors.brand.primaryBorder,
   },
   smallBtnDark: {
-    backgroundColor: '#3B1F6E',
+    backgroundColor: colors.brand.primarySubtle,
   },
   smallBtnText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#7E22CE',
+    color: colors.brand.primaryText,
   },
   smallBtnTextDark: {
-    color: '#D8B4FE',
+    color: colors.brand.primaryText,
   },
   progressTrack: {
     height: 4,
-    backgroundColor: '#E9D5FF',
+    backgroundColor: colors.background.cardSubtle,
     borderRadius: 2,
     overflow: 'hidden',
     marginBottom: 7,
   },
   progressTrackDark: {
-    backgroundColor: '#3B1F6E',
+    backgroundColor: colors.background.cardSubtle,
   },
   progressBar: {
     height: '100%',
-    backgroundColor: '#9333EA',
+    backgroundColor: colors.brand.primary,
     borderRadius: 2,
   },
   expandedContent: {
@@ -733,19 +740,19 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     paddingHorizontal: 8,
     borderRadius: 10,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1,
-    borderColor: '#E9D5FF',
+    borderColor: colors.border.default,
     gap: 6,
   },
   switcherRowDark: {
-    backgroundColor: '#1E152D',
-    borderColor: '#4C1D95',
+    backgroundColor: colors.background.cardSubtle,
+    borderColor: colors.border.default,
   },
   switcherLabel: {
     fontSize: 11.5,
     fontWeight: '800',
-    color: '#6D28D9',
+    color: colors.brand.primaryText,
   },
   memberChipsScroll: {
     flexDirection: 'row',
@@ -758,18 +765,18 @@ const styles = StyleSheet.create({
     paddingVertical: 3.5,
     paddingHorizontal: 8,
     borderRadius: 14,
-    backgroundColor: '#FAF5FF',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: '#E9D5FF',
+    borderColor: colors.border.default,
     gap: 4,
   },
   memberChipDark: {
-    backgroundColor: '#2D154D',
-    borderColor: '#4C1D95',
+    backgroundColor: colors.background.card,
+    borderColor: colors.border.default,
   },
   memberChipActive: {
-    backgroundColor: '#9333EA',
-    borderColor: '#7E22CE',
+    backgroundColor: colors.brand.primary,
+    borderColor: colors.brand.primary,
   },
   memberChipAvatar: {
     fontSize: 12,
@@ -777,10 +784,10 @@ const styles = StyleSheet.create({
   memberChipName: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: '#374151',
+    color: colors.text.secondary,
   },
   memberChipNameActive: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
   },
   chipCurrentDot: {
     paddingHorizontal: 4,
@@ -791,7 +798,7 @@ const styles = StyleSheet.create({
   chipCurrentDotText: {
     fontSize: 9.5,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
   },
   questsWrapper: {
     position: 'relative',
@@ -804,9 +811,9 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    backgroundColor: colors.background.modal,
     borderWidth: 1,
-    borderColor: '#E9D5FF',
+    borderColor: colors.brand.primaryBorder,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 10,
@@ -817,8 +824,8 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   scrollNavBtnDark: {
-    backgroundColor: 'rgba(30, 21, 45, 0.95)',
-    borderColor: '#6B21A8',
+    backgroundColor: colors.background.modal,
+    borderColor: colors.brand.primaryBorder,
   },
   scrollNavBtnLeft: {
     left: 2,
@@ -829,12 +836,12 @@ const styles = StyleSheet.create({
   scrollNavBtnText: {
     fontSize: 20,
     fontWeight: '800',
-    color: '#7E22CE',
+    color: colors.brand.primaryText,
     marginTop: -2,
     lineHeight: 22,
   },
   scrollNavBtnTextDark: {
-    color: '#D8B4FE',
+    color: colors.brand.primaryText,
   },
   questsHorizontalList: {
     gap: 8,
@@ -848,13 +855,13 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     paddingHorizontal: 9,
     borderRadius: 11,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1,
-    borderColor: '#F3E8FF',
+    borderColor: colors.border.default,
   },
   questCardDark: {
-    backgroundColor: '#1E152D',
-    borderColor: '#371B5C',
+    backgroundColor: colors.background.cardSubtle,
+    borderColor: colors.border.default,
   },
   questCardDone: {
     opacity: 0.85,
@@ -873,11 +880,11 @@ const styles = StyleSheet.create({
   questTag: {
     fontSize: 10.5,
     fontWeight: '700',
-    color: '#8B5CF6',
+    color: colors.brand.primaryText,
   },
   swipeHintText: {
     fontSize: 9.5,
-    color: '#9CA3AF',
+    color: colors.text.muted,
     fontWeight: '600',
   },
   doneBadge: {
@@ -888,11 +895,11 @@ const styles = StyleSheet.create({
   questTitle: {
     fontSize: 12.5,
     fontWeight: '700',
-    color: '#111827',
+    color: colors.text.primary,
   },
   questDesc: {
     fontSize: 10.5,
-    color: '#6B7280',
+    color: colors.text.muted,
     marginTop: 1,
   },
   actionBtn: {
@@ -903,20 +910,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   actionBtnActive: {
-    backgroundColor: '#9333EA',
+    backgroundColor: colors.brand.primary,
   },
   actionBtnDone: {
-    backgroundColor: '#F3E8FF',
+    backgroundColor: colors.brand.primarySubtle,
+    borderWidth: 1,
+    borderColor: colors.brand.primaryBorder,
   },
   actionBtnText: {
     fontSize: 11,
     fontWeight: '700',
   },
   actionBtnTextActive: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
   },
   actionBtnTextDone: {
-    color: '#7E22CE',
+    color: colors.brand.primaryText,
   },
   footerNoteRow: {
     flexDirection: 'row',
@@ -925,48 +934,48 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingTop: 4,
     borderTopWidth: 1,
-    borderTopColor: '#F3E8FF',
+    borderTopColor: colors.border.subtle,
   },
   footerNoteRowDark: {
-    borderTopColor: '#3B1F6E',
+    borderTopColor: colors.border.subtle,
   },
   footerPhilosophyBtn: {
     flex: 1,
   },
   footerNote: {
     fontSize: 11,
-    color: '#6B7280',
+    color: colors.text.muted,
   },
   manualLink: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#9333EA',
+    color: colors.brand.primaryText,
     textDecorationLine: 'underline',
   },
   philosophyModalBox: {
     width: '100%',
     padding: 14,
     borderRadius: 12,
-    backgroundColor: '#F5F3FF',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1,
-    borderColor: '#DDD6FE',
+    borderColor: colors.border.default,
     marginBottom: 16,
   },
   philosophyModalBoxDark: {
-    backgroundColor: '#170E28',
-    borderColor: '#3B1F6E',
+    backgroundColor: colors.background.cardSubtle,
+    borderColor: colors.border.default,
   },
   philosophyItemText: {
     fontSize: 13,
-    color: '#4B5563',
+    color: colors.text.secondary,
     lineHeight: 19,
   },
   philosophyItemTextDark: {
-    color: '#D1D5DB',
+    color: colors.text.secondary,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    backgroundColor: isDark ? 'rgba(0, 0, 0, 0.72)' : 'rgba(0, 0, 0, 0.6)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
@@ -976,7 +985,9 @@ const styles = StyleSheet.create({
     maxWidth: 380,
     padding: 24,
     borderRadius: 20,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.background.modal,
+    borderWidth: 1,
+    borderColor: colors.border.default,
     alignItems: 'center',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 8 },
@@ -985,7 +996,7 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   celebrationCardDark: {
-    backgroundColor: '#1E152D',
+    backgroundColor: colors.background.modal,
   },
   celebrationEmoji: {
     fontSize: 48,
@@ -994,13 +1005,13 @@ const styles = StyleSheet.create({
   celebrationTitle: {
     fontSize: 19,
     fontWeight: '900',
-    color: '#111827',
+    color: colors.text.primary,
     textAlign: 'center',
     marginBottom: 10,
   },
   celebrationBody: {
     fontSize: 13.5,
-    color: '#4B5563',
+    color: colors.text.secondary,
     lineHeight: 20,
     textAlign: 'center',
     marginBottom: 20,
@@ -1009,34 +1020,36 @@ const styles = StyleSheet.create({
     width: '100%',
     paddingVertical: 13,
     borderRadius: 12,
-    backgroundColor: '#9333EA',
+    backgroundColor: colors.brand.primary,
     alignItems: 'center',
     marginBottom: 10,
   },
   primaryModalBtnText: {
     fontSize: 14.5,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
   },
   secondaryModalBtn: {
     width: '100%',
     paddingVertical: 12,
     borderRadius: 12,
-    backgroundColor: '#F3E8FF',
+    backgroundColor: colors.brand.primarySubtle,
+    borderWidth: 1,
+    borderColor: colors.brand.primaryBorder,
     alignItems: 'center',
     marginBottom: 12,
   },
   secondaryModalBtnText: {
     fontSize: 13.5,
     fontWeight: '700',
-    color: '#7E22CE',
+    color: colors.brand.primaryText,
   },
   closeModalBtn: {
     paddingVertical: 8,
   },
   closeModalText: {
     fontSize: 12.5,
-    color: '#9CA3AF',
+    color: colors.text.muted,
   },
 });
 

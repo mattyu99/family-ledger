@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.19';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.19 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 12;
+export const APP_BUILD_REVISION = 13;
 
-// 完整版本字串 (例如 "1.0.19.12")
+// 完整版本字串 (例如 "1.0.19.13")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-03',
     title: '帳單支付頁精簡改版、週期固定帳單動線優化、生活記事與唯讀體驗升級及全站配色一致性強化',
     highlights: [
+      '🎨 全站功能彈窗佈景主題大補齊：發票對獎中心、掃描發票、憑證檢視、待辦總覽、頭像選單、自訂邀請碼與同步通知全面套用九款佈景與深淺配色。',
       '🧋 協作看板與記事卡片主題全面統一：點餐大字看板、登記視窗與明細頁開團及待辦按鈕全面套用九款佈景主題，並修復看板內追加視窗被遮擋問題。',
       '🪄 生活記事自由快選流暢優化：常用範本抽屜全面套用佈景主題，情境切換條改為固定順序並於開啟時自動捲動對準已選情境，切換不迷路。',
       '📝 生活記事與待辦辦妥介面優化：唯讀記事改為純檢視卡片防誤點、統一辦妥回報框與快捷標籤及琥珀連動卡片，僅於異動進度或回報時顯示儲存鈕並修復清空回報存檔問題。',

@@ -176,7 +176,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   tabContainer: {
     flexDirection: 'row',
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F3F4F6',
+    backgroundColor: colors.background.cardSubtle,
     borderRadius: 12,
     padding: 3,
     marginBottom: 12,
@@ -191,7 +191,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     backgroundColor: 'transparent',
   },
   tabBtnActive: {
-    backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+    backgroundColor: colors.background.card,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.1,
@@ -204,7 +204,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.muted,
   },
   tabBtnTextActive: {
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   avatarGrid: {
@@ -217,15 +217,15 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F3F4F6',
+    backgroundColor: colors.background.cardSubtle,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
     borderColor: 'transparent',
   },
   avatarChipActive: {
-    backgroundColor: isDark ? 'rgba(79, 70, 229, 0.25)' : '#EEF2FF',
-    borderColor: isDark ? '#818CF8' : '#4F46E5',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
     transform: [{ scale: 1.06 }],
   },
   avatarEmoji: {
@@ -246,8 +246,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   selectedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: isDark ? 'rgba(79, 70, 229, 0.2)' : '#EEF2FF',
-    borderColor: isDark ? 'rgba(79, 70, 229, 0.4)' : '#C7D2FE',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
     borderWidth: 1,
     borderRadius: 14,
     paddingVertical: 3,
@@ -260,7 +260,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   selectedBadgeName: {
     fontSize: 12,
     fontWeight: '700',
-    color: isDark ? '#818CF8' : '#4F46E5',
+    color: colors.brand.primaryText,
   },
 });
 

@@ -180,7 +180,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       ...StyleSheet.absoluteFill,
     },
     exportCard: {
-      backgroundColor: isDark ? colors.background.modal : '#FFFFFF',
+      backgroundColor: colors.background.modal,
+      borderWidth: 1,
+      borderColor: colors.border.default,
       borderRadius: 16,
       padding: 20,
       width: '100%',
@@ -200,19 +202,19 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     exportTitle: {
       fontSize: 18,
       fontWeight: 'bold',
-      color: isDark ? colors.text.primary : '#1F2937',
+      color: colors.text.primary,
     },
     closeBtn: {
       padding: 4,
     },
     closeText: {
       fontSize: 18,
-      color: isDark ? colors.text.muted : '#9CA3AF',
+      color: colors.text.muted,
       fontWeight: 'bold',
     },
     formHint: {
       fontSize: 13,
-      color: isDark ? colors.text.muted : '#6B7280',
+      color: colors.text.muted,
       lineHeight: 18,
       marginBottom: 16,
     },
@@ -225,17 +227,17 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     formLabel: {
       fontSize: 13,
       fontWeight: '600',
-      color: isDark ? colors.text.secondary : '#374151',
+      color: colors.text.secondary,
     },
     modalInput: {
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F9FAFB',
+      backgroundColor: colors.background.input,
       borderWidth: 1,
-      borderColor: isDark ? colors.border.default : '#E5E7EB',
+      borderColor: colors.border.default,
       borderRadius: 10,
       paddingHorizontal: 12,
       paddingVertical: 10,
       fontSize: 15,
-      color: isDark ? colors.text.primary : '#1F2937',
+      color: colors.text.primary,
       marginBottom: 14,
     },
     chipRow: {
@@ -249,20 +251,20 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingVertical: 7,
       borderRadius: 999,
       borderWidth: 1,
-      borderColor: isDark ? colors.border.default : '#E5E7EB',
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F9FAFB',
+      borderColor: colors.border.default,
+      backgroundColor: colors.background.cardSubtle,
     },
     chipBtnActive: {
       borderColor: colors.brand.primary,
-      backgroundColor: isDark ? 'rgba(59, 130, 246, 0.22)' : '#EFF6FF',
+      backgroundColor: colors.brand.primarySubtle,
     },
     chipText: {
       fontSize: 12.5,
       fontWeight: '600',
-      color: isDark ? colors.text.secondary : '#4B5563',
+      color: colors.text.secondary,
     },
     chipTextActive: {
-      color: colors.brand.primary,
+      color: colors.brand.primaryText,
       fontWeight: '700',
     },
     submitMemberBtn: {

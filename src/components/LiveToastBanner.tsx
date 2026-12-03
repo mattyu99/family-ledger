@@ -87,18 +87,18 @@ export const LiveToastBanner: React.FC<LiveToastBannerProps> = ({ toast, onDismi
 
   const getBorderColor = () => {
     if (toast.type === 'complete') return '#10B981';
-    if (toast.type === 'insert') return '#4F46E5';
+    if (toast.type === 'insert') return colors.brand.primary;
     if (toast.type === 'update') return '#F59E0B';
     if (toast.type === 'delete') return '#EF4444';
-    return '#6366F1';
+    return colors.brand.primary;
   };
 
   const getAvatarBg = () => {
     if (toast.type === 'complete') return isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5';
-    if (toast.type === 'insert') return isDark ? 'rgba(79, 70, 229, 0.25)' : '#EEF2FF';
+    if (toast.type === 'insert') return colors.brand.primarySubtle;
     if (toast.type === 'update') return isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7';
     if (toast.type === 'delete') return isDark ? 'rgba(239, 68, 68, 0.2)' : '#FEE2E2';
-    return isDark ? 'rgba(255, 255, 255, 0.1)' : '#F1F5F9';
+    return colors.background.cardSubtle;
   };
 
   return (
@@ -165,7 +165,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1.5,
-    shadowColor: '#4F46E5',
+    shadowColor: colors.brand.primary,
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.22,
     shadowRadius: 14,
@@ -214,7 +214,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : '#F1F5F9',
+    backgroundColor: colors.background.cardSubtle,
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: 4,

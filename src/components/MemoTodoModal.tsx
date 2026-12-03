@@ -722,17 +722,30 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                                 <View
                                   style={[
                                     styles.groupOrderDeadlineBadge,
-                                    groupOrderSummary.deadlineInfo.badgeColorType === 'urgent' && styles.groupOrderDeadlineBadgeUrgent,
-                                    groupOrderSummary.deadlineInfo.badgeColorType === 'expired' && styles.groupOrderDeadlineBadgeExpired,
-                                    isDark && { backgroundColor: groupOrderSummary.deadlineInfo.badgeColorType === 'expired' ? '#374151' : (groupOrderSummary.deadlineInfo.badgeColorType === 'urgent' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(59, 130, 246, 0.2)') },
+                                    groupOrderSummary.deadlineInfo.badgeColorType === 'expired'
+                                      ? {
+                                          backgroundColor: colors.background.cardSubtle,
+                                          borderColor: colors.border.default,
+                                        }
+                                      : groupOrderSummary.deadlineInfo.badgeColorType === 'urgent'
+                                      ? [
+                                          styles.groupOrderDeadlineBadgeUrgent,
+                                          isDark && { backgroundColor: 'rgba(239, 68, 68, 0.2)' },
+                                        ]
+                                      : {
+                                          backgroundColor: colors.brand.primarySubtle,
+                                          borderColor: colors.brand.primaryBorder,
+                                        },
                                   ]}
                                 >
                                   <Text
                                     style={[
                                       styles.groupOrderDeadlineText,
-                                      groupOrderSummary.deadlineInfo.badgeColorType === 'urgent' && styles.groupOrderDeadlineTextUrgent,
-                                      groupOrderSummary.deadlineInfo.badgeColorType === 'expired' && styles.groupOrderDeadlineTextExpired,
-                                      isDark && { color: groupOrderSummary.deadlineInfo.badgeColorType === 'expired' ? '#9CA3AF' : (groupOrderSummary.deadlineInfo.badgeColorType === 'urgent' ? '#F87171' : '#93C5FD') },
+                                      groupOrderSummary.deadlineInfo.badgeColorType === 'expired'
+                                        ? { color: colors.text.muted, fontWeight: '700' }
+                                        : groupOrderSummary.deadlineInfo.badgeColorType === 'urgent'
+                                        ? [styles.groupOrderDeadlineTextUrgent, isDark && { color: '#F87171' }]
+                                        : { color: colors.brand.primaryText },
                                     ]}
                                     allowFontScaling={false}
                                     maxFontSizeMultiplier={1.08}
@@ -760,10 +773,26 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                             }}
                             style={[
                               styles.groupOrderAppendBtn,
-                              groupOrderSummary.deadlineInfo?.isExpired && (item.creator_id !== currentUser?.id && item.paid_by !== currentUser?.id) && { backgroundColor: '#9CA3AF' },
+                              groupOrderSummary.deadlineInfo?.isExpired && (item.creator_id !== currentUser?.id && item.paid_by !== currentUser?.id)
+                                ? {
+                                    backgroundColor: colors.background.cardSubtle,
+                                    borderWidth: 1,
+                                    borderColor: colors.border.default,
+                                  }
+                                : { backgroundColor: colors.brand.primary },
                             ]}
                           >
-                            <Text style={styles.groupOrderAppendBtnText}>
+                            <Text
+                              style={[
+                                styles.groupOrderAppendBtnText,
+                                {
+                                  color:
+                                    groupOrderSummary.deadlineInfo?.isExpired && (item.creator_id !== currentUser?.id && item.paid_by !== currentUser?.id)
+                                      ? colors.text.muted
+                                      : colors.brand.onPrimary,
+                                },
+                              ]}
+                            >
                               {groupOrderSummary.deadlineInfo?.isExpired && (item.creator_id !== currentUser?.id && item.paid_by !== currentUser?.id)
                                 ? '🔒 已截止'
                                 : (groupOrderSummary.mode === 'grocery' ? '＋ 我要買' : '＋ 我也要')}
@@ -776,9 +805,16 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                               setActiveGroupOrderTx(item);
                               setIsGroupOrderCounterOpen(true);
                             }}
-                            style={[styles.groupOrderCounterBtn, isDark && { backgroundColor: '#374151' }]}
+                            style={[
+                              styles.groupOrderCounterBtn,
+                              {
+                                backgroundColor: colors.background.cardSubtle,
+                                borderWidth: 1,
+                                borderColor: colors.border.default,
+                              },
+                            ]}
                           >
-                            <Text style={[styles.groupOrderCounterBtnText, isDark && { color: '#F9FAFB' }]}>
+                            <Text style={[styles.groupOrderCounterBtnText, { color: colors.text.primary }]}>
                               {groupOrderSummary.mode === 'grocery' ? '🛒 推車看板' : '📋 點餐'}
                             </Text>
                           </TouchableOpacity>
@@ -975,7 +1011,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                           style={[
                             styles.itemLinkedExpenseBadge,
                             linkedTx.type === 'income' && { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ECFDF5', borderColor: isDark ? 'rgba(16, 185, 129, 0.35)' : '#A7F3D0' },
-                            linkedTx.type === 'transfer' && { backgroundColor: isDark ? 'rgba(99, 102, 241, 0.15)' : '#EEF2FF', borderColor: isDark ? 'rgba(99, 102, 241, 0.35)' : '#C7D2FE' },
+                            linkedTx.type === 'transfer' && { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder },
                             linkedTx.type === 'memo' && { backgroundColor: isDark ? 'rgba(168, 85, 247, 0.15)' : '#F5F3FF', borderColor: isDark ? 'rgba(168, 85, 247, 0.35)' : '#DDD6FE' },
                           ]}
                           activeOpacity={0.7}
@@ -989,7 +1025,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                             style={[
                               styles.itemLinkedExpenseBadgeText,
                               linkedTx.type === 'income' && { color: isDark ? '#6EE7B7' : '#059669' },
-                              linkedTx.type === 'transfer' && { color: isDark ? '#A5B4FC' : '#4F46E5' },
+                              linkedTx.type === 'transfer' && { color: colors.brand.primaryText },
                               linkedTx.type === 'memo' && { color: isDark ? '#C4B5FD' : '#7C3AED' },
                             ]}
                             maxFontSizeMultiplier={1.08}
@@ -1950,12 +1986,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     position: 'absolute',
     bottom: Platform.OS === 'ios' ? 95 : 75,
     alignSelf: 'center',
-    backgroundColor: isDark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(30, 41, 59, 0.9)',
+    backgroundColor: colors.background.modal,
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(99, 102, 241, 0.4)' : 'rgba(255, 255, 255, 0.3)',
+    borderColor: colors.brand.primaryBorder,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
@@ -1966,7 +2002,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   scrollProgressPillText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: colors.text.primary,
     letterSpacing: 0.3,
   },
   groupOrderBar: {

@@ -13,6 +13,7 @@ import {
 import { Text } from './common/Text';
 import { isPdfReceipt, extractReceiptFileName } from '../lib/receiptStorage';
 import { showAlert } from '../lib/alert';
+import { useTheme } from '../theme/ThemeContext';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -38,6 +39,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
   onDelete,
 }) => {
   const { width: windowWidth } = useWindowDimensions();
+  const { colors } = useTheme();
 
   if (!imageUrl) return null;
 
@@ -71,11 +73,20 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
     >
       <View style={styles.backdrop}>
         {/* 頂部操作列 */}
-        <View style={styles.header}>
+        <View
+          style={[
+            styles.header,
+            {
+              backgroundColor: colors.background.modal,
+              borderBottomWidth: 1,
+              borderBottomColor: colors.border.default,
+            },
+          ]}
+        >
           <View style={{ flex: 1, marginRight: 12 }}>
-            <Text style={styles.title} numberOfLines={1}>{resolvedTitle}</Text>
+            <Text style={[styles.title, { color: colors.text.primary }]} numberOfLines={1}>{resolvedTitle}</Text>
             {!!subtitle && (
-              <Text style={styles.subtitle} numberOfLines={1}>{subtitle}</Text>
+              <Text style={[styles.subtitle, { color: colors.text.muted }]} numberOfLines={1}>{subtitle}</Text>
             )}
           </View>
           <View style={styles.headerActions}>
@@ -91,11 +102,18 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
               </TouchableOpacity>
             )}
             <TouchableOpacity
-              style={styles.closeBtn}
+              style={[
+                styles.closeBtn,
+                {
+                  backgroundColor: colors.background.cardSubtle,
+                  borderWidth: 1,
+                  borderColor: colors.border.default,
+                },
+              ]}
               onPress={onClose}
               activeOpacity={0.8}
             >
-              <Text style={styles.closeBtnText}>✕</Text>
+              <Text style={[styles.closeBtnText, { color: colors.text.primary }]}>✕</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -119,27 +137,43 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
                   })}
                 </View>
                 <TouchableOpacity
-                  style={styles.pdfPrimaryBtn}
+                  style={[styles.pdfPrimaryBtn, { backgroundColor: colors.brand.primary }]}
                   onPress={handleOpenPdfExternally}
                   activeOpacity={0.85}
                 >
-                  <Text style={styles.pdfPrimaryBtnText} maxFontSizeMultiplier={1.15}>
+                  <Text style={[styles.pdfPrimaryBtnText, { color: colors.brand.onPrimary }]} maxFontSizeMultiplier={1.15}>
                     📄 在新分頁開啟 / 下載 PDF
                   </Text>
                 </TouchableOpacity>
               </View>
             ) : (
-              <View style={styles.pdfCard}>
+              <View
+                style={[
+                  styles.pdfCard,
+                  {
+                    backgroundColor: colors.background.modal,
+                    borderColor: colors.border.default,
+                  },
+                ]}
+              >
                 <View style={styles.pdfCardIconBox}>
                   <Text style={styles.pdfCardIcon}>📄</Text>
                 </View>
-                <View style={styles.pdfTypeBadge}>
-                  <Text style={styles.pdfTypeBadgeText}>PDF 文件憑證</Text>
+                <View
+                  style={[
+                    styles.pdfTypeBadge,
+                    {
+                      backgroundColor: colors.brand.primarySubtle,
+                      borderColor: colors.brand.primaryBorder,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.pdfTypeBadgeText, { color: colors.brand.primaryText }]}>PDF 文件憑證</Text>
                 </View>
-                <Text style={styles.pdfFileName} numberOfLines={2} maxFontSizeMultiplier={1.15}>
+                <Text style={[styles.pdfFileName, { color: colors.text.primary }]} numberOfLines={2} maxFontSizeMultiplier={1.15}>
                   {displayFileName}
                 </Text>
-                <Text style={styles.pdfDescription} maxFontSizeMultiplier={1.15}>
+                <Text style={[styles.pdfDescription, { color: colors.text.secondary }]} maxFontSizeMultiplier={1.15}>
                   {canOpenPdfNow
                     ? (Platform.OS === 'web'
                         ? '點擊下方按鈕可於新分頁直接閱讀、縮放、列印或下載保存此 PDF 憑證。'
@@ -148,11 +182,11 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
                 </Text>
                 {canOpenPdfNow ? (
                   <TouchableOpacity
-                    style={styles.pdfPrimaryBtn}
+                    style={[styles.pdfPrimaryBtn, { backgroundColor: colors.brand.primary }]}
                     onPress={handleOpenPdfExternally}
                     activeOpacity={0.85}
                   >
-                    <Text style={styles.pdfPrimaryBtnText} maxFontSizeMultiplier={1.15}>
+                    <Text style={[styles.pdfPrimaryBtnText, { color: colors.brand.onPrimary }]} maxFontSizeMultiplier={1.15}>
                       {Platform.OS === 'web'
                         ? '📄 在新分頁開啟 / 下載 PDF'
                         : '📄 使用系統檢視器開啟 PDF'}
