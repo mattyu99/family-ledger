@@ -21,6 +21,7 @@ import * as QuickActions from 'expo-quick-actions';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
+import { getDemoUiColors } from './src/theme/colors';
 import { FontSizeProvider, useFontSize } from './src/theme/FontSizeContext';
 import { Text } from './src/components/common/Text';
 import { ThemedAlertHost } from './src/components/common/ThemedAlertHost';
@@ -111,7 +112,8 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
 }
 
 const AppContent: React.FC = () => {
-  const { themeMode, isDark, colors, toggleTheme } = useTheme();
+  const { themeMode, themePreset, isDark, colors, toggleTheme } = useTheme();
+  const demoColors = useMemo(() => getDemoUiColors(themePreset, isDark), [themePreset, isDark]);
   const { fontScale } = useFontSize();
   const { width: windowWidth } = useWindowDimensions();
   const isCompactTopBar = fontScale >= 1.12 && windowWidth < 385;
@@ -904,8 +906,8 @@ const AppContent: React.FC = () => {
               styles.syncBadge,
               showDemoUi
                 ? {
-                    backgroundColor: isDark ? 'rgba(147, 51, 234, 0.18)' : '#F3E8FF',
-                    borderColor: isDark ? '#7E22CE' : '#D8B4FE',
+                    backgroundColor: demoColors.badgeBg,
+                    borderColor: demoColors.badgeBorder,
                   }
                 : pendingOfflineCount > 0
                 ? styles.syncOfflinePending
@@ -957,7 +959,7 @@ const AppContent: React.FC = () => {
             <Text
               style={[
                 styles.syncText,
-                showDemoUi && { color: isDark ? '#E9D5FF' : '#7E22CE', fontWeight: '700' },
+                showDemoUi && { color: demoColors.badgeText, fontWeight: '700' },
                 !showDemoUi && pendingOfflineCount > 0 && { color: isDark ? '#FCA5A5' : '#B91C1C' },
                 !showDemoUi && isDark && pendingOfflineCount === 0 && { color: colors.text.secondary },
               ]}
@@ -1266,16 +1268,34 @@ const AppContent: React.FC = () => {
 
       {/* 🌟 SWEETHOME 體驗帳本專屬轉換橫幅 */}
       {showDemoUi && (
-        <View style={[styles.demoBottomBar, isDark && styles.demoBottomBarDark]}>
-          <Text style={[styles.demoBottomBarText, isDark && styles.demoBottomBarTextDark]}>
+        <View
+          style={[
+            styles.demoBottomBar,
+            isDark && styles.demoBottomBarDark,
+            {
+              backgroundColor: demoColors.bannerBg,
+              borderTopColor: demoColors.bannerBorder,
+              borderTopWidth: 1.5,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.demoBottomBarText,
+              isDark && styles.demoBottomBarTextDark,
+              { color: demoColors.accentText },
+            ]}
+          >
             🌟 正在體驗 SWEETHOME 展示帳本
           </Text>
           <TouchableOpacity
-            style={styles.demoBottomBarBtn}
+            style={[styles.demoBottomBarBtn, { backgroundColor: demoColors.accent }]}
             onPress={() => setCreateLedgerModalVisible(true)}
             activeOpacity={0.8}
           >
-            <Text style={styles.demoBottomBarBtnText}>＋ 建立我的專屬帳本</Text>
+            <Text style={[styles.demoBottomBarBtnText, { color: demoColors.onAccent }]}>
+              ＋ 建立我的專屬帳本
+            </Text>
           </TouchableOpacity>
         </View>
       )}

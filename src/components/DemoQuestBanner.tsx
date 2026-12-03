@@ -16,7 +16,7 @@ import { SWEETHOME_MEMBERS } from '../constants/sweethomeDemo';
 import { showConfirm } from '../lib/alert';
 import { HorizontalScrollView } from './HorizontalScrollView';
 import { useTheme } from '../theme/ThemeContext';
-import { ThemeColors } from '../theme/colors';
+import { DemoUiColors, getDemoUiColors } from '../theme/colors';
 
 export interface DemoQuestBannerProps {
   isDark: boolean;
@@ -70,9 +70,10 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
   onCreateLedger,
   onResetDemo,
 }) => {
-  const { colors, isDark: themeIsDark } = useTheme();
+  const { themePreset, isDark: themeIsDark } = useTheme();
   const effectiveDark = isDark ?? themeIsDark;
-  const styles = useMemo(() => getStyles(effectiveDark, colors), [effectiveDark, colors]);
+  const demoColors = useMemo(() => getDemoUiColors(themePreset, effectiveDark), [themePreset, effectiveDark]);
+  const styles = useMemo(() => getStyles(effectiveDark, demoColors), [effectiveDark, demoColors]);
   const [internalCompletedQuestIds, setInternalCompletedQuestIds] = useState<string[]>([]);
   const completedQuestIds = useMemo(() => {
     const set = new Set([...internalCompletedQuestIds, ...(completedQuestIdsOverride || [])]);
@@ -629,7 +630,7 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
   );
 };
 
-const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
+const getStyles = (isDark: boolean, demoColors: DemoUiColors) => StyleSheet.create({
   container: {
     marginHorizontal: 12,
     marginTop: 6,
@@ -637,18 +638,19 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: 14,
-    backgroundColor: colors.background.card,
-    borderWidth: 1,
-    borderColor: colors.brand.primaryBorder,
-    shadowColor: colors.brand.primary,
+    backgroundColor: demoColors.bannerBg,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: demoColors.bannerBorder,
+    shadowColor: demoColors.bannerShadow,
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
+    shadowOpacity: 0.08,
     shadowRadius: 4,
     elevation: 2,
   },
   containerDark: {
-    backgroundColor: colors.background.card,
-    borderColor: colors.brand.primaryBorder,
+    backgroundColor: demoColors.bannerBg,
+    borderColor: demoColors.bannerBorder,
   },
   headerRow: {
     flexDirection: 'row',
@@ -666,31 +668,31 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   title: {
     fontSize: 13.5,
     fontWeight: '800',
-    color: colors.text.primary,
+    color: demoColors.textPrimary,
     flexShrink: 1,
   },
   collapsedMemberPill: {
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 10,
-    backgroundColor: colors.brand.primarySubtle,
+    backgroundColor: demoColors.accentSubtle,
     borderWidth: 1,
-    borderColor: colors.brand.primaryBorder,
+    borderColor: demoColors.accentBorder,
   },
   collapsedMemberPillDark: {
-    backgroundColor: colors.brand.primarySubtle,
-    borderColor: colors.brand.primaryBorder,
+    backgroundColor: demoColors.accentSubtle,
+    borderColor: demoColors.accentBorder,
   },
   collapsedMemberText: {
     fontSize: 11,
     fontWeight: '700',
-    color: colors.brand.primaryText,
+    color: demoColors.accentText,
   },
   textDark: {
-    color: colors.text.primary,
+    color: demoColors.textPrimary,
   },
   textMutedDark: {
-    color: colors.text.muted,
+    color: demoColors.textMuted,
   },
   headerRight: {
     flexDirection: 'row',
@@ -701,34 +703,34 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 3.5,
     borderRadius: 7,
-    backgroundColor: colors.brand.primarySubtle,
+    backgroundColor: demoColors.accentSubtle,
     borderWidth: 1,
-    borderColor: colors.brand.primaryBorder,
+    borderColor: demoColors.accentBorder,
   },
   smallBtnDark: {
-    backgroundColor: colors.brand.primarySubtle,
+    backgroundColor: demoColors.accentSubtle,
   },
   smallBtnText: {
     fontSize: 11,
     fontWeight: '700',
-    color: colors.brand.primaryText,
+    color: demoColors.accentText,
   },
   smallBtnTextDark: {
-    color: colors.brand.primaryText,
+    color: demoColors.accentText,
   },
   progressTrack: {
     height: 4,
-    backgroundColor: colors.background.cardSubtle,
+    backgroundColor: demoColors.trackBg,
     borderRadius: 2,
     overflow: 'hidden',
     marginBottom: 7,
   },
   progressTrackDark: {
-    backgroundColor: colors.background.cardSubtle,
+    backgroundColor: demoColors.trackBg,
   },
   progressBar: {
     height: '100%',
-    backgroundColor: colors.brand.primary,
+    backgroundColor: demoColors.accent,
     borderRadius: 2,
   },
   expandedContent: {
@@ -740,19 +742,19 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingVertical: 5,
     paddingHorizontal: 8,
     borderRadius: 10,
-    backgroundColor: colors.background.cardSubtle,
+    backgroundColor: demoColors.surface,
     borderWidth: 1,
-    borderColor: colors.border.default,
+    borderColor: demoColors.surfaceBorder,
     gap: 6,
   },
   switcherRowDark: {
-    backgroundColor: colors.background.cardSubtle,
-    borderColor: colors.border.default,
+    backgroundColor: demoColors.surface,
+    borderColor: demoColors.surfaceBorder,
   },
   switcherLabel: {
     fontSize: 11.5,
     fontWeight: '800',
-    color: colors.brand.primaryText,
+    color: demoColors.accentText,
   },
   memberChipsScroll: {
     flexDirection: 'row',
@@ -765,18 +767,18 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingVertical: 3.5,
     paddingHorizontal: 8,
     borderRadius: 14,
-    backgroundColor: colors.background.card,
+    backgroundColor: demoColors.chipBg,
     borderWidth: 1,
-    borderColor: colors.border.default,
+    borderColor: demoColors.chipBorder,
     gap: 4,
   },
   memberChipDark: {
-    backgroundColor: colors.background.card,
-    borderColor: colors.border.default,
+    backgroundColor: demoColors.chipBg,
+    borderColor: demoColors.chipBorder,
   },
   memberChipActive: {
-    backgroundColor: colors.brand.primary,
-    borderColor: colors.brand.primary,
+    backgroundColor: demoColors.accent,
+    borderColor: demoColors.accent,
   },
   memberChipAvatar: {
     fontSize: 12,
@@ -784,10 +786,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   memberChipName: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: colors.text.secondary,
+    color: demoColors.textSecondary,
   },
   memberChipNameActive: {
-    color: colors.brand.onPrimary,
+    color: demoColors.onAccent,
   },
   chipCurrentDot: {
     paddingHorizontal: 4,
@@ -798,7 +800,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   chipCurrentDotText: {
     fontSize: 9.5,
     fontWeight: '800',
-    color: colors.brand.onPrimary,
+    color: demoColors.onAccent,
   },
   questsWrapper: {
     position: 'relative',
@@ -811,9 +813,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: colors.background.modal,
+    backgroundColor: demoColors.modalBg,
     borderWidth: 1,
-    borderColor: colors.brand.primaryBorder,
+    borderColor: demoColors.accentBorder,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 10,
@@ -824,8 +826,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     elevation: 4,
   },
   scrollNavBtnDark: {
-    backgroundColor: colors.background.modal,
-    borderColor: colors.brand.primaryBorder,
+    backgroundColor: demoColors.modalBg,
+    borderColor: demoColors.accentBorder,
   },
   scrollNavBtnLeft: {
     left: 2,
@@ -836,12 +838,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   scrollNavBtnText: {
     fontSize: 20,
     fontWeight: '800',
-    color: colors.brand.primaryText,
+    color: demoColors.accentText,
     marginTop: -2,
     lineHeight: 22,
   },
   scrollNavBtnTextDark: {
-    color: colors.brand.primaryText,
+    color: demoColors.accentText,
   },
   questsHorizontalList: {
     gap: 8,
@@ -855,13 +857,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingVertical: 7,
     paddingHorizontal: 9,
     borderRadius: 11,
-    backgroundColor: colors.background.cardSubtle,
+    backgroundColor: demoColors.surface,
     borderWidth: 1,
-    borderColor: colors.border.default,
+    borderColor: demoColors.surfaceBorder,
   },
   questCardDark: {
-    backgroundColor: colors.background.cardSubtle,
-    borderColor: colors.border.default,
+    backgroundColor: demoColors.surface,
+    borderColor: demoColors.surfaceBorder,
   },
   questCardDone: {
     opacity: 0.85,
@@ -880,11 +882,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   questTag: {
     fontSize: 10.5,
     fontWeight: '700',
-    color: colors.brand.primaryText,
+    color: demoColors.accentText,
   },
   swipeHintText: {
     fontSize: 9.5,
-    color: colors.text.muted,
+    color: demoColors.textMuted,
     fontWeight: '600',
   },
   doneBadge: {
@@ -895,11 +897,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   questTitle: {
     fontSize: 12.5,
     fontWeight: '700',
-    color: colors.text.primary,
+    color: demoColors.textPrimary,
   },
   questDesc: {
     fontSize: 10.5,
-    color: colors.text.muted,
+    color: demoColors.textMuted,
     marginTop: 1,
   },
   actionBtn: {
@@ -910,22 +912,22 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
   },
   actionBtnActive: {
-    backgroundColor: colors.brand.primary,
+    backgroundColor: demoColors.accent,
   },
   actionBtnDone: {
-    backgroundColor: colors.brand.primarySubtle,
+    backgroundColor: demoColors.accentSubtle,
     borderWidth: 1,
-    borderColor: colors.brand.primaryBorder,
+    borderColor: demoColors.accentBorder,
   },
   actionBtnText: {
     fontSize: 11,
     fontWeight: '700',
   },
   actionBtnTextActive: {
-    color: colors.brand.onPrimary,
+    color: demoColors.onAccent,
   },
   actionBtnTextDone: {
-    color: colors.brand.primaryText,
+    color: demoColors.accentText,
   },
   footerNoteRow: {
     flexDirection: 'row',
@@ -934,44 +936,44 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     gap: 8,
     paddingTop: 4,
     borderTopWidth: 1,
-    borderTopColor: colors.border.subtle,
+    borderTopColor: demoColors.divider,
   },
   footerNoteRowDark: {
-    borderTopColor: colors.border.subtle,
+    borderTopColor: demoColors.divider,
   },
   footerPhilosophyBtn: {
     flex: 1,
   },
   footerNote: {
     fontSize: 11,
-    color: colors.text.muted,
+    color: demoColors.textMuted,
   },
   manualLink: {
     fontSize: 11,
     fontWeight: '700',
-    color: colors.brand.primaryText,
+    color: demoColors.accentText,
     textDecorationLine: 'underline',
   },
   philosophyModalBox: {
     width: '100%',
     padding: 14,
     borderRadius: 12,
-    backgroundColor: colors.background.cardSubtle,
+    backgroundColor: demoColors.surface,
     borderWidth: 1,
-    borderColor: colors.border.default,
+    borderColor: demoColors.surfaceBorder,
     marginBottom: 16,
   },
   philosophyModalBoxDark: {
-    backgroundColor: colors.background.cardSubtle,
-    borderColor: colors.border.default,
+    backgroundColor: demoColors.surface,
+    borderColor: demoColors.surfaceBorder,
   },
   philosophyItemText: {
     fontSize: 13,
-    color: colors.text.secondary,
+    color: demoColors.textSecondary,
     lineHeight: 19,
   },
   philosophyItemTextDark: {
-    color: colors.text.secondary,
+    color: demoColors.textSecondary,
   },
   modalOverlay: {
     flex: 1,
@@ -985,9 +987,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     maxWidth: 380,
     padding: 24,
     borderRadius: 20,
-    backgroundColor: colors.background.modal,
+    backgroundColor: demoColors.modalBg,
     borderWidth: 1,
-    borderColor: colors.border.default,
+    borderColor: demoColors.modalBorder,
     alignItems: 'center',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 8 },
@@ -996,7 +998,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     elevation: 10,
   },
   celebrationCardDark: {
-    backgroundColor: colors.background.modal,
+    backgroundColor: demoColors.modalBg,
   },
   celebrationEmoji: {
     fontSize: 48,
@@ -1005,13 +1007,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   celebrationTitle: {
     fontSize: 19,
     fontWeight: '900',
-    color: colors.text.primary,
+    color: demoColors.textPrimary,
     textAlign: 'center',
     marginBottom: 10,
   },
   celebrationBody: {
     fontSize: 13.5,
-    color: colors.text.secondary,
+    color: demoColors.textSecondary,
     lineHeight: 20,
     textAlign: 'center',
     marginBottom: 20,
@@ -1020,36 +1022,36 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     width: '100%',
     paddingVertical: 13,
     borderRadius: 12,
-    backgroundColor: colors.brand.primary,
+    backgroundColor: demoColors.accent,
     alignItems: 'center',
     marginBottom: 10,
   },
   primaryModalBtnText: {
     fontSize: 14.5,
     fontWeight: '800',
-    color: colors.brand.onPrimary,
+    color: demoColors.onAccent,
   },
   secondaryModalBtn: {
     width: '100%',
     paddingVertical: 12,
     borderRadius: 12,
-    backgroundColor: colors.brand.primarySubtle,
+    backgroundColor: demoColors.accentSubtle,
     borderWidth: 1,
-    borderColor: colors.brand.primaryBorder,
+    borderColor: demoColors.accentBorder,
     alignItems: 'center',
     marginBottom: 12,
   },
   secondaryModalBtnText: {
     fontSize: 13.5,
     fontWeight: '700',
-    color: colors.brand.primaryText,
+    color: demoColors.accentText,
   },
   closeModalBtn: {
     paddingVertical: 8,
   },
   closeModalText: {
     fontSize: 12.5,
-    color: colors.text.muted,
+    color: demoColors.textMuted,
   },
 });
 

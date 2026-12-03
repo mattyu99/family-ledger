@@ -1,10 +1,13 @@
 import {
   DEFAULT_THEME_PRESET,
+  DEMO_UI_PALETTES,
+  DemoUiColors,
   THEME_PALETTES,
   THEME_PRESET_OPTIONS,
   ThemeColors,
   ThemePreset,
   darkColors,
+  getDemoUiColors,
   getThemeColors,
   isValidThemePreset,
   lightColors,
@@ -98,5 +101,32 @@ describe('佈景主題色票系統 (theme/colors)', () => {
     );
     expect(lightCanvases.size).toBe(ALL_PRESETS.length);
     expect(darkCanvases.size).toBe(ALL_PRESETS.length);
+  });
+
+  it('示範體驗 UI 在非薰衣草主題應維持經典體驗紫，在薰衣草主題應自動切為湖水青避撞', () => {
+    const nonLavenderPresets = ALL_PRESETS.filter((p) => p !== 'lavender');
+    const demoKeys = Object.keys(DEMO_UI_PALETTES.purple.light) as (keyof DemoUiColors)[];
+
+    for (const isDark of [false, true]) {
+      const expectedPurple = isDark ? DEMO_UI_PALETTES.purple.dark : DEMO_UI_PALETTES.purple.light;
+      for (const preset of nonLavenderPresets) {
+        const demoColors = getDemoUiColors(preset, isDark);
+        expect(demoColors).toEqual(expectedPurple);
+        expect(Object.keys(demoColors)).toEqual(demoKeys);
+        for (const val of Object.values(demoColors)) {
+          expect(typeof val).toBe('string');
+          expect(val.trim().length).toBeGreaterThan(0);
+        }
+      }
+
+      const lavenderDemo = getDemoUiColors('lavender', isDark);
+      const lavenderBrandPrimary = getThemeColors('lavender', isDark).brand.primary;
+      const expectedTeal = isDark ? DEMO_UI_PALETTES.teal.dark : DEMO_UI_PALETTES.teal.light;
+      expect(lavenderDemo).toEqual(expectedTeal);
+      expect(lavenderDemo.bannerBg).not.toBe(expectedPurple.bannerBg);
+      expect(lavenderDemo.accent).not.toBe(expectedPurple.accent);
+      expect(lavenderDemo.badgeBg).not.toBe(expectedPurple.badgeBg);
+      expect(lavenderDemo.accent).not.toBe(lavenderBrandPrimary);
+    }
   });
 });

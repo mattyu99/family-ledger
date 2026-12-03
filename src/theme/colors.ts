@@ -816,3 +816,136 @@ export const getThemeColors = (preset: ThemePreset, isDark: boolean): ThemeColor
 
 export const lightColors: ThemeColors = THEME_PALETTES.indigo.light;
 export const darkColors: ThemeColors = THEME_PALETTES.indigo.dark;
+
+export interface DemoUiColors {
+  bannerBg: string;
+  bannerBorder: string;
+  bannerShadow: string;
+  badgeBg: string;
+  badgeBorder: string;
+  badgeText: string;
+  accent: string;
+  accentText: string;
+  accentSubtle: string;
+  accentBorder: string;
+  onAccent: string;
+  surface: string;
+  surfaceBorder: string;
+  chipBg: string;
+  chipBorder: string;
+  trackBg: string;
+  divider: string;
+  modalBg: string;
+  modalBorder: string;
+  textPrimary: string;
+  textSecondary: string;
+  textMuted: string;
+}
+
+export const DEMO_UI_PALETTES: Record<'purple' | 'teal', { light: DemoUiColors; dark: DemoUiColors }> = {
+  purple: {
+    light: {
+      bannerBg: '#FAF5FF',
+      bannerBorder: '#C084FC',
+      bannerShadow: '#8B5CF6',
+      badgeBg: '#F3E8FF',
+      badgeBorder: '#D8B4FE',
+      badgeText: '#7E22CE',
+      accent: '#9333EA',
+      accentText: '#7E22CE',
+      accentSubtle: '#F3E8FF',
+      accentBorder: '#D8B4FE',
+      onAccent: '#FFFFFF',
+      surface: '#FFFFFF',
+      surfaceBorder: '#E9D5FF',
+      chipBg: '#FAF5FF',
+      chipBorder: '#DDD6FE',
+      trackBg: '#E9D5FF',
+      divider: '#E9D5FF',
+      modalBg: '#FFFFFF',
+      modalBorder: '#E9D5FF',
+      textPrimary: '#1F2937',
+      textSecondary: '#4B5563',
+      textMuted: '#6B7280',
+    },
+    dark: {
+      bannerBg: '#231738',
+      bannerBorder: '#A855F7',
+      bannerShadow: '#9333EA',
+      badgeBg: 'rgba(147, 51, 234, 0.22)',
+      badgeBorder: '#9333EA',
+      badgeText: '#E9D5FF',
+      accent: '#9333EA',
+      accentText: '#D8B4FE',
+      accentSubtle: '#3B1F6E',
+      accentBorder: '#6D28D9',
+      onAccent: '#FFFFFF',
+      surface: '#1A112C',
+      surfaceBorder: '#4C1D95',
+      chipBg: '#2D1D4A',
+      chipBorder: '#5B21B6',
+      trackBg: '#3B1F6E',
+      divider: '#4C1D95',
+      modalBg: '#1E1633',
+      modalBorder: '#4C1D95',
+      textPrimary: '#F9FAFB',
+      textSecondary: '#D1D5DB',
+      textMuted: '#9CA3AF',
+    },
+  },
+  teal: {
+    light: {
+      bannerBg: '#F0FDFA',
+      bannerBorder: '#2DD4BF',
+      bannerShadow: '#0D9488',
+      badgeBg: '#CCFBF1',
+      badgeBorder: '#5EEAD4',
+      badgeText: '#0F766E',
+      accent: '#0F766E',
+      accentText: '#0F766E',
+      accentSubtle: '#CCFBF1',
+      accentBorder: '#5EEAD4',
+      onAccent: '#FFFFFF',
+      surface: '#FFFFFF',
+      surfaceBorder: '#99F6E4',
+      chipBg: '#F0FDFA',
+      chipBorder: '#99F6E4',
+      trackBg: '#CCFBF1',
+      divider: '#99F6E4',
+      modalBg: '#FFFFFF',
+      modalBorder: '#99F6E4',
+      textPrimary: '#1F2937',
+      textSecondary: '#374151',
+      textMuted: '#6B7280',
+    },
+    dark: {
+      bannerBg: '#0B2729',
+      bannerBorder: '#2DD4BF',
+      bannerShadow: '#14B8A6',
+      badgeBg: 'rgba(20, 184, 166, 0.22)',
+      badgeBorder: '#14B8A6',
+      badgeText: '#99F6E4',
+      accent: '#0D9488',
+      accentText: '#5EEAD4',
+      accentSubtle: '#134E4A',
+      accentBorder: '#14B8A6',
+      onAccent: '#FFFFFF',
+      surface: '#091E20',
+      surfaceBorder: '#115E59',
+      chipBg: '#113A3B',
+      chipBorder: '#0F766E',
+      trackBg: '#134E4A',
+      divider: '#115E59',
+      modalBg: '#0F2527',
+      modalBorder: '#115E59',
+      textPrimary: '#F0FDFA',
+      textSecondary: '#CBD5E1',
+      textMuted: '#94A3B8',
+    },
+  },
+};
+
+export const getDemoUiColors = (preset: ThemePreset, isDark: boolean): DemoUiColors => {
+  const variant = preset === 'lavender' ? DEMO_UI_PALETTES.teal : DEMO_UI_PALETTES.purple;
+  return isDark ? variant.dark : variant.light;
+};
