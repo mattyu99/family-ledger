@@ -28,6 +28,7 @@ import {
   generateGroupOrderSettlementNote,
   getGroupOrderSettlementStats,
   getCollaborativeBoardUiMeta,
+  hasMemberVotedOption,
 } from '../groupOrder';
 import { getSweethomeInitialTransactions } from '../../constants/sweethomeDemo';
 
@@ -1191,6 +1192,57 @@ describe('groupOrder 工具庫單元測試', () => {
       const visitorNote =
         '[💌 訪客留言] SWEETHOME 迎賓交流板與許願池 #訪客留言\n- [ ] 試用心得回饋 (台中林小姐: 點餐大字報單讚 👍)';
       expect(isGroupOrderMemo('訪客留言', visitorNote)).toBe(false);
+    });
+
+    it('hasMemberVotedOption 與 toggleGroupOrderVote 應相容簡稱與角色括號，且可收回既有票數不重複累加', () => {
+      const note = '[🗳️ 家庭投票] 週日家庭聚餐吃哪間？\n- [ ] 鼎泰豐小籠包（智爸、瑩媽 +2）\n- [ ] 海底撈火鍋（瑩媽 +1）';
+
+      expect(hasMemberVotedOption(['智爸', '瑩媽'], '智爸 (爸爸)')).toBe(true);
+      expect(hasMemberVotedOption(['智爸', '瑩媽'], '智爸 (爸爸) (我)')).toBe(true);
+      expect(hasMemberVotedOption(['智爸', '瑩媽'], '洋洋 (哥哥)')).toBe(false);
+
+      // 以帶角色括號的全名點擊已投選項 -> 正確撤回「智爸」，剩「瑩媽 +1」
+      const retracted = toggleGroupOrderVote(note, 0, '智爸 (爸爸)');
+      expect(retracted).toContain('- [ ] 鼎泰豐小籠包（瑩媽 +1）');
+
+      // 投給海底撈火鍋 -> 存入純淨稱謂「智爸」且為 +2
+      const added = toggleGroupOrderVote(retracted, 1, '智爸 (爸爸)');
+      expect(added).toContain('- [ ] 海底撈火鍋（瑩媽、智爸 +2）');
+      expect(added).not.toContain('(爸爸)');
+    });
+
+    it('extractStoreNameFromMemo 在投票模式應優先解析「議題：」，且絕不誤抓選項中的連鎖店名（如鼎泰豐）', () => {
+      const voteNote = `[🗳️ 家庭投票] 週日家庭聚餐吃哪間？\n議題：週日家庭聚餐吃哪間？\n- [ ] 鼎泰豐小籠包（智爸、瑩媽 +2）\n- [ ] 藏壽司抽扭蛋（洋洋、豆豆 +2）`;
+      expect(extractStoreNameFromMemo('家庭投票', voteNote)).toBe('週日家庭聚餐吃哪間？');
+
+      const voteWithoutTopic = `[🗳️ 家庭投票] 聚餐選擇\n- [ ] 鼎泰豐小籠包（智爸 +1）`;
+      expect(extractStoreNameFromMemo('家庭投票', voteWithoutTopic)).toBe('家庭決策');
+    });
+
+    it('parseGroupOrderItemLine 與 computeGroupOrderSummary 應排除「待認領」佔位字且不列入獎勵成員名單', () => {
+      const unclaimedLine = '- [ ] 待認領：幫忙倒垃圾與分類回收 $30';
+      const parsed = parseGroupOrderItemLine(unclaimedLine, 2);
+      expect(parsed).not.toBeNull();
+      expect(parsed?.memberName).toBe('');
+      expect(parsed?.itemName).toBe('幫忙倒垃圾與分類回收');
+      expect(parsed?.price).toBe(30);
+
+      const choreNote = `[🧹 家事懸賞]\n- [x] 洋洋：擦餐桌 $50\n- [x] 待認領：幫忙倒垃圾與分類回收 $30`;
+      const summary = computeGroupOrderSummary(choreNote, '家事懸賞');
+      expect(summary.memberEarnings.map(m => m.memberName)).toEqual(['洋洋']);
+      expect(summary.totalAmount).toBe(50);
+    });
+
+    it('SWEETHOME 示範家庭投票（0033）應內建標準計票格式且初始總票數為 5 票', () => {
+      const txs = getSweethomeInitialTransactions();
+      const voteTx = txs.find(t => t.id === 'ee400000-0000-4000-8000-000000000033');
+      expect(voteTx).toBeDefined();
+
+      const summary = computeGroupOrderSummary(voteTx!.note, voteTx!.merchant);
+      expect(summary.mode).toBe('vote');
+      expect(summary.storeName).toBe('週日家庭聚餐吃哪間？');
+      expect(summary.totalVotes).toBe(5);
+      expect(summary.voteOptions?.map(o => o.voteCount)).toEqual([2, 2, 1]);
     });
   });
 });

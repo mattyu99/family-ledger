@@ -2,10 +2,13 @@ import {
   SWEETHOME_CATEGORIES,
   SWEETHOME_LEDGER_ID,
   SWEETHOME_MEMBERS,
+  SWEETHOME_VOTE_MEMO_ID,
   SWEETHOME_RELAY_MEMO_ID,
   getSweethomeInitialTransactions,
   isLegacyDemoRelayMemo,
   upgradeLegacyDemoRelayMemo,
+  isLegacyDemoVoteMemo,
+  upgradeLegacyDemoVoteMemo,
 } from '../../constants/sweethomeDemo';
 import { Transaction } from '../../types/database';
 
@@ -77,5 +80,41 @@ describe('SWEETHOME 示範慢箋舊版快取升級 (sweethomeDemo)', () => {
     expect(result[0]).toBe(progressedRelay);
     expect(result[0].note).toContain('- [x]');
     expect(result[0].reminder_date).toBe('2099-01-01');
+  });
+
+  it('舊版無 +N 計票標記之家庭投票應自動升級為標準計票格式，新版或已投票紀錄則嚴格保留', () => {
+    const legacyVoteTx: Transaction = {
+      id: SWEETHOME_VOTE_MEMO_ID,
+      ledger_id: SWEETHOME_LEDGER_ID,
+      creator_id: SWEETHOME_MEMBERS[1].id,
+      paid_by: SWEETHOME_MEMBERS[1].id,
+      type: 'memo',
+      amount: 0,
+      merchant: '🗳️ 家庭投票',
+      reminder_target: 'family',
+      category_id: SWEETHOME_CATEGORIES[12].id,
+      note: '[🗳️ 家庭投票] 週日家庭聚餐吃哪間？\n議題：週日家庭聚餐吃哪間？\n- [ ] 鼎泰豐小籠包 (智爸、瑩媽) (瑩媽：想吃排骨蛋炒飯！)\n- [ ] 藏壽司抽扭蛋 (洋洋、豆豆)\n- [ ] 海底撈火鍋 (瑩媽)',
+      transacted_at: '2026-11-18T08:00:00.000Z',
+      is_settled: false,
+      is_reconciled: false,
+      created_at: '2026-11-18T08:00:00.000Z',
+    };
+
+    expect(isLegacyDemoVoteMemo(legacyVoteTx)).toBe(true);
+    const freshDemoTxs = getSweethomeInitialTransactions();
+    const upgraded = upgradeLegacyDemoVoteMemo([legacyVoteTx], freshDemoTxs);
+    expect(upgraded[0].note).toContain('（智爸、瑩媽 +2）');
+    expect(upgraded[0].note).toContain('（洋洋、豆豆 +2）');
+    expect(upgraded[0].note).toContain('（瑩媽 +1）');
+    expect(isLegacyDemoVoteMemo(upgraded[0])).toBe(false);
+
+    // 已含 +N 投票進度的新版不覆蓋
+    const progressedVote: Transaction = {
+      ...upgraded[0],
+      note: upgraded[0].note!.replace('（瑩媽 +1）', '（瑩媽、智爸 +2）'),
+    };
+    const preserved = upgradeLegacyDemoVoteMemo([progressedVote], freshDemoTxs);
+    expect(preserved[0]).toBe(progressedVote);
+    expect(preserved[0].note).toContain('（瑩媽、智爸 +2）');
   });
 });

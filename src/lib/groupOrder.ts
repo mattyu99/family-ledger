@@ -252,10 +252,11 @@ export function extractStoreNameFromMemo(title?: string, content?: string): stri
   const text = `${title || ''}\n${content || ''}`;
   const lowerText = text.toLowerCase();
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  const mode = detectCollaborativeOrderMode(title, content);
 
-  // 優先 1: 逐行掃描明確店家/賣場/平台/任務前綴 (最高精準度，如 店家：鮮堡漢堡, 超商：蝦皮/7-11)
+  // 優先 1: 逐行掃描明確店家/賣場/平台/任務/議題前綴 (最高精準度，如 店家：鮮堡漢堡, 議題：週日家庭聚餐吃哪間？)
   for (const line of lines) {
-    const m1 = line.match(/(?:店家|店名|餐廳|飲料店|賣場|超市|平台|電商|超商|通路|任務|項目|主題)[：:\s]+([^（\(\n]+)/i);
+    const m1 = line.match(/(?:店家|店名|餐廳|飲料店|賣場|超市|平台|電商|超商|通路|任務|項目|主題|議題)[：:\s]+([^（\(\n]+)/i);
     if (m1 && m1[1]) {
       const clean = m1[1].replace(/(?:可換店名|請填|大家).*$/, '').trim();
       if (clean) return clean;
@@ -269,6 +270,11 @@ export function extractStoreNameFromMemo(title?: string, content?: string): stri
       const clean = m2[1].replace(/今天|大家|想喝|請填/g, '').trim();
       if (clean) return clean;
     }
+  }
+
+  // 投票模式嚴格止步於議題／括弧標題，避免誤把候選餐廳（如選項內的「鼎泰豐」）抓成整場投票前綴
+  if (mode === 'vote') {
+    return '家庭決策';
   }
 
   // 優先 3: 全文快速識別知名連鎖店、賣場、電商平台與超商關鍵字
@@ -314,8 +320,6 @@ export function extractStoreNameFromMemo(title?: string, content?: string): stri
     }
   }
 
-  const mode = detectCollaborativeOrderMode(title, content);
-  if (mode === 'vote') return '家庭決策';
   if (mode === 'chore') return '家庭任務';
   if (mode === 'parcel') return '網購包裹';
   if (mode === 'grocery') return '採買賣場';
@@ -475,17 +479,23 @@ export function parseGroupOrderItemLine(line: string, lineIndex: number = 0): Gr
     body = body.slice(0, specsMatch.index).trim();
   }
 
-  // 3. 提取成員稱謂與品項名稱 (例如 "瑩媽：波霸紅茶拿鐵" 或 "智爸 - 烏龍綠")
+  // 3. 提取成員稱謂與品項名稱 (例如 "瑩媽：波霸紅茶拿鐵" 或 "智爸 - 烏龍綠"，並排除「待認領」佔位字)
   let memberName = '';
   let itemName = body;
+  const unclaimedMemberLabels = new Set(['待認領', '未認領', '待分配', '無人認領', '徵求認領']);
 
   const sepMatch = body.match(/^([^：:\-—]+)[：:\-—]\s*(.+)$/);
   if (sepMatch) {
     const candidateName = sepMatch[1].trim();
     // 避免將一般分類或序號誤認為人名
     if (candidateName.length <= 10 && !candidateName.includes('店家') && !candidateName.includes('備註')) {
-      memberName = candidateName;
-      itemName = sepMatch[2].trim();
+      if (unclaimedMemberLabels.has(candidateName)) {
+        memberName = '';
+        itemName = sepMatch[2].trim();
+      } else {
+        memberName = candidateName;
+        itemName = sepMatch[2].trim();
+      }
     }
   }
 
@@ -842,6 +852,36 @@ export function computeGroupOrderSummary(
 }
 
 /**
+ * 去除投票人名稱末尾之 "(我)" 或 "(爸爸)" 等角色括號，產生乾淨且一致的展示稱謂
+ */
+export function normalizeStoredVoterName(name?: string | null): string {
+  let clean = (name || '').trim();
+  if (!clean) return '';
+  while (/\s*[\(（][^\)）]+[\)）]\s*$/.test(clean)) {
+    const next = clean.replace(/\s*[\(（][^\)）]+[\)）]\s*$/, '').trim();
+    if (!next || next === clean) break;
+    clean = next;
+  }
+  return clean;
+}
+
+/**
+ * 取得投票人名稱之標準比對鍵（相容「智爸」與「智爸 (爸爸)」／「智爸 (我)」）
+ */
+export function getVoterCanonicalKey(name?: string | null): string {
+  return normalizeStoredVoterName(name).toLowerCase();
+}
+
+/**
+ * 判斷指定成員是否已投票給該選項
+ */
+export function hasMemberVotedOption(voters: string[] = [], voterName?: string | null): boolean {
+  const targetKey = getVoterCanonicalKey(voterName);
+  if (!targetKey) return false;
+  return voters.some(v => getVoterCanonicalKey(v) === targetKey);
+}
+
+/**
  * 為指定候選項目投下一票或撤回投票 (支援多選累加與即時更新)
  */
 export function toggleGroupOrderVote(
@@ -849,11 +889,8 @@ export function toggleGroupOrderVote(
   targetLineIndex: number,
   voterName: string
 ): string {
-  const pureVoter = (voterName || '').trim();
-  if (!pureVoter) return content;
-
-  // 投票人名儲存至共享筆記時，一律去除「(我)」，確保全家查看時語意清晰一致
-  const cleanVoter = pureVoter.replace(/\s*[\(（]我[\)）]\s*$/, '').trim() || pureVoter;
+  const cleanVoter = normalizeStoredVoterName(voterName) || (voterName || '').trim();
+  if (!cleanVoter) return content;
 
   const lines = content.split('\n');
   let checklistItemIndex = 0;
@@ -865,12 +902,9 @@ export function toggleGroupOrderVote(
       if (checklistItemIndex === targetLineIndex) {
         const option = parseVoteOptionLine(line, checklistItemIndex);
         if (option) {
+          const targetKey = getVoterCanonicalKey(cleanVoter);
           let updatedVoters = [...option.voters];
-          const normClean = cleanVoter.toLowerCase();
-          const voterIndex = updatedVoters.findIndex(v => {
-            const normV = v.replace(/\s*[\(（]我[\)）]\s*$/, '').trim().toLowerCase();
-            return normV === normClean;
-          });
+          const voterIndex = updatedVoters.findIndex(v => getVoterCanonicalKey(v) === targetKey);
 
           if (voterIndex >= 0) {
             // 已投過，撤回此票
@@ -880,14 +914,16 @@ export function toggleGroupOrderVote(
             updatedVoters.push(cleanVoter);
           }
 
-          // 對現有投票人也做一次清理，去除歷史資料中的「 (我)」
-          updatedVoters = Array.from(
-            new Set(
-              updatedVoters
-                .map(v => v.replace(/\s*[\(（]我[\)）]\s*$/, '').trim())
-                .filter(Boolean)
-            )
-          );
+          // 對現有投票人也做一次標準化去重（相容簡稱並移除殘留的 "(我)" 與重複人員）
+          const seenKeys = new Set<string>();
+          updatedVoters = updatedVoters
+            .map(v => normalizeStoredVoterName(v) || v.replace(/\s*[\(（]我[\)）]\s*$/, '').trim())
+            .filter(v => {
+              const key = getVoterCanonicalKey(v);
+              if (!v || !key || seenKeys.has(key)) return false;
+              seenKeys.add(key);
+              return true;
+            });
 
           const checkMark = option.isDecided ? '[x]' : '[ ]';
           const votersPart = updatedVoters.length > 0 ? `（${updatedVoters.join('、')} +${updatedVoters.length}）` : '';

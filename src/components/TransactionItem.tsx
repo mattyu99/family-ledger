@@ -17,6 +17,7 @@ import { isInvoiceClaimExpired } from '../lib/lottery';
 import {
   computeGroupOrderSummary,
   getCollaborativeBoardUiMeta,
+  hasMemberVotedOption,
   appendGroupOrderItem,
   updateGroupOrderItemMember,
   updateGroupOrderItem,
@@ -159,6 +160,14 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
     const checklistData = parseMemoChecklist(memoData.cleanContent);
     const groupOrderSummary = computeGroupOrderSummary(transaction.note || '', memoData.title, transaction.transacted_at || transaction.created_at);
     const boardUi = getCollaborativeBoardUiMeta(groupOrderSummary);
+    const isVoteMode = Boolean(
+      groupOrderSummary.isGroupOrder &&
+      groupOrderSummary.mode === 'vote' &&
+      !isCompleted &&
+      groupOrderSummary.voteOptions &&
+      groupOrderSummary.voteOptions.length > 0
+    );
+    const activeVoterName = currentUser?.display_name || members[0]?.display_name || '家人';
     const checklistProgressPercent = checklistData.totalCount > 0
       ? (checklistData.completedCount / checklistData.totalCount) * 100
       : 0;
@@ -455,30 +464,32 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
 
         {checklistData.isChecklist ? (
           <View style={{ marginBottom: 8 }}>
-            {/* 檢核進度條 */}
-            <View style={styles.checklistProgressRow}>
-              <View style={[styles.checklistProgressBarBg, { backgroundColor: colors.background.cardSubtle }]}>
-                <View
+            {/* 檢核進度條（家庭投票模式以票數統計為主，隱藏待辦完成度進度條） */}
+            {!isVoteMode && (
+              <View style={styles.checklistProgressRow}>
+                <View style={[styles.checklistProgressBarBg, { backgroundColor: colors.background.cardSubtle }]}>
+                  <View
+                    style={[
+                      styles.checklistProgressBarFill,
+                      {
+                        width: `${checklistProgressPercent}%`,
+                        backgroundColor: checklistProgressPercent === 100 ? colors.status.income : colors.brand.primary,
+                      },
+                    ]}
+                  />
+                </View>
+                <Text
                   style={[
-                    styles.checklistProgressBarFill,
-                    {
-                      width: `${checklistProgressPercent}%`,
-                      backgroundColor: checklistProgressPercent === 100 ? colors.status.income : colors.brand.primary,
-                    },
+                    styles.checklistProgressText,
+                    { color: checklistProgressPercent === 100 ? colors.status.income : colors.brand.primaryText },
                   ]}
-                />
+                  allowFontScaling={false}
+                  maxFontSizeMultiplier={1.08}
+                >
+                  {checklistData.completedCount}/{checklistData.totalCount} ({Math.round(checklistProgressPercent)}%)
+                </Text>
               </View>
-              <Text
-                style={[
-                  styles.checklistProgressText,
-                  { color: checklistProgressPercent === 100 ? colors.status.income : colors.brand.primaryText },
-                ]}
-                allowFontScaling={false}
-                maxFontSizeMultiplier={1.08}
-              >
-                {checklistData.completedCount}/{checklistData.totalCount} ({Math.round(checklistProgressPercent)}%)
-              </Text>
-            </View>
+            )}
 
             {/* 前綴說明文字 (若有) */}
             {!!checklistData.prefixText && (
@@ -496,9 +507,161 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
               </Text>
             )}
 
-            {/* 互動式清單項目列表 */}
+            {/* 互動式清單項目列表（投票模式與投票看板共用計票引擎，100% 雙向同步） */}
             <View style={styles.checklistContainer}>
-              {checklistData.items.map((item) => {
+              {isVoteMode ? (
+                groupOrderSummary.voteOptions!.map((voteOpt) => {
+                  const hasVoted = hasMemberVotedOption(voteOpt.voters, activeVoterName);
+                  const matchingChecklistItem = checklistData.items.find(it => it.index === voteOpt.lineIndex);
+                  return (
+                    <TouchableOpacity
+                      key={voteOpt.lineIndex}
+                      style={[
+                        styles.checklistItemRow,
+                        isDark && {
+                          backgroundColor: 'rgba(255, 255, 255, 0.04)',
+                          borderColor: colors.border.default,
+                        },
+                        hasVoted && {
+                          backgroundColor: colors.brand.primarySubtle,
+                          borderColor: colors.brand.primaryBorder,
+                        },
+                      ]}
+                      activeOpacity={0.7}
+                      onPress={(e) => {
+                        e.stopPropagation?.();
+                        const isCreator = transaction.creator_id === currentUser?.id || transaction.paid_by === currentUser?.id;
+                        if (groupOrderSummary.deadlineInfo?.isExpired && !isCreator) {
+                          showAlert('投票已截止', `投票時間已過截止時限 (${groupOrderSummary.deadlineInfo.rawText} 截止) 囉！`);
+                          return;
+                        }
+                        const updatedNote = toggleGroupOrderVote(transaction.note || '', voteOpt.lineIndex, activeVoterName);
+                        updateTransaction(transaction.id, { note: updatedNote });
+                      }}
+                    >
+                      <View
+                        style={[
+                          styles.votePill,
+                          voteOpt.isDecided
+                            ? {
+                                backgroundColor: isDark ? 'rgba(245, 158, 11, 0.22)' : '#FEF3C7',
+                                borderColor: '#F59E0B',
+                              }
+                            : hasVoted
+                            ? {
+                                backgroundColor: colors.brand.primary,
+                                borderColor: colors.brand.primary,
+                              }
+                            : {
+                                backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+                                borderColor: isDark ? colors.border.default : '#CBD5E1',
+                              },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.votePillText,
+                            voteOpt.isDecided
+                              ? { color: isDark ? '#FCD34D' : '#B45309' }
+                              : hasVoted
+                              ? { color: colors.brand.onPrimary }
+                              : { color: colors.text.secondary },
+                          ]}
+                          allowFontScaling={false}
+                          maxFontSizeMultiplier={1.08}
+                        >
+                          {voteOpt.isDecided ? '🏆 定案' : hasVoted ? '👍 已投' : '👍 +1'}
+                        </Text>
+                      </View>
+
+                      <View style={styles.checklistItemBody}>
+                        <Text
+                          style={[
+                            styles.checklistItemText,
+                            isDark && { color: colors.text.primary },
+                          ]}
+                          allowFontScaling={false}
+                          maxFontSizeMultiplier={1.1}
+                        >
+                          {voteOpt.title}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.voteSubText,
+                            { color: hasVoted ? colors.brand.primaryText : colors.text.muted },
+                          ]}
+                          allowFontScaling={false}
+                          maxFontSizeMultiplier={1.08}
+                        >
+                          {voteOpt.voteCount > 0 ? `${voteOpt.voteCount} 票 · ${voteOpt.voters.join('、')}` : '尚無人投票'}
+                        </Text>
+                        {voteOpt.replies && voteOpt.replies.length > 0 && (
+                          <View style={styles.itemRepliesRow}>
+                            {voteOpt.replies.map((r, rIdx) => (
+                              <View
+                                key={rIdx}
+                                style={[
+                                  styles.itemReplyPill,
+                                  {
+                                    backgroundColor: colors.brand.primarySubtle,
+                                    borderColor: colors.brand.primaryBorder,
+                                  },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.itemReplyPillText,
+                                    { color: colors.brand.primaryText },
+                                  ]}
+                                  numberOfLines={1}
+                                >
+                                  💬 {r.memberName.replace(/^[💬🗨️🗯️\s]+/, '')}：{r.text}
+                                </Text>
+                              </View>
+                            ))}
+                          </View>
+                        )}
+                      </View>
+
+                      {matchingChecklistItem && (
+                        <TouchableOpacity
+                          activeOpacity={0.7}
+                          onPress={(e) => {
+                            e.stopPropagation?.();
+                            setReplyingItem(matchingChecklistItem);
+                          }}
+                          style={[
+                            styles.itemReplyBtn,
+                            (voteOpt.replies?.length || 0) > 0
+                              ? {
+                                  backgroundColor: colors.brand.primarySubtle,
+                                  borderColor: colors.brand.primaryBorder,
+                                }
+                              : {
+                                  backgroundColor: colors.background.cardSubtle,
+                                  borderColor: colors.border.default,
+                                },
+                          ]}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <Text
+                            style={[
+                              styles.itemReplyBtnText,
+                              {
+                                color: (voteOpt.replies?.length || 0) > 0 ? colors.brand.primaryText : colors.text.muted,
+                                fontWeight: (voteOpt.replies?.length || 0) > 0 ? '700' : '600',
+                              },
+                            ]}
+                          >
+                            💬{(voteOpt.replies?.length || 0) > 0 ? ` ${voteOpt.replies!.length}` : ''}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })
+              ) : (
+                checklistData.items.map((item) => {
                 const itemDone = item.completed;
                 const dateBadge = getItemDueDateBadge(item.text, itemDone, new Date(), isDark, transaction.transacted_at || transaction.created_at);
                 return (
@@ -627,7 +790,8 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                     </TouchableOpacity>
                   </TouchableOpacity>
                 );
-              })}
+              })
+              )}
             </View>
 
             {/* 後綴備註文字 (若有) */}
@@ -647,7 +811,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
             )}
 
             {/* 全部打勾完成時的引導提示 */}
-            {checklistProgressPercent === 100 && !isCompleted && (
+            {!isVoteMode && checklistProgressPercent === 100 && !isCompleted && (
               <View style={[styles.checklistAllDoneHint, isDark && { backgroundColor: 'rgba(16, 185, 129, 0.15)', borderColor: 'rgba(16, 185, 129, 0.3)' }]}>
                 <Text style={[styles.checklistAllDoneHintText, isDark && { color: '#6EE7B7' }]} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
                   🎉 項目已全數核對！點擊左側「✓」即可將整單歸檔為已辦妥
@@ -2089,6 +2253,25 @@ const styles = StyleSheet.create({
   checklistItemBody: {
     flex: 1,
     justifyContent: 'center',
+  },
+  votePill: {
+    paddingHorizontal: 7,
+    paddingVertical: 3.5,
+    borderRadius: 7,
+    borderWidth: 1,
+    marginRight: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  votePillText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  voteSubText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    marginTop: 2,
   },
   itemRepliesRow: {
     flexDirection: 'row',

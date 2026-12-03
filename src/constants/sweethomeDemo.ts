@@ -4,6 +4,7 @@ import { getOfficialLotteryDraws } from '../lib/lottery';
 import { DEMO_LEDGER_ID } from './ledgerDefaults';
 
 export const SWEETHOME_LEDGER_ID = 'ee100000-0000-4000-8000-000000000001';
+export const SWEETHOME_VOTE_MEMO_ID = 'ee400000-0000-4000-8000-000000000033';
 export const SWEETHOME_RELAY_MEMO_ID = 'ee400000-0000-4000-8000-000000000036';
 export const SWEETHOME_INVITE_CODE = 'SWEETHOME';
 
@@ -639,7 +640,7 @@ export const getSweethomeInitialTransactions = (): Transaction[] => {
       created_at: new Date(txBaseTime - 3600000 * 2).toISOString(),
     },
     {
-      id: 'ee400000-0000-4000-8000-000000000033',
+      id: SWEETHOME_VOTE_MEMO_ID,
       ledger_id: SWEETHOME_LEDGER_ID,
       creator_id: SWEETHOME_MEMBERS[1].id,
       paid_by: SWEETHOME_MEMBERS[1].id,
@@ -648,7 +649,7 @@ export const getSweethomeInitialTransactions = (): Transaction[] => {
       merchant: '🗳️ 家庭投票',
       reminder_target: 'family',
       category_id: SWEETHOME_CATEGORIES[12].id,
-      note: '[🗳️ 家庭投票] 週日家庭聚餐吃哪間？\n議題：週日家庭聚餐吃哪間？\n大家點擊下方選項【👍 +1 投票】，拍板後可一鍵轉點餐開團！\n- [ ] 鼎泰豐小籠包 (智爸、瑩媽) (瑩媽：想吃排骨蛋炒飯！)\n- [ ] 藏壽司抽扭蛋 (洋洋、豆豆) (洋洋：我想抽扭蛋～)\n- [ ] 海底撈火鍋 (瑩媽)',
+      note: '[🗳️ 家庭投票] 週日家庭聚餐吃哪間？\n議題：週日家庭聚餐吃哪間？\n大家點擊下方選項【👍 +1 投票】，拍板後可一鍵轉點餐開團！\n- [ ] 鼎泰豐小籠包（智爸、瑩媽 +2）（瑩媽：想吃排骨蛋炒飯！）\n- [ ] 藏壽司抽扭蛋（洋洋、豆豆 +2）（洋洋：我想抽扭蛋～）\n- [ ] 海底撈火鍋（瑩媽 +1）',
       transacted_at: new Date(txBaseTime - 3600000 * 3).toISOString(),
       reminder_date: todayYmd,
       is_settled: false,
@@ -966,6 +967,38 @@ export const upgradeLegacyDemoRelayMemo = <T extends { id?: string; note?: strin
     if (isLegacyDemoRelayMemo(t)) {
       changed = true;
       return { ...t, ...freshRelay } as T;
+    }
+    return t;
+  });
+  return changed ? next : txs;
+};
+
+/**
+ * 判斷是否為缺少計票標記 (+N) 之舊版家庭投票示範記事
+ */
+export const isLegacyDemoVoteMemo = (tx?: { id?: string; note?: string | null } | null): boolean => {
+  if (!tx || tx.id !== SWEETHOME_VOTE_MEMO_ID) return false;
+  const note = tx.note || '';
+  return note.includes('(智爸、瑩媽)') && !/\+\d+/.test(note);
+};
+
+/**
+ * 將本機快取中舊版無計票標記的示範家庭投票升級為最新標準計票格式，
+ * 若使用者已包含 +N 計票或試玩進度則嚴格保留不覆蓋。
+ */
+export const upgradeLegacyDemoVoteMemo = <T extends { id?: string; note?: string | null }>(
+  txs: T[],
+  freshDemoTxs: Transaction[] = getSweethomeInitialTransactions()
+): T[] => {
+  if (!Array.isArray(txs) || txs.length === 0) return txs;
+  const freshVote = freshDemoTxs.find((t) => t.id === SWEETHOME_VOTE_MEMO_ID);
+  if (!freshVote) return txs;
+
+  let changed = false;
+  const next = txs.map((t) => {
+    if (isLegacyDemoVoteMemo(t)) {
+      changed = true;
+      return { ...t, ...freshVote } as T;
     }
     return t;
   });

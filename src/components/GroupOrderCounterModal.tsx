@@ -15,7 +15,7 @@ import { showAlert, showConfirm, showDialog } from '../lib/alert';
 import { useTheme } from '../theme/ThemeContext';
 import { useLedger } from '../context/LedgerContext';
 import { LiveToastBanner } from './LiveToastBanner';
-import { GroupOrderSummary, GroupOrderItem, MemberEarningSummary, VoteOptionSummary, getGroupOrderSettlementStats } from '../lib/groupOrder';
+import { GroupOrderSummary, GroupOrderItem, MemberEarningSummary, VoteOptionSummary, getGroupOrderSettlementStats, hasMemberVotedOption } from '../lib/groupOrder';
 import { HorizontalScrollView } from './HorizontalScrollView';
 import { GroupOrderAppendModal } from './GroupOrderAppendModal';
 
@@ -518,7 +518,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                   )}
                   {summary.voteOptions.map((opt, idx) => {
                     const isLeading = summary.leadingOption && opt.voteCount > 0 && opt.voteCount === summary.leadingOption.voteCount;
-                    const hasVoted = opt.voters.includes(activeVoter);
+                    const hasVoted = hasMemberVotedOption(opt.voters, activeVoter);
                     return (
                       <TouchableOpacity
                         key={idx}
