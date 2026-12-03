@@ -389,8 +389,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     return cfg.subjects[0] || '';
   }, [currentBuilderConfig, selectedSchoolSubject]);
 
-  const orderedBuilderDomains = React.useMemo(() => {
-    const list = [
+  const orderedBuilderDomains = React.useMemo(
+    () => [
       { key: 'school', label: '🎒 聯絡簿' },
       { key: 'travel', label: '✈️ 行李必備' },
       { key: 'home', label: '🏠 居家保養' },
@@ -398,15 +398,30 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       { key: 'health', label: '🩺 用藥照護' },
       { key: 'shopping', label: '🛒 採買清單' },
       { key: 'worship', label: '🙏 祭祀拜拜' },
-    ];
-    const activeKey = currentBuilderConfig?.domain || selectedBuilderDomain;
-    if (!activeKey) return list;
-    const matchIndex = list.findIndex(d => d.key === activeKey);
-    if (matchIndex <= 0) return list;
-    const activeItem = list[matchIndex];
-    const rest = list.filter((_, idx) => idx !== matchIndex);
-    return [activeItem, ...rest];
-  }, [currentBuilderConfig?.domain, selectedBuilderDomain]);
+    ],
+    []
+  );
+
+  const activeBuilderDomainKey = currentBuilderConfig?.domain || selectedBuilderDomain || 'school';
+  const domainScrollRef = useRef<ScrollView>(null);
+  const domainScrollViewportWidthRef = useRef<number>(0);
+  const domainChipLayoutsRef = useRef<Record<string, { x: number; width: number }>>({});
+
+  const scrollActiveDomainIntoView = React.useCallback((targetKey: string, animated: boolean = true) => {
+    const layout = domainChipLayoutsRef.current[targetKey];
+    const viewportW = domainScrollViewportWidthRef.current;
+    if (!layout || !viewportW || !domainScrollRef.current) return;
+    const targetX = Math.max(0, layout.x - (viewportW - layout.width) / 2);
+    domainScrollRef.current.scrollTo({ x: targetX, y: 0, animated });
+  }, []);
+
+  useEffect(() => {
+    if (!isMemoTemplateDrawerOpen || memoDrawerTab !== 'quickBuilder') return;
+    const timer = setTimeout(() => {
+      scrollActiveDomainIntoView(activeBuilderDomainKey, true);
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [isMemoTemplateDrawerOpen, memoDrawerTab, activeBuilderDomainKey, scrollActiveDomainIntoView]);
 
   const previewScrollRef = useRef<ScrollView>(null);
 
@@ -4305,14 +4320,36 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   <Text style={styles.memoDrawerSectionDesc} maxFontSizeMultiplier={1.05}>
                     切換情境領域，點擊作業或項目立即追加至待辦中：
                   </Text>
-                  <HorizontalScrollView showsHorizontalScrollIndicator={false} contentContainerStyle={styles.builderDomainChipsRow}>
+                  <HorizontalScrollView
+                    ref={domainScrollRef}
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.builderDomainChipsRow}
+                    onLayout={(e) => {
+                      domainScrollViewportWidthRef.current = e.nativeEvent.layout.width;
+                      if (isMemoTemplateDrawerOpen && memoDrawerTab === 'quickBuilder') {
+                        scrollActiveDomainIntoView(activeBuilderDomainKey, false);
+                      }
+                    }}
+                  >
                     {orderedBuilderDomains.map(d => {
                       const isCur = (currentBuilderConfig?.domain === d.key) || (!currentBuilderConfig && selectedBuilderDomain === d.key);
                       return (
                         <TouchableOpacity
                           key={d.key}
                           style={[styles.builderDomainChip, isCur && styles.builderDomainChipActive]}
-                          onPress={() => setSelectedBuilderDomain(d.key)}
+                          onLayout={(e) => {
+                            domainChipLayoutsRef.current[d.key] = {
+                              x: e.nativeEvent.layout.x,
+                              width: e.nativeEvent.layout.width,
+                            };
+                            if (d.key === activeBuilderDomainKey && isMemoTemplateDrawerOpen && memoDrawerTab === 'quickBuilder') {
+                              scrollActiveDomainIntoView(d.key, false);
+                            }
+                          }}
+                          onPress={() => {
+                            setSelectedBuilderDomain(d.key);
+                            scrollActiveDomainIntoView(d.key, true);
+                          }}
                           activeOpacity={0.75}
                         >
                           <Text style={[styles.builderDomainChipText, isCur && styles.builderDomainChipTextActive]} maxFontSizeMultiplier={1.08}>

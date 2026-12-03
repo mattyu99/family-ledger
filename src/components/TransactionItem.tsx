@@ -309,8 +309,8 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                         borderColor: isDark ? '#A855F7' : '#E9D5FF',
                       }
                     : {
-                        backgroundColor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#EFF6FF',
-                        borderColor: isDark ? '#3B82F6' : '#BFDBFE',
+                        backgroundColor: colors.brand.primarySubtle,
+                        borderColor: colors.brand.primaryBorder,
                       },
                 ]}
               >
@@ -321,7 +321,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                       color:
                         transaction.reminder_target === 'personal'
                           ? (isDark ? '#D8B4FE' : '#9333EA')
-                          : (isDark ? '#93C5FD' : '#2563EB'),
+                          : colors.brand.primaryText,
                     },
                   ]}
                   allowFontScaling={false}
@@ -368,17 +368,30 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                     <View
                       style={[
                         styles.groupOrderDeadlineBadge,
-                        groupOrderSummary.deadlineInfo.badgeColorType === 'urgent' && styles.groupOrderDeadlineBadgeUrgent,
-                        groupOrderSummary.deadlineInfo.badgeColorType === 'expired' && styles.groupOrderDeadlineBadgeExpired,
-                        isDark && { backgroundColor: groupOrderSummary.deadlineInfo.badgeColorType === 'expired' ? '#374151' : (groupOrderSummary.deadlineInfo.badgeColorType === 'urgent' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(59, 130, 246, 0.2)') },
+                        groupOrderSummary.deadlineInfo.badgeColorType === 'expired'
+                          ? {
+                              backgroundColor: colors.background.cardSubtle,
+                              borderColor: colors.border.default,
+                            }
+                          : groupOrderSummary.deadlineInfo.badgeColorType === 'urgent'
+                          ? [
+                              styles.groupOrderDeadlineBadgeUrgent,
+                              isDark && { backgroundColor: 'rgba(239, 68, 68, 0.2)' },
+                            ]
+                          : {
+                              backgroundColor: colors.brand.primarySubtle,
+                              borderColor: colors.brand.primaryBorder,
+                            },
                       ]}
                     >
                       <Text
                         style={[
                           styles.groupOrderDeadlineText,
-                          groupOrderSummary.deadlineInfo.badgeColorType === 'urgent' && styles.groupOrderDeadlineTextUrgent,
-                          groupOrderSummary.deadlineInfo.badgeColorType === 'expired' && styles.groupOrderDeadlineTextExpired,
-                          isDark && { color: groupOrderSummary.deadlineInfo.badgeColorType === 'expired' ? '#9CA3AF' : (groupOrderSummary.deadlineInfo.badgeColorType === 'urgent' ? '#F87171' : '#93C5FD') },
+                          groupOrderSummary.deadlineInfo.badgeColorType === 'expired'
+                            ? { color: colors.text.muted, fontWeight: '700' }
+                            : groupOrderSummary.deadlineInfo.badgeColorType === 'urgent'
+                            ? [styles.groupOrderDeadlineTextUrgent, isDark && { color: '#F87171' }]
+                            : { color: colors.brand.primaryText },
                         ]}
                         allowFontScaling={false}
                         maxFontSizeMultiplier={1.08}
@@ -405,10 +418,26 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                 }}
                 style={[
                   styles.groupOrderAppendBtn,
-                  groupOrderSummary.deadlineInfo?.isExpired && (transaction.creator_id !== currentUser?.id && transaction.paid_by !== currentUser?.id) && { backgroundColor: '#9CA3AF' },
+                  groupOrderSummary.deadlineInfo?.isExpired && (transaction.creator_id !== currentUser?.id && transaction.paid_by !== currentUser?.id)
+                    ? {
+                        backgroundColor: colors.background.cardSubtle,
+                        borderWidth: 1,
+                        borderColor: colors.border.default,
+                      }
+                    : { backgroundColor: colors.brand.primary },
                 ]}
               >
-                <Text style={styles.groupOrderAppendBtnText}>
+                <Text
+                  style={[
+                    styles.groupOrderAppendBtnText,
+                    {
+                      color:
+                        groupOrderSummary.deadlineInfo?.isExpired && (transaction.creator_id !== currentUser?.id && transaction.paid_by !== currentUser?.id)
+                          ? colors.text.muted
+                          : colors.brand.onPrimary,
+                    },
+                  ]}
+                >
                   {groupOrderSummary.deadlineInfo?.isExpired && (transaction.creator_id !== currentUser?.id && transaction.paid_by !== currentUser?.id)
                     ? '🔒 已截止'
                     : (groupOrderSummary.mode === 'vote'
@@ -426,9 +455,16 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                   e.stopPropagation?.();
                   setIsGroupOrderCounterOpen(true);
                 }}
-                style={[styles.groupOrderCounterBtn, isDark && { backgroundColor: '#374151' }]}
+                style={[
+                  styles.groupOrderCounterBtn,
+                  {
+                    backgroundColor: colors.background.cardSubtle,
+                    borderWidth: 1,
+                    borderColor: colors.border.default,
+                  },
+                ]}
               >
-                <Text style={[styles.groupOrderCounterBtnText, isDark && { color: '#F9FAFB' }]}>
+                <Text style={[styles.groupOrderCounterBtnText, { color: colors.text.primary }]}>
                   {groupOrderSummary.mode === 'vote'
                     ? '🗳️ 投票看板'
                     : (groupOrderSummary.mode === 'chore'
@@ -446,13 +482,13 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
           <View style={{ marginBottom: 8 }}>
             {/* 檢核進度條 */}
             <View style={styles.checklistProgressRow}>
-              <View style={[styles.checklistProgressBarBg, isDark && { backgroundColor: colors.background.cardSubtle }]}>
+              <View style={[styles.checklistProgressBarBg, { backgroundColor: colors.background.cardSubtle }]}>
                 <View
                   style={[
                     styles.checklistProgressBarFill,
                     {
                       width: `${checklistProgressPercent}%`,
-                      backgroundColor: checklistProgressPercent === 100 ? '#10B981' : '#3B82F6',
+                      backgroundColor: checklistProgressPercent === 100 ? colors.status.income : colors.brand.primary,
                     },
                   ]}
                 />
@@ -460,7 +496,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
               <Text
                 style={[
                   styles.checklistProgressText,
-                  { color: checklistProgressPercent === 100 ? (isDark ? '#34D399' : '#059669') : (isDark ? '#60A5FA' : '#2563EB') },
+                  { color: checklistProgressPercent === 100 ? colors.status.income : colors.brand.primaryText },
                 ]}
                 allowFontScaling={false}
                 maxFontSizeMultiplier={1.08}
@@ -524,13 +560,16 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                         style={[
                           styles.checklistItemDateBadge,
                           {
-                            backgroundColor: dateBadge.bgColor,
-                            borderColor: dateBadge.borderColor,
+                            backgroundColor: itemDone ? colors.background.cardSubtle : dateBadge.bgColor,
+                            borderColor: itemDone ? colors.border.default : dateBadge.borderColor,
                           },
                         ]}
                       >
                         <Text
-                          style={[styles.checklistItemDateBadgeText, { color: dateBadge.color }]}
+                          style={[
+                            styles.checklistItemDateBadgeText,
+                            { color: itemDone ? colors.text.muted : dateBadge.color },
+                          ]}
                           allowFontScaling={false}
                           maxFontSizeMultiplier={1.08}
                         >
@@ -557,13 +596,16 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                               key={rIdx}
                               style={[
                                 styles.itemReplyPill,
-                                isDark && { backgroundColor: '#1E3A8A', borderColor: '#3B82F6' },
+                                {
+                                  backgroundColor: colors.brand.primarySubtle,
+                                  borderColor: colors.brand.primaryBorder,
+                                },
                               ]}
                             >
                               <Text
                                 style={[
                                   styles.itemReplyPillText,
-                                  isDark && { color: '#93C5FD' },
+                                  { color: colors.brand.primaryText },
                                 ]}
                                 numberOfLines={1}
                               >
@@ -584,19 +626,25 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                       }}
                       style={[
                         styles.itemReplyBtn,
-                        item.replies?.length > 0 && styles.itemReplyBtnActive,
-                        isDark && {
-                          backgroundColor: item.replies?.length > 0 ? '#1E3A8A' : '#374151',
-                          borderColor: item.replies?.length > 0 ? '#3B82F6' : '#4B5563',
-                        },
+                        item.replies?.length > 0
+                          ? {
+                              backgroundColor: colors.brand.primarySubtle,
+                              borderColor: colors.brand.primaryBorder,
+                            }
+                          : {
+                              backgroundColor: colors.background.cardSubtle,
+                              borderColor: colors.border.default,
+                            },
                       ]}
                       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     >
                       <Text
                         style={[
                           styles.itemReplyBtnText,
-                          item.replies?.length > 0 && styles.itemReplyBtnTextActive,
-                          isDark && { color: item.replies?.length > 0 ? '#93C5FD' : '#9CA3AF' },
+                          {
+                            color: item.replies?.length > 0 ? colors.brand.primaryText : colors.text.muted,
+                            fontWeight: item.replies?.length > 0 ? '700' : '600',
+                          },
                         ]}
                       >
                         💬{item.replies?.length > 0 ? ` ${item.replies.length}` : ''}
