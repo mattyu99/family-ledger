@@ -16,6 +16,7 @@ import { stripInvoiceTag, getInvoicePeriodKey } from '../lib/invoice';
 import { isInvoiceClaimExpired } from '../lib/lottery';
 import {
   computeGroupOrderSummary,
+  getCollaborativeBoardUiMeta,
   appendGroupOrderItem,
   updateGroupOrderItemMember,
   updateGroupOrderItem,
@@ -157,6 +158,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
     const memoData = parseMemoNote(transaction.note, category?.name, getCategoryIcon(category?.icon));
     const checklistData = parseMemoChecklist(memoData.cleanContent);
     const groupOrderSummary = computeGroupOrderSummary(transaction.note || '', memoData.title, transaction.transacted_at || transaction.created_at);
+    const boardUi = getCollaborativeBoardUiMeta(groupOrderSummary);
     const checklistProgressPercent = checklistData.totalCount > 0
       ? (checklistData.completedCount / checklistData.totalCount) * 100
       : 0;
@@ -342,26 +344,10 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
         {groupOrderSummary.isGroupOrder && !isCompleted && (
           <View style={[styles.groupOrderBar, isDark && { backgroundColor: 'rgba(245, 158, 11, 0.12)', borderColor: '#B45309' }]}>
             <View style={styles.groupOrderInfo}>
-              <Text style={styles.groupOrderIcon}>
-                {groupOrderSummary.mode === 'vote'
-                  ? '🗳️'
-                  : (groupOrderSummary.mode === 'chore'
-                      ? '🧹'
-                      : (groupOrderSummary.mode === 'parcel' ? '📦' : (groupOrderSummary.mode === 'grocery' ? '🛒' : '🧋')))}
-              </Text>
+              <Text style={styles.groupOrderIcon}>{boardUi.icon}</Text>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.groupOrderText, isDark && { color: '#FCD34D' }]} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
-                  {groupOrderSummary.storeName &&
-                  groupOrderSummary.storeName !== '點餐店家' &&
-                  groupOrderSummary.storeName !== '採買賣場' &&
-                  groupOrderSummary.storeName !== '網購包裹' &&
-                  groupOrderSummary.storeName !== '家庭任務' &&
-                  groupOrderSummary.storeName !== '家庭決策'
-                    ? `${groupOrderSummary.storeName} · `
-                    : ''}
-                  {groupOrderSummary.mode === 'vote'
-                    ? `累計 ${groupOrderSummary.totalCount} 候選 · 共 ${groupOrderSummary.totalVotes || 0} 票${groupOrderSummary.leadingOption ? ` · 領先：${groupOrderSummary.leadingOption.title}` : ''}`
-                    : `累計 ${groupOrderSummary.totalCount} ${groupOrderSummary.mode === 'parcel' ? '件' : ((groupOrderSummary.mode === 'grocery' || groupOrderSummary.mode === 'chore') ? '項' : '份')}${groupOrderSummary.mode === 'chore' ? (groupOrderSummary.hasAmount ? ` · 累計獎勵 $${groupOrderSummary.totalAmount}` : '') : (groupOrderSummary.hasAmount ? ` · 預估 $${groupOrderSummary.totalAmount}` : '')}`}
+                  {boardUi.summaryText}
                 </Text>
                 {groupOrderSummary.deadlineInfo?.hasDeadline && (
                   <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 3 }}>
@@ -420,13 +406,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                 ]}
               >
                 <Text style={[styles.groupOrderCounterBtnText, { color: colors.text.primary }]} numberOfLines={1}>
-                  {groupOrderSummary.mode === 'vote'
-                    ? '🗳️ 投票看板'
-                    : (groupOrderSummary.mode === 'chore'
-                        ? '🧹 任務看板'
-                        : (groupOrderSummary.mode === 'parcel'
-                            ? '📦 包裹看板'
-                            : (groupOrderSummary.mode === 'grocery' ? '🛒 推車看板' : '📋 點餐')))}
+                  {boardUi.counterBtnText}
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -466,13 +446,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                 >
                   {groupOrderSummary.deadlineInfo?.isExpired && (transaction.creator_id !== currentUser?.id && transaction.paid_by !== currentUser?.id)
                     ? '🔒 已截止'
-                    : (groupOrderSummary.mode === 'vote'
-                        ? '＋ 提案'
-                        : (groupOrderSummary.mode === 'chore'
-                            ? '＋ 認領/加項'
-                            : (groupOrderSummary.mode === 'parcel'
-                                ? '＋ 加湊/代領'
-                                : (groupOrderSummary.mode === 'grocery' ? '＋ 我要買' : '＋ 我也要'))))}
+                    : boardUi.appendBtnText}
                 </Text>
               </TouchableOpacity>
             </View>

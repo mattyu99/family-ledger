@@ -151,8 +151,19 @@ export function isGroupOrderMemo(title?: string, content?: string): boolean {
   const c = (content || '').trim().toLowerCase();
   const combined = `${t}\n${c}`;
 
-  // 1. 嚴格防呆排除非開團/非採買之生活清單 (含日常常駐「家中缺貨隨手記」)
+  // 1. 嚴格防呆排除非開團/非採買之生活清單 (含日常常駐「家中缺貨隨手記」與一般生活情境標籤)
   if (isRestockPoolMemo(t, c)) {
+    return false;
+  }
+  const nonCollabHeaderTags = [
+    '靈感筆記', '訪客留言', '體驗帳本秘訣', '迎賓留言板',
+    '行程安排', '學校親子', '祭祀拜拜', '土地公拜拜',
+    '紀念日', '家居修繕', '健康用藥', '慢箋接力', '重要備忘',
+  ];
+  const firstHeaderLine = (c.split('\n')[0] || '').trim();
+  const bracketTagMatch = firstHeaderLine.match(/^[\[［【]\s*([^\]］】]+?)\s*[\]］】]/);
+  const headerTagText = bracketTagMatch ? bracketTagMatch[1].trim() : '';
+  if (nonCollabHeaderTags.some(tag => t.includes(tag) || headerTagText.includes(tag))) {
     return false;
   }
   const nonOrderExcludes = [
@@ -1834,4 +1845,78 @@ export function generateGroupOrderSettlementNote(
     return `[辦妥] ${cleanTitle}`;
   }
   return '[辦妥] 生活待辦';
+}
+
+export interface CollaborativeBoardUiMeta {
+  icon: string;
+  summaryText: string;
+  counterBtnText: string;
+  appendBtnText: string;
+}
+
+const GENERIC_BOARD_STORE_NAMES = new Set([
+  '點餐店家',
+  '採買賣場',
+  '網購包裹',
+  '家庭任務',
+  '家庭決策',
+]);
+
+/**
+ * 依據協作看板模式統一產生首頁明細與待辦總覽共用之圖示、摘要與雙按鈕文案
+ */
+export function getCollaborativeBoardUiMeta(summary: GroupOrderSummary): CollaborativeBoardUiMeta {
+  const storePrefix =
+    summary.storeName && !GENERIC_BOARD_STORE_NAMES.has(summary.storeName)
+      ? `${summary.storeName} · `
+      : '';
+
+  switch (summary.mode) {
+    case 'vote':
+      return {
+        icon: '🗳️',
+        summaryText: `${storePrefix}累計 ${summary.totalCount} 候選 · 共 ${summary.totalVotes || 0} 票${
+          summary.leadingOption ? ` · 領先：${summary.leadingOption.title}` : ''
+        }`,
+        counterBtnText: '🗳️ 投票看板',
+        appendBtnText: '＋ 提案',
+      };
+    case 'chore':
+      return {
+        icon: '🧹',
+        summaryText: `${storePrefix}累計 ${summary.totalCount} 項${
+          summary.hasAmount ? ` · 累計獎勵 $${summary.totalAmount}` : ''
+        }`,
+        counterBtnText: '🧹 任務看板',
+        appendBtnText: '＋ 認領/加項',
+      };
+    case 'parcel':
+      return {
+        icon: '📦',
+        summaryText: `${storePrefix}累計 ${summary.totalCount} 件${
+          summary.hasAmount ? ` · 預估 $${summary.totalAmount}` : ''
+        }`,
+        counterBtnText: '📦 包裹看板',
+        appendBtnText: '＋ 加湊/代領',
+      };
+    case 'grocery':
+      return {
+        icon: '🛒',
+        summaryText: `${storePrefix}累計 ${summary.totalCount} 項${
+          summary.hasAmount ? ` · 預估 $${summary.totalAmount}` : ''
+        }`,
+        counterBtnText: '🛒 推車看板',
+        appendBtnText: '＋ 我要買',
+      };
+    case 'food':
+    default:
+      return {
+        icon: '🧋',
+        summaryText: `${storePrefix}累計 ${summary.totalCount} 份${
+          summary.hasAmount ? ` · 預估 $${summary.totalAmount}` : ''
+        }`,
+        counterBtnText: '📋 點餐',
+        appendBtnText: '＋ 我也要',
+      };
+  }
 }

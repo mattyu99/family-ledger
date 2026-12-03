@@ -27,6 +27,7 @@ import {
   setOrderDeadlineInNote,
   generateGroupOrderSettlementNote,
   getGroupOrderSettlementStats,
+  getCollaborativeBoardUiMeta,
 } from '../groupOrder';
 import { getSweethomeInitialTransactions } from '../../constants/sweethomeDemo';
 
@@ -1087,6 +1088,109 @@ describe('groupOrder 工具庫單元測試', () => {
       const choreStats = getGroupOrderSettlementStats(choreSummary);
       expect(choreStats.effectiveCount).toBe(2);
       expect(choreStats.effectiveAmount).toBe(80);
+    });
+
+    it('getCollaborativeBoardUiMeta 應為五大模式產生對應圖示、摘要與雙按鈕文案且隱藏通用佔位名稱', () => {
+      const foodUi = getCollaborativeBoardUiMeta({
+        isGroupOrder: true,
+        mode: 'food',
+        storeName: '點餐店家',
+        totalCount: 3,
+        completedCount: 0,
+        totalAmount: 180,
+        hasAmount: true,
+        items: [],
+        memberEarnings: [],
+      });
+      expect(foodUi.icon).toBe('🧋');
+      expect(foodUi.summaryText).toBe('累計 3 份 · 預估 $180');
+      expect(foodUi.counterBtnText).toBe('📋 點餐');
+      expect(foodUi.appendBtnText).toBe('＋ 我也要');
+
+      const groceryUi = getCollaborativeBoardUiMeta({
+        isGroupOrder: true,
+        mode: 'grocery',
+        storeName: '好市多',
+        totalCount: 4,
+        completedCount: 1,
+        totalAmount: 950,
+        hasAmount: true,
+        items: [],
+        memberEarnings: [],
+      });
+      expect(groceryUi.icon).toBe('🛒');
+      expect(groceryUi.summaryText).toBe('好市多 · 累計 4 項 · 預估 $950');
+      expect(groceryUi.counterBtnText).toBe('🛒 推車看板');
+      expect(groceryUi.appendBtnText).toBe('＋ 我要買');
+
+      const parcelUi = getCollaborativeBoardUiMeta({
+        isGroupOrder: true,
+        mode: 'parcel',
+        storeName: '網購包裹',
+        totalCount: 2,
+        completedCount: 0,
+        totalAmount: 0,
+        hasAmount: false,
+        items: [],
+        memberEarnings: [],
+      });
+      expect(parcelUi.icon).toBe('📦');
+      expect(parcelUi.summaryText).toBe('累計 2 件');
+      expect(parcelUi.counterBtnText).toBe('📦 包裹看板');
+      expect(parcelUi.appendBtnText).toBe('＋ 加湊/代領');
+
+      const choreUi = getCollaborativeBoardUiMeta({
+        isGroupOrder: true,
+        mode: 'chore',
+        storeName: '家庭任務',
+        totalCount: 2,
+        completedCount: 0,
+        totalAmount: 80,
+        hasAmount: true,
+        items: [],
+        memberEarnings: [],
+      });
+      expect(choreUi.icon).toBe('🧹');
+      expect(choreUi.summaryText).toBe('累計 2 項 · 累計獎勵 $80');
+      expect(choreUi.counterBtnText).toBe('🧹 任務看板');
+      expect(choreUi.appendBtnText).toBe('＋ 認領/加項');
+
+      const voteUi = getCollaborativeBoardUiMeta({
+        isGroupOrder: true,
+        mode: 'vote',
+        storeName: '家庭決策',
+        totalCount: 3,
+        completedCount: 0,
+        totalAmount: 0,
+        hasAmount: false,
+        items: [],
+        memberEarnings: [],
+        totalVotes: 4,
+        leadingOption: {
+          rawLine: '',
+          lineIndex: 0,
+          title: '居酒屋',
+          voters: [],
+          voteCount: 2,
+          isDecided: false,
+          percentage: 50,
+        },
+      });
+      expect(voteUi.icon).toBe('🗳️');
+      expect(voteUi.summaryText).toBe('累計 3 候選 · 共 4 票 · 領先：居酒屋');
+      expect(voteUi.counterBtnText).toBe('🗳️ 投票看板');
+      expect(voteUi.appendBtnText).toBe('＋ 提案');
+    });
+
+    it('一般生活記事（如靈感筆記、訪客留言等）即使內文提及開團或投票關鍵字亦絕不誤判為協作看板', () => {
+      const inspirationNote =
+        '[💡 靈感筆記] 甜心記帳本體驗小秘訣 (歡迎試玩！)\n- [ ] 試玩置頂的「點餐開團、家事懸賞、家庭投票」五大協作看板！';
+      expect(isGroupOrderMemo('靈感筆記', inspirationNote)).toBe(false);
+      expect(computeGroupOrderSummary(inspirationNote, '體驗帳本秘訣').isGroupOrder).toBe(false);
+
+      const visitorNote =
+        '[💌 訪客留言] SWEETHOME 迎賓交流板與許願池 #訪客留言\n- [ ] 試用心得回饋 (台中林小姐: 點餐大字報單讚 👍)';
+      expect(isGroupOrderMemo('訪客留言', visitorNote)).toBe(false);
     });
   });
 });

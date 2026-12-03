@@ -669,13 +669,15 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
               )
             ) : summary.items.length === 0 ? (
               <View style={styles.emptyContainer}>
-                <Text style={styles.emptyIcon}>{isParcel ? '📦' : (isGrocery ? '🛒' : '📝')}</Text>
+                <Text style={styles.emptyIcon}>{isChore ? '🧹' : (isParcel ? '📦' : (isGrocery ? '🛒' : '📝'))}</Text>
                 <Text style={[styles.emptyText, { color: colors.text.muted }]}>
-                  {isParcel
-                    ? '目前還沒有登記湊單或待領包裹，快點「＋加湊/代領」新增！'
-                    : (isGrocery
-                        ? '目前還沒有登記採買項目，快通知大家在卡片點「＋我要買」！'
-                        : '目前還沒有家人登記點單，快通知大家在卡片點「＋我也要」報單！')}
+                  {isChore
+                    ? '目前還沒有家事懸賞項目，快點「＋ 任務」新增任務！'
+                    : (isParcel
+                        ? '目前還沒有登記湊單或待領包裹，快點「＋加湊/代領」新增！'
+                        : (isGrocery
+                            ? '目前還沒有登記採買項目，快通知大家在卡片點「＋我要買」！'
+                            : '目前還沒有家人登記點單，快通知大家在卡片點「＋我也要」報單！'))}
                 </Text>
               </View>
             ) : (

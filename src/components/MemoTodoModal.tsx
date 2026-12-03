@@ -22,6 +22,7 @@ import { HorizontalScrollView } from './HorizontalScrollView';
 import {
   isGroupOrderMemo,
   computeGroupOrderSummary,
+  getCollaborativeBoardUiMeta,
   appendGroupOrderItem,
   updateGroupOrderItem,
   deleteGroupOrderItem,
@@ -572,6 +573,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                 const memoData = parseMemoNote(item.note);
                 const checklistData = parseMemoChecklist(memoData.cleanContent);
                 const groupOrderSummary = computeGroupOrderSummary(item.note || '', memoData.title, item.transacted_at || item.created_at);
+                const boardUi = getCollaborativeBoardUiMeta(groupOrderSummary);
                 const checklistProgressPercent = checklistData.totalCount > 0
                   ? (checklistData.completedCount / checklistData.totalCount) * 100
                   : 0;
@@ -711,11 +713,10 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                     {groupOrderSummary.isGroupOrder && !isCompleted && (
                       <View style={[styles.groupOrderBar, isDark && { backgroundColor: 'rgba(245, 158, 11, 0.12)', borderColor: '#B45309' }]}>
                         <View style={styles.groupOrderInfo}>
-                          <Text style={styles.groupOrderIcon}>{groupOrderSummary.mode === 'grocery' ? '🛒' : '🧋'}</Text>
+                          <Text style={styles.groupOrderIcon}>{boardUi.icon}</Text>
                           <View style={{ flex: 1 }}>
                             <Text style={[styles.groupOrderText, isDark && { color: '#FCD34D' }]} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
-                              {groupOrderSummary.storeName && groupOrderSummary.storeName !== '點餐店家' && groupOrderSummary.storeName !== '採買賣場' ? `${groupOrderSummary.storeName} · ` : ''}
-                              累計 {groupOrderSummary.totalCount} {groupOrderSummary.mode === 'grocery' ? '項' : '份'}{groupOrderSummary.hasAmount ? ` · 預估 $${groupOrderSummary.totalAmount}` : ''}
+                              {boardUi.summaryText}
                             </Text>
                             {groupOrderSummary.deadlineInfo?.hasDeadline && (
                               <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 3 }}>
@@ -775,7 +776,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                             ]}
                           >
                             <Text style={[styles.groupOrderCounterBtnText, { color: colors.text.primary }]} numberOfLines={1}>
-                              {groupOrderSummary.mode === 'grocery' ? '🛒 推車看板' : '📋 點餐'}
+                              {boardUi.counterBtnText}
                             </Text>
                           </TouchableOpacity>
                           <TouchableOpacity
@@ -816,7 +817,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                             >
                               {groupOrderSummary.deadlineInfo?.isExpired && (item.creator_id !== currentUser?.id && item.paid_by !== currentUser?.id)
                                 ? '🔒 已截止'
-                                : (groupOrderSummary.mode === 'grocery' ? '＋ 我要買' : '＋ 我也要')}
+                                : boardUi.appendBtnText}
                             </Text>
                           </TouchableOpacity>
                         </View>
