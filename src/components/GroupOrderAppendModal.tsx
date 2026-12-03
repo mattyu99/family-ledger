@@ -33,6 +33,7 @@ interface GroupOrderAppendModalProps {
   storeName: string;
   mode?: CollaborativeOrderMode;
   initialIsDone?: boolean;
+  useOverlay?: boolean;
   onClose: () => void;
   onAppend: (item: {
     memberName: string;
@@ -48,6 +49,7 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
   storeName,
   mode = 'food',
   initialIsDone = false,
+  useOverlay = false,
   onClose,
   onAppend,
 }) => {
@@ -187,73 +189,70 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
     onClose();
   };
 
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
+  const content = (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
+      style={[
+        styles.overlay,
+        { backgroundColor: isDark ? 'rgba(0,0,0,0.75)' : colors.background.overlay },
+      ]}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
-        style={[styles.overlay, isDark && { backgroundColor: 'rgba(0,0,0,0.75)' }]}
+      <TouchableOpacity
+        activeOpacity={1}
+        style={styles.backdrop}
+        onPress={() => {
+          Keyboard.dismiss();
+          onClose();
+        }}
+      />
+
+      <View
+        style={[
+          styles.dialogCard,
+          {
+            backgroundColor: colors.background.modal,
+            borderTopWidth: 1,
+            borderTopColor: colors.border.default,
+          },
+        ]}
       >
-        <TouchableOpacity
-          activeOpacity={1}
-          style={styles.backdrop}
-          onPress={() => {
-            Keyboard.dismiss();
-            onClose();
-          }}
-        />
+        <View style={styles.sheetHandleBarWrap}>
+          <View style={[styles.sheetHandleBar, { backgroundColor: colors.border.strong }]} />
+        </View>
+        {/* 標題列 */}
+        <View style={[styles.headerRow, { borderBottomColor: colors.border.default }]}>
+          <View style={styles.headerTitleGroup}>
+            <Text style={styles.headerIcon}>
+              {isVote ? '🗳️' : (isChore ? '🧹' : (isParcel ? '📦' : (isGrocery ? '🛒' : '🧋')))}
+            </Text>
+            <Text style={[styles.headerTitle, { color: colors.text.primary }]} maxFontSizeMultiplier={1.15}>
+              {storeName &&
+              storeName !== '點餐店家' &&
+              storeName !== '採買賣場' &&
+              storeName !== '網購包裹' &&
+              storeName !== '家庭任務' &&
+              storeName !== '家庭決策'
+                ? `${storeName} · ${isVote ? '提案新候選' : (isChore ? '家事分工登記' : (isParcel ? '湊單/包裹登記' : (isGrocery ? '採買補貨登記' : '登記點單')))}`
+                : (isVote
+                    ? '家庭投票／提案新候選'
+                    : (isChore
+                        ? '家事分工／任務懸賞'
+                        : (isParcel ? '網購湊單／包裹登記' : (isGrocery ? '採買補貨登記' : '我要點單 / 許願登記'))))}
+            </Text>
+          </View>
+          <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+            <Text style={[styles.closeBtnText, { color: colors.text.muted }]} maxFontSizeMultiplier={1.15}>✕</Text>
+          </TouchableOpacity>
+        </View>
 
-        <View
-          style={[
-            styles.dialogCard,
-            isDark && {
-              backgroundColor: colors.background.modal,
-              borderTopWidth: 1,
-              borderTopColor: colors.border.default,
-            },
-          ]}
+        <ScrollView
+          style={styles.bodyScroll}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
         >
-          <View style={styles.sheetHandleBarWrap}>
-            <View style={[styles.sheetHandleBar, { backgroundColor: colors.border.strong }]} />
-          </View>
-          {/* 標題列 */}
-          <View style={[styles.headerRow, isDark && { borderBottomColor: colors.border.default }]}>
-            <View style={styles.headerTitleGroup}>
-              <Text style={styles.headerIcon}>
-                {isVote ? '🗳️' : (isChore ? '🧹' : (isParcel ? '📦' : (isGrocery ? '🛒' : '🧋')))}
-              </Text>
-              <Text style={[styles.headerTitle, isDark && { color: colors.text.primary }]} maxFontSizeMultiplier={1.15}>
-                {storeName &&
-                storeName !== '點餐店家' &&
-                storeName !== '採買賣場' &&
-                storeName !== '網購包裹' &&
-                storeName !== '家庭任務' &&
-                storeName !== '家庭決策'
-                  ? `${storeName} · ${isVote ? '提案新候選' : (isChore ? '家事分工登記' : (isParcel ? '湊單/包裹登記' : (isGrocery ? '採買補貨登記' : '登記點單')))}`
-                  : (isVote
-                      ? '家庭投票／提案新候選'
-                      : (isChore
-                          ? '家事分工／任務懸賞'
-                          : (isParcel ? '網購湊單／包裹登記' : (isGrocery ? '採買補貨登記' : '我要點單 / 許願登記'))))}
-              </Text>
-            </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <Text style={styles.closeBtnText} maxFontSizeMultiplier={1.15}>✕</Text>
-            </TouchableOpacity>
-          </View>
-
-          <ScrollView
-            style={styles.bodyScroll}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-          >
-            {/* 1. 成員選擇列 */}
-            <Text style={[styles.sectionLabel, isDark && { color: colors.text.muted }]} maxFontSizeMultiplier={1.12}>
+          {/* 1. 成員選擇列 */}
+          <Text style={[styles.sectionLabel, { color: colors.text.secondary }]} maxFontSizeMultiplier={1.12}>
               {isVote
                 ? '提案人 (誰提議的，送出後自動投下第 1 票)：'
                 : (isChore
@@ -268,18 +267,16 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
                   onPress={() => setSelectedMember('')}
                   style={[
                     styles.memberPill,
-                    selectedMember === '' && styles.memberPillActive,
-                    isDark && {
-                      backgroundColor: selectedMember === '' ? '#F59E0B' : '#374151',
-                      borderColor: selectedMember === '' ? '#FCD34D' : '#4B5563',
+                    {
+                      backgroundColor: selectedMember === '' ? colors.brand.primary : colors.background.cardSubtle,
+                      borderColor: selectedMember === '' ? colors.brand.primary : colors.border.default,
                     },
                   ]}
                 >
                   <Text
                     style={[
                       styles.memberPillText,
-                      selectedMember === '' && styles.memberPillTextActive,
-                      isDark && { color: selectedMember === '' ? '#FFFFFF' : '#D1D5DB' },
+                      { color: selectedMember === '' ? colors.brand.onPrimary : colors.text.secondary },
                     ]}
                     maxFontSizeMultiplier={1.08}
                   >
@@ -371,7 +368,7 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
                         )}
                       </View>
                       {!!fav.specs && (
-                        <Text style={[styles.favoriteCardSpecs, isDark && { color: '#9CA3AF' }]} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+                        <Text style={[styles.favoriteCardSpecs, { color: colors.text.muted }]} numberOfLines={1} maxFontSizeMultiplier={1.08}>
                           👉 {fav.specs}
                         </Text>
                       )}
@@ -433,7 +430,7 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
             {/* 3. 品項名稱與金額 */}
             <View style={styles.inputRow}>
               <View style={{ flex: 1, marginRight: 10 }}>
-                <Text style={[styles.sectionLabel, isDark && { color: colors.text.muted }]} maxFontSizeMultiplier={1.12}>
+                <Text style={[styles.sectionLabel, { color: colors.text.secondary }]} maxFontSizeMultiplier={1.12}>
                   {isVote ? '候選方案名稱 *：' : (isChore ? '任務名稱 *：' : '品項名稱 *：')}
                 </Text>
                 <TextInput
@@ -448,17 +445,21 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
                               ? '例如：全家包裹、濕紙巾箱購、貓砂'
                               : (isGrocery ? '例如：全脂鮮奶、衛生紙、牛小排' : '例如：波霸紅茶拿鐵、雞排')))
                   }
-                  placeholderTextColor={isDark ? '#6B7280' : '#9CA3AF'}
+                  placeholderTextColor={colors.text.muted}
                   style={[
                     styles.textInput,
-                    isDark && { backgroundColor: '#111827', color: '#F9FAFB', borderColor: '#374151' },
+                    {
+                      backgroundColor: colors.background.input,
+                      color: colors.text.primary,
+                      borderColor: colors.border.default,
+                    },
                   ]}
                   autoFocus
                 />
               </View>
 
               <View style={{ width: 100 }}>
-                <Text style={[styles.sectionLabel, isDark && { color: colors.text.muted }]} maxFontSizeMultiplier={1.12}>
+                <Text style={[styles.sectionLabel, { color: colors.text.secondary }]} maxFontSizeMultiplier={1.12}>
                   {isVote ? '預估人均：' : (isChore ? '懸賞金額：' : '預估金額：')}
                 </Text>
                 <TextInput
@@ -466,17 +467,21 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
                   onChangeText={setPriceStr}
                   placeholder={isVote ? '$ 500' : (isChore ? '$ 50' : '$ 60')}
                   keyboardType="numeric"
-                  placeholderTextColor={isDark ? '#6B7280' : '#9CA3AF'}
+                  placeholderTextColor={colors.text.muted}
                   style={[
                     styles.textInput,
-                    isDark && { backgroundColor: '#111827', color: '#F9FAFB', borderColor: '#374151' },
+                    {
+                      backgroundColor: colors.background.input,
+                      color: colors.text.primary,
+                      borderColor: colors.border.default,
+                    },
                   ]}
                 />
               </View>
             </View>
 
             {/* 4. 客製規格 */}
-            <Text style={[styles.sectionLabel, isDark && { color: colors.text.muted }]} maxFontSizeMultiplier={1.12}>
+            <Text style={[styles.sectionLabel, { color: colors.text.secondary }]} maxFontSizeMultiplier={1.12}>
               {isVote
                 ? '補充說明／理由 (選填，如評價、需訂位、包廂等)：'
                 : (isChore
@@ -499,16 +504,20 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
                           ? '例如：末三碼123、已付款免付、7-11取貨、湊免運...'
                           : (isGrocery ? '例如：2瓶、家庭號、特價才買、低脂...' : '微糖微冰、中辣加蒜、醬另外放...')))
               }
-              placeholderTextColor={isDark ? '#6B7280' : '#9CA3AF'}
+              placeholderTextColor={colors.text.muted}
               style={[
                 styles.textInput,
-                isDark && { backgroundColor: '#111827', color: '#F9FAFB', borderColor: '#374151' },
-                { marginBottom: 8 },
+                {
+                  backgroundColor: colors.background.input,
+                  color: colors.text.primary,
+                  borderColor: colors.border.default,
+                  marginBottom: 8,
+                },
               ]}
             />
 
             {/* 5. 常用動態記憶膠囊 */}
-            <Text style={[styles.hintText, isDark && { color: '#9CA3AF' }]} maxFontSizeMultiplier={1.12}>常用快捷標籤 (點選即串接)：</Text>
+            <Text style={[styles.hintText, { color: colors.text.muted }]} maxFontSizeMultiplier={1.12}>常用快捷標籤 (點選即串接)：</Text>
             <HorizontalScrollView showsHorizontalScrollIndicator={false} style={styles.tagScrollRow}>
               {availableTags.slice(0, 18).map((t, idx) => (
                 <TouchableOpacity
@@ -516,19 +525,32 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
                   onPress={() => handleTagPress(t)}
                   style={[
                     styles.specTagPill,
-                    isDark && { backgroundColor: '#374151', borderColor: '#4B5563' },
+                    {
+                      backgroundColor: colors.background.cardSubtle,
+                      borderColor: colors.border.default,
+                    },
                   ]}
                 >
-                  <Text style={[styles.specTagPillText, isDark && { color: '#D1D5DB' }]} maxFontSizeMultiplier={1.08}>{t}</Text>
+                  <Text style={[styles.specTagPillText, { color: colors.text.secondary }]} maxFontSizeMultiplier={1.08}>{t}</Text>
                 </TouchableOpacity>
               ))}
             </HorizontalScrollView>
           </ScrollView>
 
           {/* 底部操作按鈕 */}
-          <View style={[styles.footerRow, isDark && { borderTopColor: colors.border.default }]}>
-            <TouchableOpacity onPress={onClose} style={[styles.cancelBtn, isDark && { backgroundColor: '#374151' }]}>
-              <Text style={[styles.cancelBtnText, isDark && { color: '#9CA3AF' }]} maxFontSizeMultiplier={1.1}>取消</Text>
+          <View style={[styles.footerRow, { borderTopColor: colors.border.default }]}>
+            <TouchableOpacity
+              onPress={onClose}
+              style={[
+                styles.cancelBtn,
+                {
+                  backgroundColor: colors.background.cardSubtle,
+                  borderWidth: 1,
+                  borderColor: colors.border.default,
+                },
+              ]}
+            >
+              <Text style={[styles.cancelBtnText, { color: colors.text.secondary }]} maxFontSizeMultiplier={1.1}>取消</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -536,10 +558,11 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
               disabled={!itemName.trim()}
               style={[
                 styles.submitBtn,
+                { backgroundColor: colors.brand.primary },
                 !itemName.trim() && styles.submitBtnDisabled,
               ]}
             >
-              <Text style={styles.submitBtnText} maxFontSizeMultiplier={1.1}>
+              <Text style={[styles.submitBtnText, { color: colors.brand.onPrimary }]} maxFontSizeMultiplier={1.1}>
                 {isVote
                   ? '確認提議候選 ＋'
                   : (isChore
@@ -550,11 +573,31 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
           </View>
         </View>
       </KeyboardAvoidingView>
+  );
+
+  if (useOverlay) {
+    if (!visible) return null;
+    return <View style={styles.inlineOverlayRoot}>{content}</View>;
+  }
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      {content}
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
+  inlineOverlayRoot: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 1000,
+    elevation: 20,
+  },
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',

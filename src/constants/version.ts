@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.19';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.19 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 10;
+export const APP_BUILD_REVISION = 11;
 
-// 完整版本字串 (例如 "1.0.19.10")
+// 完整版本字串 (例如 "1.0.19.11")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-03',
     title: '帳單支付頁精簡改版、週期固定帳單動線優化、生活記事與唯讀體驗升級及全站配色一致性強化',
     highlights: [
+      '🧋 協作看板主題整合與追加視窗修復：點餐大字看板、登記視窗與範本快選抽屜全面套用九款佈景主題，並修復從看板點擊追加時登記視窗被遮擋的問題。',
       '📝 生活記事與待辦辦妥介面優化：唯讀記事改為純檢視卡片防誤點、統一辦妥回報框與快捷標籤及琥珀連動卡片，僅於異動進度或回報時顯示儲存鈕並修復清空回報存檔問題。',
       '🔒 唯讀明細介面精簡不重複：提示卡片改為緊湊排版並移除底部重複提醒，一進畫面即可直接瀏覽更多明細與備忘內容。',
       '💳 卡片與帳戶管理清單緊湊排版：卡片名稱與銀行標籤獨立滿版呈現，持卡資訊與編輯、刪除鈕改為同列左右對齊，在大字體模式下不再留白且一頁能瀏覽更多卡片。',

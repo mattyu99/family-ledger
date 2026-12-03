@@ -743,20 +743,6 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
         </View>
       </TouchableOpacity>
 
-      <GroupOrderAppendModal
-        visible={isGroupOrderAppendOpen}
-        storeName={groupOrderSummary.storeName}
-        mode={groupOrderSummary.mode}
-        onClose={() => setIsGroupOrderAppendOpen(false)}
-        onAppend={async (item) => {
-          const newNote = appendGroupOrderItem(transaction.note || '', item);
-          await updateTransaction(transaction.id, {
-            note: newNote,
-            orderAppendInfo: item,
-          });
-        }}
-      />
-
       <GroupOrderCounterModal
         visible={isGroupOrderCounterOpen}
         summary={groupOrderSummary}
@@ -855,6 +841,13 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
         onAddQuickItem={() => {
           setIsGroupOrderAppendOpen(true);
         }}
+        onAppendItem={async (item) => {
+          const newNote = appendGroupOrderItem(transaction.note || '', item);
+          await updateTransaction(transaction.id, {
+            note: newNote,
+            orderAppendInfo: item,
+          });
+        }}
         onExtendDeadline={(addMinutes) => {
           const updatedNote = extendOrderDeadline(transaction.note || '', addMinutes, transaction.transacted_at || transaction.created_at);
           updateTransaction(transaction.id, { note: updatedNote });
@@ -915,6 +908,20 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
             completed_at: new Date().toISOString(),
             linked_transaction_id: firstCreatedTxId,
             completion_note: `已核發家事零用錢獎勵 (共 NT$ ${earnings.reduce((s, e) => s + e.totalAmount, 0)})`,
+          });
+        }}
+      />
+
+      <GroupOrderAppendModal
+        visible={isGroupOrderAppendOpen}
+        storeName={groupOrderSummary.storeName}
+        mode={groupOrderSummary.mode}
+        onClose={() => setIsGroupOrderAppendOpen(false)}
+        onAppend={async (item) => {
+          const newNote = appendGroupOrderItem(transaction.note || '', item);
+          await updateTransaction(transaction.id, {
+            note: newNote,
+            orderAppendInfo: item,
           });
         }}
       />

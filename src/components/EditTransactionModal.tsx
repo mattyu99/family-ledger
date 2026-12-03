@@ -6631,9 +6631,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '700',
   },
   memoHeaderPinBadgeAuto: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.18)' : '#EEF2FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? '#6366F1' : '#A5B4FC',
+    borderColor: colors.brand.primaryBorder,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
@@ -6641,7 +6641,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   memoHeaderPinTextAuto: {
     fontSize: 11,
     fontWeight: '700',
-    color: isDark ? '#C7D2FE' : '#4338CA',
+    color: colors.brand.primaryText,
   },
   memoEditorToolbar: {
     flexDirection: 'row',
@@ -6822,11 +6822,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flex: 1,
   },
   memoDrawerCard: {
-    backgroundColor: isDark ? '#1E293B' : '#FFFFFF',
+    backgroundColor: colors.background.modal,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     borderTopWidth: 1,
-    borderTopColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#E2E8F0',
+    borderTopColor: colors.border.default,
     paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: Platform.OS === 'ios' ? 32 : 16,
@@ -6841,7 +6841,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.25)' : '#CBD5E1',
+    backgroundColor: colors.border.strong,
     alignSelf: 'center',
     marginBottom: 10,
   },
@@ -6851,18 +6851,18 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'space-between',
     paddingBottom: 10,
     borderBottomWidth: 1,
-    borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+    borderBottomColor: colors.border.subtle,
     marginBottom: 12,
     gap: 8,
   },
   memoDrawerTitle: {
     fontSize: 15,
     fontWeight: '700',
-    color: isDark ? '#F1F5F9' : '#0F172A',
+    color: colors.text.primary,
   },
   memoDrawerSubtitle: {
     fontSize: 11.5,
-    color: isDark ? '#94A3B8' : '#64748B',
+    color: colors.text.muted,
     marginTop: 2,
   },
   memoDrawerClearBtn: {
@@ -6879,15 +6879,15 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   memoDrawerCloseBtn: {
     padding: 6,
     borderRadius: 8,
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+    backgroundColor: colors.background.cardSubtle,
   },
   memoDrawerCloseBtnText: {
     fontSize: 14,
     fontWeight: '700',
-    color: isDark ? '#94A3B8' : '#64748B',
+    color: colors.text.secondary,
   },
   memoDrawerDoneBtn: {
-    backgroundColor: '#4F46E5',
+    backgroundColor: colors.brand.primary,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 8,
@@ -6895,7 +6895,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   memoDrawerDoneBtnText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
   },
   memoDrawerScrollBody: {
     maxHeight: 460,
@@ -6908,9 +6908,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingBottom: 24,
   },
   memoDrawerTagChip: {
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#F8FAFC',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#E2E8F0',
+    borderColor: colors.border.default,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 10,
@@ -6922,7 +6922,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   memoDrawerTagChipText: {
     fontSize: 13,
     fontWeight: '600',
-    color: isDark ? '#E2E8F0' : '#334155',
+    color: colors.text.primary,
   },
   memoDrawerTagChipTextActive: {
     color: isDark ? '#FBBF24' : '#B45309',
@@ -6934,14 +6934,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'space-between',
     paddingBottom: 10,
     borderBottomWidth: 1,
-    borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+    borderBottomColor: colors.border.subtle,
     marginBottom: 10,
     gap: 8,
   },
   memoDrawerTabRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: isDark ? 'rgba(0, 0, 0, 0.3)' : '#F1F5F9',
+    backgroundColor: colors.background.input,
     borderRadius: 10,
     padding: 3,
     gap: 4,
@@ -6952,7 +6952,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderRadius: 8,
   },
   memoDrawerTabBtnActive: {
-    backgroundColor: isDark ? '#334155' : '#FFFFFF',
+    backgroundColor: colors.background.card,
+    borderWidth: 1,
+    borderColor: colors.border.default,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.15,
@@ -6962,15 +6964,15 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   memoDrawerTabBtnText: {
     fontSize: 12.5,
     fontWeight: '600',
-    color: isDark ? '#94A3B8' : '#64748B',
+    color: colors.text.muted,
   },
   memoDrawerTabBtnTextActive: {
-    color: isDark ? '#F8FAFC' : '#0F172A',
+    color: colors.text.primary,
     fontWeight: '700',
   },
   memoDrawerSectionDesc: {
     fontSize: 11.5,
-    color: isDark ? '#94A3B8' : '#64748B',
+    color: colors.text.muted,
     marginBottom: 8,
   },
   memoTemplateListContainer: {
@@ -6981,9 +6983,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   memoTemplateCardItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : '#F8FAFC',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : '#E2E8F0',
+    borderColor: colors.border.default,
     borderRadius: 12,
     padding: 10,
     gap: 10,
@@ -6994,11 +6996,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   memoTemplateCardTitle: {
     fontSize: 13.5,
     fontWeight: '700',
-    color: isDark ? '#F1F5F9' : '#0F172A',
+    color: colors.text.primary,
   },
   memoTemplateCardDesc: {
     fontSize: 11,
-    color: isDark ? '#94A3B8' : '#64748B',
+    color: colors.text.muted,
     marginTop: 2,
   },
   memoTemplateCardArrowBadge: {
@@ -7024,9 +7026,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginBottom: 6,
   },
   builderDomainChip: {
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#F1F5F9',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : '#CBD5E1',
+    borderColor: colors.border.default,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
@@ -7038,16 +7040,16 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   builderDomainChipText: {
     fontSize: 11.5,
     fontWeight: '600',
-    color: isDark ? '#CBD5E1' : '#475569',
+    color: colors.text.secondary,
   },
   builderDomainChipTextActive: {
     color: colors.brand.onPrimary,
     fontWeight: '700',
   },
   drawerQuickBuilderInner: {
-    backgroundColor: isDark ? 'rgba(0, 0, 0, 0.25)' : '#F8FAFC',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#E2E8F0',
+    borderColor: colors.border.default,
     borderRadius: 12,
     padding: 10,
   },
@@ -7089,13 +7091,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   memoDrawerLivePreviewText: {
     fontSize: 12,
     lineHeight: 18,
-    color: isDark ? '#E2E8F0' : '#334155',
+    color: colors.text.primary,
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
   },
   schoolQuickRowLabel: {
     fontSize: 12,
     fontWeight: '600',
-    color: isDark ? colors.text.secondary : '#475569',
+    color: colors.brand.primaryText,
     marginBottom: 6,
   },
   schoolQuickChipsRow: {
@@ -7105,24 +7107,24 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginBottom: 6,
   },
   schoolSubjectChip: {
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
+    backgroundColor: colors.background.cardSubtle,
     borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#E2E8F0',
+    borderColor: colors.border.default,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
   },
   schoolSubjectChipActive: {
-    backgroundColor: '#4F46E5',
-    borderColor: isDark ? '#818CF8' : '#4338CA',
+    backgroundColor: colors.brand.primary,
+    borderColor: colors.brand.primary,
   },
   schoolSubjectChipText: {
     fontSize: 11.5,
     fontWeight: '600',
-    color: isDark ? colors.text.secondary : '#475569',
+    color: colors.text.primary,
   },
   schoolSubjectChipTextActive: {
-    color: '#FFFFFF',
+    color: colors.brand.onPrimary,
     fontWeight: '700',
   },
   schoolActionChip: {

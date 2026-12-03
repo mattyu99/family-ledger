@@ -1064,32 +1064,15 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
 
       {liveActiveGroupOrderTx && (
         <>
-          <GroupOrderAppendModal
-            visible={isGroupOrderAppendOpen}
-            storeName={computeGroupOrderSummary(liveActiveGroupOrderTx.note || '', parseMemoNote(liveActiveGroupOrderTx.note).title).storeName}
-            mode={computeGroupOrderSummary(liveActiveGroupOrderTx.note || '', parseMemoNote(liveActiveGroupOrderTx.note).title).mode}
-            onClose={() => {
-              setIsGroupOrderAppendOpen(false);
-              if (!isGroupOrderCounterOpen) {
-                setActiveGroupOrderTx(null);
-              }
-            }}
-            onAppend={async (appendItem) => {
-              if (!liveActiveGroupOrderTx) return;
-              const newNote = appendGroupOrderItem(liveActiveGroupOrderTx.note || '', appendItem);
-              await updateTransaction(liveActiveGroupOrderTx.id, {
-                note: newNote,
-                orderAppendInfo: appendItem,
-              });
-            }}
-          />
           <GroupOrderCounterModal
             visible={isGroupOrderCounterOpen}
             summary={computeGroupOrderSummary(liveActiveGroupOrderTx.note || '', parseMemoNote(liveActiveGroupOrderTx.note).title, liveActiveGroupOrderTx.transacted_at || liveActiveGroupOrderTx.created_at)}
             isOrganizer={Boolean(currentUser?.id && (liveActiveGroupOrderTx.creator_id === currentUser.id || liveActiveGroupOrderTx.paid_by === currentUser.id))}
             onClose={() => {
               setIsGroupOrderCounterOpen(false);
-              setActiveGroupOrderTx(null);
+              if (!isGroupOrderAppendOpen) {
+                setActiveGroupOrderTx(null);
+              }
             }}
             onToggleItem={(lineIndex) => {
               if (liveActiveGroupOrderTx) {
@@ -1136,6 +1119,14 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
             }}
             onAddQuickItem={() => {
               setIsGroupOrderAppendOpen(true);
+            }}
+            onAppendItem={async (appendItem) => {
+              if (!liveActiveGroupOrderTx) return;
+              const newNote = appendGroupOrderItem(liveActiveGroupOrderTx.note || '', appendItem);
+              await updateTransaction(liveActiveGroupOrderTx.id, {
+                note: newNote,
+                orderAppendInfo: appendItem,
+              });
             }}
             onToggleVote={(lineIndex, voterName) => {
               if (liveActiveGroupOrderTx) {
@@ -1273,6 +1264,26 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                 completed_at: new Date().toISOString(),
                 linked_transaction_id: firstCreatedTxId,
                 completion_note: `已核發家事零用錢獎勵 (共 NT$ ${earnings.reduce((s, e) => s + e.totalAmount, 0)})`,
+              });
+            }}
+          />
+
+          <GroupOrderAppendModal
+            visible={isGroupOrderAppendOpen}
+            storeName={computeGroupOrderSummary(liveActiveGroupOrderTx.note || '', parseMemoNote(liveActiveGroupOrderTx.note).title).storeName}
+            mode={computeGroupOrderSummary(liveActiveGroupOrderTx.note || '', parseMemoNote(liveActiveGroupOrderTx.note).title).mode}
+            onClose={() => {
+              setIsGroupOrderAppendOpen(false);
+              if (!isGroupOrderCounterOpen) {
+                setActiveGroupOrderTx(null);
+              }
+            }}
+            onAppend={async (appendItem) => {
+              if (!liveActiveGroupOrderTx) return;
+              const newNote = appendGroupOrderItem(liveActiveGroupOrderTx.note || '', appendItem);
+              await updateTransaction(liveActiveGroupOrderTx.id, {
+                note: newNote,
+                orderAppendInfo: appendItem,
               });
             }}
           />

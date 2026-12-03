@@ -17,6 +17,7 @@ import { useLedger } from '../context/LedgerContext';
 import { LiveToastBanner } from './LiveToastBanner';
 import { GroupOrderSummary, GroupOrderItem, MemberEarningSummary, VoteOptionSummary, getGroupOrderSettlementStats } from '../lib/groupOrder';
 import { HorizontalScrollView } from './HorizontalScrollView';
+import { GroupOrderAppendModal } from './GroupOrderAppendModal';
 
 interface GroupOrderCounterModalProps {
   visible: boolean;
@@ -43,6 +44,13 @@ interface GroupOrderCounterModalProps {
   onUpdateVoteOption?: (lineIndex: number, newTitle: string) => void;
   onDeleteVoteOption?: (lineIndex: number) => void;
   onAddQuickItem?: () => void;
+  onAppendItem?: (item: {
+    memberName: string;
+    itemName: string;
+    specs: string;
+    price?: number;
+    isDone?: boolean;
+  }) => void | Promise<void>;
   onExtendDeadline?: (addMinutes: number) => void;
 }
 
@@ -63,11 +71,13 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
   onUpdateVoteOption,
   onDeleteVoteOption,
   onAddQuickItem,
+  onAppendItem,
   onExtendDeadline,
 }) => {
   const { isDark, colors } = useTheme();
   const { currentUser, members, liveToast, dismissLiveToast } = useLedger();
   const [pickingItem, setPickingItem] = useState<GroupOrderItem | null>(null);
+  const [isInlineAppendOpen, setIsInlineAppendOpen] = useState(false);
 
   const isExpired = Boolean(summary.deadlineInfo?.isExpired || summary.deadlineInfo?.badgeColorType === 'expired');
 
@@ -228,6 +238,8 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
           setActiveVoter(validMembers[0]);
         }
       }
+    } else {
+      setIsInlineAppendOpen(false);
     }
   }, [visible, currentUser?.display_name, members]);
 
@@ -240,19 +252,25 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
       visible={visible}
       animationType="slide"
       presentationStyle="pageSheet"
-      onRequestClose={onClose}
+      onRequestClose={() => {
+        if (isInlineAppendOpen) {
+          setIsInlineAppendOpen(false);
+          return;
+        }
+        onClose();
+      }}
     >
-      <SafeAreaView style={[styles.safeArea, isDark && { backgroundColor: '#111827' }]}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background.canvas }]}>
         <LiveToastBanner toast={liveToast} onDismiss={dismissLiveToast} />
-        <View style={[styles.container, isDark && { backgroundColor: '#111827' }]}>
+        <View style={[styles.container, { backgroundColor: colors.background.canvas }]}>
           {/* 頂部標題與關閉列 */}
-          <View style={[styles.header, isDark && { borderBottomColor: '#374151' }]}>
+          <View style={[styles.header, { borderBottomColor: colors.border.default }]}>
             <View style={{ flex: 1, marginRight: 8 }}>
               <View style={styles.titleRow}>
                 <Text style={styles.storeIcon}>
                   {isVote ? '🗳️' : (isChore ? '🧹' : (isParcel ? '📦' : (isGrocery ? '🛒' : '🧋')))}
                 </Text>
-                <Text style={[styles.storeTitle, isDark && { color: '#F9FAFB' }]} numberOfLines={1}>
+                <Text style={[styles.storeTitle, { color: colors.text.primary }]} numberOfLines={1}>
                   {summary.storeName &&
                   summary.storeName !== '點餐店家' &&
                   summary.storeName !== '採買賣場' &&
@@ -267,7 +285,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                             : (isParcel ? '網購湊單／包裹' : (isGrocery ? '賣場採買' : '點餐開團'))))}
                 </Text>
               </View>
-              <Text style={[styles.storeSubtitle, isDark && { color: '#9CA3AF' }]} numberOfLines={1}>
+              <Text style={[styles.storeSubtitle, { color: colors.text.muted }]} numberOfLines={1}>
                 {isVote
                   ? (isOrganizer ? '家庭民主投票 · 長按方案可修改或下架' : '家庭民主投票 · 點擊「+1」投票表達意願')
                   : (isChore
@@ -281,7 +299,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
             </View>
 
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              {onAddQuickItem && (
+              {(onAppendItem || onAddQuickItem) && (
                 <TouchableOpacity
                   onPress={() => {
                     if (isExpired) {
@@ -292,7 +310,11 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                       }
                       return;
                     }
-                    onAddQuickItem();
+                    if (onAppendItem) {
+                      setIsInlineAppendOpen(true);
+                    } else {
+                      onAddQuickItem?.();
+                    }
                   }}
                   style={[
                     styles.quickAddBtn,
@@ -318,18 +340,25 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
               )}
               <TouchableOpacity
                 onPress={onClose}
-                style={[styles.headerCloseIconBtn, isDark && { backgroundColor: '#374151' }]}
+                style={[
+                  styles.headerCloseIconBtn,
+                  {
+                    backgroundColor: colors.background.cardSubtle,
+                    borderWidth: 1,
+                    borderColor: colors.border.default,
+                  },
+                ]}
                 accessibilityLabel="關閉"
               >
-                <Text style={[styles.headerCloseIconText, isDark && { color: '#D1D5DB' }]}>✕</Text>
+                <Text style={[styles.headerCloseIconText, { color: colors.text.secondary }]}>✕</Text>
               </TouchableOpacity>
             </View>
           </View>
 
           {/* 統計大看板 */}
-          <View style={[styles.summaryBoard, isDark && { backgroundColor: '#1F2937', borderColor: '#374151' }]}>
+          <View style={[styles.summaryBoard, { backgroundColor: colors.background.card, borderColor: colors.border.default }]}>
             <View style={styles.summaryCol}>
-              <Text style={styles.summaryLabel}>
+              <Text style={[styles.summaryLabel, { color: colors.text.muted }]}>
                 {isVote ? '累計總票數' : (isChore ? '任務進度' : (isParcel ? '處理進度' : (isGrocery ? '採買進度' : '累計數量')))}
               </Text>
               <Text
@@ -355,10 +384,10 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
               </Text>
             </View>
 
-            <View style={styles.divider} />
+            <View style={[styles.divider, { backgroundColor: colors.border.default }]} />
 
             <View style={styles.summaryCol}>
-              <Text style={styles.summaryLabel}>
+              <Text style={[styles.summaryLabel, { color: colors.text.muted }]}>
                 {isVote ? '目前領先方案' : (isChore ? '累計懸賞獎勵' : '預估總金額')}
               </Text>
               <Text
@@ -384,12 +413,12 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
             <View
               style={[
                 styles.deadlineBar,
-                summary.deadlineInfo.badgeColorType === 'urgent' && styles.deadlineBarUrgent,
-                summary.deadlineInfo.badgeColorType === 'expired' && styles.deadlineBarExpired,
-                isDark && {
+                {
                   backgroundColor: summary.deadlineInfo.badgeColorType === 'expired'
                     ? colors.background.cardSubtle
-                    : (summary.deadlineInfo.badgeColorType === 'urgent' ? 'rgba(239, 68, 68, 0.15)' : colors.brand.primarySubtle),
+                    : (summary.deadlineInfo.badgeColorType === 'urgent'
+                        ? (isDark ? 'rgba(239, 68, 68, 0.15)' : '#FEF2F2')
+                        : colors.brand.primarySubtle),
                   borderColor: summary.deadlineInfo.badgeColorType === 'expired'
                     ? colors.border.default
                     : (summary.deadlineInfo.badgeColorType === 'urgent' ? '#EF4444' : colors.brand.primaryBorder),
@@ -400,13 +429,15 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                 <Text
                   style={[
                     styles.deadlineBarText,
-                    summary.deadlineInfo.badgeColorType === 'urgent' && styles.deadlineBarTextUrgent,
-                    summary.deadlineInfo.badgeColorType === 'expired' && styles.deadlineBarTextExpired,
-                    isDark && {
+                    {
                       color: summary.deadlineInfo.badgeColorType === 'expired'
                         ? colors.text.muted
-                        : (summary.deadlineInfo.badgeColorType === 'urgent' ? '#FCA5A5' : colors.brand.primaryText),
+                        : (summary.deadlineInfo.badgeColorType === 'urgent'
+                            ? (isDark ? '#FCA5A5' : '#DC2626')
+                            : colors.brand.primaryText),
                     },
+                    summary.deadlineInfo.badgeColorType === 'urgent' && { fontWeight: '900' },
+                    summary.deadlineInfo.badgeColorType === 'expired' && { fontWeight: '700' },
                   ]}
                   allowFontScaling={false}
                   maxFontSizeMultiplier={1.08}
@@ -419,17 +450,29 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   <TouchableOpacity
                     onPress={() => onExtendDeadline(15)}
-                    style={[styles.extendDeadlineBtn, isDark && { backgroundColor: '#374151' }]}
+                    style={[
+                      styles.extendDeadlineBtn,
+                      {
+                        backgroundColor: colors.background.card,
+                        borderColor: colors.border.default,
+                      },
+                    ]}
                     activeOpacity={0.7}
                   >
-                    <Text style={[styles.extendDeadlineBtnText, isDark && { color: '#D1D5DB' }]}>+15分</Text>
+                    <Text style={[styles.extendDeadlineBtnText, { color: colors.text.primary }]}>+15分</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() => onExtendDeadline(30)}
-                    style={[styles.extendDeadlineBtn, isDark && { backgroundColor: '#374151' }]}
+                    style={[
+                      styles.extendDeadlineBtn,
+                      {
+                        backgroundColor: colors.background.card,
+                        borderColor: colors.border.default,
+                      },
+                    ]}
                     activeOpacity={0.7}
                   >
-                    <Text style={[styles.extendDeadlineBtnText, isDark && { color: '#D1D5DB' }]}>+30分</Text>
+                    <Text style={[styles.extendDeadlineBtnText, { color: colors.text.primary }]}>+30分</Text>
                   </TouchableOpacity>
                 </View>
               )}
@@ -460,15 +503,15 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
               (!summary.voteOptions || summary.voteOptions.length === 0) ? (
                 <View style={styles.emptyContainer}>
                   <Text style={styles.emptyIcon}>🗳️</Text>
-                  <Text style={[styles.emptyText, isDark && { color: '#9CA3AF' }]}>
-                    目前還沒有提案任何候選方案，快點上方「＋ 現場追加」新增提案！
+                  <Text style={[styles.emptyText, { color: colors.text.muted }]}>
+                    目前還沒有提案任何候選方案，快點上方「＋ 提案」新增提案！
                   </Text>
                 </View>
               ) : (
                 <>
                   {isOrganizer && (
                     <View style={styles.organizerHintRow}>
-                      <Text style={[styles.organizerHintText, isDark && { color: '#9CA3AF' }]}>
+                      <Text style={[styles.organizerHintText, { color: colors.text.muted }]}>
                         💡 發起人可長按方案卡片進行修改名稱（0票時）或下架刪除
                       </Text>
                     </View>
@@ -517,6 +560,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                               <View
                                 style={[
                                   styles.voteRankTag,
+                                  { backgroundColor: colors.background.cardSubtle },
                                   isLeading && { backgroundColor: '#FEF3C7' },
                                   opt.isDecided && { backgroundColor: '#D1FAE5' },
                                 ]}
@@ -524,6 +568,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                                 <Text
                                   style={[
                                     styles.voteRankText,
+                                    { color: colors.text.secondary },
                                     isLeading && { color: '#D97706' },
                                     opt.isDecided && { color: '#059669' },
                                   ]}
@@ -531,7 +576,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                                   {opt.isDecided ? '🏆 敲定' : (isLeading ? '🥇 領先' : `#${idx + 1}`)}
                                 </Text>
                               </View>
-                              <Text style={[styles.voteTitleText, isDark && { color: '#F9FAFB' }]} numberOfLines={1}>
+                              <Text style={[styles.voteTitleText, { color: colors.text.primary }]} numberOfLines={1}>
                                 {opt.title}
                               </Text>
                             </View>
@@ -540,8 +585,17 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                             {opt.voters.length > 0 && (
                               <View style={styles.compactVotersRow}>
                                 {opt.voters.map((v, vIdx) => (
-                                  <View key={vIdx} style={[styles.compactVoterPill, isDark && { backgroundColor: '#374151' }]}>
-                                    <Text style={[styles.compactVoterPillText, isDark && { color: '#D1D5DB' }]}>👤 {v}</Text>
+                                  <View
+                                    key={vIdx}
+                                    style={[
+                                      styles.compactVoterPill,
+                                      {
+                                        backgroundColor: colors.background.cardSubtle,
+                                        borderColor: colors.border.default,
+                                      },
+                                    ]}
+                                  >
+                                    <Text style={[styles.compactVoterPillText, { color: colors.text.secondary }]}>👤 {v}</Text>
                                   </View>
                                 ))}
                               </View>
@@ -603,7 +657,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                                 {hasVoted ? '✓ 已投' : (isExpired ? '🔒 +1' : '👍 +1')}
                               </Text>
                             </TouchableOpacity>
-                            <Text style={[styles.compactVoteScoreBelowText, isDark && { color: '#9CA3AF' }]}>
+                            <Text style={[styles.compactVoteScoreBelowText, { color: colors.text.muted }]}>
                               {opt.voteCount}票 ({opt.percentage}%)
                             </Text>
                           </View>
@@ -616,7 +670,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
             ) : summary.items.length === 0 ? (
               <View style={styles.emptyContainer}>
                 <Text style={styles.emptyIcon}>{isParcel ? '📦' : (isGrocery ? '🛒' : '📝')}</Text>
-                <Text style={[styles.emptyText, isDark && { color: '#9CA3AF' }]}>
+                <Text style={[styles.emptyText, { color: colors.text.muted }]}>
                   {isParcel
                     ? '目前還沒有登記湊單或待領包裹，快點「＋加湊/代領」新增！'
                     : (isGrocery
@@ -643,7 +697,13 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                     ]}
                   >
                     {/* 左側勾選盒 */}
-                    <View style={[styles.checkbox, isChecked && styles.checkboxChecked]}>
+                    <View
+                      style={[
+                        styles.checkbox,
+                        { borderColor: colors.border.strong },
+                        isChecked && styles.checkboxChecked,
+                      ]}
+                    >
                       {isChecked && <Text style={styles.checkIcon}>✓</Text>}
                     </View>
 
@@ -697,7 +757,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                           style={[
                             styles.itemNameText,
                             isChecked && styles.textStrike,
-                            isDark && { color: isChecked ? '#6B7280' : '#F9FAFB' },
+                            { color: isChecked ? colors.text.muted : colors.text.primary },
                           ]}
                         >
                           {item.itemName}
@@ -714,7 +774,13 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                             e.stopPropagation?.();
                             handleOpenEdit(item);
                           }}
-                          style={[styles.itemEditBtn, isDark && { backgroundColor: '#374151', borderColor: '#4B5563' }]}
+                          style={[
+                            styles.itemEditBtn,
+                            {
+                              backgroundColor: colors.background.cardSubtle,
+                              borderColor: colors.border.default,
+                            },
+                          ]}
                           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                         >
                           <Text style={styles.itemEditBtnText}>✏️</Text>
@@ -763,7 +829,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
           </ScrollView>
 
           {/* 底部動作列 */}
-          <View style={[styles.footer, isDark && { backgroundColor: '#1F2937', borderTopColor: '#374151' }]}>
+          <View style={[styles.footer, { backgroundColor: colors.background.modal, borderTopColor: colors.border.default }]}>
             {isVote ? (
               <View style={styles.voteFooterContent}>
                 {summary.leadingOption && summary.leadingOption.voteCount > 0 ? (
@@ -822,8 +888,8 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                     )}
                   </>
                 ) : (
-                  <View style={[styles.voteWaitingBox, isDark && { backgroundColor: '#374151' }]}>
-                    <Text style={[styles.voteWaitingText, isDark && { color: '#D1D5DB' }]}>
+                  <View style={[styles.voteWaitingBox, { backgroundColor: colors.background.cardSubtle }]}>
+                    <Text style={[styles.voteWaitingText, { color: colors.text.secondary }]}>
                       🗳️ 自由投票進行中 · 請點選上方候選「👍 +1」表達意願
                     </Text>
                   </View>
@@ -833,10 +899,15 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
               <View style={styles.choreFooterContent}>
                 {earnedMembers.length > 0 ? (
                   <>
-                    <View style={styles.choreEarnedList}>
+                    <View
+                      style={[
+                        styles.choreEarnedList,
+                        { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
+                      ]}
+                    >
                       {earnedMembers.map((em, eIdx) => (
-                        <View key={eIdx} style={[styles.choreEarnedRow, isDark && { borderBottomColor: '#374151' }]}>
-                          <Text style={[styles.choreEarnedName, isDark && { color: '#F9FAFB' }]}>
+                        <View key={eIdx} style={[styles.choreEarnedRow, { borderBottomColor: colors.border.default }]}>
+                          <Text style={[styles.choreEarnedName, { color: colors.text.primary }]}>
                             👦 {em.memberName}：完成 {em.completedCount} 項
                           </Text>
                           <Text style={styles.choreEarnedAmount}>NT$ {em.totalAmount}</Text>
@@ -856,10 +927,10 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                           '確定發放'
                         );
                       }}
-                      style={[styles.settleBtn, { backgroundColor: '#F59E0B' }]}
+                      style={[styles.settleBtn, { backgroundColor: colors.brand.primary }]}
                     >
                       <Text style={styles.settleBtnIcon}>💰</Text>
-                      <Text style={styles.settleBtnText}>
+                      <Text style={[styles.settleBtnText, { color: colors.brand.onPrimary }]}>
                         {earnedMembers.length === 1
                           ? `核發零用錢給 ${earnedMembers[0].memberName} ($${totalEarnedAmount})`
                           : `一鍵全發零用錢 (共 $${totalEarnedAmount} / ${earnedMembers.length}人分流記帳)`}
@@ -873,10 +944,10 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                       onClose();
                       onSettleOrder(summary.totalAmount, summary.storeName);
                     }}
-                    style={[styles.settleBtn, { backgroundColor: '#10B981' }]}
+                    style={[styles.settleBtn, { backgroundColor: colors.brand.primary }]}
                   >
                     <Text style={styles.settleBtnIcon}>✓</Text>
-                    <Text style={styles.settleBtnText}>任務全部完成！一鍵歸檔</Text>
+                    <Text style={[styles.settleBtnText, { color: colors.brand.onPrimary }]}>任務全部完成！一鍵歸檔</Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -892,12 +963,11 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                     }}
                     style={[
                       styles.settleBtn,
-                      isGrocery && { backgroundColor: '#059669' },
-                      isParcel && { backgroundColor: '#2563EB' },
+                      { backgroundColor: colors.brand.primary },
                     ]}
                   >
                     <Text style={styles.settleBtnIcon}>{isParcel ? '📦' : (isGrocery ? '🛒' : '💰')}</Text>
-                    <Text style={styles.settleBtnText}>
+                    <Text style={[styles.settleBtnText, { color: colors.brand.onPrimary }]}>
                       {isParcel
                         ? `結單／領齊了！前往辦妥與核對 ${settleStats.hasEffectiveAmount ? `($${settleStats.effectiveAmount})` : ''}`
                         : (isGrocery
@@ -924,8 +994,8 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
           activeOpacity={1}
           onPress={() => setPickingItem(null)}
         >
-          <View style={[styles.pickerDialog, isDark && { backgroundColor: '#1F2937', borderColor: '#374151' }]}>
-            <Text style={[styles.pickerTitle, isDark && { color: '#F9FAFB' }]} numberOfLines={1}>
+          <View style={[styles.pickerDialog, { backgroundColor: colors.background.modal, borderColor: colors.border.default }]}>
+            <Text style={[styles.pickerTitle, { color: colors.text.primary }]} numberOfLines={1}>
               {isChore
                 ? `🧹 指派負責人 · ${pickingItem?.itemName}`
                 : isGrocery
@@ -934,7 +1004,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                 ? `📦 包裹所屬人 · ${pickingItem?.itemName}`
                 : `🧋 點餐人 · ${pickingItem?.itemName}`}
             </Text>
-            <Text style={[styles.pickerSubtitle, isDark && { color: '#9CA3AF' }]}>
+            <Text style={[styles.pickerSubtitle, { color: colors.text.muted }]}>
               {isChore
                 ? '選擇此項目的認領成員（完成後獎勵將計入該成員）：'
                 : isGrocery
@@ -997,15 +1067,16 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                     }}
                     style={[
                       styles.pickerMemberItem,
-                      isCurrent && styles.pickerMemberItemActive,
-                      isDark && { backgroundColor: isCurrent ? '#1E3A8A' : '#374151' },
+                      isCurrent
+                        ? { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primary }
+                        : { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
                     ]}
                   >
                     <Text
                       style={[
                         styles.pickerMemberText,
-                        isCurrent && styles.pickerMemberTextActive,
-                        isDark && { color: isCurrent ? '#93C5FD' : '#D1D5DB' },
+                        { color: isCurrent ? colors.brand.primaryText : colors.text.primary },
+                        isCurrent && { fontWeight: '800' },
                       ]}
                     >
                       👤 {member.display_name} {roleSuffix}
@@ -1021,9 +1092,16 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                   }
                   setPickingItem(null);
                 }}
-                style={[styles.pickerMemberItem, styles.pickerUnclaimItem]}
+                style={[
+                  styles.pickerMemberItem,
+                  styles.pickerUnclaimItem,
+                  isDark && {
+                    backgroundColor: 'rgba(239, 68, 68, 0.16)',
+                    borderColor: 'rgba(239, 68, 68, 0.4)',
+                  },
+                ]}
               >
-                <Text style={styles.pickerUnclaimText}>
+                <Text style={[styles.pickerUnclaimText, isDark && { color: '#FCA5A5' }]}>
                   {isChore
                     ? '❌ 取消認領（退回未分配大家搶）'
                     : isGrocery
@@ -1037,9 +1115,12 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
 
             <TouchableOpacity
               onPress={() => setPickingItem(null)}
-              style={[styles.pickerCloseBtn, isDark && { backgroundColor: '#374151' }]}
+              style={[
+                styles.pickerCloseBtn,
+                { backgroundColor: colors.background.cardSubtle, borderWidth: 1, borderColor: colors.border.default },
+              ]}
             >
-              <Text style={[styles.pickerCloseBtnText, isDark && { color: '#9CA3AF' }]}>關閉</Text>
+              <Text style={[styles.pickerCloseBtnText, { color: colors.text.secondary }]}>關閉</Text>
             </TouchableOpacity>
           </View>
         </TouchableOpacity>
@@ -1057,11 +1138,11 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
           activeOpacity={1}
           onPress={() => setIsVoterPickerOpen(false)}
         >
-          <View style={[styles.pickerDialog, isDark && { backgroundColor: '#1F2937', borderColor: '#374151' }]}>
-            <Text style={[styles.pickerTitle, isDark && { color: '#F9FAFB' }]}>
+          <View style={[styles.pickerDialog, { backgroundColor: colors.background.modal, borderColor: colors.border.default }]}>
+            <Text style={[styles.pickerTitle, { color: colors.text.primary }]}>
               切換投票代表
             </Text>
-            <Text style={[styles.pickerSubtitle, isDark && { color: '#9CA3AF' }]}>
+            <Text style={[styles.pickerSubtitle, { color: colors.text.muted }]}>
               選擇代表哪位家庭成員投下選票（方便替家中孩童代投）：
             </Text>
 
@@ -1079,15 +1160,16 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                     }}
                     style={[
                       styles.pickerMemberItem,
-                      isCurrent && styles.pickerMemberItemActive,
-                      isDark && { backgroundColor: isCurrent ? '#1E3A8A' : '#374151' },
+                      isCurrent
+                        ? { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primary }
+                        : { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
                     ]}
                   >
                     <Text
                       style={[
                         styles.pickerMemberText,
-                        isCurrent && styles.pickerMemberTextActive,
-                        isDark && { color: isCurrent ? '#93C5FD' : '#D1D5DB' },
+                        { color: isCurrent ? colors.brand.primaryText : colors.text.primary },
+                        isCurrent && { fontWeight: '800' },
                       ]}
                     >
                       👤 {cleanName} {isMe ? '(我)' : ''} {isCurrent ? '（目前代表）' : ''}
@@ -1099,9 +1181,12 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
 
             <TouchableOpacity
               onPress={() => setIsVoterPickerOpen(false)}
-              style={[styles.pickerCloseBtn, isDark && { backgroundColor: '#374151' }]}
+              style={[
+                styles.pickerCloseBtn,
+                { backgroundColor: colors.background.cardSubtle, borderWidth: 1, borderColor: colors.border.default },
+              ]}
             >
-              <Text style={[styles.pickerCloseBtnText, isDark && { color: '#9CA3AF' }]}>關閉</Text>
+              <Text style={[styles.pickerCloseBtnText, { color: colors.text.secondary }]}>關閉</Text>
             </TouchableOpacity>
           </View>
         </TouchableOpacity>
@@ -1125,7 +1210,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
           />
           <View style={[styles.editDialog, { backgroundColor: colors.background.modal, borderColor: colors.border.default }]}>
             {/* 標題列 */}
-            <View style={styles.editHeaderRow}>
+            <View style={[styles.editHeaderRow, { borderBottomColor: colors.border.default }]}>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.editTitle, { color: colors.text.primary }]} numberOfLines={1}>
                   ✏️ 修改點單 · {editingItem?.itemName}
@@ -1173,27 +1258,41 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
               </HorizontalScrollView>
 
               {/* 2. 餐點品名 */}
-              <Text style={[styles.editLabel, isDark && { color: '#D1D5DB' }]}>
+              <Text style={[styles.editLabel, { color: colors.text.secondary }]}>
                 餐點品項名稱：
               </Text>
               <TextInput
-                style={[styles.editInput, isDark && styles.editInputDark]}
+                style={[
+                  styles.editInput,
+                  {
+                    backgroundColor: colors.background.input,
+                    borderColor: colors.border.default,
+                    color: colors.text.primary,
+                  },
+                ]}
                 value={editItemName}
                 onChangeText={setEditItemName}
                 placeholder="例如：蛋、波霸紅茶拿鐵、排骨便當"
-                placeholderTextColor={isDark ? '#6B7280' : '#9CA3AF'}
+                placeholderTextColor={colors.text.muted}
               />
 
               {/* 3. 規格／備註 */}
-              <Text style={[styles.editLabel, isDark && { color: '#D1D5DB' }]}>
+              <Text style={[styles.editLabel, { color: colors.text.secondary }]}>
                 規格／甜度冰塊／備註：
               </Text>
               <TextInput
-                style={[styles.editInput, isDark && styles.editInputDark]}
+                style={[
+                  styles.editInput,
+                  {
+                    backgroundColor: colors.background.input,
+                    borderColor: colors.border.default,
+                    color: colors.text.primary,
+                  },
+                ]}
                 value={editSpecs}
                 onChangeText={setEditSpecs}
                 placeholder="例如：微糖微冰、大杯、加辣"
-                placeholderTextColor={isDark ? '#6B7280' : '#9CA3AF'}
+                placeholderTextColor={colors.text.muted}
               />
               <HorizontalScrollView showsHorizontalScrollIndicator={false} style={styles.quickTagsRow}>
                 {['微糖微冰', '無糖微冰', '無糖少冰', '全糖正常冰', '大杯', '中杯', '熱飲', '加辣', '不要辣', '不要蔥', '加飯'].map((tag) => (
@@ -1203,29 +1302,39 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                       if (!editSpecs) setEditSpecs(tag);
                       else if (!editSpecs.includes(tag)) setEditSpecs(`${editSpecs}、${tag}`);
                     }}
-                    style={[styles.quickTagBtn, isDark && { backgroundColor: '#374151', borderColor: '#4B5563' }]}
+                    style={[
+                      styles.quickTagBtn,
+                      { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
+                    ]}
                   >
-                    <Text style={[styles.quickTagBtnText, isDark && { color: '#D1D5DB' }]}>+{tag}</Text>
+                    <Text style={[styles.quickTagBtnText, { color: colors.text.secondary }]}>+{tag}</Text>
                   </TouchableOpacity>
                 ))}
               </HorizontalScrollView>
 
               {/* 4. 金額 */}
-              <Text style={[styles.editLabel, isDark && { color: '#D1D5DB' }]}>
+              <Text style={[styles.editLabel, { color: colors.text.secondary }]}>
                 預估金額 (新台幣元)：
               </Text>
               <TextInput
-                style={[styles.editInput, isDark && styles.editInputDark]}
+                style={[
+                  styles.editInput,
+                  {
+                    backgroundColor: colors.background.input,
+                    borderColor: colors.border.default,
+                    color: colors.text.primary,
+                  },
+                ]}
                 value={editPriceStr}
                 onChangeText={setEditPriceStr}
                 placeholder="例如：36、60 (未填則預設為 0)"
                 keyboardType="numeric"
-                placeholderTextColor={isDark ? '#6B7280' : '#9CA3AF'}
+                placeholderTextColor={colors.text.muted}
               />
             </ScrollView>
 
             {/* 底部按鈕：刪除此項 / 儲存修改 */}
-            <View style={styles.editFooterRow}>
+            <View style={[styles.editFooterRow, { borderTopColor: colors.border.default }]}>
               <TouchableOpacity
                 onPress={() => {
                   showCrossPlatformConfirm(
@@ -1297,41 +1406,55 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
             activeOpacity={1}
             onPress={() => setEditingVoteOption(null)}
           />
-          <View style={[styles.editDialog, isDark && { backgroundColor: '#1F2937', borderColor: '#374151' }]}>
-            <View style={styles.editHeaderRow}>
+          <View style={[styles.editDialog, { backgroundColor: colors.background.modal, borderColor: colors.border.default }]}>
+            <View style={[styles.editHeaderRow, { borderBottomColor: colors.border.default }]}>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.editTitle, isDark && { color: '#F9FAFB' }]} numberOfLines={1}>
+                <Text style={[styles.editTitle, { color: colors.text.primary }]} numberOfLines={1}>
                   ✏️ 修改方案名稱
                 </Text>
-                <Text style={[styles.editSubtitle, isDark && { color: '#9CA3AF' }]}>
+                <Text style={[styles.editSubtitle, { color: colors.text.muted }]}>
                   修正方案錯別字或調整店家名稱
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => setEditingVoteOption(null)} style={styles.editCloseIconBtn}>
-                <Text style={styles.editCloseIconText}>✕</Text>
+              <TouchableOpacity onPress={() => setEditingVoteOption(null)} style={[styles.editCloseIconBtn, { backgroundColor: colors.background.cardSubtle }]}>
+                <Text style={[styles.editCloseIconText, { color: colors.text.secondary }]}>✕</Text>
               </TouchableOpacity>
             </View>
 
             <View style={{ marginVertical: 18 }}>
-              <Text style={[styles.editLabel, isDark && { color: '#D1D5DB' }]}>
+              <Text style={[styles.editLabel, { color: colors.text.secondary }]}>
                 候選方案名稱 *：
               </Text>
               <TextInput
-                style={[styles.editInput, isDark && styles.editInputDark]}
+                style={[
+                  styles.editInput,
+                  {
+                    backgroundColor: colors.background.input,
+                    borderColor: colors.border.default,
+                    color: colors.text.primary,
+                  },
+                ]}
                 value={editVoteTitle}
                 onChangeText={setEditVoteTitle}
                 placeholder="例如：阿婆壽司、麥當勞"
-                placeholderTextColor={isDark ? '#6B7280' : '#9CA3AF'}
+                placeholderTextColor={colors.text.muted}
                 autoFocus
               />
             </View>
 
-            <View style={styles.editFooterRow}>
+            <View style={[styles.editFooterRow, { borderTopColor: colors.border.default }]}>
               <TouchableOpacity
                 onPress={() => setEditingVoteOption(null)}
-                style={[styles.editDeleteBtn, { backgroundColor: isDark ? '#374151' : '#F3F4F6' }]}
+                style={[
+                  styles.editDeleteBtn,
+                  {
+                    backgroundColor: colors.background.cardSubtle,
+                    borderWidth: 1,
+                    borderColor: colors.border.default,
+                  },
+                ]}
               >
-                <Text style={[styles.editDeleteBtnText, { color: isDark ? '#9CA3AF' : '#4B5563' }]}>取消</Text>
+                <Text style={[styles.editDeleteBtnText, { color: colors.text.secondary }]}>取消</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -1354,6 +1477,17 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {onAppendItem && (
+        <GroupOrderAppendModal
+          visible={isInlineAppendOpen}
+          useOverlay
+          storeName={summary.storeName}
+          mode={summary.mode}
+          onClose={() => setIsInlineAppendOpen(false)}
+          onAppend={(item) => onAppendItem(item)}
+        />
+      )}
     </Modal>
   );
 };
