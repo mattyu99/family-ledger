@@ -408,6 +408,31 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                 activeOpacity={0.7}
                 onPress={(e) => {
                   e.stopPropagation?.();
+                  setIsGroupOrderCounterOpen(true);
+                }}
+                style={[
+                  styles.groupOrderCounterBtn,
+                  {
+                    backgroundColor: colors.background.cardSubtle,
+                    borderWidth: 1,
+                    borderColor: colors.border.default,
+                  },
+                ]}
+              >
+                <Text style={[styles.groupOrderCounterBtnText, { color: colors.text.primary }]} numberOfLines={1}>
+                  {groupOrderSummary.mode === 'vote'
+                    ? '🗳️ 投票看板'
+                    : (groupOrderSummary.mode === 'chore'
+                        ? '🧹 任務看板'
+                        : (groupOrderSummary.mode === 'parcel'
+                            ? '📦 包裹看板'
+                            : (groupOrderSummary.mode === 'grocery' ? '🛒 推車看板' : '📋 點餐')))}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={(e) => {
+                  e.stopPropagation?.();
                   const isCreator = transaction.creator_id === currentUser?.id || transaction.paid_by === currentUser?.id;
                   if (groupOrderSummary.deadlineInfo?.isExpired && !isCreator) {
                     const msg = `開團時間已過截止時限 (${groupOrderSummary.deadlineInfo.rawText} 截止) 囉！\n若仍有加點需求，請直接跟發起人確認。`;
@@ -437,6 +462,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                           : colors.brand.onPrimary,
                     },
                   ]}
+                  numberOfLines={1}
                 >
                   {groupOrderSummary.deadlineInfo?.isExpired && (transaction.creator_id !== currentUser?.id && transaction.paid_by !== currentUser?.id)
                     ? '🔒 已截止'
@@ -447,31 +473,6 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                             : (groupOrderSummary.mode === 'parcel'
                                 ? '＋ 加湊/代領'
                                 : (groupOrderSummary.mode === 'grocery' ? '＋ 我要買' : '＋ 我也要'))))}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={(e) => {
-                  e.stopPropagation?.();
-                  setIsGroupOrderCounterOpen(true);
-                }}
-                style={[
-                  styles.groupOrderCounterBtn,
-                  {
-                    backgroundColor: colors.background.cardSubtle,
-                    borderWidth: 1,
-                    borderColor: colors.border.default,
-                  },
-                ]}
-              >
-                <Text style={[styles.groupOrderCounterBtnText, { color: colors.text.primary }]}>
-                  {groupOrderSummary.mode === 'vote'
-                    ? '🗳️ 投票看板'
-                    : (groupOrderSummary.mode === 'chore'
-                        ? '🧹 任務看板'
-                        : (groupOrderSummary.mode === 'parcel'
-                            ? '📦 包裹看板'
-                            : (groupOrderSummary.mode === 'grocery' ? '🛒 推車看板' : '📋 點餐')))}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -2269,25 +2270,21 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   groupOrderBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: 'column',
+    alignItems: 'stretch',
     backgroundColor: '#FEF3C7',
     borderWidth: 1,
     borderColor: '#FDE68A',
     borderRadius: 10,
     paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingVertical: 8,
     marginBottom: 8,
-    flexWrap: 'wrap',
-    gap: 6,
+    gap: 8,
   },
   groupOrderInfo: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    flex: 1,
-    minWidth: 140,
   },
   groupOrderIcon: {
     fontSize: 16,
@@ -2300,6 +2297,8 @@ const styles = StyleSheet.create({
   groupOrderActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'flex-end',
+    flexWrap: 'wrap',
     gap: 6,
   },
   groupOrderAppendBtn: {
