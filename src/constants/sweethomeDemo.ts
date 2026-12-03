@@ -993,12 +993,32 @@ export const upgradeLegacyDemoRelayMemo = <T extends { id?: string; note?: strin
 };
 
 /**
+ * 判斷該示範帳本記事是否為允許跨裝置公開同步的全台訪客留言板項目
+ */
+export const isDemoPublicVisitorMemo = (tx?: {
+  note?: string | null;
+  merchant?: string | null;
+  is_demo_public?: boolean;
+} | null): boolean => {
+  if (!tx) return false;
+  if (tx.is_demo_public) return true;
+  if (typeof tx.note === 'string' && tx.note.includes('#訪客留言')) return true;
+  if (typeof tx.merchant === 'string' && tx.merchant.startsWith('💌')) return true;
+  return false;
+};
+
+/**
  * 判斷是否為缺少計票標記 (+N) 之舊版家庭投票示範記事
  */
 export const isLegacyDemoVoteMemo = (tx?: { id?: string; note?: string | null } | null): boolean => {
   if (!tx || tx.id !== SWEETHOME_VOTE_MEMO_ID) return false;
   const note = tx.note || '';
-  return note.includes('(智爸、瑩媽)') && !/\+\d+/.test(note);
+  const optionLines = note
+    .split('\n')
+    .filter((line) => /^\s*[-*]?\s*\[[ xX✓]\]/.test(line));
+  const hasLegacyOption = optionLines.some((line) => /\(\s*智爸、瑩媽\s*\)/.test(line));
+  const hasCountedOption = optionLines.some((line) => /[（(][^）)]*\+\d+\s*(?:票)?\s*[）)]/.test(line));
+  return hasLegacyOption && !hasCountedOption;
 };
 
 /**

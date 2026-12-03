@@ -159,7 +159,13 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
     const reminderBadge = formatMemoReminderBadge(reminderDate, reminderCal, reminderRep);
     const memoData = parseMemoNote(transaction.note, category?.name, getCategoryIcon(category?.icon));
     const checklistData = parseMemoChecklist(memoData.cleanContent);
-    const groupOrderSummary = computeGroupOrderSummary(transaction.note || '', memoData.title, transaction.transacted_at || transaction.created_at);
+    const knownMemberNames = members.map((m) => m.display_name).filter(Boolean);
+    const groupOrderSummary = computeGroupOrderSummary(
+      transaction.note || '',
+      memoData.title,
+      transaction.transacted_at || transaction.created_at,
+      knownMemberNames
+    );
     const boardUi = getCollaborativeBoardUiMeta(groupOrderSummary);
     const isVoteMode = Boolean(
       groupOrderSummary.isGroupOrder &&
@@ -536,7 +542,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                           showAlert('投票已截止', `投票時間已過截止時限 (${groupOrderSummary.deadlineInfo.rawText} 截止) 囉！`);
                           return;
                         }
-                        const updatedNote = toggleGroupOrderVote(transaction.note || '', voteOpt.lineIndex, activeVoterName);
+                        const updatedNote = toggleGroupOrderVote(transaction.note || '', voteOpt.lineIndex, activeVoterName, knownMemberNames);
                         updateTransaction(transaction.id, { note: updatedNote });
                       }}
                     >
@@ -971,7 +977,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
           });
         }}
         onToggleVote={(lineIndex, voterName) => {
-          const updatedNote = toggleGroupOrderVote(transaction.note || '', lineIndex, voterName);
+          const updatedNote = toggleGroupOrderVote(transaction.note || '', lineIndex, voterName, knownMemberNames);
           updateTransaction(transaction.id, { note: updatedNote });
         }}
         onFinalizeVote={(winningLineIndex) => {
@@ -989,7 +995,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
 
           // 1. 若原投票記事尚未打勾勝出選項，順便將勝出選項標記為 [x] 打勾
           let finalizedNote = transaction.note || '';
-          const summary = computeGroupOrderSummary(finalizedNote, transaction.merchant);
+          const summary = computeGroupOrderSummary(finalizedNote, transaction.merchant, undefined, knownMemberNames);
           if (summary.leadingOption) {
             finalizedNote = finalizeGroupOrderVote(finalizedNote, summary.leadingOption.lineIndex);
           }

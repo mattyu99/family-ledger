@@ -5,6 +5,8 @@ import {
   SWEETHOME_VOTE_MEMO_ID,
   SWEETHOME_RELAY_MEMO_ID,
   getSweethomeInitialTransactions,
+  isDemoLedgerId,
+  isDemoPublicVisitorMemo,
   isLegacyDemoRelayMemo,
   upgradeLegacyDemoRelayMemo,
   isLegacyDemoVoteMemo,
@@ -94,7 +96,7 @@ describe('SWEETHOME 示範慢箋舊版快取升級 (sweethomeDemo)', () => {
       merchant: '🗳️ 家庭投票',
       reminder_target: 'family',
       category_id: SWEETHOME_CATEGORIES[12].id,
-      note: '[🗳️ 家庭投票] 週日家庭聚餐吃哪間？\n議題：週日家庭聚餐吃哪間？\n- [ ] 鼎泰豐小籠包 (智爸、瑩媽) (瑩媽：想吃排骨蛋炒飯！)\n- [ ] 藏壽司抽扭蛋 (洋洋、豆豆)\n- [ ] 海底撈火鍋 (瑩媽)',
+      note: '[🗳️ 家庭投票] 週日家庭聚餐吃哪間？\n議題：週日家庭聚餐吃哪間？\n大家點擊下方選項【👍 +1 投票】，拍板後可一鍵轉點餐開團！\n- [ ] 鼎泰豐小籠包 (智爸、瑩媽) (💬 瑩媽：想吃排骨蛋炒飯！)\n- [ ] 藏壽司抽扭蛋 (洋洋、豆豆) (💬 洋洋：我想抽扭蛋～)\n- [ ] 海底撈火鍋 (瑩媽)',
       transacted_at: '2026-11-18T08:00:00.000Z',
       is_settled: false,
       is_reconciled: false,
@@ -136,5 +138,17 @@ describe('SWEETHOME 示範慢箋舊版快取升級 (sweethomeDemo)', () => {
     expect(sanitized[0].avatar_url).toBe('🧔');
 
     expect(sanitizeSweethomeMembers(null)).toEqual(SWEETHOME_MEMBERS);
+  });
+
+  it('isDemoPublicVisitorMemo 應僅對公開訪客留言板放行，嚴格隔離示範家庭之投票、點餐、家事與一般記帳', () => {
+    expect(isDemoLedgerId(SWEETHOME_LEDGER_ID)).toBe(true);
+    expect(isDemoPublicVisitorMemo({ note: '[💌 訪客留言] 迎賓板 #訪客留言', merchant: '💌 迎賓留言板' })).toBe(true);
+    expect(isDemoPublicVisitorMemo({ note: '大家好！', merchant: '💌 訪客許願' })).toBe(true);
+    expect(isDemoPublicVisitorMemo({ note: '純測試', is_demo_public: true })).toBe(true);
+
+    expect(isDemoPublicVisitorMemo({ id: SWEETHOME_VOTE_MEMO_ID, merchant: '🗳️ 家庭投票', note: '[🗳️ 家庭投票] 吃哪間？' } as any)).toBe(false);
+    expect(isDemoPublicVisitorMemo({ merchant: '🧋 宵夜點餐', note: '[🧋 點餐開團] 香雞排' })).toBe(false);
+    expect(isDemoPublicVisitorMemo({ merchant: '全聯', note: '買牛奶' })).toBe(false);
+    expect(isDemoPublicVisitorMemo(null)).toBe(false);
   });
 });

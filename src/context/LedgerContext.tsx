@@ -70,6 +70,7 @@ import {
   getSweethomeInitialTransactions,
   getSweethomeRecurringRules,
   isDemoLedgerId,
+  isDemoPublicVisitorMemo,
   sanitizeSweethomeMembers,
   isLegacyDemoRelayMemo,
   upgradeLegacyDemoRelayMemo,
@@ -1619,6 +1620,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         (payload) => {
           const newRow = payload.new as any;
           if (!newRow) return;
+          if (isDemoLedgerId(ledgerId) && !isDemoPublicVisitorMemo(newRow)) return;
 
           // 若此 ID 先前曾存在於本機刪除快取，由於雲端已確認寫入新交易/還原紀錄，解除本機刪除標記
           if (deletedTxIdsRef.current.has(newRow.id)) {
@@ -1765,6 +1767,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         (payload) => {
           const updatedRow = payload.new as any;
           if (!updatedRow) return;
+          if (isDemoLedgerId(ledgerId) && !isDemoPublicVisitorMemo(updatedRow)) return;
           let parsedMerchant = updatedRow.merchant;
           let parsedNote = updatedRow.note;
           if (!parsedMerchant && updatedRow.note) {
@@ -1992,6 +1995,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         (payload: any) => {
           const data = payload?.payload;
           if (!data || !data.id || !data.updaterId) return;
+          if (isDemoLedgerId(ledgerId) && !isDemoPublicVisitorMemo({ note: data.note, is_demo_public: Boolean(data.isDemoPublic) })) return;
           recentUpdatersRef.current.set(data.id, {
             updaterId: data.updaterId,
             updaterName: data.updaterName || '家人',
@@ -2061,6 +2065,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         'broadcast',
         { event: 'TX_MEMO_TOGGLED' },
         async (payload: any) => {
+          if (isDemoLedgerId(ledgerId)) return;
           const data = payload?.payload;
           if (!data || !data.id) return;
           const { id, is_settled, actorId, actorName, completed_by, completed_at } = data;
@@ -2152,6 +2157,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         'broadcast',
         { event: 'TX_DELETED' },
         async (payload: any) => {
+          if (isDemoLedgerId(ledgerId)) return;
           const deletedId = payload?.payload?.id;
           const actorName = payload?.payload?.actorName || '家人';
           const broadcastTxType = payload?.payload?.txType;
@@ -2202,6 +2208,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           table: 'transactions',
         },
         async (payload) => {
+          if (isDemoLedgerId(ledgerId)) return;
           const oldRow = payload.old as any;
           const deletedId = oldRow?.id;
           if (deletedId) {
@@ -8992,8 +8999,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     } catch {}
 
-    // 3. 即時廣播給所有已連線裝置（跨裝置毫秒級同步）
-    if (channelRef.current) {
+    // 3. 即時廣播給所有已連線裝置（跨裝置毫秒級同步；示範體驗沙盒嚴格禁止跨裝置串音）
+    if (channelRef.current && !isDemoLedgerId(currentLedger.id)) {
       try {
         channelRef.current.send({
           type: 'broadcast',
@@ -9534,10 +9541,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       const isDemoPublicTx = isDemoLedgerId(currentLedger.id) && (
-        targetTx?.note?.includes('#訪客留言') ||
-        (data.note && data.note.includes('#訪客留言')) ||
-        (targetTx?.merchant && targetTx.merchant.startsWith('💌')) ||
-        Boolean((targetTx as any)?.is_demo_public)
+        isDemoPublicVisitorMemo(targetTx as any) ||
+        isDemoPublicVisitorMemo({ note: data.note, merchant: data.merchant })
       );
 
       if (isConfigured && (!isDemoLedgerId(currentLedger.id) || isDemoPublicTx)) {
@@ -9798,8 +9803,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      // 即時廣播更新事件給所有已連線裝置（跨裝置即時反應更新者）
-      if (channelRef.current) {
+      // 即時廣播更新事件給所有已連線裝置（跨裝置即時反應更新者；示範體驗沙盒僅限公開訪客留言可廣播）
+      if (channelRef.current && (!isDemoLedgerId(currentLedger.id) || isDemoPublicTx)) {
         try {
           const updaterId = effectiveCurrentUser?.id || currentUser?.id;
           const updater = getMemberById(updaterId);
@@ -9816,6 +9821,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 updaterName,
                 updaterAvatar,
                 ledgerId: currentLedger.id,
+                isDemoPublic: isDemoPublicTx,
                 orderMutationInfo: data.orderMutationInfo,
                 orderAppendInfo: data.orderAppendInfo,
                 isChecklistToggle: data.isChecklistToggle,
@@ -10043,8 +10049,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       : undefined;
     const effectiveCompletedAt = nextSettled ? new Date().toISOString() : undefined;
 
-    // 即時廣播給所有已連線裝置（跨裝置毫秒級通知）
-    if (channelRef.current) {
+    // 即時廣播給所有已連線裝置（跨裝置毫秒級通知；示範體驗沙盒嚴格禁止跨裝置串音）
+    if (channelRef.current && !isDemoLedgerId(currentLedger.id)) {
       try {
         const actor = getMemberById(effectiveCompleter || effectiveCurrentUser?.id || currentUser?.id);
         channelRef.current.send({

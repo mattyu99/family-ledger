@@ -1340,5 +1340,45 @@ describe('groupOrder 工具庫單元測試', () => {
       ];
       expect(findMemberByCollaborativeName(withExact, '豆豆')?.id).toBe('2');
     });
+
+    it('傳入家庭成員名單時，parseVoteOptionLine、computeGroupOrderSummary 與 toggleGroupOrderVote 應正確解析無 +N 的純人名括號且不誤判分店名稱', () => {
+      const knownMemberNames = ['智爸 (爸爸)', '瑩媽 (媽媽)', '洋洋 (哥哥)', '豆豆 (妹妹)'];
+      const legacyNote = [
+        '[🗳️ 家庭投票] 週日家庭聚餐吃哪間？',
+        '議題：週日家庭聚餐吃哪間？',
+        '大家點擊下方選項【👍 +1 投票】，拍板後可一鍵轉點餐開團！',
+        '- [ ] 鼎泰豐小籠包 (智爸、瑩媽) (💬 瑩媽：想吃排骨蛋炒飯！)',
+        '- [ ] 藏壽司抽扭蛋 (洋洋、豆豆)',
+        '- [ ] 海底撈火鍋（信義遠百A13店） (瑩媽)',
+      ].join('\n');
+
+      const summary = computeGroupOrderSummary(legacyNote, '🗳️ 家庭投票', undefined, knownMemberNames);
+      expect(summary.totalVotes).toBe(5);
+      expect(summary.voteOptions?.[0]).toMatchObject({
+        title: '鼎泰豐小籠包',
+        voters: ['智爸', '瑩媽'],
+        voteCount: 2,
+      });
+      expect(summary.voteOptions?.[0].replies?.[0]).toMatchObject({
+        memberName: '瑩媽',
+        text: '想吃排骨蛋炒飯！',
+      });
+      expect(summary.voteOptions?.[1]).toMatchObject({
+        title: '藏壽司抽扭蛋',
+        voters: ['洋洋', '豆豆'],
+        voteCount: 2,
+      });
+      expect(summary.voteOptions?.[2]).toMatchObject({
+        title: '海底撈火鍋（信義遠百A13店）',
+        voters: ['瑩媽'],
+        voteCount: 1,
+      });
+
+      // 對無 +N 舊格式投票或收回時應轉存標準計票格式，不疊加雙重括號
+      const added = toggleGroupOrderVote(legacyNote, 2, '智爸 (爸爸)', knownMemberNames);
+      expect(added).toContain('- [ ] 海底撈火鍋（信義遠百A13店）（瑩媽、智爸 +2）');
+      const retracted = toggleGroupOrderVote(legacyNote, 0, '智爸', knownMemberNames);
+      expect(retracted).toContain('- [ ] 鼎泰豐小籠包（瑩媽 +1）（瑩媽：想吃排骨蛋炒飯！）');
+    });
   });
 });

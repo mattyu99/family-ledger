@@ -334,7 +334,11 @@ export function extractStoreNameFromMemo(title?: string, content?: string): stri
  * - [ ] 碳佐麻里（智爸 +1）
  * - [ ] 義大利麵
  */
-export function parseVoteOptionLine(line: string, lineIndex: number = 0): VoteOptionSummary | null {
+export function parseVoteOptionLine(
+  line: string,
+  lineIndex: number = 0,
+  knownMemberNames?: string[]
+): VoteOptionSummary | null {
   const trimmed = line.trim();
   const checkMatch = trimmed.match(/^[-*]?\s*\[([ xX✓])\]\s*(.+)$/);
   if (!checkMatch) return null;
@@ -356,6 +360,10 @@ export function parseVoteOptionLine(line: string, lineIndex: number = 0): VoteOp
   const allTokens: string[] = [];
   const allReplies: MemoItemReply[] = [];
   let explicitCount = 0;
+  const knownKeySet =
+    knownMemberNames && knownMemberNames.length > 0
+      ? new Set(knownMemberNames.map((n) => getVoterCanonicalKey(n)).filter(Boolean))
+      : null;
 
   const isRightParen = (c: string) => c === ')' || c === '）';
   const isLeftParen = (c: string) => c === '(' || c === '（';
@@ -403,6 +411,16 @@ export function parseVoteOptionLine(line: string, lineIndex: number = 0): VoteOp
         cur = cur.slice(0, openIdx).trim();
         // 繼續檢查前面是否還有重複疊加的髒標籤，直到 title 純淨為止
         continue;
+      }
+
+      // 3. 若無 +N 標記但括號內所有名稱皆精準屬於當前家庭成員（相容舊版純人名括號，且防誤判分店地點括號）
+      if (knownKeySet && knownKeySet.size > 0 && !/[：:]/.test(inner)) {
+        const tokens = inner.split(/[、,，]+/).map(s => s.trim()).filter(Boolean);
+        if (tokens.length > 0 && tokens.every((tok) => knownKeySet.has(getVoterCanonicalKey(tok)))) {
+          allTokens.push(...tokens);
+          cur = cur.slice(0, openIdx).trim();
+          continue;
+        }
       }
     }
     break;
@@ -734,7 +752,8 @@ export function setOrderDeadlineInNote(noteText: string = '', timeStr: string): 
 export function computeGroupOrderSummary(
   content: string = '',
   title?: string,
-  transactedAt?: string
+  transactedAt?: string,
+  knownMemberNames?: string[]
 ): GroupOrderSummary {
   const isOrder = isGroupOrderMemo(title, content);
   const storeName = extractStoreNameFromMemo(title, content);
@@ -815,7 +834,7 @@ export function computeGroupOrderSummary(
       if (isChecklist) {
         voteItemIndex++;
       }
-      const opt = parseVoteOptionLine(line, curIdx);
+      const opt = parseVoteOptionLine(line, curIdx, knownMemberNames);
       if (opt && opt.title) {
         voteOptions.push(opt);
         totalVotes += opt.voteCount;
@@ -905,7 +924,8 @@ export function hasMemberVotedOption(voters: string[] = [], voterName?: string |
 export function toggleGroupOrderVote(
   content: string = '',
   targetLineIndex: number,
-  voterName: string
+  voterName: string,
+  knownMemberNames?: string[]
 ): string {
   const cleanVoter = normalizeStoredVoterName(voterName) || (voterName || '').trim();
   if (!cleanVoter) return content;
@@ -918,7 +938,7 @@ export function toggleGroupOrderVote(
     const isChecklist = /^[-*]?\s*\[([ xX✓])\]\s*(.+)$/.test(line.trim());
     if (isChecklist) {
       if (checklistItemIndex === targetLineIndex) {
-        const option = parseVoteOptionLine(line, checklistItemIndex);
+        const option = parseVoteOptionLine(line, checklistItemIndex, knownMemberNames);
         if (option) {
           const targetKey = getVoterCanonicalKey(cleanVoter);
           let updatedVoters = [...option.voters];

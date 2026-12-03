@@ -65,6 +65,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
   const { isDark, colors } = useTheme();
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
   const { transactions, getMemberById, toggleMemoSettled, toggleMemoChecklistItem, updateTransaction, addTransaction, transferAllowance, categories, members, currentUser } = useLedger();
+  const knownMemberNames = useMemo(() => members.map((m) => m.display_name).filter(Boolean), [members]);
   const [activeTab, setActiveTab] = useState<TodoTab>('all');
   const [scopeFilter, setScopeFilter] = useState<TodoScope>('all');
   const scrollRef = useRef<ScrollView>(null);
@@ -574,7 +575,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                 const isLastViewed = item.id === lastViewedMemoId;
                 const memoData = parseMemoNote(item.note);
                 const checklistData = parseMemoChecklist(memoData.cleanContent);
-                const groupOrderSummary = computeGroupOrderSummary(item.note || '', memoData.title, item.transacted_at || item.created_at);
+                const groupOrderSummary = computeGroupOrderSummary(item.note || '', memoData.title, item.transacted_at || item.created_at, knownMemberNames);
                 const boardUi = getCollaborativeBoardUiMeta(groupOrderSummary);
                 const isVoteMode = Boolean(
                   groupOrderSummary.isGroupOrder &&
@@ -897,7 +898,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                                       showAlert('投票已截止', `投票時間已過截止時限 (${groupOrderSummary.deadlineInfo.rawText} 截止) 囉！`);
                                       return;
                                     }
-                                    const updatedNote = toggleGroupOrderVote(item.note || '', voteOpt.lineIndex, activeVoterName);
+                                    const updatedNote = toggleGroupOrderVote(item.note || '', voteOpt.lineIndex, activeVoterName, knownMemberNames);
                                     updateTransaction(item.id, { note: updatedNote });
                                   }}
                                 >
@@ -1230,7 +1231,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
         <>
           <GroupOrderCounterModal
             visible={isGroupOrderCounterOpen}
-            summary={computeGroupOrderSummary(liveActiveGroupOrderTx.note || '', parseMemoNote(liveActiveGroupOrderTx.note).title, liveActiveGroupOrderTx.transacted_at || liveActiveGroupOrderTx.created_at)}
+            summary={computeGroupOrderSummary(liveActiveGroupOrderTx.note || '', parseMemoNote(liveActiveGroupOrderTx.note).title, liveActiveGroupOrderTx.transacted_at || liveActiveGroupOrderTx.created_at, knownMemberNames)}
             isOrganizer={Boolean(currentUser?.id && (liveActiveGroupOrderTx.creator_id === currentUser.id || liveActiveGroupOrderTx.paid_by === currentUser.id))}
             onClose={() => {
               setIsGroupOrderCounterOpen(false);
@@ -1294,7 +1295,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
             }}
             onToggleVote={(lineIndex, voterName) => {
               if (liveActiveGroupOrderTx) {
-                const updatedNote = toggleGroupOrderVote(liveActiveGroupOrderTx.note || '', lineIndex, voterName);
+                const updatedNote = toggleGroupOrderVote(liveActiveGroupOrderTx.note || '', lineIndex, voterName, knownMemberNames);
                 updateTransaction(liveActiveGroupOrderTx.id, { note: updatedNote });
               }
             }}
@@ -1317,7 +1318,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
 
                 // 1. 若原投票記事尚未打勾勝出項目，順便將勝出項目標記為 [x] 打勾
                 let finalizedNote = targetTx.note || '';
-                const summary = computeGroupOrderSummary(finalizedNote, targetTx.merchant);
+                const summary = computeGroupOrderSummary(finalizedNote, targetTx.merchant, undefined, knownMemberNames);
                 if (summary.leadingOption) {
                   finalizedNote = finalizeGroupOrderVote(finalizedNote, summary.leadingOption.lineIndex);
                 }
