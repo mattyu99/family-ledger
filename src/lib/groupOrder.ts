@@ -770,17 +770,19 @@ export function computeGroupOrderSummary(
   const memberEarningsMap = new Map<string, MemberEarningSummary>();
   items.forEach((item) => {
     if (item.memberName) {
-      const key = item.memberName.trim();
-      let record = memberEarningsMap.get(key);
+      const displayName = normalizeStoredVoterName(item.memberName) || item.memberName.trim();
+      const canonicalKey = getVoterCanonicalKey(item.memberName) || item.memberName.trim().toLowerCase();
+      if (!canonicalKey) return;
+      let record = memberEarningsMap.get(canonicalKey);
       if (!record) {
         record = {
-          memberName: key,
+          memberName: displayName,
           totalAmount: 0,
           completedCount: 0,
           totalCount: 0,
           completedItems: [],
         };
-        memberEarningsMap.set(key, record);
+        memberEarningsMap.set(canonicalKey, record);
       }
       record.totalCount++;
       if (item.isDone) {
@@ -870,6 +872,22 @@ export function normalizeStoredVoterName(name?: string | null): string {
  */
 export function getVoterCanonicalKey(name?: string | null): string {
   return normalizeStoredVoterName(name).toLowerCase();
+}
+
+/**
+ * 依協作稱謂（支援精準全名或去括號簡稱，如「豆豆」對應「豆豆 (妹妹)」）尋找成員物件
+ */
+export function findMemberByCollaborativeName<T extends { display_name?: string | null }>(
+  members: T[] = [],
+  targetName?: string | null
+): T | undefined {
+  const raw = (targetName || '').trim();
+  if (!raw) return undefined;
+  const exact = members.find(m => (m.display_name || '').trim() === raw);
+  if (exact) return exact;
+  const targetKey = getVoterCanonicalKey(raw);
+  if (!targetKey) return undefined;
+  return members.find(m => getVoterCanonicalKey(m.display_name) === targetKey);
 }
 
 /**
@@ -1056,7 +1074,7 @@ export function updateGroupOrderItemMember(
       if (checklistItemIndex === targetLineIndex) {
         const item = parseGroupOrderItemLine(line, checklistItemIndex);
         if (item) {
-          const cleanMember = (newMemberName || '').trim();
+          const cleanMember = normalizeStoredVoterName(newMemberName) || (newMemberName || '').trim();
           const memberPrefix = cleanMember ? `${cleanMember}：` : '';
           const specsPart = item.specs ? `（${item.specs}）` : '';
           const pricePart = item.price > 0 ? ` $${item.price}` : '';
@@ -1098,7 +1116,8 @@ export function updateGroupOrderItem(
     if (isChecklist) {
       if (checklistItemIndex === targetLineIndex) {
         const item = parseGroupOrderItemLine(line, checklistItemIndex);
-        const cleanMember = (updated.memberName !== undefined ? updated.memberName : (item?.memberName || '')).trim();
+        const rawMember = (updated.memberName !== undefined ? updated.memberName : (item?.memberName || '')).trim();
+        const cleanMember = rawMember ? (normalizeStoredVoterName(rawMember) || rawMember) : '';
         const cleanItem = (updated.itemName || item?.itemName || '').trim();
         const cleanSpecs = (updated.specs !== undefined ? updated.specs : (item?.specs || '')).trim();
         const price = updated.price !== undefined ? updated.price : (item?.price || 0);
@@ -1161,7 +1180,8 @@ export function appendGroupOrderItem(
     isDone?: boolean;
   }
 ): string {
-  const cleanMember = (item.memberName || '').trim();
+  const rawMember = (item.memberName || '').trim();
+  const cleanMember = rawMember ? (normalizeStoredVoterName(rawMember) || rawMember) : '';
   const cleanItem = (item.itemName || '').trim();
   const cleanSpecs = (item.specs || '').trim();
   const priceVal = typeof item.price === 'number' && item.price > 0 ? ` $${item.price}` : '';
@@ -1277,9 +1297,10 @@ export function extractStoreFamilyFavorites(
       }
 
       // 若有指定成員且匹配
-      const cleanMember = (item.memberName || '').trim();
+      const rawMember = (item.memberName || '').trim();
+      const cleanMember = rawMember ? (normalizeStoredVoterName(rawMember) || rawMember) : '';
       if (cleanMember) {
-        const memKey = `${cleanMember}___${famKey}`;
+        const memKey = `${getVoterCanonicalKey(cleanMember) || cleanMember.toLowerCase()}___${famKey}`;
         const existingMem = memberItemMap.get(memKey);
         if (existingMem) {
           existingMem.count++;
@@ -1302,9 +1323,9 @@ export function extractStoreFamilyFavorites(
   // 當前選取成員的專屬招牌
   let memberFavorites: StoreFavoriteItem[] = [];
   if (selectedMemberName && selectedMemberName.trim()) {
-    const targetMem = selectedMemberName.trim().toLowerCase();
+    const targetMem = getVoterCanonicalKey(selectedMemberName) || selectedMemberName.trim().toLowerCase();
     memberFavorites = Array.from(memberItemMap.values())
-      .filter(m => m.memberName.toLowerCase() === targetMem)
+      .filter(m => (getVoterCanonicalKey(m.memberName) || m.memberName.toLowerCase()) === targetMem)
       .sort((a, b) => b.count - a.count)
       .slice(0, 6);
   }

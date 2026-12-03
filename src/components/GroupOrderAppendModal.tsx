@@ -26,6 +26,8 @@ import {
   PendingRestockItem,
   StoreFavoriteItem,
   StoreFamilyFavorites,
+  normalizeStoredVoterName,
+  getVoterCanonicalKey,
 } from '../lib/groupOrder';
 
 interface GroupOrderAppendModalProps {
@@ -86,16 +88,19 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
     setItemName(item.itemName);
     setSpecs(item.specs || '缺貨補貨');
     setPriceStr(item.price > 0 ? String(item.price) : '');
-    if (item.memberName && members.some((m: any) => m.display_name === item.memberName)) {
-      setSelectedMember(item.memberName);
+    if (item.memberName) {
+      const matched = members.find((m: any) => getVoterCanonicalKey(m.display_name) === getVoterCanonicalKey(item.memberName));
+      if (matched) {
+        setSelectedMember(normalizeStoredVoterName(matched.display_name) || matched.display_name);
+      }
     }
   };
 
   // 開啟彈窗時初始化資料
   useEffect(() => {
     if (visible) {
-      const defaultMember = currentUser?.display_name || members[0]?.display_name || '家人';
-      setSelectedMember(defaultMember);
+      const rawDefault = currentUser?.display_name || members[0]?.display_name || '家人';
+      setSelectedMember(normalizeStoredVoterName(rawDefault) || rawDefault);
       setItemName('');
       setSpecs('');
       setPriceStr('');
@@ -167,7 +172,8 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
     }
 
     if (isVote) {
-      const voter = selectedMember || currentUser?.display_name || '家人';
+      const rawVoter = selectedMember || currentUser?.display_name || '家人';
+      const voter = normalizeStoredVoterName(rawVoter) || rawVoter;
       const fullTitle = specs.trim() ? `${cleanItem} - ${specs.trim()}` : cleanItem;
       onAppend({
         memberName: '',
@@ -177,8 +183,9 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
         isDone: initialIsDone,
       });
     } else {
+      const rawMember = isChore && !selectedMember ? '' : (selectedMember || currentUser?.display_name || '家人');
       onAppend({
-        memberName: isChore && !selectedMember ? '' : (selectedMember || currentUser?.display_name || '家人'),
+        memberName: rawMember ? (normalizeStoredVoterName(rawMember) || rawMember) : '',
         itemName: cleanItem,
         specs: specs.trim(),
         price: validPrice,
@@ -285,11 +292,11 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
                 </TouchableOpacity>
               )}
               {members.map((member: any) => {
-                const isSelected = selectedMember === member.display_name;
+                const isSelected = Boolean(selectedMember) && getVoterCanonicalKey(selectedMember) === getVoterCanonicalKey(member.display_name);
                 return (
                   <TouchableOpacity
                     key={member.id}
-                    onPress={() => setSelectedMember(member.display_name)}
+                    onPress={() => setSelectedMember(normalizeStoredVoterName(member.display_name) || member.display_name)}
                     style={[
                       styles.memberPill,
                       {

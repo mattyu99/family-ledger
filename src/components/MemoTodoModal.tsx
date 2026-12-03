@@ -33,6 +33,7 @@ import {
   finalizeGroupOrderVote,
   convertVoteToFoodOrder,
   updateGroupOrderVoteOption,
+  findMemberByCollaborativeName,
   MemberEarningSummary,
 } from '../lib/groupOrder';
 import { GroupOrderAppendModal } from './GroupOrderAppendModal';
@@ -1381,7 +1382,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
 
               for (const earning of earnings) {
                 if (earning.totalAmount > 0) {
-                  const recipient = members.find(m => m.display_name === earning.memberName);
+                  const recipient = findMemberByCollaborativeName(members, earning.memberName);
                   if (recipient) {
                     const effectivePayerId = (recipient.id === basePayerId && members.length > 1)
                       ? (members.find(m => m.id !== recipient.id)?.id || basePayerId)

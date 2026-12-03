@@ -9,6 +9,7 @@ import {
   upgradeLegacyDemoRelayMemo,
   isLegacyDemoVoteMemo,
   upgradeLegacyDemoVoteMemo,
+  sanitizeSweethomeMembers,
 } from '../../constants/sweethomeDemo';
 import { Transaction } from '../../types/database';
 
@@ -116,5 +117,24 @@ describe('SWEETHOME 示範慢箋舊版快取升級 (sweethomeDemo)', () => {
     const preserved = upgradeLegacyDemoVoteMemo([progressedVote], freshDemoTxs);
     expect(preserved[0]).toBe(progressedVote);
     expect(preserved[0].note).toContain('（瑩媽、智爸 +2）');
+  });
+
+  it('sanitizeSweethomeMembers 應嚴格剔除外部洩漏成員，僅保留官方 4 位成員並保留本機自訂暱稱與頭像', () => {
+    const pollutedMembers = [
+      { id: 'external-1', display_name: '智爸', avatar_url: '👨', role: 'owner' as const },
+      { ...SWEETHOME_MEMBERS[0], display_name: '阿爸自訂名', avatar_url: '🧔' },
+      SWEETHOME_MEMBERS[1],
+      { id: 'external-2', display_name: 'sftlyy', avatar_url: '🧑', role: 'member' as const },
+      SWEETHOME_MEMBERS[2],
+      SWEETHOME_MEMBERS[3],
+    ];
+
+    const sanitized = sanitizeSweethomeMembers(pollutedMembers);
+    expect(sanitized).toHaveLength(4);
+    expect(sanitized.map((m) => m.id)).toEqual(SWEETHOME_MEMBERS.map((m) => m.id));
+    expect(sanitized.map((m) => m.display_name)).toEqual(['阿爸自訂名', '瑩媽 (媽媽)', '洋洋 (哥哥)', '豆豆 (妹妹)']);
+    expect(sanitized[0].avatar_url).toBe('🧔');
+
+    expect(sanitizeSweethomeMembers(null)).toEqual(SWEETHOME_MEMBERS);
   });
 });

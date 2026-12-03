@@ -70,6 +70,7 @@ import {
   getSweethomeInitialTransactions,
   getSweethomeRecurringRules,
   isDemoLedgerId,
+  sanitizeSweethomeMembers,
   isLegacyDemoRelayMemo,
   upgradeLegacyDemoRelayMemo,
   isLegacyDemoVoteMemo,
@@ -1352,14 +1353,40 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }
         }
 
-        const savedMembers = await AsyncStorage.getItem(STORAGE_KEYS.MEMBERS);
-        if (savedMembers) {
-          const parsed = JSON.parse(savedMembers);
-          const validMembers = parsed.filter((m: any) => isValidUUID(m.id));
-          if (validMembers.length > 0) {
-            setMembers(validMembers);
-          } else {
-            await AsyncStorage.removeItem(STORAGE_KEYS.MEMBERS);
+        if (isDemoLedgerId(parsedLedgerId)) {
+          const perLedgerMembersStr = parsedLedgerId ? await AsyncStorage.getItem(`${STORAGE_KEYS.MEMBERS}_${parsedLedgerId}`) : null;
+          const globalMembersStr = await AsyncStorage.getItem(STORAGE_KEYS.MEMBERS);
+          let rawParsed: any[] = [];
+          try {
+            if (perLedgerMembersStr) {
+              const p = JSON.parse(perLedgerMembersStr);
+              if (Array.isArray(p)) rawParsed = p;
+            } else if (globalMembersStr) {
+              const p = JSON.parse(globalMembersStr);
+              if (Array.isArray(p)) rawParsed = p;
+            }
+          } catch {}
+          const sanitizedDemoMembers = sanitizeSweethomeMembers(rawParsed);
+          setMembers(sanitizedDemoMembers);
+          if (
+            rawParsed.length !== SWEETHOME_MEMBERS.length ||
+            rawParsed.some((m: any) => !m || !SWEETHOME_MEMBERS.some(sm => sm.id === m.id))
+          ) {
+            if (parsedLedgerId) {
+              await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${parsedLedgerId}`, JSON.stringify(sanitizedDemoMembers));
+            }
+            await AsyncStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(sanitizedDemoMembers));
+          }
+        } else {
+          const savedMembers = await AsyncStorage.getItem(STORAGE_KEYS.MEMBERS);
+          if (savedMembers) {
+            const parsed = JSON.parse(savedMembers);
+            const validMembers = parsed.filter((m: any) => isValidUUID(m.id));
+            if (validMembers.length > 0) {
+              setMembers(validMembers);
+            } else {
+              await AsyncStorage.removeItem(STORAGE_KEYS.MEMBERS);
+            }
           }
         }
 
@@ -2227,6 +2254,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           filter: `ledger_id=eq.${ledgerId}`,
         },
         async (payload: any) => {
+          // 示範體驗沙盒成員名冊鎖定為官方 4 人，絕不受雲端真實帳本成員變動覆寫
+          if (isDemoLedgerId(ledgerId)) return;
           // 當有成員變動（如角色升降級、新增或刪除成員）時，即時推播刷新全體成員名單
           try {
             if (payload?.eventType === 'DELETE') {
@@ -2313,6 +2342,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           table: 'profiles',
         },
         async () => {
+          // 示範體驗沙盒成員名冊鎖定為官方 4 人，絕不受外部使用者 Profile 更新覆寫
+          if (isDemoLedgerId(ledgerId)) return;
           // 當有成員資料（如大頭貼或暱稱）變更時，刷新成員名單
           try {
             const memberRows = await fetchLedgerMemberRowsWithFallback(ledgerId);
@@ -2690,8 +2721,22 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (savedMembersStr) {
         const parsedMembers = JSON.parse(savedMembersStr);
         if (Array.isArray(parsedMembers) && parsedMembers.length > 0) {
-          setMembers(parsedMembers);
+          if (isDemoLedgerId(targetLedger.id)) {
+            const sanitizedDemoMembers = sanitizeSweethomeMembers(parsedMembers);
+            setMembers(sanitizedDemoMembers);
+            if (
+              parsedMembers.length !== SWEETHOME_MEMBERS.length ||
+              parsedMembers.some((m: any) => !m || !SWEETHOME_MEMBERS.some(sm => sm.id === m.id))
+            ) {
+              AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${targetLedger.id}`, JSON.stringify(sanitizedDemoMembers)).catch(() => {});
+              AsyncStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(sanitizedDemoMembers)).catch(() => {});
+            }
+          } else {
+            setMembers(parsedMembers);
+          }
         }
+      } else if (isDemoLedgerId(targetLedger.id)) {
+        setMembers(SWEETHOME_MEMBERS);
       }
     } catch {}
 
@@ -3173,21 +3218,17 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     let loadedMembers: Profile[] = [];
     if (isDemoLedgerId(targetLedger.id)) {
       // 示範體驗沙盒：成員名冊永遠嚴格鎖定為 SWEETHOME 4 位成員，杜絕任何外部第 5 人
-      let demoMembers = [...SWEETHOME_MEMBERS];
+      let parsedLocal: Profile[] | null = null;
       try {
         const localSavedMembersStr = await AsyncStorage.getItem(`${STORAGE_KEYS.MEMBERS}_${targetLedger.id}`);
         if (localSavedMembersStr) {
-          const parsed: Profile[] = JSON.parse(localSavedMembersStr);
+          const parsed = JSON.parse(localSavedMembersStr);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            // 保留示範成員的自訂暱稱，但嚴格限定只保留 ID 屬於 SWEETHOME_MEMBERS 的 4 人
-            demoMembers = demoMembers.map(dm => {
-              const matched = parsed.find(p => p.id === dm.id);
-              return matched ? { ...dm, display_name: matched.display_name, avatar_url: matched.avatar_url || dm.avatar_url } : dm;
-            });
+            parsedLocal = parsed;
           }
         }
       } catch {}
-      loadedMembers = demoMembers;
+      loadedMembers = sanitizeSweethomeMembers(parsedLocal);
     } else if (activeMemberRows && activeMemberRows.length > 0) {
       loadedMembers = mapLedgerMemberRowsToProfiles(activeMemberRows, targetLedger.id, targetLedger.created_by, false);
 
@@ -7857,9 +7898,21 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           if (savedMembersStr) {
             const parsedMems = JSON.parse(savedMembersStr);
             if (Array.isArray(parsedMems) && parsedMems.length > 0) {
-              setMembers(parsedMems);
+              if (isDemoLedgerId(targetLedgerId)) {
+                const sanitizedDemoMembers = sanitizeSweethomeMembers(parsedMems);
+                setMembers(sanitizedDemoMembers);
+                if (
+                  parsedMems.length !== SWEETHOME_MEMBERS.length ||
+                  parsedMems.some((m: any) => !m || !SWEETHOME_MEMBERS.some(sm => sm.id === m.id))
+                ) {
+                  AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${targetLedgerId}`, JSON.stringify(sanitizedDemoMembers)).catch(() => {});
+                  AsyncStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(sanitizedDemoMembers)).catch(() => {});
+                }
+              } else {
+                setMembers(parsedMems);
+              }
             }
-          } else if (targetLedgerId === SWEETHOME_LEDGER_ID) {
+          } else if (isDemoLedgerId(targetLedgerId)) {
             setMembers(SWEETHOME_MEMBERS);
           }
         } catch {}

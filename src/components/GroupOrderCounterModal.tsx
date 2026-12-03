@@ -15,7 +15,7 @@ import { showAlert, showConfirm, showDialog } from '../lib/alert';
 import { useTheme } from '../theme/ThemeContext';
 import { useLedger } from '../context/LedgerContext';
 import { LiveToastBanner } from './LiveToastBanner';
-import { GroupOrderSummary, GroupOrderItem, MemberEarningSummary, VoteOptionSummary, getGroupOrderSettlementStats, hasMemberVotedOption } from '../lib/groupOrder';
+import { GroupOrderSummary, GroupOrderItem, MemberEarningSummary, VoteOptionSummary, getGroupOrderSettlementStats, hasMemberVotedOption, normalizeStoredVoterName, getVoterCanonicalKey } from '../lib/groupOrder';
 import { HorizontalScrollView } from './HorizontalScrollView';
 import { GroupOrderAppendModal } from './GroupOrderAppendModal';
 
@@ -93,7 +93,8 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
   const [editPriceStr, setEditPriceStr] = useState<string>('');
 
   const handleOpenEdit = (item: GroupOrderItem) => {
-    setEditMember(item.memberName || currentUser?.display_name || members[0]?.display_name || '家人');
+    const rawMember = item.memberName || currentUser?.display_name || members[0]?.display_name || '家人';
+    setEditMember(normalizeStoredVoterName(rawMember) || rawMember);
     setEditItemName(item.itemName || '');
     setEditSpecs(item.specs || '');
     setEditPriceStr(item.price > 0 ? String(item.price) : '');
@@ -736,7 +737,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                                 isChore && { color: '#B45309' },
                               ]}
                             >
-                              {item.memberName} ▾
+                              {normalizeStoredVoterName(item.memberName) || item.memberName} ▾
                             </Text>
                           </TouchableOpacity>
                         ) : (
@@ -745,7 +746,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                             onPress={(e) => {
                               e.stopPropagation?.();
                               const defaultMember = currentUser?.display_name || members[0]?.display_name || '家人';
-                              onUpdateItemMember?.(item.lineIndex, defaultMember);
+                              onUpdateItemMember?.(item.lineIndex, normalizeStoredVoterName(defaultMember) || defaultMember);
                             }}
                             style={[
                               styles.claimBtn,
@@ -1048,7 +1049,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
               </TouchableOpacity>
 
               {members.map((member: any) => {
-                const isCurrent = pickingItem?.memberName === member.display_name;
+                const isCurrent = Boolean(pickingItem?.memberName) && getVoterCanonicalKey(pickingItem?.memberName) === getVoterCanonicalKey(member.display_name);
                 const roleSuffix = isCurrent
                   ? isChore
                     ? '（目前負責人）'
@@ -1063,7 +1064,10 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                     key={member.id}
                     onPress={() => {
                       if (pickingItem) {
-                        onUpdateItemMember?.(pickingItem.lineIndex, member.display_name);
+                        onUpdateItemMember?.(
+                          pickingItem.lineIndex,
+                          normalizeStoredVoterName(member.display_name) || member.display_name
+                        );
                       }
                       setPickingItem(null);
                     }}
@@ -1233,11 +1237,11 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
               </Text>
               <HorizontalScrollView showsHorizontalScrollIndicator={false} style={styles.memberScrollRow}>
                 {members.map((member: any) => {
-                  const isSelected = editMember === member.display_name;
+                  const isSelected = Boolean(editMember) && getVoterCanonicalKey(editMember) === getVoterCanonicalKey(member.display_name);
                   return (
                     <TouchableOpacity
                       key={member.id}
-                      onPress={() => setEditMember(member.display_name)}
+                      onPress={() => setEditMember(normalizeStoredVoterName(member.display_name) || member.display_name)}
                       style={[
                         styles.memberPill,
                         isSelected

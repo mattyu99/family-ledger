@@ -26,6 +26,25 @@ export const SWEETHOME_MEMBERS: Profile[] = [
   { id: 'ee200000-0000-4000-8000-000000000004', display_name: '豆豆 (妹妹)', avatar_url: '👧', role: 'member' },
 ];
 
+/**
+ * 將示範帳本的成員清單嚴格過濾並正規化為 SWEETHOME 官方 4 位成員，
+ * 剔除任何外部帳號或跨帳本洩漏成員，同時保留本機玩家已自訂的暱稱與頭像。
+ */
+export const sanitizeSweethomeMembers = (rawMembers?: Profile[] | null): Profile[] => {
+  const validSource = Array.isArray(rawMembers) ? rawMembers : [];
+  return SWEETHOME_MEMBERS.map((dm) => {
+    const matched = validSource.find((m) => m && m.id === dm.id);
+    if (!matched) return { ...dm };
+    const cleanName = typeof matched.display_name === 'string' ? matched.display_name.trim() : '';
+    const cleanAvatar = typeof matched.avatar_url === 'string' ? matched.avatar_url.trim() : '';
+    return {
+      ...dm,
+      display_name: cleanName || dm.display_name,
+      avatar_url: cleanAvatar || dm.avatar_url,
+    };
+  });
+};
+
 export const SWEETHOME_LEDGER: Ledger = {
   id: SWEETHOME_LEDGER_ID,
   name: '💖 甜心示範家庭 (SWEETHOME)',

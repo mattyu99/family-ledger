@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.19';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.19 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 19;
+export const APP_BUILD_REVISION = 20;
 
-// 完整版本字串 (例如 "1.0.19.19")
+// 完整版本字串 (例如 "1.0.19.20")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-03',
     title: '帳單支付頁精簡改版、週期固定帳單動線優化、生活記事與唯讀體驗升級及全站配色一致性強化',
     highlights: [
+      '🧹 協作成員稱謂統一與示範名冊守護：統一投票、點餐與家事看板成員簡稱避免同名分身與零用錢漏發，並嚴格鎖定示範家庭為四位成員，杜絕指派時混入外部帳號。',
       '🗳️ 家庭投票雙向同步與家事認領優化：卡片下方點選選項可直接「👍 +1」投票或收回並與投票看板即時連動，修正投票標題誤抓餐廳名及家事「待認領」顯示認領按鈕。',
       '🗳️ 五大協作看板按鈕統一與統計修正：待辦總覽統一呈現各看板專屬圖示與按鈕，並修正一般記事誤判與包裹代領、加湊項目被漏算件數的問題。',
       '🧭 示範探索指南升級九大任務與慢箋修復：新增「九款佈景主題」體驗任務、動態顯示當前稱呼並自動升級舊版慢箋快取，確保慢箋接力隨時可正常打勾推進。',

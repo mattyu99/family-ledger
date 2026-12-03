@@ -27,6 +27,7 @@ import {
   updateGroupOrderVoteOption,
   convertVoteToFoodOrder,
   extendOrderDeadline,
+  findMemberByCollaborativeName,
   MemberEarningSummary,
 } from '../lib/groupOrder';
 import { GroupOrderAppendModal } from './GroupOrderAppendModal';
@@ -1049,7 +1050,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
 
           for (const earning of earnings) {
             if (earning.totalAmount > 0) {
-              const recipient = members.find(m => m.display_name === earning.memberName);
+              const recipient = findMemberByCollaborativeName(members, earning.memberName);
               if (recipient) {
                 const effectivePayerId = (recipient.id === basePayerId && members.length > 1)
                   ? (members.find(m => m.id !== recipient.id)?.id || basePayerId)

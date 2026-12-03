@@ -29,6 +29,7 @@ import {
   getGroupOrderSettlementStats,
   getCollaborativeBoardUiMeta,
   hasMemberVotedOption,
+  findMemberByCollaborativeName,
 } from '../groupOrder';
 import { getSweethomeInitialTransactions } from '../../constants/sweethomeDemo';
 
@@ -1279,6 +1280,65 @@ describe('groupOrder 工具庫單元測試', () => {
       expect(summary.storeName).toBe('週日家庭聚餐吃哪間？');
       expect(summary.totalVotes).toBe(5);
       expect(summary.voteOptions?.map(o => o.voteCount)).toEqual([2, 2, 1]);
+    });
+
+    it('指派、修改與追加協作成員時會自動去除末尾角色括號，且統計能合併舊記事的同名簡稱與全名', () => {
+      const baseNote = `[🧹 家事懸賞]\n- [x] 豆豆：幫忙摺衣服 $30\n- [x] 待認領：幫忙倒垃圾與分類回收 $30`;
+
+      // 指派「豆豆 (妹妹)」應正規化寫為「豆豆」
+      const assignedNote = updateGroupOrderItemMember(baseNote, 1, '豆豆 (妹妹)');
+      expect(assignedNote).toContain('- [x] 豆豆：幫忙倒垃圾與分類回收 $30');
+      expect(assignedNote).not.toContain('豆豆 (妹妹)');
+
+      // 取消認領傳入空字串仍應正確清空成員前綴
+      const unclaimedNote = updateGroupOrderItemMember(assignedNote, 1, '');
+      expect(unclaimedNote).toContain('- [x] 幫忙倒垃圾與分類回收 $30');
+
+      // 修改項目時傳入「爸爸 (我)」應正規化寫為「爸爸」
+      const editedNote = updateGroupOrderItem(assignedNote, 1, {
+        memberName: '爸爸 (我)',
+        itemName: '幫忙倒垃圾與分類回收',
+        specs: '',
+        price: 40,
+      });
+      expect(editedNote).toContain('- [x] 爸爸：幫忙倒垃圾與分類回收 $40');
+      expect(editedNote).not.toContain('(我)');
+
+      // 追加項目時傳入「洋洋 (哥哥)」應正規化寫為「洋洋」
+      const appendedNote = appendGroupOrderItem(baseNote, {
+        memberName: '洋洋 (哥哥)',
+        itemName: '擦餐桌',
+        price: 50,
+      });
+      expect(appendedNote).toContain('- [ ] 洋洋：擦餐桌 $50');
+      expect(appendedNote).not.toContain('(哥哥)');
+
+      // 舊記事若同時混有「豆豆」與「豆豆 (妹妹)」，獎勵統計應自動合併為單一「豆豆」
+      const mixedNote = `[🧹 家事懸賞]\n- [x] 豆豆：幫忙摺衣服 $30\n- [x] 豆豆 (妹妹)：幫忙倒垃圾與分類回收 $30\n- [x] 洋洋：吸地板 $50`;
+      const summary = computeGroupOrderSummary(mixedNote, '家事懸賞');
+      expect(summary.memberEarnings).toHaveLength(2);
+      expect(summary.memberEarnings[0]).toMatchObject({
+        memberName: '豆豆',
+        completedCount: 2,
+        totalCount: 2,
+        totalAmount: 60,
+      });
+      expect(summary.totalAmount).toBe(110);
+    });
+
+    it('findMemberByCollaborativeName 支援以簡稱對應帶角色括號成員，並優先匹配精準全名', () => {
+      const members = [
+        { id: '1', display_name: '智爸 (爸爸)' },
+        { id: '2', display_name: '豆豆 (妹妹)' },
+      ];
+      expect(findMemberByCollaborativeName(members, '豆豆')?.id).toBe('2');
+      expect(findMemberByCollaborativeName(members, '豆豆 (妹妹)')?.id).toBe('2');
+
+      const withExact = [
+        { id: '1', display_name: '豆豆 (妹妹)' },
+        { id: '2', display_name: '豆豆' },
+      ];
+      expect(findMemberByCollaborativeName(withExact, '豆豆')?.id).toBe('2');
     });
   });
 });
