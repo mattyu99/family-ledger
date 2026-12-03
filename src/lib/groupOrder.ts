@@ -442,17 +442,17 @@ export function parseGroupOrderItemLine(line: string, lineIndex: number = 0): Gr
   let body = checkMatch[2].trim();
 
   // 排除非點餐的引導與說明行 (例如舊記事中的 "- [ ] 店家：50嵐"、"- [ ] 大家直接在下方點...")
+  // 注意：避免以寬鬆子字串「代領」「加湊」「我也要」誤殺真實品項（例如「7-11 包裹代領」「加湊零食」），改精準比對快捷按鈕提示格式
   if (
     /^(?:店家|店名|餐廳|飲料店|賣場|超市|平台|電商|超商|通路)[：:\s]/i.test(body) ||
     /^(?:大家|請大家|點此|菜單|說明|備註)[：:\s]*/i.test(body) ||
+    /[【「『\[]\s*[＋+]\s*(?:我也要|我要買|加湊\/代領|加湊|代領|認領|提案)/.test(body) ||
     body.includes('快速報單') ||
     body.includes('登記品項') ||
+    body.includes('登記末三碼') ||
     body.includes('可換店名') ||
     body.includes('大家快填') ||
     body.includes('點此填寫') ||
-    body.includes('我也要') ||
-    body.includes('加湊') ||
-    body.includes('代領') ||
     body.includes('末三碼！')
   ) {
     return null;

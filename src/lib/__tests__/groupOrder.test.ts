@@ -490,6 +490,42 @@ describe('groupOrder 工具庫單元測試', () => {
       expect(appendPush.title).toBe('📦 全家 收到新登記！');
       expect(appendPush.body).toBe('智爸 登記了：貓砂包裹（末三碼123、貨到付款） $450');
     });
+
+    it('真實包裹代領或加湊項目不會被引導行規則誤濾，且示範帳本 3 筆皆正確累計', () => {
+      const demoParcelNote = `[📦 包裹代領] 超商待領包裹與蝦皮湊免運
+平台/超商：7-11 甜心門市 & 蝦皮
+大家直接點右上方【＋加湊/代領】登記末三碼或湊單商品！
+- [x] 瑩媽：7-11 包裹代領 (末三碼 889・已付款) $0
+- [ ] 智爸：7-11 貨到付款包裹 (末三碼 312) $490 (智爸：下班順路幫領感謝！)
+- [ ] 洋洋：蝦皮湊免運 - 國中數學講義 $220`;
+
+      const summary = computeGroupOrderSummary(demoParcelNote, '📦 包裹與湊單');
+      expect(summary.mode).toBe('parcel');
+      expect(summary.totalCount).toBe(3);
+      expect(summary.completedCount).toBe(1);
+      expect(summary.totalAmount).toBe(710);
+      expect(summary.items).toHaveLength(3);
+      expect(summary.items[0]).toMatchObject({
+        memberName: '瑩媽',
+        itemName: '7-11 包裹代領',
+        isDone: true,
+        price: 0,
+      });
+
+      const uiMeta = getCollaborativeBoardUiMeta(summary);
+      expect(uiMeta.summaryText).toBe('7-11 甜心門市 & 蝦皮 · 累計 3 件 · 預估 $710');
+
+      const extraItem = parseGroupOrderItemLine('- [ ] 洋洋：加湊衛生紙 $99', 3);
+      expect(extraItem).not.toBeNull();
+      expect(extraItem?.memberName).toBe('洋洋');
+      expect(extraItem?.itemName).toBe('加湊衛生紙');
+      expect(extraItem?.price).toBe(99);
+    });
+
+    it('舊式待辦按鈕引導行仍能被正確過濾回傳 null', () => {
+      expect(parseGroupOrderItemLine('- [ ] 點右上方【＋加湊/代領】登記末三碼！', 0)).toBeNull();
+      expect(parseGroupOrderItemLine('- [ ] 直接點「+我也要」', 1)).toBeNull();
+    });
   });
 
   describe('家中缺貨隨手記與一鍵匯入採買閉環測試', () => {
