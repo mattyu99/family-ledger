@@ -1098,6 +1098,14 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     return false;
   }, [transaction, currentUser, canEdit, isReadOnly, currentLedger?.is_read_only]);
 
+  // 他人生活備忘回報模式：僅在進度狀態或回報文字實際發生變動時才顯示「儲存回報」按鈕
+  const hasCompletionChanges = React.useMemo(() => {
+    if (!transaction || transaction.type !== 'memo' || !canEditCompletion) return false;
+    const initialSettled = Boolean(transaction.is_settled);
+    const initialNote = (transaction.completion_note || '').trim();
+    return isSettled !== initialSettled || completionNote.trim() !== initialNote;
+  }, [transaction, canEditCompletion, isSettled, completionNote]);
+
   // 取得生活記事關聯之明細項目 (支援支出、收入、轉帳與接力待辦)
   const linkedExpense = React.useMemo(() => {
     if (!linkedTxId) return undefined;
@@ -1889,7 +1897,9 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 </Text>
                 {!canEdit && (
                   <View style={styles.readOnlyBadge}>
-                    <Text style={styles.readOnlyBadgeText} maxFontSizeMultiplier={1.08}>🔒 唯讀模式</Text>
+                    <Text style={styles.readOnlyBadgeText} maxFontSizeMultiplier={1.08}>
+                      {transaction.type === 'memo' && canEditCompletion ? '🔒 僅限回報' : '🔒 唯讀模式'}
+                    </Text>
                   </View>
                 )}
               </View>
@@ -1918,14 +1928,20 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 <View style={styles.readOnlyTopBannerHeader}>
                   <Text style={styles.readOnlyTopBannerIcon}>🔒</Text>
                   <Text style={styles.readOnlyTopBannerTitle} maxFontSizeMultiplier={1.15}>
-                    {(isReadOnly || currentLedger?.is_read_only) ? '唯讀封存保護中' : '此明細處於唯讀狀態 (純瀏覽)'}
+                    {(isReadOnly || currentLedger?.is_read_only)
+                      ? '唯讀封存保護中'
+                      : transaction.type === 'memo' && canEditCompletion
+                        ? '備忘內容唯讀（可協助回報進度）'
+                        : '此明細處於唯讀狀態 (純瀏覽)'}
                   </Text>
                 </View>
                 <Text style={styles.readOnlyTopBannerDesc} maxFontSizeMultiplier={1.08}>
                   {(isReadOnly || currentLedger?.is_read_only)
                     ? '此帳本已開啟唯讀模式，所有歷史明細僅供查詢與統計，無法修改或刪除。'
                     : transaction.type === 'memo'
-                      ? `此生活記事記錄人為「${txPayerName}」，僅本人、代記帳人或帳本管理員具有編輯權限。`
+                      ? canEditCompletion
+                        ? `此生活記事記錄人為「${txPayerName}」，內容僅本人、代記帳人或管理員可修改；您可切換下方進度協助辦妥與填寫回報。`
+                        : `此生活記事記錄人為「${txPayerName}」，僅本人、代記帳人或帳本管理員具有編輯權限。`
                       : `此紀錄出資付款人為「${txPayerName}」，僅付款人本人、代記帳人或帳本管理員具有編輯權限。`}
                 </Text>
               </View>
@@ -4066,7 +4082,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               </Text>
             </TouchableOpacity>
           </View>
-        ) : (transaction.type === 'memo' && canEditCompletion) ? (
+        ) : (transaction.type === 'memo' && canEditCompletion && hasCompletionChanges) ? (
           <View style={styles.btnRow}>
             <TouchableOpacity style={styles.readOnlyInlineCloseBtn} onPress={onClose} activeOpacity={0.8}>
               <Text style={styles.readOnlyCloseBtnText} maxFontSizeMultiplier={1.15}>關閉</Text>
@@ -4088,7 +4104,9 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         ) : (
           <View style={styles.readOnlyBtnRow}>
             <TouchableOpacity style={styles.readOnlyCloseBtn} onPress={onClose} activeOpacity={0.8}>
-              <Text style={styles.readOnlyCloseBtnText} maxFontSizeMultiplier={1.15}>關閉明細</Text>
+              <Text style={styles.readOnlyCloseBtnText} maxFontSizeMultiplier={1.15}>
+                {transaction.type === 'memo' ? '關閉' : '關閉明細'}
+              </Text>
             </TouchableOpacity>
           </View>
         )}
@@ -5233,7 +5251,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     lineHeight: 19,
   },
   readOnlyBtnRow: {
-    marginTop: 20,
+    marginTop: 10,
     alignItems: 'center',
   },
   readOnlyCloseBtn: {
