@@ -104,6 +104,8 @@ import { isDemoLedgerId } from '../constants/sweethomeDemo';
 import { isGroupOrderMemo } from '../lib/groupOrder';
 import { showAlert, showConfirm, showDialog } from '../lib/alert';
 
+const QUICK_COMPLETION_TAGS = ['已在全聯買齊', '已送達家中', '已繳費完成', '發票已留存', '無額外花費'];
+
 let ImagePickerModule: any = null;
 try {
   ImagePickerModule = require('expo-image-picker');
@@ -1515,6 +1517,15 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     </View>
   );
 
+  const handleAddCompletionTag = (tag: string) => {
+    setCompletionNote((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return tag;
+      if (trimmed.includes(tag)) return trimmed;
+      return `${trimmed} · ${tag}`;
+    });
+  };
+
   const handleLinkExpensePress = async () => {
     if (!transaction) return;
     const noteToSave = completionNote.trim();
@@ -1535,13 +1546,13 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           reminder_relay_offset: memoReminderRelay ? (memoReminderRelayOffset === undefined ? null : memoReminderRelayOffset) : null,
           is_settled: true,
           completed_by: effectiveCompleter,
-          completion_note: noteToSave || undefined,
+          completion_note: noteToSave,
         });
       } else if (canEditCompletion) {
         await updateTransaction(transaction.id, {
           is_settled: true,
           completed_by: effectiveCompleter,
-          completion_note: noteToSave || undefined,
+          completion_note: noteToSave,
         });
       }
     } catch (err) {
@@ -1553,7 +1564,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       note: note.trim() || transaction.note,
       is_settled: true,
       completed_by: effectiveCompleter,
-      completion_note: noteToSave || transaction.completion_note,
+      completion_note: noteToSave || undefined,
     });
   };
 
@@ -1574,7 +1585,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
             is_settled: isSettled,
             completed_by: effectiveCompleter,
             completed_at: effectiveCompletedAt,
-            completion_note: completionNote.trim() || undefined,
+            completion_note: completionNote.trim(),
             linked_transaction_id: linkedTxId || undefined,
             is_pinned: isSettled ? false : undefined,
           });
@@ -1661,7 +1672,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           is_settled: isSettled,
           completed_by: isSettled ? (transaction.completed_by || currentUser?.id) : undefined,
           completed_at: isSettled ? (transaction.completed_at || new Date().toISOString()) : undefined,
-          completion_note: completionNote.trim() || undefined,
+          completion_note: completionNote.trim(),
           linked_transaction_id: linkedTxId || undefined,
           is_pinned: isSettled ? false : isPinned,
         });
@@ -1997,38 +2008,58 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                         </TouchableOpacity>
                       )}
                     </View>
-                    <TextInput
-                      style={[styles.completionNoteInput, (!canEdit && !canEditCompletion) && styles.readOnlyInput]}
-                      multiline
-                      numberOfLines={3}
-                      placeholder="補充說明如何辦妥、採買狀況、注意事項..."
-                      placeholderTextColor="#9CA3AF"
-                      value={completionNote}
-                      onChangeText={setCompletionNote}
-                      editable={canEdit || canEditCompletion}
-                      onFocus={() => scrollToInput(completionNoteSectionY, 70)}
-                      textAlignVertical="top"
-                      maxFontSizeMultiplier={1.15}
-                    />
+                    {(canEdit || canEditCompletion) ? (
+                      <>
+                        <TextInput
+                          style={styles.completionNoteInput}
+                          multiline
+                          numberOfLines={3}
+                          placeholder="例如：已在全聯買齊、發票放客廳鞋櫃..."
+                          placeholderTextColor={colors.text.muted}
+                          value={completionNote}
+                          onChangeText={setCompletionNote}
+                          onFocus={() => scrollToInput(completionNoteSectionY, 70)}
+                          textAlignVertical="top"
+                          maxFontSizeMultiplier={1.12}
+                        />
+                        <View style={styles.completionQuickTagsRow}>
+                          {QUICK_COMPLETION_TAGS.map((tag) => (
+                            <TouchableOpacity
+                              key={tag}
+                              style={styles.completionQuickTagChip}
+                              onPress={() => handleAddCompletionTag(tag)}
+                              activeOpacity={0.7}
+                            >
+                              <Text style={styles.completionQuickTagChipText} maxFontSizeMultiplier={1.06}>+ {tag}</Text>
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                      </>
+                    ) : (
+                      <View style={styles.memoContentReadOnlyCardCompact}>
+                        <Text style={styles.memoContentReadOnlyText} selectable maxFontSizeMultiplier={1.12}>
+                          {completionNote.trim() || '無補充說明'}
+                        </Text>
+                      </View>
+                    )}
                   </View>
                 )}
 
                 {/* 💳 連動紀錄區塊 (辦妥時顯示) */}
-                {isSettled && (
+                {isSettled && (linkedExpense || canEdit || canEditCompletion) && (
                   <View style={styles.linkedExpenseContainer}>
-                    <Text style={styles.sectionLabel} maxFontSizeMultiplier={1.15}>
-                      {linkedExpense
-                        ? (linkedExpense.type === 'income'
-                          ? '💵 連動收入紀錄'
-                          : linkedExpense.type === 'transfer'
-                          ? '⇄ 連動轉帳紀錄'
-                          : linkedExpense.type === 'memo'
-                          ? '📝 連動接力待辦'
-                          : '💳 連動支出紀錄')
-                        : '💰 連動記帳 / 轉帳 / 接力待辦'}
-                    </Text>
                     {linkedExpense ? (
-                      <View style={styles.linkedExpenseCard}>
+                      <>
+                        <Text style={styles.sectionLabel} maxFontSizeMultiplier={1.15}>
+                          {linkedExpense.type === 'income'
+                            ? '💵 連動收入紀錄'
+                            : linkedExpense.type === 'transfer'
+                            ? '⇄ 連動轉帳紀錄'
+                            : linkedExpense.type === 'memo'
+                            ? '📝 連動接力待辦'
+                            : '💳 連動支出紀錄'}
+                        </Text>
+                        <View style={styles.linkedExpenseCard}>
                         <View style={styles.linkedExpenseHeader}>
                           <View style={styles.linkedExpenseInfo}>
                             <Text style={styles.linkedExpenseTitle} numberOfLines={1}>
@@ -2103,6 +2134,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                           )}
                         </View>
                       </View>
+                      </>
                     ) : (
                       (canEdit || canEditCompletion) && (
                         <TouchableOpacity
@@ -2110,12 +2142,15 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                           onPress={handleLinkExpensePress}
                           activeOpacity={0.8}
                         >
-                          <Text style={styles.linkExpenseBtnText} maxFontSizeMultiplier={1.15}>
-                            💰 連動記帳 / 轉帳 / 接力待辦
-                          </Text>
-                          <Text style={styles.linkExpenseBtnDesc} maxFontSizeMultiplier={1.08}>
-                            支援支出、收入、轉帳發零用錢或接續下一則待辦，雙向綁定紀錄
-                          </Text>
+                          <View style={styles.linkExpenseBtnCol}>
+                            <Text style={styles.linkExpenseBtnText} maxFontSizeMultiplier={1.15}>
+                              💰 連動記帳 / 轉帳 / 接力待辦
+                            </Text>
+                            <Text style={styles.linkExpenseBtnDesc} maxFontSizeMultiplier={1.06}>
+                              支援支出、收入、轉帳發零用錢或接續下一則待辦，雙向綁定紀錄
+                            </Text>
+                          </View>
+                          <Text style={styles.linkExpenseBtnArrow}>›</Text>
                         </TouchableOpacity>
                       )
                     )}
@@ -2169,19 +2204,26 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                       )}
                     </View>
                   </View>
-                  <TextInput
-                    style={[styles.memoContentInput, !canEdit && styles.readOnlyInput]}
-                    multiline
-                    numberOfLines={7}
-                    placeholder="記錄今天的事情、靈感、採買備忘或家庭待辦..."
-                    placeholderTextColor="#9CA3AF"
-                    value={note}
-                    onChangeText={(text) => setNote(handleChecklistInput(note, text))}
-                    editable={canEdit}
-                    onFocus={() => scrollToInput(memoSectionY, isSettled ? 220 : 70)}
-                    textAlignVertical="top"
-                    maxFontSizeMultiplier={1.15}
-                  />
+                  {canEdit ? (
+                    <TextInput
+                      style={styles.memoContentInput}
+                      multiline
+                      numberOfLines={7}
+                      placeholder="記錄今天的事情、靈感、採買備忘或家庭待辦..."
+                      placeholderTextColor="#9CA3AF"
+                      value={note}
+                      onChangeText={(text) => setNote(handleChecklistInput(note, text))}
+                      onFocus={() => scrollToInput(memoSectionY, isSettled ? 220 : 70)}
+                      textAlignVertical="top"
+                      maxFontSizeMultiplier={1.15}
+                    />
+                  ) : (
+                    <View style={styles.memoContentReadOnlyCard}>
+                      <Text style={styles.memoContentReadOnlyText} selectable maxFontSizeMultiplier={1.15}>
+                        {note.trim() || '無記事內容'}
+                      </Text>
+                    </View>
+                  )}
 
                   {/* 🛠️ 輸入框常駐編輯操作列 (待辦 / 標籤 / 範本快選 / 📷 純圖示拍照選圖) */}
                   {canEdit && (
@@ -5366,6 +5408,29 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     minHeight: 166,
     marginBottom: 0,
   },
+  memoContentReadOnlyCard: {
+    backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+    borderWidth: 1,
+    borderColor: isDark ? colors.border.default : '#E2E8F0',
+    borderRadius: 12,
+    padding: 12,
+    minHeight: 110,
+    marginBottom: 12,
+  },
+  memoContentReadOnlyCardCompact: {
+    backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+    borderWidth: 1,
+    borderColor: isDark ? colors.border.default : '#E2E8F0',
+    borderRadius: 12,
+    padding: 12,
+    minHeight: 56,
+    marginBottom: 0,
+  },
+  memoContentReadOnlyText: {
+    fontSize: 15,
+    lineHeight: 22,
+    color: colors.text.primary,
+  },
   readOnlyInput: {
     backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
     borderColor: isDark ? colors.border.default : '#E2E8F0',
@@ -5473,14 +5538,34 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginBottom: 14,
   },
   completionNoteInput: {
-    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#F0FDF4',
-    borderWidth: 1.5,
-    borderColor: isDark ? 'rgba(16, 185, 129, 0.35)' : '#86EFAC',
+    backgroundColor: isDark ? colors.background.input : '#F8FAFC',
+    borderWidth: 1,
+    borderColor: isDark ? colors.border.default : '#CBD5E1',
     borderRadius: 12,
-    padding: 12,
-    fontSize: 14.5,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13.5,
     color: colors.text.primary,
-    minHeight: 76,
+    minHeight: 68,
+  },
+  completionQuickTagsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 8,
+  },
+  completionQuickTagChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
+    borderWidth: 1,
+    borderColor: isDark ? colors.border.default : '#E2E8F0',
+  },
+  completionQuickTagChipText: {
+    fontSize: 11,
+    color: colors.text.secondary,
+    fontWeight: '500',
   },
   linkedExpenseContainer: {
     marginBottom: 16,
@@ -5546,26 +5631,39 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.muted,
   },
   linkExpenseBtn: {
-    backgroundColor: colors.brand.primarySubtle,
-    borderWidth: 1.5,
-    borderColor: colors.brand.primaryBorder,
-    borderStyle: 'dashed',
-    borderRadius: 12,
+    backgroundColor: isDark ? '#B45309' : '#D97706',
+    borderWidth: isDark ? 1 : 0,
+    borderColor: isDark ? 'rgba(251, 191, 36, 0.35)' : 'transparent',
+    borderRadius: 14,
     paddingVertical: 12,
     paddingHorizontal: 14,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
+    shadowColor: isDark ? '#78350F' : '#D97706',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.18,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  linkExpenseBtnCol: {
+    flex: 1,
   },
   linkExpenseBtnText: {
     fontSize: 14,
-    fontWeight: '700',
-    color: colors.brand.primaryText,
+    fontWeight: '800',
+    color: '#FFFFFF',
     marginBottom: 2,
   },
   linkExpenseBtnDesc: {
     fontSize: 11,
-    color: colors.brand.primaryText,
-    opacity: 0.85,
+    color: isDark ? '#FEF3C7' : '#FFFBEB',
+  },
+  linkExpenseBtnArrow: {
+    fontSize: 20,
+    color: '#FFFFFF',
+    fontWeight: '700',
+    marginLeft: 8,
   },
   linkedMemoCard: {
     backgroundColor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#FFFBEB',
