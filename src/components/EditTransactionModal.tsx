@@ -4068,7 +4068,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           </View>
         ) : (transaction.type === 'memo' && canEditCompletion) ? (
           <View style={styles.btnRow}>
-            <TouchableOpacity style={styles.readOnlyCloseBtn} onPress={onClose} activeOpacity={0.8}>
+            <TouchableOpacity style={styles.readOnlyInlineCloseBtn} onPress={onClose} activeOpacity={0.8}>
               <Text style={styles.readOnlyCloseBtnText} maxFontSizeMultiplier={1.15}>關閉</Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -4090,11 +4090,6 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
             <TouchableOpacity style={styles.readOnlyCloseBtn} onPress={onClose} activeOpacity={0.8}>
               <Text style={styles.readOnlyCloseBtnText} maxFontSizeMultiplier={1.15}>關閉明細</Text>
             </TouchableOpacity>
-            <Text style={styles.readOnlyFooterHint} maxFontSizeMultiplier={1.08}>
-              {(isReadOnly || currentLedger?.is_read_only)
-                ? '🔒 此帳本已設定為唯讀封存保護，歷史明細僅供查詢檢視，不可修改或刪除'
-                : `🔒 僅付款人「${txPayerName}」本人或帳本管理員具有編輯與刪除權限`}
-            </Text>
           </View>
         )}
       </ScrollView>
@@ -4902,9 +4897,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.muted,
   },
   timeNowBtn: {
-    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.2)' : '#EEF2FF',
+    backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(99, 102, 241, 0.4)' : '#C7D2FE',
+    borderColor: colors.brand.primaryBorder,
     borderRadius: 8,
     paddingHorizontal: 10,
     height: 36,
@@ -4915,7 +4910,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   timeNowBtnText: {
     fontSize: 12,
     fontWeight: '600',
-    color: isDark ? '#A5B4FC' : '#4F46E5',
+    color: colors.brand.primaryText,
   },
   dateChip: {
     paddingVertical: 6,
@@ -5090,16 +5085,16 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     shadowColor: '#10B981',
   },
   submitBtnTransfer: {
-    backgroundColor: '#0284C7',
-    shadowColor: '#0284C7',
+    backgroundColor: isDark ? '#1D5B8A' : '#0284C7',
+    shadowColor: isDark ? '#0C4A6E' : '#0284C7',
   },
   submitBtnAllowance: {
     backgroundColor: '#8B5CF6',
     shadowColor: '#8B5CF6',
   },
   submitBtnMemo: {
-    backgroundColor: '#D97706',
-    shadowColor: '#D97706',
+    backgroundColor: isDark ? '#B45309' : '#D97706',
+    shadowColor: isDark ? '#78350F' : '#D97706',
   },
   submitBtnText: {
     color: '#FFFFFF',
@@ -5250,16 +5245,20 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderWidth: 1,
     borderColor: isDark ? colors.border.default : '#CBD5E1',
   },
+  readOnlyInlineCloseBtn: {
+    backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: isDark ? colors.border.default : '#CBD5E1',
+  },
   readOnlyCloseBtnText: {
     fontSize: 14,
     fontWeight: '700',
     color: colors.text.primary,
-  },
-  readOnlyFooterHint: {
-    fontSize: 11.5,
-    color: colors.text.muted,
-    marginTop: 8,
-    textAlign: 'center',
   },
   memoBanner: {
     flexDirection: 'row',

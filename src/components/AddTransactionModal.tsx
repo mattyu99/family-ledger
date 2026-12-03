@@ -5883,8 +5883,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     shadowColor: '#8B5CF6',
   },
   submitBtnMemo: {
-    backgroundColor: '#D97706',
-    shadowColor: '#D97706',
+    backgroundColor: isDark ? '#B45309' : '#D97706',
+    shadowColor: isDark ? '#78350F' : '#D97706',
   },
   memoBanner: {
     flexDirection: 'row',
@@ -6187,9 +6187,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingBottom: 4,
   },
   linkedMemoBanner: {
-    backgroundColor: isDark ? 'rgba(59, 130, 246, 0.18)' : '#EFF6FF',
+    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#FFFBEB',
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(59, 130, 246, 0.4)' : '#BFDBFE',
+    borderColor: isDark ? 'rgba(245, 158, 11, 0.35)' : '#FDE68A',
     borderRadius: 12,
     paddingVertical: 9,
     paddingHorizontal: 12,
@@ -6197,7 +6197,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   linkedMemoBannerText: {
     fontSize: 12.5,
-    color: isDark ? '#93C5FD' : '#1D4ED8',
+    color: isDark ? '#FCD34D' : '#92400E',
     fontWeight: '600',
   },
   lunarMoreBtn: {
@@ -6869,8 +6869,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     lineHeight: 16,
   },
   submitBtnTransfer: {
-    backgroundColor: '#0284C7',
-    shadowColor: '#0284C7',
+    backgroundColor: isDark ? '#1D5B8A' : '#0284C7',
+    shadowColor: isDark ? '#0C4A6E' : '#0284C7',
   },
   feeChipsRow: {
     flexDirection: 'row',

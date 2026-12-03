@@ -226,7 +226,7 @@ export const MemoCompletionModal: React.FC<MemoCompletionModalProps> = ({
               multiline
               numberOfLines={3}
               placeholder="例如：已在全聯買齊、發票放客廳鞋櫃..."
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={colors.text.muted}
               value={completionNote}
               onChangeText={setCompletionNote}
               textAlignVertical="top"
@@ -423,8 +423,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     gap: 4,
   },
   memberChipSelected: {
-    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#ECFDF5',
-    borderColor: '#10B981',
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primary,
+    borderWidth: 1.5,
   },
   memberChipAvatar: {
     fontSize: 14,
@@ -435,7 +436,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '600',
   },
   memberChipNameSelected: {
-    color: isDark ? '#34D399' : '#065F46',
+    color: colors.brand.primaryText,
     fontWeight: '700',
   },
   noteInput: {
@@ -474,14 +475,16 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginTop: 4,
   },
   linkExpenseBtn: {
-    backgroundColor: '#EA580C',
+    backgroundColor: isDark ? '#B45309' : '#D97706',
+    borderWidth: isDark ? 1 : 0,
+    borderColor: isDark ? 'rgba(251, 191, 36, 0.35)' : 'transparent',
     borderRadius: 14,
     paddingVertical: 12,
     paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    shadowColor: '#EA580C',
+    shadowColor: isDark ? '#78350F' : '#D97706',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.18,
     shadowRadius: 4,
@@ -498,7 +501,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   linkExpenseBtnDesc: {
     fontSize: 11,
-    color: '#FFEDD5',
+    color: isDark ? '#FEF3C7' : '#FFFBEB',
   },
   linkExpenseBtnArrow: {
     fontSize: 20,
