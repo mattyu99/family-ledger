@@ -248,6 +248,36 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
   const earnedMembers = (summary.memberEarnings || []).filter(e => e.totalAmount > 0 && e.completedCount > 0);
   const totalEarnedAmount = earnedMembers.reduce((sum, e) => sum + e.totalAmount, 0);
 
+  // 五大協作看板共用留言氣泡列（支援單一巢狀文字自然折行）
+  const renderSharedReplies = (replies?: { memberName: string; text: string }[]) => {
+    if (!replies || replies.length === 0) return null;
+    return (
+      <View style={styles.sharedRepliesList}>
+        {replies.map((reply, rIdx) => (
+          <View
+            key={rIdx}
+            style={[
+              styles.sharedReplyBubble,
+              {
+                backgroundColor: colors.brand.primarySubtle,
+                borderColor: colors.brand.primaryBorder,
+                borderLeftColor: colors.brand.primary,
+              },
+            ]}
+          >
+            <Text style={[styles.sharedReplyText, { color: colors.text.primary }]}>
+              💬{' '}
+              <Text style={{ fontWeight: '800', color: colors.brand.primaryText }}>
+                {reply.memberName.replace(/^[💬🗨️🗯️\s]+/, '')}
+              </Text>
+              ：{reply.text}
+            </Text>
+          </View>
+        ))}
+      </View>
+    );
+  };
+
   return (
     <Modal
       visible={visible}
@@ -513,7 +543,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                   {isOrganizer && (
                     <View style={styles.organizerHintRow}>
                       <Text style={[styles.organizerHintText, { color: colors.text.muted }]}>
-                        💡 發起人可長按方案卡片進行修改名稱（0票時）或下架刪除
+                        💡 發起人可點右上 ✏️ 或長按方案修改／下架
                       </Text>
                     </View>
                   )}
@@ -554,114 +584,125 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                           />
                         )}
 
-                        <View style={styles.voteCardBodyRow}>
-                          {/* 左側資訊欄：排名+店名方案、投票人名單膠囊、留言氣泡 */}
-                          <View style={styles.voteLeftInfoCol}>
-                            <View style={styles.voteTitleRow}>
+                        <View style={styles.voteCardContent}>
+                          {/* 第 1 層：頂部資訊與操作眉標列（左排名＋票數，右投票鈕＋發起人編輯鈕） */}
+                          <View style={styles.cardMetaRow}>
+                            <View style={styles.cardMetaLeft}>
                               <View
                                 style={[
                                   styles.voteRankTag,
-                                  { backgroundColor: colors.background.cardSubtle },
-                                  isLeading && { backgroundColor: '#FEF3C7' },
-                                  opt.isDecided && { backgroundColor: '#D1FAE5' },
+                                  {
+                                    backgroundColor: colors.background.cardSubtle,
+                                    borderColor: colors.border.default,
+                                  },
+                                  isLeading && {
+                                    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.22)' : '#FEF3C7',
+                                    borderColor: isDark ? 'rgba(251, 191, 36, 0.45)' : '#FDE68A',
+                                  },
+                                  opt.isDecided && {
+                                    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.22)' : '#D1FAE5',
+                                    borderColor: isDark ? 'rgba(52, 211, 153, 0.45)' : '#6EE7B7',
+                                  },
                                 ]}
                               >
                                 <Text
                                   style={[
                                     styles.voteRankText,
                                     { color: colors.text.secondary },
-                                    isLeading && { color: '#D97706' },
-                                    opt.isDecided && { color: '#059669' },
+                                    isLeading && { color: isDark ? '#FCD34D' : '#D97706' },
+                                    opt.isDecided && { color: isDark ? '#6EE7B7' : '#059669' },
                                   ]}
                                 >
                                   {opt.isDecided ? '🏆 敲定' : (isLeading ? '🥇 領先' : `#${idx + 1}`)}
                                 </Text>
                               </View>
-                              <Text style={[styles.voteTitleText, { color: colors.text.primary }]} numberOfLines={1}>
-                                {opt.title}
+                              <Text style={[styles.voteScoreInlineText, { color: colors.text.muted }]}>
+                                {opt.voteCount}票 · {opt.percentage}%
                               </Text>
                             </View>
 
-                            {/* 投票人名單 (緊湊微型膠囊，緊貼在方案名稱下方，尚無人投票時不佔任何高度) */}
-                            {opt.voters.length > 0 && (
-                              <View style={styles.compactVotersRow}>
-                                {opt.voters.map((v, vIdx) => (
-                                  <View
-                                    key={vIdx}
-                                    style={[
-                                      styles.compactVoterPill,
-                                      {
-                                        backgroundColor: colors.background.cardSubtle,
-                                        borderColor: colors.border.default,
-                                      },
-                                    ]}
-                                  >
-                                    <Text style={[styles.compactVoterPillText, { color: colors.text.secondary }]}>👤 {v}</Text>
-                                  </View>
-                                ))}
-                              </View>
-                            )}
-
-                            {/* 子項目留言氣泡展示 (若有家人對該方案回覆) */}
-                              {opt.replies && opt.replies.length > 0 && (
-                              <View style={styles.voteRepliesWrapper}>
-                                {opt.replies.map((reply, rIdx) => (
-                                  <View
-                                    key={rIdx}
-                                    style={[
-                                      styles.voteReplyBubble,
-                                      {
-                                        backgroundColor: colors.background.cardSubtle,
-                                        borderLeftColor: colors.brand.primary,
-                                      },
-                                    ]}
-                                  >
-                                    <Text style={[styles.voteReplyText, { color: colors.text.secondary }]}>
-                                      💬 <Text style={{ fontWeight: '700' }}>{reply.memberName}</Text>：{reply.text}
-                                    </Text>
-                                  </View>
-                                ))}
-                              </View>
-                            )}
-                          </View>
-
-                          {/* 右側動作欄：投票按鈕 + 票數百分比 */}
-                          <View style={styles.voteRightActionCol}>
-                            <TouchableOpacity
-                              activeOpacity={0.7}
-                              onPress={() => {
-                                if (isExpired) {
-                                  if (isOrganizer) {
-                                    showAlert('投票已截止', '投票已超過截止時間。身為發起人，您可以點選上方的「+15分」順延截止時間，或點選下方進行拍板敲定！');
-                                  } else {
-                                    showAlert('投票已截止', `投票已於 ${summary.deadlineInfo?.badgeText || '先前'} 截止，無法再投票囉！如需繼續參與，請聯繫發起人順延截止時間。`);
+                            <View style={styles.cardMetaRight}>
+                              <TouchableOpacity
+                                activeOpacity={0.7}
+                                onPress={(e) => {
+                                  e.stopPropagation?.();
+                                  if (isExpired) {
+                                    if (isOrganizer) {
+                                      showAlert('投票已截止', '投票已超過截止時間。身為發起人，您可以點選上方的「+15分」順延截止時間，或點選下方進行拍板敲定！');
+                                    } else {
+                                      showAlert('投票已截止', `投票已於 ${summary.deadlineInfo?.badgeText || '先前'} 截止，無法再投票囉！如需繼續參與，請聯繫發起人順延截止時間。`);
+                                    }
+                                    return;
                                   }
-                                  return;
-                                }
-                                onToggleVote?.(opt.lineIndex, activeVoter);
-                              }}
-                              style={[
-                                styles.voteBtn,
-                                hasVoted
-                                  ? { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primary }
-                                  : { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
-                                isExpired && { opacity: 0.6, borderColor: colors.border.strong },
-                              ]}
-                            >
-                              <Text
+                                  onToggleVote?.(opt.lineIndex, activeVoter);
+                                }}
                                 style={[
-                                  styles.voteBtnText,
-                                  { color: hasVoted ? colors.brand.primaryText : colors.text.primary },
-                                  hasVoted && { fontWeight: '900' },
+                                  styles.voteBtn,
+                                  hasVoted
+                                    ? { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primary }
+                                    : { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
+                                  isExpired && { opacity: 0.6, borderColor: colors.border.strong },
                                 ]}
                               >
-                                {hasVoted ? '✓ 已投' : (isExpired ? '🔒 +1' : '👍 +1')}
-                              </Text>
-                            </TouchableOpacity>
-                            <Text style={[styles.compactVoteScoreBelowText, { color: colors.text.muted }]}>
-                              {opt.voteCount}票 ({opt.percentage}%)
-                            </Text>
+                                <Text
+                                  style={[
+                                    styles.voteBtnText,
+                                    { color: hasVoted ? colors.brand.primaryText : colors.text.primary },
+                                    hasVoted && { fontWeight: '900' },
+                                  ]}
+                                >
+                                  {hasVoted ? '✓ 已投' : (isExpired ? '🔒 +1' : '👍 +1')}
+                                </Text>
+                              </TouchableOpacity>
+                              {isOrganizer && !opt.isDecided && (
+                                <TouchableOpacity
+                                  activeOpacity={0.7}
+                                  onPress={(e) => {
+                                    e.stopPropagation?.();
+                                    handleVoteOptionLongPress(opt, idx);
+                                  }}
+                                  style={[
+                                    styles.itemEditBtn,
+                                    {
+                                      backgroundColor: colors.background.cardSubtle,
+                                      borderColor: colors.border.default,
+                                    },
+                                  ]}
+                                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                >
+                                  <Text style={styles.itemEditBtnText}>✏️</Text>
+                                </TouchableOpacity>
+                              )}
+                            </View>
                           </View>
+
+                          {/* 第 2 層：100% 滿寬大字方案名稱 */}
+                          <Text style={[styles.voteTitleText, { color: colors.text.primary }]}>
+                            {opt.title}
+                          </Text>
+
+                          {/* 第 3 層：投票人名單膠囊 */}
+                          {opt.voters.length > 0 && (
+                            <View style={styles.compactVotersRow}>
+                              {opt.voters.map((v, vIdx) => (
+                                <View
+                                  key={vIdx}
+                                  style={[
+                                    styles.compactVoterPill,
+                                    {
+                                      backgroundColor: colors.background.cardSubtle,
+                                      borderColor: colors.border.default,
+                                    },
+                                  ]}
+                                >
+                                  <Text style={[styles.compactVoterPillText, { color: colors.text.secondary }]}>👤 {v}</Text>
+                                </View>
+                              ))}
+                            </View>
+                          )}
+
+                          {/* 第 4 層：五大看板共用留言氣泡 */}
+                          {renderSharedReplies(opt.replies)}
                         </View>
                       </TouchableOpacity>
                     );
@@ -710,93 +751,121 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                       {isChecked && <Text style={styles.checkIcon}>✓</Text>}
                     </View>
 
-                    {/* 右側大字餐點/物品內容 */}
+                    {/* 右側結構化四層內容 */}
                     <View style={styles.cardContent}>
-                      <View style={styles.cardHeaderRow}>
-                        {!!item.memberName ? (
-                          <TouchableOpacity
-                            activeOpacity={0.7}
-                            onPress={(e) => {
-                              e.stopPropagation?.();
-                              setPickingItem(item);
-                            }}
-                            style={[
-                              styles.memberBadge,
-                              !isGrocery && !isParcel && !isChore && { backgroundColor: colors.brand.primarySubtle },
-                              isGrocery && { backgroundColor: '#ECFDF5' },
-                              isParcel && { backgroundColor: '#EFF6FF' },
-                              isChore && { backgroundColor: '#FEF3C7', borderColor: '#FDE68A', borderWidth: 1 },
-                            ]}
-                          >
-                            <Text
+                      {/* 第 1 層：頂部資訊與操作眉標列（左成員／認領，右金額＋編輯鈕） */}
+                      <View style={styles.cardMetaRow}>
+                        <View style={styles.cardMetaLeft}>
+                          {!!item.memberName ? (
+                            <TouchableOpacity
+                              activeOpacity={0.7}
+                              onPress={(e) => {
+                                e.stopPropagation?.();
+                                setPickingItem(item);
+                              }}
                               style={[
-                                styles.memberBadgeText,
-                                !isGrocery && !isParcel && !isChore && { color: colors.brand.primaryText },
-                                isGrocery && { color: '#059669' },
-                                isParcel && { color: '#2563EB' },
-                                isChore && { color: '#B45309' },
+                                styles.memberBadge,
+                                !isGrocery && !isParcel && !isChore && {
+                                  backgroundColor: colors.brand.primarySubtle,
+                                  borderColor: colors.brand.primaryBorder,
+                                },
+                                isGrocery && {
+                                  backgroundColor: isDark ? 'rgba(16, 185, 129, 0.18)' : '#ECFDF5',
+                                  borderColor: isDark ? 'rgba(52, 211, 153, 0.4)' : '#A7F3D0',
+                                },
+                                isParcel && {
+                                  backgroundColor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#EFF6FF',
+                                  borderColor: isDark ? 'rgba(96, 165, 250, 0.4)' : '#BFDBFE',
+                                },
+                                isChore && {
+                                  backgroundColor: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7',
+                                  borderColor: isDark ? 'rgba(251, 191, 36, 0.45)' : '#FDE68A',
+                                },
                               ]}
                             >
-                              {normalizeStoredVoterName(item.memberName) || item.memberName} ▾
+                              <Text
+                                style={[
+                                  styles.memberBadgeText,
+                                  !isGrocery && !isParcel && !isChore && { color: colors.brand.primaryText },
+                                  isGrocery && { color: isDark ? '#6EE7B7' : '#059669' },
+                                  isParcel && { color: isDark ? '#93C5FD' : '#2563EB' },
+                                  isChore && { color: isDark ? '#FCD34D' : '#B45309' },
+                                ]}
+                              >
+                                {normalizeStoredVoterName(item.memberName) || item.memberName} ▾
+                              </Text>
+                            </TouchableOpacity>
+                          ) : (
+                            <TouchableOpacity
+                              activeOpacity={0.7}
+                              onPress={(e) => {
+                                e.stopPropagation?.();
+                                const defaultMember = currentUser?.display_name || members[0]?.display_name || '家人';
+                                onUpdateItemMember?.(item.lineIndex, normalizeStoredVoterName(defaultMember) || defaultMember);
+                              }}
+                              style={[
+                                styles.claimBtn,
+                                isDark && { backgroundColor: 'rgba(245, 158, 11, 0.18)', borderColor: '#F59E0B' },
+                              ]}
+                            >
+                              <Text style={[styles.claimBtnText, isDark && { color: '#FCD34D' }]}>＋ ✋ 我認領</Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
+
+                        <View style={styles.cardMetaRight}>
+                          {item.price > 0 && (
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                styles.priceTag,
+                                { color: isDark ? '#34D399' : '#059669' },
+                                isChecked && styles.textStrike,
+                              ]}
+                            >
+                              ${item.price}
                             </Text>
-                          </TouchableOpacity>
-                        ) : (
+                          )}
+                          {/* ✏️ 快捷修改品項與金額按鈕 */}
                           <TouchableOpacity
                             activeOpacity={0.7}
                             onPress={(e) => {
                               e.stopPropagation?.();
-                              const defaultMember = currentUser?.display_name || members[0]?.display_name || '家人';
-                              onUpdateItemMember?.(item.lineIndex, normalizeStoredVoterName(defaultMember) || defaultMember);
+                              handleOpenEdit(item);
                             }}
                             style={[
-                              styles.claimBtn,
-                              isDark && { backgroundColor: 'rgba(245, 158, 11, 0.2)', borderColor: '#F59E0B' },
+                              styles.itemEditBtn,
+                              {
+                                backgroundColor: colors.background.cardSubtle,
+                                borderColor: colors.border.default,
+                              },
                             ]}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                           >
-                            <Text style={styles.claimBtnText}>＋ ✋ 我認領</Text>
+                            <Text style={styles.itemEditBtnText}>✏️</Text>
                           </TouchableOpacity>
-                        )}
-                        <Text
-                          style={[
-                            styles.itemNameText,
-                            isChecked && styles.textStrike,
-                            { color: isChecked ? colors.text.muted : colors.text.primary },
-                          ]}
-                        >
-                          {item.itemName}
-                        </Text>
-                        {item.price > 0 && (
-                          <Text style={[styles.priceTag, isChecked && styles.textStrike]}>
-                            ${item.price}
-                          </Text>
-                        )}
-                        {/* ✏️ 快捷修改品項與金額按鈕 */}
-                        <TouchableOpacity
-                          activeOpacity={0.7}
-                          onPress={(e) => {
-                            e.stopPropagation?.();
-                            handleOpenEdit(item);
-                          }}
-                          style={[
-                            styles.itemEditBtn,
-                            {
-                              backgroundColor: colors.background.cardSubtle,
-                              borderColor: colors.border.default,
-                            },
-                          ]}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        >
-                          <Text style={styles.itemEditBtnText}>✏️</Text>
-                        </TouchableOpacity>
+                        </View>
                       </View>
 
+                      {/* 第 2 層：100% 滿寬大字品項名稱 */}
+                      <Text
+                        style={[
+                          styles.itemNameText,
+                          isChecked && styles.textStrike,
+                          { color: isChecked ? colors.text.muted : colors.text.primary },
+                        ]}
+                      >
+                        {item.itemName}
+                      </Text>
+
+                      {/* 第 3 層：規格／備註 */}
                       {!!item.specs && (
                         <View style={styles.specsRow}>
                           <Text
                             style={[
                               styles.specsText,
                               isChecked && styles.textStrike,
-                              isDark && { color: isChecked ? '#4B5563' : (isGrocery ? '#34D399' : '#FBBF24') },
+                              isDark && { color: isChecked ? '#9CA3AF' : (isGrocery ? '#34D399' : '#FBBF24') },
                             ]}
                           >
                             👉 {item.specs}
@@ -804,26 +873,8 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                         </View>
                       )}
 
-                      {item.replies && item.replies.length > 0 && (
-                        <View style={styles.repliesList}>
-                          {item.replies.map((reply, rIdx) => (
-                            <View
-                              key={rIdx}
-                              style={[
-                                styles.replyBubble,
-                                { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder },
-                              ]}
-                            >
-                              <Text style={[styles.replyMember, { color: colors.brand.primaryText }]}>
-                                💬 {reply.memberName.replace(/^[💬🗨️🗯️\s]+/, '')}：
-                              </Text>
-                              <Text style={[styles.replyText, { color: colors.text.primary }]}>
-                                {reply.text}
-                              </Text>
-                            </View>
-                          ))}
-                        </View>
-                      )}
+                      {/* 第 4 層：五大看板共用留言氣泡 */}
+                      {renderSharedReplies(item.replies)}
                     </View>
                   </TouchableOpacity>
                 );
@@ -1651,8 +1702,9 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: '#E5E7EB',
-    padding: 16,
-    marginBottom: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 10,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.04,
@@ -1660,7 +1712,7 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   orderCardChecked: {
-    opacity: 0.5,
+    opacity: 0.65,
     backgroundColor: '#F3F4F6',
   },
   checkbox: {
@@ -1671,7 +1723,7 @@ const styles = StyleSheet.create({
     borderColor: '#D1D5DB',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 14,
+    marginRight: 12,
   },
   checkboxChecked: {
     backgroundColor: '#10B981',
@@ -1684,18 +1736,36 @@ const styles = StyleSheet.create({
   },
   cardContent: {
     flex: 1,
+    minWidth: 0,
   },
-  cardHeaderRow: {
+  cardMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 6,
+  },
+  cardMetaLeft: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
+    gap: 6,
+  },
+  cardMetaRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
+    flexShrink: 0,
   },
   memberBadge: {
     backgroundColor: '#EFF6FF',
     paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+    paddingVertical: 3.5,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
   },
   memberBadgeText: {
     fontSize: 13,
@@ -1704,9 +1774,9 @@ const styles = StyleSheet.create({
   },
   itemNameText: {
     fontSize: 18,
+    lineHeight: 24,
     fontWeight: '800',
     color: '#111827',
-    flex: 1,
   },
   priceTag: {
     fontSize: 17,
@@ -1714,38 +1784,31 @@ const styles = StyleSheet.create({
     color: '#059669',
   },
   specsRow: {
-    marginTop: 6,
+    marginTop: 5,
   },
   specsText: {
-    fontSize: 15,
+    fontSize: 14.5,
+    lineHeight: 20,
     fontWeight: '700',
     color: '#D97706',
   },
-  repliesList: {
-    marginTop: 6,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
+  sharedRepliesList: {
+    marginTop: 7,
+    gap: 5,
   },
-  replyBubble: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#EFF6FF',
+  sharedReplyBubble: {
+    borderLeftWidth: 3,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: 8,
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
   },
-  replyMember: {
-    fontSize: 12.5,
-    fontWeight: '800',
-    color: '#2563EB',
-  },
-  replyText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: '#1E40AF',
+  sharedReplyText: {
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: '600',
   },
   textStrike: {
     textDecorationLine: 'line-through',
@@ -1973,17 +2036,17 @@ const styles = StyleSheet.create({
   },
   voteCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: '#E5E7EB',
-    paddingVertical: 7,
-    paddingHorizontal: 10,
-    marginBottom: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 10,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.04,
-    shadowRadius: 3,
-    elevation: 2,
+    shadowRadius: 4,
+    elevation: 1,
     position: 'relative',
     overflow: 'hidden',
   },
@@ -1992,97 +2055,59 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     left: 0,
-    borderRadius: 12,
+    borderRadius: 14,
   },
-  compactVoteScoreText: {
-    fontSize: 11.5,
-    fontWeight: '800',
+  voteCardContent: {
+    position: 'relative',
+    zIndex: 1,
+  },
+  voteScoreInlineText: {
+    fontSize: 12.5,
+    fontWeight: '700',
     color: '#6B7280',
   },
   compactVotersRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 4,
+    gap: 6,
     alignItems: 'center',
-    marginTop: 3,
+    marginTop: 6,
   },
   compactVoterPill: {
     backgroundColor: 'rgba(243, 244, 246, 0.85)',
-    paddingHorizontal: 5,
-    paddingVertical: 1.5,
-    borderRadius: 5,
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: 6,
     borderWidth: 0.5,
     borderColor: 'rgba(209, 213, 219, 0.6)',
   },
   compactVoterPillText: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '700',
     color: '#4B5563',
-  },
-  voteRepliesWrapper: {
-    marginTop: 3,
-    gap: 3,
-  },
-  voteReplyBubble: {
-    backgroundColor: 'rgba(241, 245, 249, 0.85)',
-    paddingHorizontal: 7,
-    paddingVertical: 2.5,
-    borderRadius: 5,
-    borderLeftWidth: 2.5,
-    borderLeftColor: '#3B82F6',
-    alignSelf: 'flex-start',
-  },
-  voteReplyText: {
-    fontSize: 11,
-    color: '#475569',
   },
   voteCardDecided: {
     borderColor: '#10B981',
     backgroundColor: '#F0FDF4',
   },
-  voteCardBodyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  voteLeftInfoCol: {
-    flex: 1,
-    marginRight: 8,
-    justifyContent: 'center',
-  },
-  voteTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
   voteRankTag: {
     backgroundColor: '#F3F4F6',
-    paddingHorizontal: 6,
-    paddingVertical: 2.5,
-    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
   },
   voteRankText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '900',
     color: '#4B5563',
   },
   voteTitleText: {
-    fontSize: 15,
+    fontSize: 18,
+    lineHeight: 24,
     fontWeight: '800',
     color: '#111827',
-    flex: 1,
-  },
-  voteRightActionCol: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: 62,
-  },
-  compactVoteScoreBelowText: {
-    fontSize: 10.5,
-    fontWeight: '700',
-    color: '#6B7280',
-    marginTop: 2,
-    textAlign: 'center',
   },
   voteBtn: {
     paddingHorizontal: 10,
@@ -2190,7 +2215,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   itemEditBtn: {
-    marginLeft: 8,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
