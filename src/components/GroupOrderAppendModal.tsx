@@ -28,12 +28,14 @@ import {
   StoreFamilyFavorites,
   normalizeStoredVoterName,
   getVoterCanonicalKey,
+  isScholarshipBountyMemo,
 } from '../lib/groupOrder';
 
 interface GroupOrderAppendModalProps {
   visible: boolean;
   storeName: string;
   mode?: CollaborativeOrderMode;
+  isScholarship?: boolean;
   initialIsDone?: boolean;
   useOverlay?: boolean;
   onClose: () => void;
@@ -50,12 +52,14 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
   visible,
   storeName,
   mode = 'food',
+  isScholarship: isScholarshipProp = false,
   initialIsDone = false,
   useOverlay = false,
   onClose,
   onAppend,
 }) => {
   const isChore = mode === 'chore';
+  const isScholarship = isChore && (isScholarshipProp || isScholarshipBountyMemo(storeName, ''));
   const isGrocery = mode === 'grocery';
   const isParcel = mode === 'parcel';
   const isVote = mode === 'vote';
@@ -438,7 +442,7 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
             <View style={styles.inputRow}>
               <View style={{ flex: 1, marginRight: 10 }}>
                 <Text style={[styles.sectionLabel, { color: colors.text.secondary }]} maxFontSizeMultiplier={1.12}>
-                  {isVote ? '候選方案名稱 *：' : (isChore ? '任務名稱 *：' : '品項名稱 *：')}
+                  {isVote ? '候選方案名稱 *：' : (isChore ? (isScholarship ? '項目／科目名稱 *：' : '任務名稱 *：') : '品項名稱 *：')}
                 </Text>
                 <TextInput
                   value={itemName}
@@ -447,7 +451,7 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
                     isVote
                       ? '例如：鼎泰豐小籠包、藏壽司、宜蘭泡湯'
                       : (isChore
-                          ? '例如：擦窗戶、刷馬桶、洗紗窗、洗車'
+                          ? (isScholarship ? '例如：地球科學、英文、班排第一' : '例如：擦窗戶、刷馬桶、洗紗窗、洗車')
                           : (isParcel
                               ? '例如：全家包裹、濕紙巾箱購、貓砂'
                               : (isGrocery ? '例如：全脂鮮奶、衛生紙、牛小排' : '例如：波霸紅茶拿鐵、雞排')))
@@ -492,7 +496,7 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
               {isVote
                 ? '補充說明／理由 (選填，如評價、需訂位、包廂等)：'
                 : (isChore
-                    ? '任務備註 (客廳、浴室、加碼獎勵、週末前完成等)：'
+                    ? (isScholarship ? '分數／條件／備註 (如 100分、94分、進步獎等)：' : '任務備註 (客廳、浴室、加碼獎勵、週末前完成等)：')
                     : (isParcel
                         ? '包裹／湊單備註 (末三碼、已付款免付、貨到付款、取貨超商等)：'
                         : (isGrocery
@@ -506,7 +510,7 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
                 isVote
                   ? '例如：評價4.8星、需要先訂位、小孩最愛...'
                   : (isChore
-                      ? '例如：客廳、加碼獎勵、週末前完成...'
+                      ? (isScholarship ? '例如：100分、94分、進步獎...' : '例如：客廳、加碼獎勵、週末前完成...')
                       : (isParcel
                           ? '例如：末三碼123、已付款免付、7-11取貨、湊免運...'
                           : (isGrocery ? '例如：2瓶、家庭號、特價才買、低脂...' : '微糖微冰、中辣加蒜、醬另外放...')))

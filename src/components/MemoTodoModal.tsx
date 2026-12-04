@@ -34,6 +34,7 @@ import {
   convertVoteToFoodOrder,
   updateGroupOrderVoteOption,
   findMemberByCollaborativeName,
+  isScholarshipBountyMemo,
   MemberEarningSummary,
 } from '../lib/groupOrder';
 import { GroupOrderAppendModal } from './GroupOrderAppendModal';
@@ -576,7 +577,8 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                 const memoData = parseMemoNote(item.note);
                 const checklistData = parseMemoChecklist(memoData.cleanContent);
                 const groupOrderSummary = computeGroupOrderSummary(item.note || '', memoData.title, item.transacted_at || item.created_at, knownMemberNames);
-                const boardUi = getCollaborativeBoardUiMeta(groupOrderSummary);
+                const isScholarshipBounty = groupOrderSummary.mode === 'chore' && isScholarshipBountyMemo(memoData.title, item.note || '');
+                const boardUi = getCollaborativeBoardUiMeta(groupOrderSummary, { isScholarship: isScholarshipBounty });
                 const isVoteMode = Boolean(
                   groupOrderSummary.isGroupOrder &&
                   groupOrderSummary.mode === 'vote' &&
@@ -1232,6 +1234,8 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
           <GroupOrderCounterModal
             visible={isGroupOrderCounterOpen}
             summary={computeGroupOrderSummary(liveActiveGroupOrderTx.note || '', parseMemoNote(liveActiveGroupOrderTx.note).title, liveActiveGroupOrderTx.transacted_at || liveActiveGroupOrderTx.created_at, knownMemberNames)}
+            rawTitle={parseMemoNote(liveActiveGroupOrderTx.note).title}
+            rawNote={liveActiveGroupOrderTx.note || ''}
             isOrganizer={Boolean(currentUser?.id && (liveActiveGroupOrderTx.creator_id === currentUser.id || liveActiveGroupOrderTx.paid_by === currentUser.id))}
             onClose={() => {
               setIsGroupOrderCounterOpen(false);
@@ -1379,6 +1383,13 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
               const targetTx = liveActiveGroupOrderTx;
               const basePayerId = currentUser?.id || targetTx.paid_by || targetTx.creator_id || members[0]?.id;
               const allowanceCat = categories.find((c: any) => c.type === 'expense' && (c.name.includes('零用') || c.name.includes('教育') || c.name.includes('其他'))) || categories[0];
+              const targetSummary = computeGroupOrderSummary(targetTx.note || '', parseMemoNote(targetTx.note).title);
+              const rewardPrefix =
+                targetSummary.storeName &&
+                targetSummary.storeName !== '家庭任務' &&
+                targetSummary.storeName !== '家庭家事分工'
+                  ? targetSummary.storeName
+                  : '家事獎勵';
               let firstCreatedTxId: string | undefined;
 
               for (const earning of earnings) {
@@ -1388,7 +1399,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                     const effectivePayerId = (recipient.id === basePayerId && members.length > 1)
                       ? (members.find(m => m.id !== recipient.id)?.id || basePayerId)
                       : basePayerId;
-                    const itemDesc = earning.completedItems.join('、') || '家事分工';
+                    const itemDesc = earning.completedItems.join('、') || rewardPrefix;
 
                     if (effectivePayerId && effectivePayerId !== recipient.id) {
                       const res = await transferAllowance({
@@ -1397,7 +1408,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                         toMemberId: recipient.id,
                         mode: 'transfer',
                         expenseCategoryId: allowanceCat?.id,
-                        note: `家事獎勵（${itemDesc}）`,
+                        note: `${rewardPrefix}（${itemDesc}）`,
                         linked_transaction_id: targetTx.id,
                       });
                       const createdId = res.transferTxId || res.parentTxId;
@@ -1411,7 +1422,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                         paid_by: effectivePayerId,
                         completed_by: recipient.id,
                         merchant: recipient.display_name,
-                        note: `給${recipient.display_name}零用錢: 家事獎勵（${itemDesc}）`,
+                        note: `給${recipient.display_name}零用錢: ${rewardPrefix}（${itemDesc}）`,
                         category_id: allowanceCat?.id || categories[0]?.id,
                         linked_transaction_id: targetTx.id,
                         transacted_at: new Date().toISOString(),
@@ -1428,7 +1439,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                 completed_by: basePayerId,
                 completed_at: new Date().toISOString(),
                 linked_transaction_id: firstCreatedTxId,
-                completion_note: `已核發家事零用錢獎勵 (共 NT$ ${earnings.reduce((s, e) => s + e.totalAmount, 0)})`,
+                completion_note: `已核發${rewardPrefix}零用錢 (共 NT$ ${earnings.reduce((s, e) => s + e.totalAmount, 0)})`,
               });
             }}
           />
@@ -1437,6 +1448,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
             visible={isGroupOrderAppendOpen}
             storeName={computeGroupOrderSummary(liveActiveGroupOrderTx.note || '', parseMemoNote(liveActiveGroupOrderTx.note).title).storeName}
             mode={computeGroupOrderSummary(liveActiveGroupOrderTx.note || '', parseMemoNote(liveActiveGroupOrderTx.note).title).mode}
+            isScholarship={isScholarshipBountyMemo(parseMemoNote(liveActiveGroupOrderTx.note).title, liveActiveGroupOrderTx.note || '')}
             onClose={() => {
               setIsGroupOrderAppendOpen(false);
               if (!isGroupOrderCounterOpen) {

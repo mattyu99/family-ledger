@@ -31,7 +31,9 @@ import {
   detectMemoQuickBuilderConfig,
   removeMemoTag,
   getMemoTagDisplayLabel,
+  isCollabActivityMemo,
 } from '../memo';
+import { computeGroupOrderSummary } from '../groupOrder';
 import { hydrateTransactionWithInvoice } from '../ledgerUtils';
 
 describe('生活備忘與待辦清單核心模組測試 (memo.ts)', () => {
@@ -899,6 +901,23 @@ describe('生活備忘與待辦清單核心模組測試 (memo.ts)', () => {
         expect(removeMemoTag('[功能需求]\n- [ ] 介面優化')).toBe('- [ ] 介面優化');
         expect(removeMemoTag('[📌 待辦清單]')).toBe('');
         expect(removeMemoTag('純文字無標籤')).toBe('純文字無標籤');
+      });
+
+      it('常用範本「考試／段考獎學金懸賞」應能正確套用並啟動獎學金任務看板與首頁協作常駐', () => {
+        const scholarshipTmpl = BUILTIN_MEMO_TEMPLATES.find(t => t.id === 'exam_scholarship_bounty')!;
+        expect(scholarshipTmpl).toBeDefined();
+        expect(scholarshipTmpl.title).toBe('考試／段考獎學金懸賞');
+        expect(scholarshipTmpl.items.length).toBeGreaterThanOrEqual(5);
+
+        const applied = applyChecklistTemplate(scholarshipTmpl);
+        expect(applied).toContain('[🏆 獎學金懸賞]');
+        expect(applied).toContain('- [ ] 班排第一 $1000');
+
+        const parsed = parseMemoNote(applied);
+        expect(isCollabActivityMemo(parsed.title, applied)).toBe(true);
+        const summary = computeGroupOrderSummary(applied, parsed.title);
+        expect(summary.isGroupOrder).toBe(true);
+        expect(summary.mode).toBe('chore');
       });
 
       it('getMemoTagDisplayLabel 應正確去除 Emoji 並保留純文字自訂標籤', () => {

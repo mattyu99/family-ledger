@@ -30,6 +30,7 @@ import {
   getCollaborativeBoardUiMeta,
   hasMemberVotedOption,
   findMemberByCollaborativeName,
+  isScholarshipBountyMemo,
 } from '../groupOrder';
 import { getSweethomeInitialTransactions } from '../../constants/sweethomeDemo';
 
@@ -1379,6 +1380,42 @@ describe('groupOrder 工具庫單元測試', () => {
       expect(added).toContain('- [ ] 海底撈火鍋（信義遠百A13店）（瑩媽、智爸 +2）');
       const retracted = toggleGroupOrderVote(legacyNote, 0, '智爸', knownMemberNames);
       expect(retracted).toContain('- [ ] 鼎泰豐小籠包（瑩媽 +1）（瑩媽：想吃排骨蛋炒飯！）');
+    });
+
+    it('支援考試懸賞、段考懸賞與獎學金關鍵字辨識，並維持一般課業考試與作業備忘不被誤判', () => {
+      const scholarshipNote = `第二次段考獎學金\n- [ ] 班排第一 $1000\n- [x] 洋洋：地球科學（100）$100`;
+      expect(isGroupOrderMemo('考試懸賞', scholarshipNote)).toBe(true);
+      expect(isGroupOrderMemo('段考懸賞', scholarshipNote)).toBe(true);
+      expect(isGroupOrderMemo('🏆 獎學金懸賞', '- [ ] 單科 100 分 $100')).toBe(true);
+
+      expect(detectCollaborativeOrderMode('考試懸賞', scholarshipNote)).toBe('chore');
+      expect(detectCollaborativeOrderMode('段考懸賞', scholarshipNote)).toBe('chore');
+      expect(isScholarshipBountyMemo('段考懸賞', scholarshipNote)).toBe(true);
+      expect(isScholarshipBountyMemo('家事懸賞', '- [ ] 倒垃圾 $30')).toBe(false);
+
+      // 應保留看板原標題，不回退成「家庭任務」
+      expect(extractStoreNameFromMemo('段考懸賞', scholarshipNote)).toBe('段考懸賞');
+      expect(extractStoreNameFromMemo('考試懸賞', '- [ ] 班排第一 $1000')).toBe('考試懸賞');
+
+      // 防回歸：一般課業考試範圍與作業不觸發協作看板
+      expect(isGroupOrderMemo('期中考試範圍', '- [ ] 國文 L1-L3\n- [ ] 英文單字')).toBe(false);
+      expect(isGroupOrderMemo('數學作業', '- [ ] 習作 P10')).toBe(false);
+    });
+
+    it('updateGroupOrderItem 在傳入空字串 memberName 時應正確移除認領人還原為待認領', () => {
+      const note = `[🏆 獎學金懸賞]\n- [ ] 智爸：班排第三 $300`;
+      const updated = updateGroupOrderItem(note, 0, {
+        memberName: '',
+        itemName: '班排第三',
+        specs: '進步獎',
+        price: 300,
+      });
+      expect(updated).toBe(`[🏆 獎學金懸賞]\n- [ ] 班排第三（進步獎） $300`);
+      const parsed = computeGroupOrderSummary(updated, '段考懸賞');
+      expect(parsed.items[0].memberName).toBe('');
+      expect(parsed.items[0].itemName).toBe('班排第三');
+      expect(parsed.items[0].specs).toBe('進步獎');
+      expect(parsed.items[0].price).toBe(300);
     });
   });
 });

@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.19';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.19 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 22;
+export const APP_BUILD_REVISION = 23;
 
-// 完整版本字串 (例如 "1.0.19.22")
+// 完整版本字串 (例如 "1.0.19.23")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -20,9 +20,10 @@ export interface ChangelogItem {
 export const CHANGELOG_HISTORY: ChangelogItem[] = [
   {
     version: '1.0.19',
-    date: '2026-12-03',
+    date: '2026-12-04',
     title: '帳單支付頁精簡改版、週期固定帳單動線優化、生活記事與唯讀體驗升級及全站配色一致性強化',
     highlights: [
+      '🏆 任務懸賞支援考試獎學金與編輯窗優化：新增段考獎學金範本，支援「考試懸賞」關鍵字與一鍵核發帶入主題備註，並修正編輯項目彈窗遮罩與任務欄位文案。',
       '🧹 協作成員稱謂統一與示範沙盒守護：統一投票、點餐與家事看板成員簡稱避免同名分身，並鎖定示範家庭為四位成員且嚴格隔離本機試玩資料，防止不同裝置操作互相影響（僅保留全台訪客留言板公開交流）。',
       '🗳️ 家庭投票雙向同步與計票修復：卡片與投票看板即時連動並相容舊版無票數標記的成員名單計票與自動升級，修正投票標題誤抓餐廳名及家事「待認領」顯示認領按鈕。',
       '🗳️ 五大協作看板按鈕統一與統計修正：待辦總覽統一呈現各看板專屬圖示與按鈕，並修正一般記事誤判與包裹代領、加湊項目被漏算件數的問題。',

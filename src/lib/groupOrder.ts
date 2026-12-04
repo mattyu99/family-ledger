@@ -88,6 +88,18 @@ export interface StoreFamilyFavorites {
 }
 
 /**
+ * 判斷是否屬於「考試／段考獎學金與學業獎勵懸賞」情境
+ */
+export function isScholarshipBountyMemo(title?: string, content?: string): boolean {
+  const text = `${title || ''}\n${content || ''}`.toLowerCase();
+  const scholarshipKeywords = [
+    '獎學金', '段考', '期中考', '期末考', '考試懸賞', '考試獎勵',
+    '成績獎勵', '學業獎勵', '月考', '小考', '班排', '🏆',
+  ];
+  return scholarshipKeywords.some(kw => text.includes(kw));
+}
+
+/**
  * 判斷協同模式：家務懸賞 (chore)、網購包裹 (parcel)、賣場採買 (grocery) 或 餐飲開團 (food)
  */
 export function detectCollaborativeOrderMode(title?: string, content?: string): CollaborativeOrderMode {
@@ -106,10 +118,12 @@ export function detectCollaborativeOrderMode(title?: string, content?: string): 
 
   const choreKeywords = [
     '🧹 家庭家務', '🧹 家事懸賞', '🧹 家事', '🧹 大掃除', '🧹 打掃', '🧹 清潔',
-    '【家事】', '【懸賞】', '【大掃除】', '【任務】', '【打掃】', '【清潔】', '【分工】',
-    '[家事]', '[懸賞]', '[大掃除]', '[任務]', '[打掃]', '[清潔]', '[分工]',
+    '🏆 獎學金懸賞', '🏆 獎學金', '🏆 懸賞',
+    '【家事】', '【懸賞】', '【大掃除】', '【任務】', '【打掃】', '【清潔】', '【分工】', '【獎學金】', '【獎勵】',
+    '[家事]', '[懸賞]', '[大掃除]', '[任務]', '[打掃]', '[清潔]', '[分工]', '[獎學金]', '[獎勵]',
     '家庭家務', '家事懸賞', '週末家事', '大掃除', '家事分工', '任務懸賞', '打掃清單', '清潔分工', '零用錢任務', '跑腿任務',
-    '家庭分工', '分工清單', '家事', '大掃除', '打掃', '清潔', '懸賞',
+    '獎學金懸賞', '段考獎學金', '考試獎學金', '考試懸賞', '段考懸賞', '段考獎勵', '考試獎勵', '成績獎勵',
+    '家庭分工', '分工清單', '家事', '大掃除', '打掃', '清潔', '懸賞', '獎學金', '獎勵榜',
   ];
   if (choreKeywords.some(kw => text.includes(kw))) {
     return 'chore';
@@ -166,16 +180,16 @@ export function isGroupOrderMemo(title?: string, content?: string): boolean {
   if (nonCollabHeaderTags.some(tag => t.includes(tag) || headerTagText.includes(tag))) {
     return false;
   }
-  const nonOrderExcludes = [
+  const hardExcludes = [
     '回診', '慢箋', '慢籤', '就醫', '門診', '掛號', '看診', '健保',
     '出國', '行李', '露營', '拜拜', '祭祀', '打疫苗', '修繕',
-    '生活記事與待辦', '待辦清單', '作業', '考試',
+    '生活記事與待辦', '待辦清單',
   ];
-  if (nonOrderExcludes.some(ex => t.includes(ex) || c.includes(ex))) {
+  if (hardExcludes.some(ex => t.includes(ex) || c.includes(ex))) {
     return false;
   }
 
-  // 2. 強烈明確標籤優先命中 (餐飲開團 + 賣場採買 + 網購湊單/包裹 + 家事懸賞)
+  // 2. 強烈明確標籤優先命中 (餐飲開團 + 賣場採買 + 網購湊單/包裹 + 家事與獎學金懸賞)
   const strongKeywords = [
     '【點餐】', '【開團】', '【許願】', '【外帶】',
     '[點餐]', '[開團]', '[許願]',
@@ -191,15 +205,28 @@ export function isGroupOrderMemo(title?: string, content?: string): boolean {
     '[網購]', '[湊單]', '[湊免運]', '[包裹]', '[取貨]', '[代領]',
     '網購湊單', '包裹代領', '湊免運',
     '🧹 家庭家務', '🧹 家事懸賞', '🧹 家事', '🧹 大掃除', '🧹 打掃', '🧹 清潔',
-    '【家事】', '【懸賞】', '【大掃除】', '【任務】', '【打掃】', '【清潔】', '【分工】',
-    '[家事]', '[懸賞]', '[大掃除]', '[任務]', '[打掃]', '[清潔]', '[分工]',
+    '🏆 獎學金懸賞', '🏆 獎學金', '🏆 懸賞',
+    '【家事】', '【懸賞】', '【大掃除】', '【任務】', '【打掃】', '【清潔】', '【分工】', '【獎學金】', '【獎勵】',
+    '[家事]', '[懸賞]', '[大掃除]', '[任務]', '[打掃]', '[清潔]', '[分工]', '[獎學金]', '[獎勵]',
     '家庭家務', '家事懸賞', '週末家事', '大掃除', '家事分工', '任務懸賞', '打掃清單', '清潔分工', '零用錢任務', '跑腿任務',
+    '獎學金懸賞', '段考獎學金', '考試獎學金', '考試懸賞', '段考懸賞', '段考獎勵', '考試獎勵', '成績獎勵', '獎學金', '獎勵榜',
     '🗳️ 家庭投票', '🗳️ 投票',
     '【投票】', '[投票]', '【決策】', '[決策]',
     '家庭投票', '投票看板', '投票決策',
   ];
   for (const kw of strongKeywords) {
     if (combined.includes(kw.toLowerCase())) return true;
+  }
+
+  // 2.5 標題明確帶有懸賞／獎學金語意，即使內文包含「考試」「作業」也不受一般課業排除阻擋
+  if (['懸賞', '獎學金', '獎勵榜'].some(kw => t.includes(kw))) {
+    return true;
+  }
+
+  // 2.8 一般課業／考試範圍備忘防呆排除（未命中任何懸賞或明確協作標籤時才排除）
+  const studyExcludes = ['作業', '考試'];
+  if (studyExcludes.some(ex => t.includes(ex) || c.includes(ex))) {
+    return false;
   }
 
   // 3. 一般日常生活記事嚴格防呆：若標題只是一般備忘名詞且無上述明確開團標籤，絕不因內文待辦隨口提到超商/賣場而誤判
@@ -256,7 +283,7 @@ export function extractStoreNameFromMemo(title?: string, content?: string): stri
 
   // 優先 1: 逐行掃描明確店家/賣場/平台/任務/議題前綴 (最高精準度，如 店家：鮮堡漢堡, 議題：週日家庭聚餐吃哪間？)
   for (const line of lines) {
-    const m1 = line.match(/(?:店家|店名|餐廳|飲料店|賣場|超市|平台|電商|超商|通路|任務|項目|主題|議題)[：:\s]+([^（\(\n]+)/i);
+    const m1 = line.match(/(?:店家|店名|餐廳|飲料店|賣場|超市|平台|電商|超商|通路|任務|項目|主題|議題|獎學金|獎勵)[：:\s]+([^（\(\n]+)/i);
     if (m1 && m1[1]) {
       const clean = m1[1].replace(/(?:可換店名|請填|大家).*$/, '').trim();
       if (clean) return clean;
@@ -265,7 +292,7 @@ export function extractStoreNameFromMemo(title?: string, content?: string): stri
 
   // 優先 2: 逐行掃描括弧標題 (形式 2，如 【點餐：50嵐】)
   for (const line of lines) {
-    const m2 = line.match(/【(?:點餐|開團|許願|採買|補貨|網購|湊單|湊免運|包裹|取貨|代領|家事|家務|大掃除|懸賞|任務|分工|投票|決策)[：:\s]*([^】]+)】/);
+    const m2 = line.match(/【(?:點餐|開團|許願|採買|補貨|網購|湊單|湊免運|包裹|取貨|代領|家事|家務|大掃除|懸賞|任務|分工|獎學金|獎勵|投票|決策)[：:\s]*([^】]+)】/);
     if (m2 && m2[1]) {
       const clean = m2[1].replace(/今天|大家|想喝|請填/g, '').trim();
       if (clean) return clean;
@@ -320,6 +347,19 @@ export function extractStoreNameFromMemo(title?: string, content?: string): stri
     }
   }
 
+  if (mode === 'chore' && title) {
+    const cleanTitle = title
+      .replace(/^[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F\s]+/gu, '')
+      .replace(/^[\[［【][^\]］】]+[\]］】]\s*/g, '')
+      .trim();
+    const genericChoreTitles = [
+      '生活記事', '生活備忘', '日常備忘', '日常記事', '待辦清單', '待辦事項', '備忘錄',
+      '家事懸賞', '任務懸賞', '家事分工', '家庭家務', '家庭任務',
+    ];
+    if (cleanTitle && cleanTitle.length <= 24 && !genericChoreTitles.includes(cleanTitle)) {
+      return cleanTitle;
+    }
+  }
   if (mode === 'chore') return '家庭任務';
   if (mode === 'parcel') return '網購包裹';
   if (mode === 'grocery') return '採買賣場';
@@ -1942,7 +1982,10 @@ const GENERIC_BOARD_STORE_NAMES = new Set([
 /**
  * 依據協作看板模式統一產生首頁明細與待辦總覽共用之圖示、摘要與雙按鈕文案
  */
-export function getCollaborativeBoardUiMeta(summary: GroupOrderSummary): CollaborativeBoardUiMeta {
+export function getCollaborativeBoardUiMeta(
+  summary: GroupOrderSummary,
+  options?: { isScholarship?: boolean }
+): CollaborativeBoardUiMeta {
   const storePrefix =
     summary.storeName && !GENERIC_BOARD_STORE_NAMES.has(summary.storeName)
       ? `${summary.storeName} · `
@@ -1958,15 +2001,22 @@ export function getCollaborativeBoardUiMeta(summary: GroupOrderSummary): Collabo
         counterBtnText: '🗳️ 投票看板',
         appendBtnText: '＋ 提案',
       };
-    case 'chore':
+    case 'chore': {
+      const isScholarship =
+        Boolean(options?.isScholarship) ||
+        isScholarshipBountyMemo(
+          summary.storeName,
+          summary.items.map(i => `${i.itemName} ${i.specs || ''}`).join('\n')
+        );
       return {
-        icon: '🧹',
+        icon: isScholarship ? '🏆' : '🧹',
         summaryText: `${storePrefix}累計 ${summary.totalCount} 項${
           summary.hasAmount ? ` · 累計獎勵 $${summary.totalAmount}` : ''
         }`,
-        counterBtnText: '🧹 任務看板',
+        counterBtnText: isScholarship ? '🏆 獎學金看板' : '🧹 任務看板',
         appendBtnText: '＋ 認領/加項',
       };
+    }
     case 'parcel':
       return {
         icon: '📦',

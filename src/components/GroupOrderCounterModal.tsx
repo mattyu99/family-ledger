@@ -15,13 +15,15 @@ import { showAlert, showConfirm, showDialog } from '../lib/alert';
 import { useTheme } from '../theme/ThemeContext';
 import { useLedger } from '../context/LedgerContext';
 import { LiveToastBanner } from './LiveToastBanner';
-import { GroupOrderSummary, GroupOrderItem, MemberEarningSummary, VoteOptionSummary, getGroupOrderSettlementStats, hasMemberVotedOption, normalizeStoredVoterName, getVoterCanonicalKey } from '../lib/groupOrder';
+import { GroupOrderSummary, GroupOrderItem, MemberEarningSummary, VoteOptionSummary, getGroupOrderSettlementStats, hasMemberVotedOption, normalizeStoredVoterName, getVoterCanonicalKey, isScholarshipBountyMemo } from '../lib/groupOrder';
 import { HorizontalScrollView } from './HorizontalScrollView';
 import { GroupOrderAppendModal } from './GroupOrderAppendModal';
 
 interface GroupOrderCounterModalProps {
   visible: boolean;
   summary: GroupOrderSummary;
+  rawTitle?: string;
+  rawNote?: string;
   isOrganizer?: boolean;
   onClose: () => void;
   onToggleItem: (itemIndex: number) => void;
@@ -57,6 +59,8 @@ interface GroupOrderCounterModalProps {
 export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
   visible,
   summary,
+  rawTitle,
+  rawNote,
   isOrganizer = false,
   onClose,
   onToggleItem,
@@ -93,8 +97,8 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
   const [editPriceStr, setEditPriceStr] = useState<string>('');
 
   const handleOpenEdit = (item: GroupOrderItem) => {
-    const rawMember = item.memberName || currentUser?.display_name || members[0]?.display_name || '家人';
-    setEditMember(normalizeStoredVoterName(rawMember) || rawMember);
+    const rawMember = item.memberName || (summary.mode === 'chore' ? '' : (currentUser?.display_name || members[0]?.display_name || '家人'));
+    setEditMember(rawMember ? (normalizeStoredVoterName(rawMember) || rawMember) : '');
     setEditItemName(item.itemName || '');
     setEditSpecs(item.specs || '');
     setEditPriceStr(item.price > 0 ? String(item.price) : '');
@@ -210,6 +214,10 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
 
   const isVote = summary.mode === 'vote';
   const isChore = summary.mode === 'chore';
+  const isScholarship = isChore && isScholarshipBountyMemo(
+    rawTitle || summary.storeName,
+    rawNote || summary.items.map(i => `${i.itemName} ${i.specs || ''}`).join('\n')
+  );
   const isGrocery = summary.mode === 'grocery';
   const isParcel = summary.mode === 'parcel';
   const isShoppingLike = isGrocery || isParcel || isChore;
@@ -299,7 +307,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
             <View style={{ flex: 1, marginRight: 8 }}>
               <View style={styles.titleRow}>
                 <Text style={styles.storeIcon}>
-                  {isVote ? '🗳️' : (isChore ? '🧹' : (isParcel ? '📦' : (isGrocery ? '🛒' : '🧋')))}
+                  {isVote ? '🗳️' : (isChore ? (isScholarship ? '🏆' : '🧹') : (isParcel ? '📦' : (isGrocery ? '🛒' : '🧋')))}
                 </Text>
                 <Text style={[styles.storeTitle, { color: colors.text.primary }]} numberOfLines={1}>
                   {summary.storeName &&
@@ -312,7 +320,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                     : (isVote
                         ? '家庭投票決策'
                         : (isChore
-                            ? '家庭家事分工'
+                            ? (isScholarship ? '獎學金懸賞榜' : '家庭家事分工')
                             : (isParcel ? '網購湊單／包裹' : (isGrocery ? '賣場採買' : '點餐開團'))))}
                 </Text>
               </View>
@@ -320,7 +328,9 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                 {isVote
                   ? (isOrganizer ? '家庭民主投票 · 長按方案可修改或下架' : '家庭民主投票 · 點擊「+1」投票表達意願')
                   : (isChore
-                      ? '家庭家事與懸賞分工 · 做完可直接打勾劃線，點人名隨時換人'
+                      ? (isScholarship
+                          ? '獎學金與成績懸賞 · 核對完成後打勾，底部可一鍵核發零用錢'
+                          : '家庭家事與懸賞分工 · 做完可直接打勾劃線，點人名隨時換人')
                       : (isParcel
                           ? '網購湊單與包裹代領看板 · 買妥或領完可直接點擊劃線'
                           : (isGrocery
@@ -365,7 +375,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                       ? '🔒 已截止'
                       : (isVote
                           ? '＋ 提案'
-                          : (isChore ? '＋ 任務' : (isGrocery ? '＋ 我要買' : (isParcel ? '＋ 包裹' : '＋ 追加'))))}
+                          : (isChore ? (isScholarship ? '＋ 加項' : '＋ 任務') : (isGrocery ? '＋ 我要買' : (isParcel ? '＋ 包裹' : '＋ 追加'))))}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -964,7 +974,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                           <Text style={[styles.choreEarnedName, { color: colors.text.primary }]}>
                             👦 {em.memberName}：完成 {em.completedCount} 項
                           </Text>
-                          <Text style={styles.choreEarnedAmount}>NT$ {em.totalAmount}</Text>
+                          <Text style={[styles.choreEarnedAmount, isDark && { color: '#FBBF24' }]}>NT$ {em.totalAmount}</Text>
                         </View>
                       ))}
                     </View>
@@ -1051,7 +1061,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
           <View style={[styles.pickerDialog, { backgroundColor: colors.background.modal, borderColor: colors.border.default }]}>
             <Text style={[styles.pickerTitle, { color: colors.text.primary }]} numberOfLines={1}>
               {isChore
-                ? `🧹 指派負責人 · ${pickingItem?.itemName}`
+                ? `${isScholarship ? '🏆' : '🧹'} 指派負責人 · ${pickingItem?.itemName}`
                 : isGrocery
                 ? `🛒 登記採買人 · ${pickingItem?.itemName}`
                 : isParcel
@@ -1249,7 +1259,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
         </TouchableOpacity>
       </Modal>
 
-      {/* 修改餐點品項與金額彈窗 (方案 1：全家皆可自由修改任何人的項目) */}
+      {/* 修改看板項目與金額彈窗 (支援點餐／採買／包裹／家事與獎學金懸賞多模式文案) */}
       <Modal
         visible={editingItem !== null}
         transparent
@@ -1261,7 +1271,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
           style={styles.editOverlay}
         >
           <TouchableOpacity
-            style={styles.pickerBackdrop}
+            style={styles.editBackdrop}
             activeOpacity={1}
             onPress={() => setEditingItem(null)}
           />
@@ -1270,10 +1280,22 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
             <View style={[styles.editHeaderRow, { borderBottomColor: colors.border.default }]}>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.editTitle, { color: colors.text.primary }]} numberOfLines={1}>
-                  ✏️ 修改點單 · {editingItem?.itemName}
+                  {isChore
+                    ? (isScholarship ? `✏️ 修改懸賞項目 · ${editingItem?.itemName}` : `✏️ 修改任務項目 · ${editingItem?.itemName}`)
+                    : isGrocery
+                    ? `✏️ 修改採買項目 · ${editingItem?.itemName}`
+                    : isParcel
+                    ? `✏️ 修改包裹項目 · ${editingItem?.itemName}`
+                    : `✏️ 修改點單 · ${editingItem?.itemName}`}
                 </Text>
                 <Text style={[styles.editSubtitle, { color: colors.text.muted }]}>
-                  修改餐點品名、規格或金額，儲存後全家即時同步
+                  {isChore
+                    ? '修改認領人、項目名稱、備註或懸賞金額，儲存後全家即時同步'
+                    : isGrocery
+                    ? '修改採買人、品項名稱、規格數量或金額，儲存後全家即時同步'
+                    : isParcel
+                    ? '修改所屬人、包裹名稱、取貨資訊或金額，儲存後全家即時同步'
+                    : '修改餐點品名、規格或金額，儲存後全家即時同步'}
                 </Text>
               </View>
               <TouchableOpacity onPress={() => setEditingItem(null)} style={[styles.editCloseIconBtn, { backgroundColor: colors.background.cardSubtle }]}>
@@ -1282,11 +1304,38 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
             </View>
 
             <ScrollView style={styles.editBodyScroll} keyboardShouldPersistTaps="handled">
-              {/* 1. 點餐人切換 */}
+              {/* 1. 認領人／負責人切換 */}
               <Text style={[styles.editLabel, { color: colors.text.secondary }]}>
-                點餐人／負責人：
+                {isChore
+                  ? '認領人／負責人：'
+                  : isGrocery
+                  ? '採買人／許願人：'
+                  : isParcel
+                  ? '所屬人／代領人：'
+                  : '點餐人／負責人：'}
               </Text>
               <HorizontalScrollView showsHorizontalScrollIndicator={false} style={styles.memberScrollRow}>
+                {isChore && (
+                  <TouchableOpacity
+                    onPress={() => setEditMember('')}
+                    style={[
+                      styles.memberPill,
+                      editMember === ''
+                        ? { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primary }
+                        : { backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.memberPillText,
+                        { color: editMember === '' ? colors.brand.primaryText : colors.text.secondary },
+                        editMember === '' && { fontWeight: '800' },
+                      ]}
+                    >
+                      🙋 待認領
+                    </Text>
+                  </TouchableOpacity>
+                )}
                 {members.map((member: any) => {
                   const isSelected = Boolean(editMember) && getVoterCanonicalKey(editMember) === getVoterCanonicalKey(member.display_name);
                   return (
@@ -1314,9 +1363,15 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                 })}
               </HorizontalScrollView>
 
-              {/* 2. 餐點品名 */}
+              {/* 2. 項目名稱 */}
               <Text style={[styles.editLabel, { color: colors.text.secondary }]}>
-                餐點品項名稱：
+                {isChore
+                  ? (isScholarship ? '獎勵項目／科目名稱：' : '任務名稱：')
+                  : isGrocery
+                  ? '採買品項名稱：'
+                  : isParcel
+                  ? '包裹／商品名稱：'
+                  : '餐點品項名稱：'}
               </Text>
               <TextInput
                 style={[
@@ -1329,13 +1384,27 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                 ]}
                 value={editItemName}
                 onChangeText={setEditItemName}
-                placeholder="例如：蛋、波霸紅茶拿鐵、排骨便當"
+                placeholder={
+                  isChore
+                    ? (isScholarship ? '例如：地球科學、班排第一、英文' : '例如：洗碗擦餐桌、倒垃圾')
+                    : isGrocery
+                    ? '例如：全脂鮮奶、衛生紙'
+                    : isParcel
+                    ? '例如：蝦皮包裹、濕紙巾箱購'
+                    : '例如：蛋、波霸紅茶拿鐵、排骨便當'
+                }
                 placeholderTextColor={colors.text.muted}
               />
 
-              {/* 3. 規格／備註 */}
+              {/* 3. 備註／規格 */}
               <Text style={[styles.editLabel, { color: colors.text.secondary }]}>
-                規格／甜度冰塊／備註：
+                {isChore
+                  ? (isScholarship ? '分數／條件／備註：' : '任務條件／備註：')
+                  : isGrocery
+                  ? '數量／規格／備註：'
+                  : isParcel
+                  ? '取貨超商／末三碼／備註：'
+                  : '規格／甜度冰塊／備註：'}
               </Text>
               <TextInput
                 style={[
@@ -1348,11 +1417,28 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                 ]}
                 value={editSpecs}
                 onChangeText={setEditSpecs}
-                placeholder="例如：微糖微冰、大杯、加辣"
+                placeholder={
+                  isChore
+                    ? (isScholarship ? '例如：100分、進步獎、待審核' : '例如：週末前完成、客廳')
+                    : isGrocery
+                    ? '例如：2瓶、家庭號、特價才買'
+                    : isParcel
+                    ? '例如：7-11取貨、末三碼123、已付款免付'
+                    : '例如：微糖微冰、大杯、加辣'
+                }
                 placeholderTextColor={colors.text.muted}
               />
               <HorizontalScrollView showsHorizontalScrollIndicator={false} style={styles.quickTagsRow}>
-                {['微糖微冰', '無糖微冰', '無糖少冰', '全糖正常冰', '大杯', '中杯', '熱飲', '加辣', '不要辣', '不要蔥', '加飯'].map((tag) => (
+                {(isChore
+                  ? (isScholarship
+                      ? ['100分', '95+分', '90+分', '進步獎', '待審核']
+                      : ['週末前完成', '加碼獎勵', '客廳', '浴室', '已檢查'])
+                  : isGrocery
+                  ? ['1份', '2份', '家庭號', '特價才買', '低脂', '無糖']
+                  : isParcel
+                  ? ['已付款免付', '貨到付款', '7-11取貨', '全家取貨', '蝦皮店到店', '管理室']
+                  : ['微糖微冰', '無糖微冰', '無糖少冰', '全糖正常冰', '大杯', '中杯', '熱飲', '加辣', '不要辣', '不要蔥', '加飯']
+                ).map((tag) => (
                   <TouchableOpacity
                     key={tag}
                     onPress={() => {
@@ -1371,7 +1457,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
 
               {/* 4. 金額 */}
               <Text style={[styles.editLabel, { color: colors.text.secondary }]}>
-                預估金額 (新台幣元)：
+                {isChore ? '懸賞獎勵金額 (新台幣元)：' : '預估金額 (新台幣元)：'}
               </Text>
               <TextInput
                 style={[
@@ -1384,7 +1470,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                 ]}
                 value={editPriceStr}
                 onChangeText={setEditPriceStr}
-                placeholder="例如：36、60 (未填則預設為 0)"
+                placeholder={isChore ? '例如：50、100、500 (無獎金可填 0)' : '例如：36、60 (未填則預設為 0)'}
                 keyboardType="numeric"
                 placeholderTextColor={colors.text.muted}
               />
@@ -1395,7 +1481,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
               <TouchableOpacity
                 onPress={() => {
                   showCrossPlatformConfirm(
-                    '刪除點單項目',
+                    isChore ? '刪除任務項目' : (isGrocery ? '刪除採買項目' : (isParcel ? '刪除包裹項目' : '刪除點單項目')),
                     `確定要刪除「${editingItem?.memberName ? `${editingItem.memberName}：` : ''}${editingItem?.itemName}」嗎？`,
                     () => {
                       if (editingItem) {
@@ -1422,7 +1508,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                 onPress={() => {
                   const cleanName = editItemName.trim();
                   if (!cleanName) {
-                    showAlert('請輸入品項名稱', '餐點品項名稱不能為空白喔！');
+                    showAlert('請輸入項目名稱', '項目名稱不能為空白喔！');
                     return;
                   }
                   const priceVal = parseInt(editPriceStr, 10);
@@ -1459,7 +1545,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
           style={styles.editOverlay}
         >
           <TouchableOpacity
-            style={styles.pickerBackdrop}
+            style={styles.editBackdrop}
             activeOpacity={1}
             onPress={() => setEditingVoteOption(null)}
           />
@@ -1541,6 +1627,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
           useOverlay
           storeName={summary.storeName}
           mode={summary.mode}
+          isScholarship={isScholarship}
           onClose={() => setIsInlineAppendOpen(false)}
           onAppend={(item) => onAppendItem(item)}
         />
@@ -2232,6 +2319,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
+  },
+  editBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
   },
   editDialog: {
     width: '100%',

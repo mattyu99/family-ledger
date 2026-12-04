@@ -28,6 +28,7 @@ import {
   convertVoteToFoodOrder,
   extendOrderDeadline,
   findMemberByCollaborativeName,
+  isScholarshipBountyMemo,
   MemberEarningSummary,
 } from '../lib/groupOrder';
 import { GroupOrderAppendModal } from './GroupOrderAppendModal';
@@ -166,7 +167,8 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
       transaction.transacted_at || transaction.created_at,
       knownMemberNames
     );
-    const boardUi = getCollaborativeBoardUiMeta(groupOrderSummary);
+    const isScholarshipBounty = groupOrderSummary.mode === 'chore' && isScholarshipBountyMemo(memoData.title, transaction.note || '');
+    const boardUi = getCollaborativeBoardUiMeta(groupOrderSummary, { isScholarship: isScholarshipBounty });
     const isVoteMode = Boolean(
       groupOrderSummary.isGroupOrder &&
       groupOrderSummary.mode === 'vote' &&
@@ -940,6 +942,8 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
       <GroupOrderCounterModal
         visible={isGroupOrderCounterOpen}
         summary={groupOrderSummary}
+        rawTitle={memoData.title}
+        rawNote={transaction.note || ''}
         isOrganizer={Boolean(currentUser?.id && (transaction.creator_id === currentUser.id || transaction.paid_by === currentUser.id))}
         onClose={() => setIsGroupOrderCounterOpen(false)}
         onToggleItem={(lineIndex) => {
@@ -1052,6 +1056,12 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
         onSettleAllowance={async (earnings: MemberEarningSummary[]) => {
           const basePayerId = currentUser?.id || transaction.paid_by || transaction.creator_id || members[0]?.id;
           const allowanceCat = categories.find((c: any) => c.type === 'expense' && (c.name.includes('零用') || c.name.includes('教育') || c.name.includes('其他'))) || categories[0];
+          const rewardPrefix =
+            groupOrderSummary.storeName &&
+            groupOrderSummary.storeName !== '家庭任務' &&
+            groupOrderSummary.storeName !== '家庭家事分工'
+              ? groupOrderSummary.storeName
+              : '家事獎勵';
           let firstCreatedTxId: string | undefined;
 
           for (const earning of earnings) {
@@ -1061,7 +1071,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                 const effectivePayerId = (recipient.id === basePayerId && members.length > 1)
                   ? (members.find(m => m.id !== recipient.id)?.id || basePayerId)
                   : basePayerId;
-                const itemDesc = earning.completedItems.join('、') || '家事分工';
+                const itemDesc = earning.completedItems.join('、') || rewardPrefix;
 
                 if (effectivePayerId && effectivePayerId !== recipient.id) {
                   const res = await transferAllowance({
@@ -1070,7 +1080,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                     toMemberId: recipient.id,
                     mode: 'transfer',
                     expenseCategoryId: allowanceCat?.id,
-                    note: `家事獎勵（${itemDesc}）`,
+                    note: `${rewardPrefix}（${itemDesc}）`,
                     linked_transaction_id: transaction.id,
                   });
                   const createdId = res.transferTxId || res.parentTxId;
@@ -1084,7 +1094,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                     paid_by: effectivePayerId,
                     completed_by: recipient.id,
                     merchant: recipient.display_name,
-                    note: `給${recipient.display_name}零用錢: 家事獎勵（${itemDesc}）`,
+                    note: `給${recipient.display_name}零用錢: ${rewardPrefix}（${itemDesc}）`,
                     category_id: allowanceCat?.id || categories[0]?.id,
                     linked_transaction_id: transaction.id,
                     transacted_at: new Date().toISOString(),
@@ -1101,7 +1111,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
             completed_by: basePayerId,
             completed_at: new Date().toISOString(),
             linked_transaction_id: firstCreatedTxId,
-            completion_note: `已核發家事零用錢獎勵 (共 NT$ ${earnings.reduce((s, e) => s + e.totalAmount, 0)})`,
+            completion_note: `已核發${rewardPrefix}零用錢 (共 NT$ ${earnings.reduce((s, e) => s + e.totalAmount, 0)})`,
           });
         }}
       />
@@ -1110,6 +1120,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
         visible={isGroupOrderAppendOpen}
         storeName={groupOrderSummary.storeName}
         mode={groupOrderSummary.mode}
+        isScholarship={isScholarshipBounty}
         onClose={() => setIsGroupOrderAppendOpen(false)}
         onAppend={async (item) => {
           const newNote = appendGroupOrderItem(transaction.note || '', item);
