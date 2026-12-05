@@ -225,6 +225,7 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
           </Text>
           <View style={styles.sectionActionGroup}>
             <TouchableOpacity
+              testID="bills-manage-recurring-btn"
               style={styles.actionBtn}
               onPress={() => onOpenRecurringModal(billsScope, undefined, 'bills')}
               activeOpacity={0.75}
@@ -362,6 +363,7 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
           </Text>
           <View style={styles.sectionActionGroup}>
             <TouchableOpacity
+              testID="bills-manage-accounts-btn"
               style={styles.actionBtn}
               onPress={() => onOpenAccountsManageModal(billsScope)}
               activeOpacity={0.75}

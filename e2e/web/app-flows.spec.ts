@@ -121,8 +121,10 @@ test.describe('家庭記帳本 Web 端：核心分頁導航與操作流', () => 
     await page.goto('/family-ledger/');
     await page.getByText('帳單支付', { exact: true }).last().click();
     await expect(page.getByText(/帳單與支付資產/).first()).toBeVisible();
-    await expect(page.getByText('📊 對帳', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('⚙️ 管理', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(/週期固定帳單/).first()).toBeVisible();
+    await expect(page.getByText(/支付卡片與帳戶/).first()).toBeVisible();
+    await expect(page.getByTestId('bills-manage-recurring-btn')).toBeVisible();
+    await expect(page.getByTestId('bills-manage-accounts-btn')).toBeVisible();
   });
 
   test('分頁切換：點擊「家庭設定」能呈現公帳版本與設定選項', async ({ page }) => {
@@ -136,7 +138,7 @@ test.describe('家庭記帳本 Web 端：核心分頁導航與操作流', () => 
   test('帳戶餘額儲存防歸零：新增銀行帳戶與現金皮包填寫餘額，儲存與重整後仍完整保留', async ({ page }) => {
     await page.goto('/family-ledger/');
     await page.getByText('帳單支付', { exact: true }).last().click();
-    await page.getByText('⚙️ 管理', { exact: true }).first().click();
+    await page.getByTestId('bills-manage-accounts-btn').click();
 
     // 1. 新增銀行帳戶並填寫餘額 58800
     await page.getByText(/🏦 銀行/).first().click();
@@ -174,7 +176,7 @@ test.describe('家庭記帳本 Web 端：核心分頁導航與操作流', () => 
     // 4. 整頁重新整理後，再次開啟管理面板確認餘額完整保留不歸零
     await page.reload();
     await page.getByText('帳單支付', { exact: true }).last().click();
-    await page.getByText('⚙️ 管理', { exact: true }).first().click();
+    await page.getByTestId('bills-manage-accounts-btn').click();
 
     await page.getByText(/🏦 銀行/).first().click();
     await expect(page.getByText('玉山薪轉測試戶', { exact: true }).first()).toBeVisible();
