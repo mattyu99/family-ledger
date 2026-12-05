@@ -45,6 +45,7 @@ interface GroupOrderAppendModalProps {
     specs: string;
     price?: number;
     isDone?: boolean;
+    voters?: string[];
   }) => void;
 }
 
@@ -73,13 +74,13 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
   const [availableTags, setAvailableTags] = useState<string[]>([]);
   const [favoriteItems, setFavoriteItems] = useState<string[]>([]);
 
-  // 當選取成員或店家改變時，自全家歷史開團記事中即時萃取專屬私房招牌與全家熱門排行
+  // 當選取成員或店家改變時，自全家歷史開團記事中即時萃取專屬私房招牌與全家熱門排行 (投票與家事模式不套用點餐招牌)
   const familyFavorites: StoreFamilyFavorites = React.useMemo(() => {
-    if (!visible || !storeName) {
+    if (!visible || !storeName || isVote || isChore) {
       return { memberFavorites: [], familyTopFavorites: [] };
     }
     return extractStoreFamilyFavorites(storeName, transactions, selectedMember);
-  }, [visible, storeName, selectedMember, transactions]);
+  }, [visible, storeName, selectedMember, transactions, isVote, isChore]);
 
   // 當處於賣場採買或網購湊單模式時，萃取家中尚未結案的「🏠 家中缺貨」待補項目
   const pendingRestockItems: PendingRestockItem[] = React.useMemo(() => {
@@ -112,12 +113,14 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
       // 載入自學習規格標籤 (依據餐飲或採買模式分流)
       getMergedOrderTags(mode).then(tags => setAvailableTags(tags));
 
-      // 載入該店家的本地備援招牌
-      if (storeName) {
+      // 載入該店家的本地備援招牌 (投票與家事模式不套用點餐招牌)
+      if (storeName && !isVote && !isChore) {
         getStoreFavoriteItems(storeName).then(items => setFavoriteItems(items));
+      } else {
+        setFavoriteItems([]);
       }
     }
-  }, [visible, storeName, currentUser, members, mode]);
+  }, [visible, storeName, currentUser, members, mode, isVote, isChore]);
 
   // 點擊規格標籤時串接
   const handleTagPress = (tag: string) => {
@@ -169,8 +172,8 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
       recordCustomOrderTag(specs.trim());
     }
 
-    // 記憶為該店家的常點招牌
-    if (storeName && storeName !== '點餐店家' && storeName !== '採買賣場' && storeName !== '網購包裹' && storeName !== '家庭決策') {
+    // 記憶為該店家的常點招牌 (僅限點餐／採買／網購模式)
+    if (!isVote && !isChore && storeName && storeName !== '點餐店家' && storeName !== '採買賣場' && storeName !== '網購包裹' && storeName !== '家庭決策') {
       const favText = validPrice ? `${cleanItem} $${validPrice}` : cleanItem;
       recordStoreFavoriteItem(storeName, favText);
     }
@@ -178,13 +181,13 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
     if (isVote) {
       const rawVoter = selectedMember || currentUser?.display_name || '家人';
       const voter = normalizeStoredVoterName(rawVoter) || rawVoter;
-      const fullTitle = specs.trim() ? `${cleanItem} - ${specs.trim()}` : cleanItem;
       onAppend({
         memberName: '',
-        itemName: fullTitle,
-        specs: `${voter} +1`,
+        itemName: cleanItem,
+        specs: specs.trim(),
         price: validPrice,
         isDone: initialIsDone,
+        voters: voter ? [voter] : [],
       });
     } else {
       const rawMember = isChore && !selectedMember ? '' : (selectedMember || currentUser?.display_name || '家人');
@@ -471,12 +474,12 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
 
               <View style={{ width: 100 }}>
                 <Text style={[styles.sectionLabel, { color: colors.text.secondary }]} maxFontSizeMultiplier={1.12}>
-                  {isVote ? '預估人均：' : (isChore ? '懸賞金額：' : '預估金額：')}
+                  {isVote ? '參考金額：' : (isChore ? '懸賞金額：' : '預估金額：')}
                 </Text>
                 <TextInput
                   value={priceStr}
                   onChangeText={setPriceStr}
-                  placeholder={isVote ? '$ 500' : (isChore ? '$ 50' : '$ 60')}
+                  placeholder={isVote ? '$ 選填' : (isChore ? '$ 50' : '$ 60')}
                   keyboardType="numeric"
                   placeholderTextColor={colors.text.muted}
                   style={[
@@ -494,7 +497,7 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
             {/* 4. 客製規格 */}
             <Text style={[styles.sectionLabel, { color: colors.text.secondary }]} maxFontSizeMultiplier={1.12}>
               {isVote
-                ? '補充說明／理由 (選填，如評價、需訂位、包廂等)：'
+                ? '補充說明／備註 (選填，如評價、需訂位、時段等)：'
                 : (isChore
                     ? (isScholarship ? '分數／條件／備註 (如 100分、94分、進步獎等)：' : '任務備註 (客廳、浴室、加碼獎勵、週末前完成等)：')
                     : (isParcel
@@ -508,7 +511,7 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
               onChangeText={setSpecs}
               placeholder={
                 isVote
-                  ? '例如：評價4.8星、需要先訂位、小孩最愛...'
+                  ? '例如：評價4.8星、需要先訂位、下午場次...'
                   : (isChore
                       ? (isScholarship ? '例如：100分、94分、進步獎...' : '例如：客廳、加碼獎勵、週末前完成...')
                       : (isParcel

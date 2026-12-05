@@ -351,6 +351,7 @@ interface LedgerContextType {
         itemName: string;
         specs?: string;
         price?: number;
+        voters?: string[];
       };
       orderMutationInfo?: {
         action: 'update' | 'delete';
@@ -2048,7 +2049,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           } else if (data.orderAppendInfo && shouldShowToast(data.id, 'mutation-append')) {
             const appItem = data.orderAppendInfo;
             const detailSpecs = appItem.specs ? ` (${appItem.specs})` : '';
-            const detailPrice = appItem.price > 0 ? ` $${appItem.price}` : '';
+            const detailPrice = appItem.price && appItem.price > 0 ? ` $${appItem.price}` : '';
             setLiveToast({
               id: `broadcast-append-${data.id}-${Date.now()}`,
               type: 'insert',
@@ -9160,6 +9161,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         itemName: string;
         specs?: string;
         price?: number;
+        voters?: string[];
       };
       orderMutationInfo?: {
         action: 'update' | 'delete';
@@ -9892,7 +9894,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             const push = createGroupOrderAppendPushNotification({
               mode,
               storeName,
-              senderName: data.orderAppendInfo.memberName || updaterName,
+              senderName: data.orderAppendInfo.memberName || data.orderAppendInfo.voters?.[0] || updaterName,
               item: data.orderAppendInfo,
             });
 

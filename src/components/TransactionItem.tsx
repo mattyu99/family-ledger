@@ -26,6 +26,7 @@ import {
   finalizeGroupOrderVote,
   updateGroupOrderVoteOption,
   convertVoteToFoodOrder,
+  formatCollaborativeItemDisplayText,
   extendOrderDeadline,
   findMemberByCollaborativeName,
   isScholarshipBountyMemo,
@@ -592,7 +593,11 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                           allowFontScaling={false}
                           maxFontSizeMultiplier={1.1}
                         >
-                          {voteOpt.title}
+                          {formatCollaborativeItemDisplayText({
+                            title: voteOpt.title,
+                            specs: voteOpt.specs,
+                            price: voteOpt.price,
+                          })}
                         </Text>
                         <Text
                           style={[

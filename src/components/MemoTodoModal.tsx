@@ -33,6 +33,7 @@ import {
   finalizeGroupOrderVote,
   convertVoteToFoodOrder,
   updateGroupOrderVoteOption,
+  formatCollaborativeItemDisplayText,
   findMemberByCollaborativeName,
   isScholarshipBountyMemo,
   MemberEarningSummary,
@@ -940,7 +941,11 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
 
                                   <View style={styles.checklistItemBody}>
                                     <Text style={styles.checklistItemText} maxFontSizeMultiplier={1.1}>
-                                      {voteOpt.title}
+                                      {formatCollaborativeItemDisplayText({
+                                        title: voteOpt.title,
+                                        specs: voteOpt.specs,
+                                        price: voteOpt.price,
+                                      })}
                                     </Text>
                                     <Text
                                       style={[

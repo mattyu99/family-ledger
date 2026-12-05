@@ -43,7 +43,10 @@ interface GroupOrderCounterModalProps {
   onToggleVote?: (lineIndex: number, voterName: string) => void;
   onFinalizeVote?: (winningLineIndex: number) => void;
   onConvertToFoodOrder?: (winningTitle: string) => void;
-  onUpdateVoteOption?: (lineIndex: number, newTitle: string) => void;
+  onUpdateVoteOption?: (
+    lineIndex: number,
+    updated: string | { title: string; specs?: string; price?: number }
+  ) => void;
   onDeleteVoteOption?: (lineIndex: number) => void;
   onAddQuickItem?: () => void;
   onAppendItem?: (item: {
@@ -52,6 +55,7 @@ interface GroupOrderCounterModalProps {
     specs: string;
     price?: number;
     isDone?: boolean;
+    voters?: string[];
   }) => void | Promise<void>;
   onExtendDeadline?: (addMinutes: number) => void;
 }
@@ -85,9 +89,11 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
 
   const isExpired = Boolean(summary.deadlineInfo?.isExpired || summary.deadlineInfo?.badgeColorType === 'expired');
 
-  // 編輯投票方案名稱狀態
+  // 編輯投票方案名稱、備註說明與參考金額狀態
   const [editingVoteOption, setEditingVoteOption] = useState<VoteOptionSummary | null>(null);
   const [editVoteTitle, setEditVoteTitle] = useState<string>('');
+  const [editVoteSpecs, setEditVoteSpecs] = useState<string>('');
+  const [editVotePriceStr, setEditVotePriceStr] = useState<string>('');
 
   // 編輯單一餐點品項與金額狀態 (方案 1：全家皆可自由修改任何人的項目)
   const [editingItem, setEditingItem] = useState<GroupOrderItem | null>(null);
@@ -157,14 +163,16 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
       // 0 票：尚無人投票，完全自由修改或直接刪除
       showDialog(
         `管理方案 · ${opt.title}`,
-        '目前尚無家人投票，您可以直接修改名稱或刪除此方案：',
+        '目前尚無家人投票，您可以直接修改內容或刪除此方案：',
         [
           { text: '取消', style: 'cancel' },
           {
-            text: '✏️ 修改名稱',
+            text: '✏️ 修改方案內容',
             onPress: () => {
               setEditingVoteOption(opt);
               setEditVoteTitle(opt.title);
+              setEditVoteSpecs(opt.specs || '');
+              setEditVotePriceStr(opt.price && opt.price > 0 ? String(opt.price) : '');
             },
           },
           {
@@ -632,6 +640,14 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                             </View>
 
                             <View style={styles.cardMetaRight}>
+                              {opt.price && opt.price > 0 ? (
+                                <Text
+                                  numberOfLines={1}
+                                  style={[styles.priceTag, { color: isDark ? '#34D399' : '#059669' }]}
+                                >
+                                  ${opt.price}
+                                </Text>
+                              ) : null}
                               <TouchableOpacity
                                 activeOpacity={0.7}
                                 onPress={(e) => {
@@ -691,7 +707,21 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                             {opt.title}
                           </Text>
 
-                          {/* 第 3 層：投票人名單膠囊 */}
+                          {/* 第 3 層：補充說明／備註 (比照五大看板共用結構) */}
+                          {!!opt.specs && (
+                            <View style={styles.specsRow}>
+                              <Text
+                                style={[
+                                  styles.specsText,
+                                  isDark && { color: '#FBBF24' },
+                                ]}
+                              >
+                                👉 {opt.specs}
+                              </Text>
+                            </View>
+                          )}
+
+                          {/* 第 4 層：投票人名單膠囊 */}
                           {opt.voters.length > 0 && (
                             <View style={styles.compactVotersRow}>
                               {opt.voters.map((v, vIdx) => (
@@ -1553,10 +1583,10 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
             <View style={[styles.editHeaderRow, { borderBottomColor: colors.border.default }]}>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.editTitle, { color: colors.text.primary }]} numberOfLines={1}>
-                  ✏️ 修改方案名稱
+                  ✏️ 修改投票方案
                 </Text>
                 <Text style={[styles.editSubtitle, { color: colors.text.muted }]}>
-                  修正方案錯別字或調整店家名稱
+                  編輯方案名稱、補充說明或參考金額
                 </Text>
               </View>
               <TouchableOpacity onPress={() => setEditingVoteOption(null)} style={[styles.editCloseIconBtn, { backgroundColor: colors.background.cardSubtle }]}>
@@ -1564,25 +1594,68 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
               </TouchableOpacity>
             </View>
 
-            <View style={{ marginVertical: 18 }}>
-              <Text style={[styles.editLabel, { color: colors.text.secondary }]}>
-                候選方案名稱 *：
-              </Text>
-              <TextInput
-                style={[
-                  styles.editInput,
-                  {
-                    backgroundColor: colors.background.input,
-                    borderColor: colors.border.default,
-                    color: colors.text.primary,
-                  },
-                ]}
-                value={editVoteTitle}
-                onChangeText={setEditVoteTitle}
-                placeholder="例如：阿婆壽司、麥當勞"
-                placeholderTextColor={colors.text.muted}
-                autoFocus
-              />
+            <View style={{ marginVertical: 14, gap: 12 }}>
+              <View>
+                <Text style={[styles.editLabel, { color: colors.text.secondary }]}>
+                  候選方案名稱 *：
+                </Text>
+                <TextInput
+                  style={[
+                    styles.editInput,
+                    {
+                      backgroundColor: colors.background.input,
+                      borderColor: colors.border.default,
+                      color: colors.text.primary,
+                    },
+                  ]}
+                  value={editVoteTitle}
+                  onChangeText={setEditVoteTitle}
+                  placeholder="例如：阿婆壽司、鍋神、宜蘭一日遊"
+                  placeholderTextColor={colors.text.muted}
+                  autoFocus
+                />
+              </View>
+
+              <View>
+                <Text style={[styles.editLabel, { color: colors.text.secondary }]}>
+                  補充說明／備註 (選填)：
+                </Text>
+                <TextInput
+                  style={[
+                    styles.editInput,
+                    {
+                      backgroundColor: colors.background.input,
+                      borderColor: colors.border.default,
+                      color: colors.text.primary,
+                    },
+                  ]}
+                  value={editVoteSpecs}
+                  onChangeText={setEditVoteSpecs}
+                  placeholder="例如：要先訂位、評價4.8星、下午場次"
+                  placeholderTextColor={colors.text.muted}
+                />
+              </View>
+
+              <View>
+                <Text style={[styles.editLabel, { color: colors.text.secondary }]}>
+                  參考金額 (選填，新台幣元)：
+                </Text>
+                <TextInput
+                  style={[
+                    styles.editInput,
+                    {
+                      backgroundColor: colors.background.input,
+                      borderColor: colors.border.default,
+                      color: colors.text.primary,
+                    },
+                  ]}
+                  value={editVotePriceStr}
+                  onChangeText={setEditVotePriceStr}
+                  placeholder="例如：500 (選填，無金額可留空)"
+                  keyboardType="numeric"
+                  placeholderTextColor={colors.text.muted}
+                />
+              </View>
             </View>
 
             <View style={[styles.editFooterRow, { borderTopColor: colors.border.default }]}>
@@ -1607,8 +1680,14 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                     showAlert('請輸入方案名稱', '方案名稱不能為空白喔！');
                     return;
                   }
+                  const priceVal = parseInt(editVotePriceStr, 10);
+                  const validPrice = !isNaN(priceVal) && priceVal > 0 ? priceVal : 0;
                   if (editingVoteOption) {
-                    onUpdateVoteOption?.(editingVoteOption.lineIndex, cleanTitle);
+                    onUpdateVoteOption?.(editingVoteOption.lineIndex, {
+                      title: cleanTitle,
+                      specs: editVoteSpecs.trim(),
+                      price: validPrice,
+                    });
                   }
                   setEditingVoteOption(null);
                 }}

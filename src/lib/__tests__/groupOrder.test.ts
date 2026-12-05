@@ -31,6 +31,7 @@ import {
   hasMemberVotedOption,
   findMemberByCollaborativeName,
   isScholarshipBountyMemo,
+  formatCollaborativeItemDisplayText,
 } from '../groupOrder';
 import { getSweethomeInitialTransactions } from '../../constants/sweethomeDemo';
 
@@ -1370,7 +1371,8 @@ describe('groupOrder 工具庫單元測試', () => {
         voteCount: 2,
       });
       expect(summary.voteOptions?.[2]).toMatchObject({
-        title: '海底撈火鍋（信義遠百A13店）',
+        title: '海底撈火鍋',
+        specs: '信義遠百A13店',
         voters: ['瑩媽'],
         voteCount: 1,
       });
@@ -1416,6 +1418,128 @@ describe('groupOrder 工具庫單元測試', () => {
       expect(parsed.items[0].itemName).toBe('班排第三');
       expect(parsed.items[0].specs).toBe('進步獎');
       expect(parsed.items[0].price).toBe(300);
+    });
+
+    it('跨五大看板統一格式：appendGroupOrderItem、parseVoteOptionLine、toggleGroupOrderVote、updateGroupOrderVoteOption 與 formatCollaborativeItemDisplayText 一致運作', () => {
+      const baseNote = `[🗳️ 家庭投票] 週日家庭聚餐吃哪間？\n議題：週日家庭聚餐吃哪間？`;
+      const appended = appendGroupOrderItem(baseNote, {
+        memberName: '',
+        itemName: '鍋神',
+        specs: '要先訂位',
+        price: 123,
+        voters: ['智爸 (爸爸)'],
+      });
+      expect(appended).toContain('- [ ] 鍋神（要先訂位） $123（智爸 +1）');
+
+      const parsed = parseVoteOptionLine('- [ ] 鍋神（要先訂位） $123（智爸 +1）（瑩媽：湯頭很棒）', 0);
+      expect(parsed).toMatchObject({
+        title: '鍋神',
+        specs: '要先訂位',
+        price: 123,
+        voters: ['智爸'],
+        voteCount: 1,
+        replies: [{ memberName: '瑩媽', text: '湯頭很棒' }],
+      });
+
+      expect(
+        formatCollaborativeItemDisplayText({
+          title: parsed!.title,
+          specs: parsed!.specs,
+          price: parsed!.price,
+        })
+      ).toBe('鍋神（要先訂位） $123');
+
+      expect(
+        formatCollaborativeItemDisplayText({
+          memberName: '智爸',
+          title: '烤玉米',
+          specs: '小辣',
+          price: 65,
+        })
+      ).toBe('智爸：烤玉米（小辣） $65');
+
+      // 投票累加與收回時，必須完整保留 specs 與 price，且將投票名單置於留言前
+      const addedVote = toggleGroupOrderVote(appended, 0, '瑩媽');
+      expect(addedVote).toContain('- [ ] 鍋神（要先訂位） $123（智爸、瑩媽 +2）');
+
+      // 修改 0 票或編輯投票方案時支援同時修改主題、備註說明與參考金額
+      const editedOption = updateGroupOrderVoteOption(addedVote, 0, {
+        title: '鍋神涮涮鍋',
+        specs: '先訂包廂',
+        price: 380,
+      });
+      expect(editedOption).toContain('- [ ] 鍋神涮涮鍋（先訂包廂） $380（智爸、瑩媽 +2）');
+
+      // 轉點餐開團時自動剝除尾端備註與金額，取得乾淨店名
+      const converted = convertVoteToFoodOrder('鍋神（要先訂位） $123', appended);
+      expect(converted).toContain('[🧋 點餐開團] 店家：鍋神');
+      expect(converted).toContain('🎉 全家共識：鍋神（智爸 贊成）');
+    });
+
+    it('parseVoteOptionLine 支援自癒舊版誤置尾端金額與連接號格式的提案，且不誤判含數字的備註與店名', () => {
+      // 1. 自癒使用者截圖實況：- [ ] 鍋神 - 要先訂位（智爸 +1） $123
+      const legacyBugLine = '- [ ] 鍋神 - 要先訂位（智爸 +1） $123';
+      const healed = parseVoteOptionLine(legacyBugLine, 0);
+      expect(healed).toMatchObject({
+        title: '鍋神',
+        specs: '要先訂位',
+        price: 123,
+        voters: ['智爸'],
+        voteCount: 1,
+      });
+
+      // 經一次投票操作後，自動升級寫回統一標準格式
+      const upgraded = toggleGroupOrderVote(legacyBugLine, 0, '瑩媽');
+      expect(upgraded).toBe('- [ ] 鍋神（要先訂位） $123（智爸、瑩媽 +2）');
+
+      // 2. 含數字的備註說明（例如 評價4.8星、2人套餐、人均$500）絕不誤判為票數
+      const ratingSpec = parseVoteOptionLine('- [ ] 壽司郎（評價4.8星） $450', 0);
+      expect(ratingSpec).toMatchObject({
+        title: '壽司郎',
+        specs: '評價4.8星',
+        price: 450,
+        voters: [],
+        voteCount: 0,
+      });
+
+      const comboSpec = parseVoteOptionLine('- [ ] 屋馬燒肉（2人套餐）', 1);
+      expect(comboSpec).toMatchObject({
+        title: '屋馬燒肉',
+        specs: '2人套餐',
+        voters: [],
+        voteCount: 0,
+      });
+
+      const budgetSpec = parseVoteOptionLine('- [ ] 饗食天堂（人均$900）', 2);
+      expect(budgetSpec).toMatchObject({
+        title: '饗食天堂',
+        specs: '人均$900',
+        voters: [],
+        voteCount: 0,
+      });
+
+      // 3. 店名／方案名尾端帶有數字但不具 $ 或 元（如 7-11、方案1）絕不誤判為金額
+      const storeWithNum = parseVoteOptionLine('- [ ] 7-11', 0);
+      expect(storeWithNum?.title).toBe('7-11');
+      expect(storeWithNum?.price).toBeUndefined();
+
+      const planWithNum = parseVoteOptionLine('- [ ] 方案1（下午場）', 1);
+      expect(planWithNum).toMatchObject({
+        title: '方案1',
+        specs: '下午場',
+        voteCount: 0,
+      });
+      expect(planWithNum?.price).toBeUndefined();
+
+      // 4. extractStoreFamilyFavorites 應略過投票與家事記事（避免「拍板後可一鍵轉點餐開團」誤觸發）
+      const favFromVote = extractStoreFamilyFavorites('週日家庭聚餐吃哪間？', [
+        {
+          category: { name: '生活記事' },
+          note: `[🗳️ 家庭投票] 週日家庭聚餐吃哪間？\n議題：週日家庭聚餐吃哪間？\n大家點擊下方選項，拍板後可一鍵轉點餐開團！\n- [ ] 鍋神（要先訂位） $123（智爸 +1）`,
+        },
+      ]);
+      expect(favFromVote.familyTopFavorites).toEqual([]);
+      expect(favFromVote.memberFavorites).toEqual([]);
     });
   });
 });

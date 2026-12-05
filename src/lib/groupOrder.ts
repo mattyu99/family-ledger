@@ -22,6 +22,8 @@ export interface VoteOptionSummary {
   rawLine: string;
   lineIndex: number;
   title: string;
+  specs?: string;
+  price?: number;
   voters: string[];
   voteCount: number;
   isDecided: boolean;
@@ -366,13 +368,118 @@ export function extractStoreNameFromMemo(title?: string, content?: string): stri
   return '點餐店家';
 }
 
+const isRightParenChar = (c: string) => c === ')' || c === '）';
+const isLeftParenChar = (c: string) => c === '(' || c === '（';
+
 /**
- * 從 Markdown 待辦行中解析投票候選項目與投票人名單
- * 支援格式：
+ * 從字串末尾配對並剝離最外層括號群組 (支援巢狀半形 () 與全形 （）)
+ */
+function extractTrailingParenGroup(text: string): { rest: string; inner: string } | null {
+  const trimmed = (text || '').trim();
+  if (!trimmed || !isRightParenChar(trimmed.slice(-1))) return null;
+
+  let depth = 0;
+  let openIdx = -1;
+  for (let i = trimmed.length - 1; i >= 0; i--) {
+    const char = trimmed[i];
+    if (isRightParenChar(char)) {
+      depth++;
+    } else if (isLeftParenChar(char)) {
+      depth--;
+      if (depth === 0) {
+        openIdx = i;
+        break;
+      }
+    }
+  }
+  if (openIdx === -1) return null;
+
+  return {
+    rest: trimmed.slice(0, openIdx).trim(),
+    inner: trimmed.slice(openIdx + 1, trimmed.length - 1).trim(),
+  };
+}
+
+/**
+ * 從字串末尾剝離明確標示之金額 (支援 $123、NT$123、123元)，避免誤傷含數字的店名或編號 (如 7-11、方案1)
+ */
+function stripTrailingCollaborativePrice(text: string): { rest: string; price: number } | null {
+  const trimmed = (text || '').trim();
+  const spacedMatch = trimmed.match(/^(.*\S)\s+(?:(?:NT)?[\$＄]\s*(\d+)|(\d+)\s*元)\s*$/i);
+  if (spacedMatch) {
+    const price = parseInt(spacedMatch[2] || spacedMatch[3], 10) || 0;
+    if (price > 0 && spacedMatch[1].trim()) {
+      return { rest: spacedMatch[1].trim(), price };
+    }
+  }
+
+  const attachedMatch = trimmed.match(/^(.*[\u4e00-\u9fa5\)）])(?:[\$＄]\s*(\d+)|(\d+)\s*元)\s*$/);
+  if (attachedMatch) {
+    const price = parseInt(attachedMatch[2] || attachedMatch[3], 10) || 0;
+    if (price > 0 && attachedMatch[1].trim()) {
+      return { rest: attachedMatch[1].trim(), price };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * 產生跨五大協作看板在明細頁單行顯示的純淨文案：
+ * [成員：]<主題>[（備註說明）][ $金額]
+ */
+export function formatCollaborativeItemDisplayText(params: {
+  memberName?: string;
+  title: string;
+  specs?: string;
+  price?: number;
+}): string {
+  const rawMember = (params.memberName || '').trim();
+  const cleanMember = rawMember ? (normalizeStoredVoterName(rawMember) || rawMember) : '';
+  const cleanTitle = (params.title || '').trim();
+  const cleanSpecs = (params.specs || '').trim();
+  const priceVal = typeof params.price === 'number' && params.price > 0 ? ` $${params.price}` : '';
+
+  const memberPrefix = cleanMember ? `${cleanMember}：` : '';
+  const specsPart = cleanSpecs ? `（${cleanSpecs}）` : '';
+  return `${memberPrefix}${cleanTitle}${specsPart}${priceVal}`;
+}
+
+/**
+ * 統一組裝五大協作看板的單行 Markdown 儲存格式：
+ * - [狀態] [成員：]<主題>[（備註說明）][ $金額][（投票名單 +N）][（人名：留言；...）]
+ */
+export function formatCollaborativeItemLine(params: {
+  isDone?: boolean;
+  memberName?: string;
+  title: string;
+  specs?: string;
+  price?: number;
+  voters?: string[];
+  replies?: MemoItemReply[];
+}): string {
+  const checkMark = params.isDone ? '[x]' : '[ ]';
+  const coreText = formatCollaborativeItemDisplayText({
+    memberName: params.memberName,
+    title: params.title,
+    specs: params.specs,
+    price: params.price,
+  });
+  const voters = params.voters || [];
+  const votersPart = voters.length > 0 ? `（${voters.join('、')} +${voters.length}）` : '';
+  const repliesPart = params.replies && params.replies.length > 0
+    ? `（${params.replies.map(r => `${r.memberName}：${r.text}`).join('；')}）`
+    : '';
+  return `- ${checkMark} ${coreText}${votersPart}${repliesPart}`;
+}
+
+/**
+ * 從 Markdown 待辦行中解析投票候選項目、備註說明、參考金額與投票人名單
+ * 支援統一格式與舊版格式自癒：
+ * - [ ] 鍋神（要先訂位） $123（智爸 +1）
  * - [ ] 鼎泰豐（智爸、瑩媽、洋洋 +3）
  * - [x] 藏壽司（洋洋、翔翔 +2）
- * - [ ] 碳佐麻里（智爸 +1）
- * - [ ] 義大利麵
+ * - [ ] 鍋神 - 要先訂位（智爸 +1） $123  (舊版誤置金額自動自癒)
  */
 export function parseVoteOptionLine(
   line: string,
@@ -390,8 +497,10 @@ export function parseVoteOptionLine(
   if (
     body.includes('大家直接在下方點') ||
     body.includes('投票說明') ||
-    body.includes('備註') ||
-    body.includes('點此填寫')
+    body.includes('點此填寫') ||
+    /^備註[：:\s]/i.test(body) ||
+    body === '備註' ||
+    /[【「『\[]\s*[＋+]\s*(?:我也要|我要買|加湊\/代領|加湊|代領|認領|提案)/.test(body)
   ) {
     return null;
   }
@@ -400,70 +509,105 @@ export function parseVoteOptionLine(
   const allTokens: string[] = [];
   const allReplies: MemoItemReply[] = [];
   let explicitCount = 0;
+  let trailingPrice = 0;
+  let hadVoteBeforeTrailingPrice = false;
   const knownKeySet =
     knownMemberNames && knownMemberNames.length > 0
       ? new Set(knownMemberNames.map((n) => getVoterCanonicalKey(n)).filter(Boolean))
       : null;
 
-  const isRightParen = (c: string) => c === ')' || c === '）';
-  const isLeftParen = (c: string) => c === '(' || c === '（';
-
-  // 智慧括號深度解析 + 歷史重複髒資料自癒 (支援巢狀括號、子項目留言回覆與人名累加)
+  // 階段 1：從最右端剝離互動層（子項目留言、投票名單 +N）並自癒舊版誤置於括號後的尾端金額
   while (cur.length > 0) {
-    const lastChar = cur.slice(-1);
-    if (!isRightParen(lastChar)) break;
-
-    let depth = 0;
-    let openIdx = -1;
-    for (let i = cur.length - 1; i >= 0; i--) {
-      const char = cur[i];
-      if (isRightParen(char)) {
-        depth++;
-      } else if (isLeftParen(char)) {
-        depth--;
-        if (depth === 0) {
-          openIdx = i;
-          break;
-        }
+    if (trailingPrice === 0) {
+      const priceAtEnd = stripTrailingCollaborativePrice(cur);
+      if (priceAtEnd && isRightParenChar(priceAtEnd.rest.slice(-1))) {
+        trailingPrice = priceAtEnd.price;
+        cur = priceAtEnd.rest;
+        continue;
       }
     }
 
-    if (openIdx !== -1) {
-      const inner = cur.slice(openIdx + 1, cur.length - 1).trim();
+    const paren = extractTrailingParenGroup(cur);
+    if (!paren) break;
+    const { rest, inner } = paren;
 
-      // 1. 檢查是否為子項目留言回覆 (如 "智爸：怎麼沒有人選..." 或 "瑩媽: +1；洋洋: 想吃這個")
-      const parsedReplies = parseMemoItemReplies(`方案（${inner}）`);
-      if (parsedReplies.replies.length > 0) {
-        allReplies.unshift(...parsedReplies.replies);
-        cur = cur.slice(0, openIdx).trim();
-        continue;
+    // 1. 檢查是否為子項目留言回覆 (如 "智爸：怎麼沒有人選..." 或 "瑩媽: +1；洋洋: 想吃這個")
+    const parsedReplies = parseMemoItemReplies(`方案（${inner}）`);
+    if (parsedReplies.replies.length > 0) {
+      allReplies.unshift(...parsedReplies.replies);
+      cur = rest;
+      continue;
+    }
+
+    // 2. 嚴格檢查是否為投票標籤 (+N 或 N票)，避免誤將含數字的備註說明 (如「評價4.8星」「2人套餐」「人均$500」) 當成票數
+    const isPriceOrPercentLike = /[\$＄元%]/.test(inner);
+    const plusVoteMatch = !isPriceOrPercentLike
+      ? inner.match(/^(?:(.+?)\s*)?\+(\d+)\s*(?:票)?$/)
+      : null;
+    const ticketVoteMatch = !isPriceOrPercentLike && !plusVoteMatch
+      ? inner.match(/^(?:(.+?)\s+)?(\d+)\s*票$/)
+      : null;
+    const voteMatch = plusVoteMatch || ticketVoteMatch;
+    if (voteMatch) {
+      const countVal = parseInt(voteMatch[2], 10) || 0;
+      if (countVal > 0) {
+        explicitCount = Math.max(explicitCount, countVal);
       }
-
-      // 2. 檢查是否具有投票標籤特徵 (+N 或 N票 或 人名)
-      if (/(?:\+|\b)\d+\s*(?:票)?/.test(inner) || inner.includes('票') || inner.includes('+')) {
-        const countMatch = inner.match(/(?:\+)?(\d+)\s*(?:票)?$/) || inner.match(/(?:\+)?(\d+)\s*(?:票)?/);
-        if (countMatch) {
-          explicitCount = Math.max(explicitCount, parseInt(countMatch[1], 10) || 0);
-        }
-        const namePart = inner.replace(/(?:\+)?\d+\s*(?:票)?$/g, '').trim();
+      const namePart = (voteMatch[1] || '').trim();
+      if (namePart) {
         const tokens = namePart.split(/[、,，]+/).map(s => s.trim()).filter(Boolean);
         allTokens.push(...tokens);
-        cur = cur.slice(0, openIdx).trim();
-        // 繼續檢查前面是否還有重複疊加的髒標籤，直到 title 純淨為止
+      }
+      if (trailingPrice > 0) {
+        hadVoteBeforeTrailingPrice = true;
+      }
+      cur = rest;
+      continue;
+    }
+
+    // 3. 若無 +N 標記但括號內所有名稱皆精準屬於當前家庭成員（相容舊版純人名括號，且防誤判分店地點括號）
+    if (knownKeySet && knownKeySet.size > 0 && !/[：:]/.test(inner)) {
+      const tokens = inner.split(/[、,，]+/).map(s => s.trim()).filter(Boolean);
+      if (tokens.length > 0 && tokens.every((tok) => knownKeySet.has(getVoterCanonicalKey(tok)))) {
+        allTokens.push(...tokens);
+        if (trailingPrice > 0) {
+          hadVoteBeforeTrailingPrice = true;
+        }
+        cur = rest;
         continue;
       }
-
-      // 3. 若無 +N 標記但括號內所有名稱皆精準屬於當前家庭成員（相容舊版純人名括號，且防誤判分店地點括號）
-      if (knownKeySet && knownKeySet.size > 0 && !/[：:]/.test(inner)) {
-        const tokens = inner.split(/[、,，]+/).map(s => s.trim()).filter(Boolean);
-        if (tokens.length > 0 && tokens.every((tok) => knownKeySet.has(getVoterCanonicalKey(tok)))) {
-          allTokens.push(...tokens);
-          cur = cur.slice(0, openIdx).trim();
-          continue;
-        }
-      }
     }
+
+    // 其餘括號保留給階段 2 作為備註說明 (specs)
     break;
+  }
+
+  // 階段 2：從核心字串剝離參考金額 ($金額) 與單層備註說明 (specs)
+  let price = trailingPrice;
+  if (price === 0) {
+    const corePrice = stripTrailingCollaborativePrice(cur);
+    if (corePrice) {
+      price = corePrice.price;
+      cur = corePrice.rest;
+    }
+  }
+
+  let specs = '';
+  const specParen = extractTrailingParenGroup(cur);
+  if (specParen && specParen.rest && specParen.inner) {
+    specs = specParen.inner;
+    cur = specParen.rest;
+  }
+
+  // 舊版提案若在投票括號後誤置金額且將補充說明以 " - " 串接，於此自動拆回統一的 specs 欄位
+  if (hadVoteBeforeTrailingPrice && !specs && cur.includes(' - ')) {
+    const dashIdx = cur.indexOf(' - ');
+    const left = cur.slice(0, dashIdx).trim();
+    const right = cur.slice(dashIdx + 3).trim();
+    if (left && right) {
+      cur = left;
+      specs = right;
+    }
   }
 
   // 人名去重複
@@ -474,6 +618,8 @@ export function parseVoteOptionLine(
     rawLine: line,
     lineIndex,
     title: cur || body,
+    ...(specs ? { specs } : {}),
+    ...(price > 0 ? { price } : {}),
     voters,
     voteCount,
     isDecided,
@@ -1003,12 +1149,14 @@ export function toggleGroupOrderVote(
               return true;
             });
 
-          const checkMark = option.isDecided ? '[x]' : '[ ]';
-          const votersPart = updatedVoters.length > 0 ? `（${updatedVoters.join('、')} +${updatedVoters.length}）` : '';
-          const repliesPart = (option.replies && option.replies.length > 0)
-            ? `（${option.replies.map(r => `${r.memberName}：${r.text}`).join('；')}）`
-            : '';
-          lines[i] = `- ${checkMark} ${option.title}${votersPart}${repliesPart}`;
+          lines[i] = formatCollaborativeItemLine({
+            isDone: option.isDecided,
+            title: option.title,
+            specs: option.specs,
+            price: option.price,
+            voters: updatedVoters,
+            replies: option.replies,
+          });
         }
         break;
       }
@@ -1036,12 +1184,14 @@ export function finalizeGroupOrderVote(
       const option = parseVoteOptionLine(line, checklistItemIndex);
       if (option) {
         const isWinner = checklistItemIndex === winningLineIndex;
-        const checkMark = isWinner ? '[x]' : '[ ]';
-        const votersPart = option.voters.length > 0 ? `（${option.voters.join('、')} +${option.voters.length}）` : '';
-        const repliesPart = (option.replies && option.replies.length > 0)
-          ? `（${option.replies.map(r => `${r.memberName}：${r.text}`).join('；')}）`
-          : '';
-        lines[i] = `- ${checkMark} ${option.title}${votersPart}${repliesPart}`;
+        lines[i] = formatCollaborativeItemLine({
+          isDone: isWinner,
+          title: option.title,
+          specs: option.specs,
+          price: option.price,
+          voters: option.voters,
+          replies: option.replies,
+        });
       }
       checklistItemIndex++;
     }
@@ -1051,14 +1201,15 @@ export function finalizeGroupOrderVote(
 }
 
 /**
- * 修改指定投票候選方案之名稱 (保留既有投票人與留言)
+ * 修改指定投票候選方案之主題、備註說明與參考金額 (保留既有投票人與留言)
  */
 export function updateGroupOrderVoteOption(
   content: string = '',
   targetLineIndex: number,
-  newTitle: string
+  updated: string | { title: string; specs?: string; price?: number }
 ): string {
-  const cleanTitle = (newTitle || '').trim();
+  const isStringArg = typeof updated === 'string';
+  const cleanTitle = (isStringArg ? updated : updated.title || '').trim();
   if (!cleanTitle) return content;
 
   const lines = content.split('\n');
@@ -1071,12 +1222,14 @@ export function updateGroupOrderVoteOption(
       if (checklistItemIndex === targetLineIndex) {
         const option = parseVoteOptionLine(line, checklistItemIndex);
         if (option) {
-          const checkMark = option.isDecided ? '[x]' : '[ ]';
-          const votersPart = option.voters.length > 0 ? `（${option.voters.join('、')} +${option.voters.length}）` : '';
-          const repliesPart = (option.replies && option.replies.length > 0)
-            ? `（${option.replies.map(r => `${r.memberName}：${r.text}`).join('；')}）`
-            : '';
-          lines[i] = `- ${checkMark} ${cleanTitle}${votersPart}${repliesPart}`;
+          lines[i] = formatCollaborativeItemLine({
+            isDone: option.isDecided,
+            title: cleanTitle,
+            specs: isStringArg ? option.specs : updated.specs,
+            price: isStringArg ? option.price : updated.price,
+            voters: option.voters,
+            replies: option.replies,
+          });
         }
         break;
       }
@@ -1091,7 +1244,18 @@ export function updateGroupOrderVoteOption(
  * 將勝出的投票結果一鍵轉換為點餐開團記事內容（若有傳入原投票記事，自動保留得票共識紀錄）
  */
 export function convertVoteToFoodOrder(storeName: string, originalVoteNote?: string): string {
-  const cleanStore = storeName.replace(/^(?:🍲|🍣|🥩|🍕|🍔|🍟|🍱|☕|🥤|🧋|🍜|\s)+/u, '').trim() || '聚餐店家';
+  let cleanStore = (storeName || '')
+    .replace(/^(?:🍲|🍣|🥩|🍕|🍔|🍟|🍱|☕|🥤|🧋|🍜|\s)+/u, '')
+    .trim();
+  const strippedPrice = stripTrailingCollaborativePrice(cleanStore);
+  if (strippedPrice && strippedPrice.rest) {
+    cleanStore = strippedPrice.rest;
+  }
+  const strippedParen = extractTrailingParenGroup(cleanStore);
+  if (strippedParen && strippedParen.rest) {
+    cleanStore = strippedParen.rest;
+  }
+  cleanStore = cleanStore || '聚餐店家';
   let consensusLine = '';
   if (originalVoteNote) {
     const lines = originalVoteNote.split('\n');
@@ -1134,15 +1298,14 @@ export function updateGroupOrderItemMember(
       if (checklistItemIndex === targetLineIndex) {
         const item = parseGroupOrderItemLine(line, checklistItemIndex);
         if (item) {
-          const cleanMember = normalizeStoredVoterName(newMemberName) || (newMemberName || '').trim();
-          const memberPrefix = cleanMember ? `${cleanMember}：` : '';
-          const specsPart = item.specs ? `（${item.specs}）` : '';
-          const pricePart = item.price > 0 ? ` $${item.price}` : '';
-          const repliesPart = item.replies && item.replies.length > 0
-            ? `（${item.replies.map(r => `${r.memberName}：${r.text}`).join('；')}）`
-            : '';
-          const checkMark = item.isDone ? '[x]' : '[ ]';
-          lines[i] = `- ${checkMark} ${memberPrefix}${item.itemName}${specsPart}${pricePart}${repliesPart}`;
+          lines[i] = formatCollaborativeItemLine({
+            isDone: item.isDone,
+            memberName: newMemberName,
+            title: item.itemName,
+            specs: item.specs,
+            price: item.price,
+            replies: item.replies,
+          });
         }
         break;
       }
@@ -1177,20 +1340,19 @@ export function updateGroupOrderItem(
       if (checklistItemIndex === targetLineIndex) {
         const item = parseGroupOrderItemLine(line, checklistItemIndex);
         const rawMember = (updated.memberName !== undefined ? updated.memberName : (item?.memberName || '')).trim();
-        const cleanMember = rawMember ? (normalizeStoredVoterName(rawMember) || rawMember) : '';
         const cleanItem = (updated.itemName || item?.itemName || '').trim();
         const cleanSpecs = (updated.specs !== undefined ? updated.specs : (item?.specs || '')).trim();
         const price = updated.price !== undefined ? updated.price : (item?.price || 0);
         const isDone = updated.isDone !== undefined ? updated.isDone : (item?.isDone || false);
 
-        const memberPrefix = cleanMember ? `${cleanMember}：` : '';
-        const specsPart = cleanSpecs ? `（${cleanSpecs}）` : '';
-        const pricePart = typeof price === 'number' && price > 0 ? ` $${price}` : '';
-        const repliesPart = item?.replies && item.replies.length > 0
-          ? `（${item.replies.map(r => `${r.memberName}：${r.text}`).join('；')}）`
-          : '';
-        const checkMark = isDone ? '[x]' : '[ ]';
-        lines[i] = `- ${checkMark} ${memberPrefix}${cleanItem}${specsPart}${pricePart}${repliesPart}`;
+        lines[i] = formatCollaborativeItemLine({
+          isDone,
+          memberName: rawMember,
+          title: cleanItem,
+          specs: cleanSpecs,
+          price,
+          replies: item?.replies,
+        });
         break;
       }
       checklistItemIndex++;
@@ -1238,18 +1400,20 @@ export function appendGroupOrderItem(
     specs?: string;
     price?: number;
     isDone?: boolean;
+    voters?: string[];
   }
 ): string {
-  const rawMember = (item.memberName || '').trim();
-  const cleanMember = rawMember ? (normalizeStoredVoterName(rawMember) || rawMember) : '';
-  const cleanItem = (item.itemName || '').trim();
-  const cleanSpecs = (item.specs || '').trim();
-  const priceVal = typeof item.price === 'number' && item.price > 0 ? ` $${item.price}` : '';
-
-  const memberPrefix = cleanMember ? `${cleanMember}：` : '';
-  const specsPart = cleanSpecs ? `（${cleanSpecs}）` : '';
-  const checkMark = item.isDone ? '[x]' : '[ ]';
-  const newLine = `- ${checkMark} ${memberPrefix}${cleanItem}${specsPart}${priceVal}`;
+  const normalizedVoters = (item.voters || [])
+    .map(v => normalizeStoredVoterName(v) || v.trim())
+    .filter(Boolean);
+  const newLine = formatCollaborativeItemLine({
+    isDone: item.isDone,
+    memberName: item.memberName,
+    title: item.itemName,
+    specs: item.specs,
+    price: item.price,
+    voters: normalizedVoters.length > 0 ? Array.from(new Set(normalizedVoters)) : undefined,
+  });
 
   const trimmed = content.trim();
   if (!trimmed) {
@@ -1299,6 +1463,10 @@ export function extractStoreFamilyFavorites(
   for (const tx of safeTransactions) {
     const note = tx.note || '';
     if (!note) continue;
+    const txMode = detectCollaborativeOrderMode(tx.category?.name, note);
+    if (txMode === 'vote' || txMode === 'chore') {
+      continue;
+    }
     // 粗篩是否含開團、採買或網購包裹可能
     if (
       !note.includes('點餐') &&
@@ -1511,7 +1679,7 @@ export function createGroupOrderAppendPushNotification(params: {
     const cleanStore = storeName && storeName !== '家庭決策' ? storeName : '投票看板';
     return {
       title: `🗳️ ${cleanStore} 收到新提案！`,
-      body: `${sender} 新增了候選方案：${item.itemName}${specText}，快來瞧瞧！`,
+      body: `${sender} 新增了候選方案：${item.itemName}${specText}${priceText}，快來瞧瞧！`,
     };
   }
 
