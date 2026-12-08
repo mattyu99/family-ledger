@@ -8,6 +8,11 @@ import {
   ScrollView,
   NativeSyntheticEvent,
   NativeScrollEvent,
+  Animated,
+  Easing,
+  Platform,
+  StyleProp,
+  TextStyle,
 } from 'react-native';
 import { Text } from './common/Text';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -16,6 +21,7 @@ import { SWEETHOME_MEMBERS } from '../constants/sweethomeDemo';
 import { showConfirm } from '../lib/alert';
 import { HorizontalScrollView } from './HorizontalScrollView';
 import { useTheme } from '../theme/ThemeContext';
+import { useFontSize } from '../theme/FontSizeContext';
 import { DemoUiColors, getDemoUiColors } from '../theme/colors';
 
 export interface DemoQuestBannerProps {
@@ -66,6 +72,129 @@ interface QuestItem {
   action: () => void;
 }
 
+const PHILOSOPHY_MARQUEE_TEXT = '💡 公私分明：公帳 0 秒同步・私帳 100% 獨立隱私 (點此看詳情)';
+const MARQUEE_GAP = 44;
+const MARQUEE_SPEED_PX_PER_SEC = 36;
+
+interface FooterPhilosophyMarqueeProps {
+  text: string;
+  textStyle: StyleProp<TextStyle>;
+  onPress: () => void;
+}
+
+const FooterPhilosophyMarquee: React.FC<FooterPhilosophyMarqueeProps> = ({
+  text,
+  textStyle,
+  onPress,
+}) => {
+  const [containerWidth, setContainerWidth] = useState(0);
+  const [textWidth, setTextWidth] = useState(0);
+  const translateX = useRef(new Animated.Value(0)).current;
+
+  const shouldScroll = containerWidth > 0 && textWidth > containerWidth + 4;
+  const webNowrapStyle = Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as unknown as TextStyle) : null;
+
+  useEffect(() => {
+    translateX.stopAnimation();
+    translateX.setValue(0);
+    if (!shouldScroll) return;
+
+    const distance = textWidth + MARQUEE_GAP;
+    const duration = Math.max(4000, Math.round((distance / MARQUEE_SPEED_PX_PER_SEC) * 1000));
+    const useNative = Platform.OS !== 'web';
+
+    const anim = Animated.loop(
+      Animated.sequence([
+        Animated.delay(1200),
+        Animated.timing(translateX, {
+          toValue: -distance,
+          duration,
+          easing: Easing.linear,
+          useNativeDriver: useNative,
+        }),
+        Animated.timing(translateX, {
+          toValue: 0,
+          duration: 0,
+          useNativeDriver: useNative,
+        }),
+      ])
+    );
+    anim.start();
+
+    return () => {
+      anim.stop();
+      translateX.setValue(0);
+    };
+  }, [shouldScroll, textWidth, translateX]);
+
+  return (
+    <TouchableOpacity
+      style={{ flex: 1, overflow: 'hidden', justifyContent: 'center' }}
+      activeOpacity={0.7}
+      onPress={onPress}
+      onLayout={(e) => {
+        const nextW = Math.floor(e.nativeEvent.layout.width);
+        if (nextW > 0 && nextW !== containerWidth) {
+          setContainerWidth(nextW);
+        }
+      }}
+    >
+      {/* 隱藏探針：精準量測單行實際寬度，不影響排版高度 */}
+      <ScrollView
+        horizontal
+        scrollEnabled={false}
+        showsHorizontalScrollIndicator={false}
+        pointerEvents="none"
+        style={{ position: 'absolute', opacity: 0, left: 0, right: 0, top: 0 }}
+        onContentSizeChange={(w) => {
+          const nextW = Math.ceil(w);
+          if (nextW > 0 && Math.abs(nextW - textWidth) > 1) {
+            setTextWidth(nextW);
+          }
+        }}
+      >
+        <Text
+          style={[textStyle, webNowrapStyle]}
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.1}
+        >
+          {text}
+        </Text>
+      </ScrollView>
+
+      {shouldScroll ? (
+        <Animated.View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            width: (textWidth + MARQUEE_GAP) * 2,
+            transform: [{ translateX }],
+          }}
+        >
+          <Text
+            style={[textStyle, { width: textWidth, marginRight: MARQUEE_GAP }, webNowrapStyle]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.1}
+          >
+            {text}
+          </Text>
+          <Text
+            style={[textStyle, { width: textWidth, marginRight: MARQUEE_GAP }, webNowrapStyle]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.1}
+          >
+            {text}
+          </Text>
+        </Animated.View>
+      ) : (
+        <Text style={textStyle} numberOfLines={1} maxFontSizeMultiplier={1.1}>
+          {text}
+        </Text>
+      )}
+    </TouchableOpacity>
+  );
+};
+
 export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
   isDark,
   activeTab,
@@ -88,9 +217,12 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
   onResetDemo,
 }) => {
   const { themePreset, isDark: themeIsDark } = useTheme();
+  const { fontScale } = useFontSize();
   const effectiveDark = isDark ?? themeIsDark;
   const demoColors = useMemo(() => getDemoUiColors(themePreset, effectiveDark), [themePreset, effectiveDark]);
   const styles = useMemo(() => getStyles(effectiveDark, demoColors), [effectiveDark, demoColors]);
+  const questCardWidth = fontScale >= 1.1 ? 232 : 204;
+  const questScrollStep = questCardWidth + 8;
   const [internalCompletedQuestIds, setInternalCompletedQuestIds] = useState<string[]>([]);
   const completedQuestIds = useMemo(() => {
     const set = new Set([...internalCompletedQuestIds, ...(completedQuestIdsOverride || [])]);
@@ -328,14 +460,16 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
         </TouchableOpacity>
 
         <View style={styles.headerRight}>
-          <TouchableOpacity
-            style={[styles.smallBtn, isDark && styles.smallBtnDark]}
-            onPress={handleConfirmReset}
-          >
-            <Text style={[styles.smallBtnText, isDark && styles.smallBtnTextDark]} maxFontSizeMultiplier={1.1}>
-              🔄 還原
-            </Text>
-          </TouchableOpacity>
+          {!isCollapsed && (
+            <TouchableOpacity
+              style={[styles.smallBtn, isDark && styles.smallBtnDark]}
+              onPress={handleConfirmReset}
+            >
+              <Text style={[styles.smallBtnText, isDark && styles.smallBtnTextDark]} maxFontSizeMultiplier={1.1}>
+                🔄 還原
+              </Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             style={[styles.smallBtn, isDark && styles.smallBtnDark]}
             onPress={() => setIsCollapsed(!isCollapsed)}
@@ -423,7 +557,7 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
             {canScrollLeft && (
               <TouchableOpacity
                 style={[styles.scrollNavBtn, styles.scrollNavBtnLeft, isDark && styles.scrollNavBtnDark]}
-                onPress={() => scrollQuestsBy(-280)}
+                onPress={() => scrollQuestsBy(-questScrollStep)}
                 activeOpacity={0.8}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
@@ -445,6 +579,7 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
                     key={q.id}
                     style={[
                       styles.questCard,
+                      { width: questCardWidth },
                       isDark && styles.questCardDark,
                       isDone && styles.questCardDone,
                     ]}
@@ -461,7 +596,7 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
                         ) : idx === 0 ? (
                           <TouchableOpacity
                             activeOpacity={0.7}
-                            onPress={() => scrollQuestsBy(280)}
+                            onPress={() => scrollQuestsBy(questScrollStep)}
                           >
                             <Text
                               style={[styles.swipeHintText, isDark && styles.textMutedDark]}
@@ -513,7 +648,7 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
             {canScrollRight && (
               <TouchableOpacity
                 style={[styles.scrollNavBtn, styles.scrollNavBtnRight, isDark && styles.scrollNavBtnDark]}
-                onPress={() => scrollQuestsBy(280)}
+                onPress={() => scrollQuestsBy(questScrollStep)}
                 activeOpacity={0.8}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
@@ -522,20 +657,13 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
             )}
           </View>
 
-          {/* 底部單行理念與官方手冊捷徑 */}
+          {/* 底部單行理念（智慧平滑跑馬燈）與官方手冊捷徑 */}
           <View style={[styles.footerNoteRow, isDark && styles.footerNoteRowDark]}>
-            <TouchableOpacity
-              style={styles.footerPhilosophyBtn}
-              activeOpacity={0.7}
+            <FooterPhilosophyMarquee
+              text={PHILOSOPHY_MARQUEE_TEXT}
+              textStyle={[styles.footerNote, isDark && styles.textMutedDark]}
               onPress={() => setShowPhilosophyModal(true)}
-            >
-              <Text
-                style={[styles.footerNote, isDark && styles.textMutedDark]}
-                maxFontSizeMultiplier={1.1}
-              >
-                💡 公帳即時同步・私帳獨立隱私 (看理念)
-              </Text>
-            </TouchableOpacity>
+            />
             <TouchableOpacity style={styles.manualLinkBtn} onPress={handleOpenManual}>
               <Text style={styles.manualLink} maxFontSizeMultiplier={1.1}>
                 📖 官方手冊
@@ -688,9 +816,11 @@ const getStyles = (isDark: boolean, demoColors: DemoUiColors) => StyleSheet.crea
     fontSize: 13.5,
     fontWeight: '800',
     color: demoColors.textPrimary,
-    flexShrink: 1,
+    flexShrink: 0,
   },
   collapsedMemberPill: {
+    flexShrink: 1,
+    maxWidth: 110,
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 10,
@@ -714,6 +844,7 @@ const getStyles = (isDark: boolean, demoColors: DemoUiColors) => StyleSheet.crea
     color: demoColors.textMuted,
   },
   headerRight: {
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -869,9 +1000,8 @@ const getStyles = (isDark: boolean, demoColors: DemoUiColors) => StyleSheet.crea
     paddingRight: 4,
   },
   questCard: {
-    width: 272,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
+    paddingVertical: 7,
+    paddingHorizontal: 9,
     borderRadius: 11,
     backgroundColor: demoColors.surface,
     borderWidth: 1,
@@ -888,15 +1018,15 @@ const getStyles = (isDark: boolean, demoColors: DemoUiColors) => StyleSheet.crea
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 6,
-    marginBottom: 4,
+    gap: 4,
+    marginBottom: 3,
   },
   questTagMeta: {
     flex: 1,
     flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
   },
   questTag: {
     fontSize: 10.5,
@@ -926,8 +1056,8 @@ const getStyles = (isDark: boolean, demoColors: DemoUiColors) => StyleSheet.crea
   },
   actionBtn: {
     flexShrink: 0,
-    paddingHorizontal: 8,
-    paddingVertical: 3.5,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
     borderRadius: 7,
     justifyContent: 'center',
     alignItems: 'center',
@@ -961,9 +1091,6 @@ const getStyles = (isDark: boolean, demoColors: DemoUiColors) => StyleSheet.crea
   },
   footerNoteRowDark: {
     borderTopColor: demoColors.divider,
-  },
-  footerPhilosophyBtn: {
-    flex: 1,
   },
   footerNote: {
     fontSize: 11,
