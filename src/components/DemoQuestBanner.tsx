@@ -328,16 +328,6 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
         </TouchableOpacity>
 
         <View style={styles.headerRight}>
-          {!isCollapsed && (
-            <TouchableOpacity
-              style={[styles.smallBtn, isDark && styles.smallBtnDark]}
-              onPress={() => setShowPhilosophyModal(true)}
-            >
-              <Text style={[styles.smallBtnText, isDark && styles.smallBtnTextDark]} maxFontSizeMultiplier={1.1}>
-                💡 理念
-              </Text>
-            </TouchableOpacity>
-          )}
           <TouchableOpacity
             style={[styles.smallBtn, isDark && styles.smallBtnDark]}
             onPress={handleConfirmReset}
@@ -428,12 +418,12 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
             </HorizontalScrollView>
           </View>
 
-          {/* 🎯 橫向滑動任務卡片列（單排高度 ~64px，支援滑鼠滾輪/按住拖曳/左右導航鈕） */}
+          {/* 🎯 橫向滑動任務卡片列（支援滑鼠滾輪/按住拖曳/左右導航鈕） */}
           <View style={styles.questsWrapper}>
             {canScrollLeft && (
               <TouchableOpacity
                 style={[styles.scrollNavBtn, styles.scrollNavBtnLeft, isDark && styles.scrollNavBtnDark]}
-                onPress={() => scrollQuestsBy(-253)}
+                onPress={() => scrollQuestsBy(-280)}
                 activeOpacity={0.8}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
@@ -459,8 +449,8 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
                       isDone && styles.questCardDone,
                     ]}
                   >
-                    <View style={styles.questInfo}>
-                      <View style={styles.questTagRow}>
+                    <View style={styles.questTopRow}>
+                      <View style={styles.questTagMeta}>
                         <Text style={styles.questTag} maxFontSizeMultiplier={1.1}>
                           {q.tag}
                         </Text>
@@ -471,7 +461,7 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
                         ) : idx === 0 ? (
                           <TouchableOpacity
                             activeOpacity={0.7}
-                            onPress={() => scrollQuestsBy(253)}
+                            onPress={() => scrollQuestsBy(280)}
                           >
                             <Text
                               style={[styles.swipeHintText, isDark && styles.textMutedDark]}
@@ -482,39 +472,39 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
                           </TouchableOpacity>
                         ) : null}
                       </View>
-                      <Text
-                        style={[styles.questTitle, isDark && styles.textDark]}
-                        numberOfLines={1}
-                        maxFontSizeMultiplier={1.15}
+
+                      <TouchableOpacity
+                        style={[
+                          styles.actionBtn,
+                          isDone ? styles.actionBtnDone : styles.actionBtnActive,
+                        ]}
+                        onPress={q.action}
                       >
-                        {q.title}
-                      </Text>
-                      <Text
-                        style={[styles.questDesc, isDark && styles.textMutedDark]}
-                        numberOfLines={1}
-                        maxFontSizeMultiplier={1.1}
-                      >
-                        {q.desc}
-                      </Text>
+                        <Text
+                          style={[
+                            styles.actionBtnText,
+                            isDone ? styles.actionBtnTextDone : styles.actionBtnTextActive,
+                          ]}
+                          maxFontSizeMultiplier={1.1}
+                        >
+                          {isDone ? '再試' : `👉 ${q.actionText}`}
+                        </Text>
+                      </TouchableOpacity>
                     </View>
 
-                    <TouchableOpacity
-                      style={[
-                        styles.actionBtn,
-                        isDone ? styles.actionBtnDone : styles.actionBtnActive,
-                      ]}
-                      onPress={q.action}
+                    <Text
+                      style={[styles.questTitle, isDark && styles.textDark]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.15}
                     >
-                      <Text
-                        style={[
-                          styles.actionBtnText,
-                          isDone ? styles.actionBtnTextDone : styles.actionBtnTextActive,
-                        ]}
-                        maxFontSizeMultiplier={1.1}
-                      >
-                        {isDone ? '再試' : `👉 ${q.actionText}`}
-                      </Text>
-                    </TouchableOpacity>
+                      {q.title}
+                    </Text>
+                    <Text
+                      style={[styles.questDesc, isDark && styles.textMutedDark]}
+                      maxFontSizeMultiplier={1.1}
+                    >
+                      {q.desc}
+                    </Text>
                   </View>
                 );
               })}
@@ -523,7 +513,7 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
             {canScrollRight && (
               <TouchableOpacity
                 style={[styles.scrollNavBtn, styles.scrollNavBtnRight, isDark && styles.scrollNavBtnDark]}
-                onPress={() => scrollQuestsBy(253)}
+                onPress={() => scrollQuestsBy(280)}
                 activeOpacity={0.8}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
@@ -541,13 +531,12 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
             >
               <Text
                 style={[styles.footerNote, isDark && styles.textMutedDark]}
-                numberOfLines={1}
                 maxFontSizeMultiplier={1.1}
               >
-                💡 公私分明：公帳 0 秒同步・私帳 100% 獨立隱私 (點此詳情)
+                💡 公帳即時同步・私帳獨立隱私 (看理念)
               </Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={handleOpenManual}>
+            <TouchableOpacity style={styles.manualLinkBtn} onPress={handleOpenManual}>
               <Text style={styles.manualLink} maxFontSizeMultiplier={1.1}>
                 📖 官方手冊
               </Text>
@@ -880,12 +869,9 @@ const getStyles = (isDark: boolean, demoColors: DemoUiColors) => StyleSheet.crea
     paddingRight: 4,
   },
   questCard: {
-    width: 245,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 7,
-    paddingHorizontal: 9,
+    width: 272,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
     borderRadius: 11,
     backgroundColor: demoColors.surface,
     borderWidth: 1,
@@ -898,16 +884,19 @@ const getStyles = (isDark: boolean, demoColors: DemoUiColors) => StyleSheet.crea
   questCardDone: {
     opacity: 0.85,
   },
-  questInfo: {
-    flex: 1,
-    paddingRight: 8,
-  },
-  questTagRow: {
+  questTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 4,
-    marginBottom: 1,
+    gap: 6,
+    marginBottom: 4,
+  },
+  questTagMeta: {
+    flex: 1,
+    flexShrink: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   questTag: {
     fontSize: 10.5,
@@ -930,14 +919,16 @@ const getStyles = (isDark: boolean, demoColors: DemoUiColors) => StyleSheet.crea
     color: demoColors.textPrimary,
   },
   questDesc: {
-    fontSize: 10.5,
+    fontSize: 11,
+    lineHeight: 15.5,
     color: demoColors.textMuted,
-    marginTop: 1,
+    marginTop: 2,
   },
   actionBtn: {
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    borderRadius: 8,
+    flexShrink: 0,
+    paddingHorizontal: 8,
+    paddingVertical: 3.5,
+    borderRadius: 7,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -976,7 +967,11 @@ const getStyles = (isDark: boolean, demoColors: DemoUiColors) => StyleSheet.crea
   },
   footerNote: {
     fontSize: 11,
+    lineHeight: 15,
     color: demoColors.textMuted,
+  },
+  manualLinkBtn: {
+    flexShrink: 0,
   },
   manualLink: {
     fontSize: 11,
