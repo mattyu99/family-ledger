@@ -1123,11 +1123,25 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     return isSettled !== initialSettled || completionNote.trim() !== initialNote;
   }, [transaction, canEditCompletion, isSettled, completionNote]);
 
-  // 取得生活記事關聯之明細項目 (支援支出、收入、轉帳與接力待辦)
-  const linkedExpense = React.useMemo(() => {
-    if (!linkedTxId) return undefined;
-    return transactions.find(t => t.id === linkedTxId);
-  }, [linkedTxId, transactions]);
+  // 取得生活記事關聯之所有明細項目 (支援多筆支出、收入、轉帳與接力待辦，涵蓋正反向連動)
+  const linkedExpenses = React.useMemo<Transaction[]>(() => {
+    if (!transaction || transaction.type !== 'memo') return [];
+    const list: Transaction[] = [];
+    if (linkedTxId) {
+      const direct = transactions.find(t => t.id === linkedTxId && t.id !== transaction.id);
+      if (direct) list.push(direct);
+    }
+    transactions.forEach(t => {
+      if (
+        t.id !== transaction.id &&
+        t.linked_transaction_id === transaction.id &&
+        !list.some(existing => existing.id === t.id)
+      ) {
+        list.push(t);
+      }
+    });
+    return list;
+  }, [transaction, linkedTxId, transactions]);
 
   // 取得支出/收入/轉帳項目關聯之生活記事項目（支援雙向正反向查找）
   const linkedMemoTx = React.useMemo(() => {
@@ -2061,94 +2075,127 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 )}
 
                 {/* 💳 連動紀錄區塊 (辦妥時顯示) */}
-                {isSettled && (linkedExpense || canEdit || canEditCompletion) && (
+                {isSettled && (linkedExpenses.length > 0 || canEdit || canEditCompletion) && (
                   <View style={styles.linkedExpenseContainer}>
-                    {linkedExpense ? (
+                    {linkedExpenses.length > 0 ? (
                       <>
                         <Text style={styles.sectionLabel} maxFontSizeMultiplier={1.15}>
-                          {linkedExpense.type === 'income'
-                            ? '💵 連動收入紀錄'
-                            : linkedExpense.type === 'transfer'
-                            ? '⇄ 連動轉帳紀錄'
-                            : linkedExpense.type === 'memo'
-                            ? '📝 連動接力待辦'
-                            : '💳 連動支出紀錄'}
+                          {(() => {
+                            const getSingleLabel = (tx: Transaction) =>
+                              tx.type === 'income'
+                                ? '💵 連動收入紀錄'
+                                : tx.type === 'transfer'
+                                ? '⇄ 連動轉帳紀錄'
+                                : tx.type === 'memo'
+                                ? '📝 連動接力待辦'
+                                : '💳 連動支出紀錄';
+                            if (linkedExpenses.length === 1) {
+                              return getSingleLabel(linkedExpenses[0]);
+                            }
+                            const firstType = linkedExpenses[0].type;
+                            const sameType = linkedExpenses.every(tx => tx.type === firstType);
+                            const baseTitle = sameType ? getSingleLabel(linkedExpenses[0]) : '🔗 連動紀錄';
+                            const hasFinancialTx = linkedExpenses.some(tx => tx.type !== 'memo');
+                            if (hasFinancialTx) {
+                              const totalLinkedAmount = linkedExpenses.reduce(
+                                (sum, tx) => sum + (tx.type === 'memo' ? 0 : Number(tx.amount) || 0),
+                                0
+                              );
+                              return `${baseTitle}（共 ${linkedExpenses.length} 筆 · 合計 NT$ ${totalLinkedAmount.toLocaleString('zh-TW')}）`;
+                            }
+                            return `${baseTitle}（共 ${linkedExpenses.length} 筆）`;
+                          })()}
                         </Text>
-                        <View style={styles.linkedExpenseCard}>
-                        <View style={styles.linkedExpenseHeader}>
-                          <View style={styles.linkedExpenseInfo}>
-                            <Text style={styles.linkedExpenseTitle} numberOfLines={1}>
-                              {linkedExpense.type === 'memo'
-                                ? (parseMemoNote(linkedExpense.note).title || linkedExpense.note)
-                                : (linkedExpense.merchant || linkedExpense.category?.name || (linkedExpense.type === 'income' ? '收入記帳' : linkedExpense.type === 'transfer' ? '轉帳記錄' : '支出記帳'))}
-                            </Text>
-                            <Text style={styles.linkedExpenseSubtitle} numberOfLines={1}>
-                              {(() => {
-                                if (linkedExpense.type === 'memo') {
-                                  return `生活待辦 · ${getMemberById(linkedExpense.paid_by)?.display_name || '成員'} 記錄`;
-                                }
-                                const payLabel = formatPaymentLabel(
-                                  linkedExpense.payment_method,
-                                  linkedExpense.payment_account || (linkedExpense.account_id ? getAccountById?.(linkedExpense.account_id) : undefined),
-                                  paymentMethods
-                                ).text;
-                                const memberName = getMemberById(linkedExpense.paid_by)?.display_name || '成員';
-                                if (linkedExpense.type === 'transfer') {
-                                  return `${payLabel} · ${memberName} 轉帳`;
-                                }
-                                if (linkedExpense.type === 'income') {
-                                  return `${payLabel} · ${memberName} 收款`;
-                                }
-                                return `${payLabel} · ${memberName} 付款`;
-                              })()}
-                            </Text>
-                          </View>
-                          <Text style={[
-                            styles.linkedExpenseAmount,
-                            linkedExpense.type === 'income' && { color: isDark ? '#34D399' : '#059669' },
-                            linkedExpense.type === 'transfer' && { color: isDark ? '#818CF8' : '#4F46E5' },
-                            linkedExpense.type === 'memo' && { color: isDark ? '#A78BFA' : '#7C3AED', fontSize: 13 },
-                          ]}>
-                            {linkedExpense.type === 'income'
-                              ? `+ NT$ ${Number(linkedExpense.amount).toLocaleString('zh-TW')}`
-                              : linkedExpense.type === 'transfer'
-                              ? `⇄ NT$ ${Number(linkedExpense.amount).toLocaleString('zh-TW')}`
-                              : linkedExpense.type === 'memo'
-                              ? '接力待辦'
-                              : `- NT$ ${Number(linkedExpense.amount).toLocaleString('zh-TW')}`}
-                          </Text>
-                        </View>
-                        <View style={styles.linkedExpenseActions}>
-                          <TouchableOpacity
-                            style={styles.linkedExpenseActionBtn}
-                            onPress={() => onOpenLinkedExpense?.(linkedExpense)}
-                            activeOpacity={0.7}
+                        {linkedExpenses.map((linkedItem, idx) => (
+                          <View
+                            key={linkedItem.id}
+                            style={[styles.linkedExpenseCard, idx > 0 && styles.linkedExpenseCardSpaced]}
                           >
-                            <Text style={styles.linkedExpenseActionBtnText}>
-                              {linkedExpense.type === 'memo' ? '查看接力待辦明細 ›' : '查看 / 編輯記帳明細 ›'}
-                            </Text>
-                          </TouchableOpacity>
-                          {(canEdit || canEditCompletion) && (
-                            <TouchableOpacity
-                              style={styles.linkedExpenseUnlinkBtn}
-                              onPress={() => {
-                                showConfirm(
-                                  '解除連動確認',
-                                  '解除連動後，這筆生活待辦與該筆記帳將不再相互關聯，但記帳紀錄仍會保留。確定解除嗎？',
-                                  async () => {
-                                    setLinkedTxId('');
-                                    await updateTransaction(transaction.id, { linked_transaction_id: '' });
-                                    await updateTransaction(linkedExpense.id, { linked_transaction_id: '' });
-                                  }
-                                );
-                              }}
-                              activeOpacity={0.7}
-                            >
-                              <Text style={styles.linkedExpenseUnlinkBtnText}>解除連動 ✕</Text>
-                            </TouchableOpacity>
-                          )}
-                        </View>
-                      </View>
+                            <View style={styles.linkedExpenseHeader}>
+                              <View style={styles.linkedExpenseInfo}>
+                                <Text style={styles.linkedExpenseTitle} numberOfLines={1} maxFontSizeMultiplier={1.12}>
+                                  {linkedItem.type === 'memo'
+                                    ? (parseMemoNote(linkedItem.note).title || linkedItem.note)
+                                    : (linkedItem.merchant || linkedItem.category?.name || (linkedItem.type === 'income' ? '收入記帳' : linkedItem.type === 'transfer' ? '轉帳記錄' : '支出記帳'))}
+                                </Text>
+                                <Text style={styles.linkedExpenseSubtitle} numberOfLines={1}>
+                                  {(() => {
+                                    if (linkedItem.type === 'memo') {
+                                      return `生活待辦 · ${getMemberById(linkedItem.paid_by)?.display_name || '成員'} 記錄`;
+                                    }
+                                    const payLabel = formatPaymentLabel(
+                                      linkedItem.payment_method,
+                                      linkedItem.payment_account || (linkedItem.account_id ? getAccountById?.(linkedItem.account_id) : undefined),
+                                      paymentMethods
+                                    ).text;
+                                    const memberName = getMemberById(linkedItem.paid_by)?.display_name || '成員';
+                                    if (linkedItem.type === 'transfer') {
+                                      return `${payLabel} · ${memberName} 轉帳`;
+                                    }
+                                    if (linkedItem.type === 'income') {
+                                      return `${payLabel} · ${memberName} 收款`;
+                                    }
+                                    return `${payLabel} · ${memberName} 付款`;
+                                  })()}
+                                </Text>
+                              </View>
+                              <Text
+                                style={[
+                                  styles.linkedExpenseAmount,
+                                  linkedItem.type === 'income' && { color: isDark ? '#34D399' : '#059669' },
+                                  linkedItem.type === 'transfer' && { color: isDark ? '#818CF8' : '#4F46E5' },
+                                  linkedItem.type === 'memo' && { color: isDark ? '#A78BFA' : '#7C3AED', fontSize: 13 },
+                                ]}
+                                maxFontSizeMultiplier={1.12}
+                              >
+                                {linkedItem.type === 'income'
+                                  ? `+ NT$ ${Number(linkedItem.amount).toLocaleString('zh-TW')}`
+                                  : linkedItem.type === 'transfer'
+                                  ? `⇄ NT$ ${Number(linkedItem.amount).toLocaleString('zh-TW')}`
+                                  : linkedItem.type === 'memo'
+                                  ? '接力待辦'
+                                  : `- NT$ ${Number(linkedItem.amount).toLocaleString('zh-TW')}`}
+                              </Text>
+                            </View>
+                            <View style={styles.linkedExpenseActions}>
+                              <TouchableOpacity
+                                style={styles.linkedExpenseActionBtn}
+                                onPress={() => onOpenLinkedExpense?.(linkedItem)}
+                                activeOpacity={0.7}
+                              >
+                                <Text style={styles.linkedExpenseActionBtnText} maxFontSizeMultiplier={1.08}>
+                                  {linkedItem.type === 'memo' ? '查看接力待辦明細 ›' : '查看 / 編輯記帳明細 ›'}
+                                </Text>
+                              </TouchableOpacity>
+                              {(canEdit || canEditCompletion) && (
+                                <TouchableOpacity
+                                  style={styles.linkedExpenseUnlinkBtn}
+                                  onPress={() => {
+                                    showConfirm(
+                                      '解除連動確認',
+                                      '解除連動後，這筆生活待辦與該筆記帳將不再相互關聯，但記帳紀錄仍會保留。確定解除嗎？',
+                                      async () => {
+                                        const remaining = linkedExpenses.filter(item => item.id !== linkedItem.id);
+                                        const isPrimaryTarget = linkedTxId === linkedItem.id || transaction.linked_transaction_id === linkedItem.id;
+                                        const nextPrimaryId = isPrimaryTarget ? (remaining[0]?.id || '') : linkedTxId;
+                                        if (isPrimaryTarget) {
+                                          setLinkedTxId(nextPrimaryId);
+                                          await updateTransaction(transaction.id, { linked_transaction_id: nextPrimaryId });
+                                        }
+                                        if (linkedItem.linked_transaction_id === transaction.id) {
+                                          await updateTransaction(linkedItem.id, { linked_transaction_id: '' });
+                                        }
+                                      }
+                                    );
+                                  }}
+                                  activeOpacity={0.7}
+                                >
+                                  <Text style={styles.linkedExpenseUnlinkBtnText} maxFontSizeMultiplier={1.08}>解除連動 ✕</Text>
+                                </TouchableOpacity>
+                              )}
+                            </View>
+                          </View>
+                        ))}
                       </>
                     ) : (
                       (canEdit || canEditCompletion) && (
@@ -5613,6 +5660,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderColor: isDark ? colors.border.default : '#E2E8F0',
     borderRadius: 12,
     padding: 12,
+  },
+  linkedExpenseCardSpaced: {
+    marginTop: 10,
   },
   linkedExpenseHeader: {
     flexDirection: 'row',

@@ -8759,6 +8759,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             if (tx.account_id && !tx.account_id.startsWith('50000000')) payload.account_id = tx.account_id;
             if (tx.is_reconciled !== undefined) payload.is_reconciled = tx.is_reconciled;
           }
+          if (tx.linked_transaction_id && isValidUUID(tx.linked_transaction_id)) {
+            payload.linked_transaction_id = tx.linked_transaction_id;
+          }
           return payload;
         };
 
@@ -8793,6 +8796,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               delete cp.payment_method;
               delete cp.account_id;
               delete cp.is_reconciled;
+              delete cp.linked_transaction_id;
               return cp;
             });
             const retryRes = await supabase.from('transactions').insert(compatPayloads);
