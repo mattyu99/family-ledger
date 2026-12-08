@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.19';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.19 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 25;
+export const APP_BUILD_REVISION = 26;
 
-// 完整版本字串 (例如 "1.0.19.25")
+// 完整版本字串 (例如 "1.0.19.26")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -20,9 +20,10 @@ export interface ChangelogItem {
 export const CHANGELOG_HISTORY: ChangelogItem[] = [
   {
     version: '1.0.19',
-    date: '2026-12-04 ~ 2026-12-05',
-    title: '帳單支付頁精簡改版、週期固定帳單動線優化、生活記事與唯讀體驗升級及全站配色一致性強化',
+    date: '2026-12-04 ~ 2026-12-08',
+    title: 'LINE 日報明細與帳單提醒升級、帳單支付頁精簡改版、生活記事與唯讀體驗升級及全站配色強化',
     highlights: [
+      '💚 LINE 收支日報明細與帳單提醒改版：消費清單補齊店家、時間與付款方式並自動隱藏發票編碼，同銀行信用卡帳單自動歸戶合併並依緊急度分群，重點一目了然。',
       '🗳️ 協作看板格式統一與投票提案升級：統一五大看板的主題、補充說明與參考金額欄位，修正含金額投票提案顯示並支援三欄編輯與舊格式修復，提案時不再誤抓點餐熱銷榜。',
       '🏆 任務懸賞支援考試獎學金與編輯窗優化：新增段考獎學金範本，支援「考試懸賞」關鍵字與一鍵核發帶入主題備註，並修正編輯項目彈窗遮罩與任務欄位文案。',
       '🧹 協作成員稱謂統一與示範沙盒守護：統一投票、點餐與家事看板成員簡稱避免同名分身，並鎖定示範家庭為四位成員且嚴格隔離本機試玩資料，防止不同裝置操作互相影響（僅保留全台訪客留言板公開交流）。',

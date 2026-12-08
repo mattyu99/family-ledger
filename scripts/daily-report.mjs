@@ -201,9 +201,252 @@ export function detectCardBank(card) {
   return '';
 }
 
+const PAYMENT_METHOD_LABELS = {
+  cash: '現金',
+  credit_card: '信用卡',
+  line_pay: 'LINE Pay',
+  px_pay: '全支付',
+  easycard_pay: '悠遊付',
+  jkopay: '街口支付',
+  stored_value: '悠遊卡',
+  transfer: '銀行轉帳',
+  mobile_pay: '行動支付',
+  apple_pay: 'Apple Pay',
+  google_pay: 'Google Pay',
+};
+
+const E_WALLET_METHODS = new Set([
+  'line_pay',
+  'px_pay',
+  'easycard_pay',
+  'jkopay',
+  'mobile_pay',
+  'apple_pay',
+  'google_pay',
+]);
+
+/**
+ * 檢查備註文字是否內含發票中繼標籤
+ */
+export function hasInvoiceTag(note) {
+  if (!note || typeof note !== 'string') return false;
+  return /\[(?:🧾|📄)\s*[^\]]+\]/u.test(note) || /\[\s*(?:inv|invoice)[:\s][^\]]+\]/i.test(note);
+}
+
+/**
+ * 清理交易備註中的內部發票標籤並正規化換行空白
+ */
+export function cleanTransactionNote(note) {
+  if (!note || typeof note !== 'string') return '';
+  return note
+    .replace(/\[(?:🧾|📄)\s*[^\]]+\]/gu, '')
+    .replace(/\[\s*(?:inv|invoice)[:\s][^\]]+\]/gi, '')
+    .replace(/\s*\r?\n\s*/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * 將 ISO 時間字串格式化為台灣時間 (UTC+8) 的 HH:mm
+ */
+export function formatTaiwanTimeHHmm(isoString) {
+  if (!isoString) return '';
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return '';
+  const tw = new Date(d.getTime() + 8 * 3600000);
+  const hh = String(tw.getUTCHours()).padStart(2, '0');
+  const mm = String(tw.getUTCMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+/**
+ * 組合友善之付款方式／卡片顯示文字
+ */
+export function resolvePaymentLabel(tx, accountMap) {
+  const methodKey = String(tx?.payment_method || '').trim();
+  const methodLabel = PAYMENT_METHOD_LABELS[methodKey] || '';
+  const account =
+    tx?.account_id && accountMap
+      ? (accountMap.get ? accountMap.get(tx.account_id) : accountMap[tx.account_id])
+      : null;
+  const accountName = account?.name ? String(account.name).trim() : '';
+
+  if (accountName) {
+    if (E_WALLET_METHODS.has(methodKey) && methodLabel) {
+      return `${methodLabel}·${accountName}`;
+    }
+    return accountName;
+  }
+  return methodLabel;
+}
+
+const BANK_PREFIX_ALIASES = {
+  台北富邦: ['台北富邦銀行', '台北富邦', '富邦銀行', '富邦'],
+  玉山銀行: ['玉山銀行', '玉山'],
+  台新銀行: ['台新銀行', '台新'],
+  國泰世華: ['國泰世華銀行', '國泰世華', '國泰'],
+  中國信託: ['中國信託銀行', '中國信託', '中信'],
+  聯邦銀行: ['聯邦銀行', '聯邦'],
+  永豐銀行: ['永豐銀行', '永豐'],
+  星展銀行: ['星展銀行', '星展'],
+  匯豐銀行: ['匯豐銀行', '匯豐'],
+  兆豐銀行: ['兆豐銀行', '兆豐'],
+  華南銀行: ['華南銀行', '華南'],
+  第一銀行: ['第一銀行', '一銀'],
+  合作金庫: ['合作金庫', '合庫'],
+  彰化銀行: ['彰化銀行', '彰銀'],
+  臺灣銀行: ['臺灣銀行', '台灣銀行', '臺銀', '台銀'],
+};
+
+/**
+ * 在同銀行合併清單中精簡卡名開頭重複之銀行前綴
+ */
+export function stripBankPrefixFromCardName(cardName, bankName) {
+  const rawName = String(cardName || '').trim();
+  if (!rawName) return '';
+  const cleanBank = String(bankName || '').trim();
+  if (!cleanBank) return rawName;
+
+  const aliases = BANK_PREFIX_ALIASES[cleanBank] || [
+    cleanBank,
+    cleanBank.replace(/銀行$/, ''),
+  ];
+  const sortedPrefixes = Array.from(new Set(aliases.filter(Boolean))).sort((a, b) => b.length - a.length);
+
+  for (const prefix of sortedPrefixes) {
+    if (rawName.startsWith(prefix)) {
+      const rest = rawName.slice(prefix.length).replace(/^[\s·\-]+/, '').trim();
+      if (rest.length >= 2) {
+        return rest;
+      }
+    }
+  }
+  return rawName;
+}
+
+/**
+ * 依「持卡人 × 發卡銀行 × 提醒類型/到期日」歸戶合併並依緊急度排序信用卡帳單提醒
+ */
+export function groupAndSortBillingAlerts(rawAlerts, options = {}) {
+  if (!Array.isArray(rawAlerts) || rawAlerts.length === 0) return [];
+  const mode = options?.mode || 'legacy';
+
+  const distinctHolders = new Set();
+  let hasPersonalCards = false;
+  rawAlerts.forEach(a => {
+    const holderName = String(a?.holderName || '').trim();
+    if (holderName) distinctHolders.add(holderName);
+    if (!a?.isShared) hasPersonalCards = true;
+  });
+
+  const hasMultipleHolders = distinctHolders.size > 1;
+  const showHolderTag = mode === 'group' || hasMultipleHolders;
+
+  const priorityMap = { due_today: 0, due_soon: 1, statement: 2 };
+  const groupedMap = new Map();
+
+  for (const alert of rawAlerts) {
+    const type = alert.type || 'statement';
+    const bankName = String(alert.bankName || '').trim();
+    const holderId = alert.isShared ? 'shared' : String(alert.holderId || 'shared');
+    const dueDateStr = String(alert.dueDateStr || '').trim();
+    const cardKey = alert.cardId || alert.cardName || Math.random().toString(36).slice(2);
+    const groupKey = bankName
+      ? `${type}__${dueDateStr}__${holderId}__${bankName}`
+      : `${type}__${dueDateStr}__${holderId}__single_${cardKey}`;
+
+    if (!groupedMap.has(groupKey)) {
+      groupedMap.set(groupKey, {
+        type,
+        priority: priorityMap[type] ?? 2,
+        bankName,
+        holderId,
+        holderName: String(alert.holderName || '').trim(),
+        isShared: Boolean(alert.isShared),
+        dueDateStr,
+        diffDays: typeof alert.diffDays === 'number' ? alert.diffDays : 0,
+        totalAmount: 0,
+        cardNames: [],
+      });
+    }
+
+    const entry = groupedMap.get(groupKey);
+    entry.totalAmount += Number(alert.pendingTotal) || 0;
+    const cName = String(alert.cardName || '').trim();
+    if (cName && !entry.cardNames.includes(cName)) {
+      entry.cardNames.push(cName);
+    }
+    if (typeof alert.diffDays === 'number' && alert.diffDays < entry.diffDays) {
+      entry.diffDays = alert.diffDays;
+    }
+  }
+
+  const results = Array.from(groupedMap.values()).map(entry => {
+    const cardCount = entry.cardNames.length;
+    const baseName = cardCount > 1 && entry.bankName ? `${entry.bankName} (${cardCount}張)` : (entry.cardNames[0] || entry.bankName || '信用卡');
+
+    let holderSuffix = '';
+    if (entry.isShared) {
+      if (hasPersonalCards) {
+        holderSuffix = ' (公用)';
+      }
+    } else if (showHolderTag && entry.holderName) {
+      holderSuffix = ` (${entry.holderName})`;
+    }
+
+    const displayTitle = `${baseName}${holderSuffix}`;
+    const shortCardList =
+      cardCount > 1
+        ? entry.cardNames.map(name => stripBankPrefixFromCardName(name, entry.bankName)).join('、')
+        : '';
+    const amountLabel = entry.totalAmount > 0 ? `約 NT$ ${entry.totalAmount.toLocaleString()}` : '見帳單';
+
+    let legacyTitle = displayTitle;
+    let legacyBody = `待繳${amountLabel}`;
+    if (entry.type === 'due_today') {
+      legacyTitle = `🔴 ${displayTitle} 今天繳款截止`;
+      legacyBody = `${shortCardList ? `${shortCardList} · ` : ''}待繳${amountLabel}`;
+    } else if (entry.type === 'due_soon') {
+      legacyTitle = `🟠 ${displayTitle} ${entry.dueDateStr} 到期（剩 ${entry.diffDays} 天）`;
+      legacyBody = `${shortCardList ? `${shortCardList} · ` : ''}待繳${amountLabel}`;
+    } else {
+      legacyTitle = `🔵 ${displayTitle} 本期已出帳`;
+      legacyBody = `${shortCardList ? `${shortCardList} · ` : ''}${entry.dueDateStr ? `繳款日 ${entry.dueDateStr} · ` : ''}待繳${amountLabel}`;
+    }
+
+    return {
+      type: entry.type,
+      priority: entry.priority,
+      bankName: entry.bankName,
+      holderName: entry.holderName,
+      isShared: entry.isShared,
+      cardCount,
+      cardNames: entry.cardNames,
+      displayTitle,
+      shortCardList,
+      amountLabel,
+      totalAmount: entry.totalAmount,
+      dueDateStr: entry.dueDateStr,
+      diffDays: entry.diffDays,
+      cardName: entry.cardNames[0] || entry.bankName || '',
+      title: legacyTitle,
+      body: legacyBody,
+    };
+  });
+
+  results.sort((a, b) => {
+    if (a.priority !== b.priority) return a.priority - b.priority;
+    if (a.diffDays !== b.diffDays) return a.diffDays - b.diffDays;
+    if (b.totalAmount !== a.totalAmount) return b.totalAmount - a.totalAmount;
+    return a.displayTitle.localeCompare(b.displayTitle, 'zh-Hant');
+  });
+
+  return results;
+}
+
 /**
  * 檢查帳本內的信用卡是否適逢出帳日隔天、繳款到期前 3 天或今日到期
- * 完整支援自訂 payment_due_day、跨月繳款推算、同銀行帳單週期整併，以及個人／群組隱私過濾
+ * 完整支援自訂 payment_due_day、跨月繳款推算、同銀行帳單歸戶合併、緊急度排序與個人／群組隱私過濾
  */
 export async function checkCreditCardAlerts(
   supabase,
@@ -253,7 +496,7 @@ export async function checkCreditCardAlerts(
     });
     if (targetCards.length === 0) return [];
 
-    const alerts = [];
+    const rawAlerts = [];
     const nowYear = targetTwDate.getFullYear();
     const nowMonth = targetTwDate.getMonth();
     const nowDay = targetTwDate.getDate();
@@ -272,7 +515,6 @@ export async function checkCreditCardAlerts(
 
       const cardholder = card.user_id ? (profileMap?.get ? profileMap.get(card.user_id) : profileMap?.[card.user_id]) : null;
       const cardholderName = cardholder ? cardholder.display_name : '';
-      const holderTag = cardholderName ? ` (${cardholderName})` : '';
 
       // (A) 出帳日判定 (結帳日次日，如 5 號結帳則 6 號出帳)
       const statementDateThisMonth = new Date(nowYear, nowMonth, cycleDate + 1, 0, 0, 0, 0);
@@ -325,35 +567,25 @@ export async function checkCreditCardAlerts(
           .neq('is_reconciled', true);
 
         const pendingTotal = (cardTx || []).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-        const amountStr = pendingTotal > 0 ? `NT$ ${pendingTotal.toLocaleString()}` : '請見銀行帳單';
-        const dueDayStr = matchedDueDate ? `${matchedDueDate.getMonth() + 1}月${matchedDueDate.getDate()}號` : '繳款截止日';
+        const dueDateStr = matchedDueDate ? `${matchedDueDate.getMonth() + 1}/${matchedDueDate.getDate()}` : '';
+        const alertType = isDueToday ? 'due_today' : isDueSoon ? 'due_soon' : 'statement';
 
-        if (isDueToday) {
-          alerts.push({
-            type: 'due_today',
-            cardName: card.name,
-            title: `⏰ ${card.name}${holderTag} 今天繳款截止！`,
-            body: `帳單最後繳款日就是今天，待繳約 ${amountStr}，請務必於今日完成繳款！`,
-          });
-        } else if (isDueSoon) {
-          alerts.push({
-            type: 'due_soon',
-            cardName: card.name,
-            title: `⏰ ${card.name}${holderTag} 繳款期限倒數 ${matchedDiffDays} 天`,
-            body: `帳單將於 ${dueDayStr} 到期，待繳約 ${amountStr}，請及早安排扣款或轉帳！`,
-          });
-        } else if (isStatementDay) {
-          alerts.push({
-            type: 'statement',
-            cardName: card.name,
-            title: `💳 ${card.name}${holderTag} 本期帳單已出帳`,
-            body: `帳單已於今日出帳，待繳約 ${amountStr}，請記得於 ${dueDayStr} 前完成繳納！`,
-          });
-        }
+        rawAlerts.push({
+          type: alertType,
+          cardId: card.id,
+          cardName: card.name,
+          bankName: card.detectedBank || '',
+          holderId: card.user_id || 'shared',
+          holderName: cardholderName || '',
+          isShared: !card.user_id,
+          pendingTotal,
+          dueDateStr,
+          diffDays: matchedDiffDays ?? 0,
+        });
       }
     }
 
-    return alerts;
+    return groupAndSortBillingAlerts(rawAlerts, { mode: filterOpts?.mode || 'legacy' });
   } catch (err) {
     console.warn('⚠️ 查詢信用卡帳單提醒時發生例外:', err.message);
     return [];
@@ -475,6 +707,7 @@ export function buildFlexBubble({
   todayIncome,
   todayBalance,
   todayCount,
+  todayExpenseCount,
   memberExpenseMap,
   detailedItems,
   monthExpense,
@@ -485,52 +718,178 @@ export function buildFlexBubble({
   omitSummary = false,
 }) {
   const isZero = todayCount === 0;
+  const expenseCount = typeof todayExpenseCount === 'number' ? todayExpenseCount : todayCount;
   const bodyContents = [];
 
-  // 0. 信用卡結帳／繳款到期警戒卡片
+  // 0. 信用卡結帳／繳款到期精簡分群提醒卡片
   if (billingAlerts && billingAlerts.length > 0) {
+    const hasDueToday = billingAlerts.some(a => a.type === 'due_today');
+    const hasDueSoon = billingAlerts.some(a => a.type === 'due_soon');
+    const theme = hasDueToday
+      ? { bg: '#FEF2F2', border: '#FECACA', header: '#DC2626', sep: '#FCA5A5' }
+      : hasDueSoon
+      ? { bg: '#FFFBEB', border: '#FDE68A', header: '#B45309', sep: '#FCD34D' }
+      : { bg: '#F0F9FF', border: '#BAE6FD', header: '#0369A1', sep: '#7DD3FC' };
+
     const alertItems = [];
-    billingAlerts.forEach(a => {
-      alertItems.push({
-        type: 'text',
-        text: a.title,
-        size: 'sm',
-        weight: 'bold',
-        color: '#991B1B',
-      });
-      alertItems.push({
-        type: 'text',
-        text: a.body,
-        size: 'xs',
-        color: '#B91C1C',
-        wrap: true,
-        margin: 'xs',
-      });
+    let lastSubgroupKey = '';
+
+    billingAlerts.forEach((a, idx) => {
+      const isGroupedFormat = Boolean(a.displayTitle && a.amountLabel);
+      if (isGroupedFormat) {
+        const subKey = a.type === 'due_soon' ? `due_soon_${a.dueDateStr}_${a.diffDays}` : a.type;
+        if (subKey !== lastSubgroupKey) {
+          lastSubgroupKey = subKey;
+          const groupLabel =
+            a.type === 'due_today'
+              ? '🔴 今日繳款截止'
+              : a.type === 'due_soon'
+              ? `🟠 即將到期（${a.dueDateStr} · 剩 ${a.diffDays} 天）`
+              : '🔵 本期已出帳';
+          const groupColor =
+            a.type === 'due_today' ? '#DC2626' : a.type === 'due_soon' ? '#D97706' : '#0284C7';
+
+          alertItems.push({
+            type: 'text',
+            text: groupLabel,
+            size: 'xs',
+            weight: 'bold',
+            color: groupColor,
+            margin: idx === 0 ? 'xs' : 'md',
+            wrap: true,
+          });
+        }
+
+        const amountColor =
+          a.amountLabel === '見帳單'
+            ? '#64748B'
+            : a.type === 'due_today'
+            ? '#DC2626'
+            : a.type === 'due_soon'
+            ? '#B45309'
+            : '#0369A1';
+
+        const rowContents = [
+          {
+            type: 'box',
+            layout: 'horizontal',
+            contents: [
+              {
+                type: 'text',
+                text: a.displayTitle,
+                size: 'sm',
+                weight: 'bold',
+                color: '#1E293B',
+                flex: 6,
+                wrap: true,
+              },
+              {
+                type: 'text',
+                text: a.amountLabel,
+                size: 'sm',
+                weight: 'bold',
+                align: 'end',
+                color: amountColor,
+                flex: 4,
+              },
+            ],
+          },
+        ];
+
+        const subParts = [];
+        if (a.shortCardList) subParts.push(a.shortCardList);
+        if (a.type === 'statement' && a.dueDateStr) subParts.push(`繳款日 ${a.dueDateStr}`);
+        if (subParts.length > 0) {
+          rowContents.push({
+            type: 'text',
+            text: subParts.join(' · '),
+            size: 'xxs',
+            color: '#64748B',
+            wrap: true,
+            margin: 'none',
+          });
+        }
+
+        alertItems.push({
+          type: 'box',
+          layout: 'vertical',
+          spacing: 'none',
+          margin: 'xs',
+          contents: rowContents,
+        });
+      } else {
+        alertItems.push({
+          type: 'text',
+          text: a.title || a.cardName || '信用卡帳單提醒',
+          size: 'sm',
+          weight: 'bold',
+          color: '#991B1B',
+          wrap: true,
+          margin: idx === 0 ? 'xs' : 'sm',
+        });
+        if (a.body) {
+          alertItems.push({
+            type: 'text',
+            text: a.body,
+            size: 'xs',
+            color: '#B91C1C',
+            wrap: true,
+            margin: 'none',
+          });
+        }
+      }
     });
 
     bodyContents.push({
       type: 'box',
       layout: 'vertical',
-      backgroundColor: '#FEF2F2',
+      backgroundColor: theme.bg,
       cornerRadius: '12px',
       paddingAll: '12px',
       borderWidth: '1px',
-      borderColor: '#FECACA',
+      borderColor: theme.border,
       contents: [
         {
-          type: 'text',
-          text: '💳 信用卡帳單與繳款警戒提醒',
-          weight: 'bold',
-          size: 'xs',
-          color: '#DC2626',
-          margin: 'none',
+          type: 'box',
+          layout: 'horizontal',
+          contents: [
+            {
+              type: 'text',
+              text: '💳 信用卡帳單提醒',
+              weight: 'bold',
+              size: 'xs',
+              color: theme.header,
+              flex: 7,
+            },
+            {
+              type: 'text',
+              text: `共 ${billingAlerts.length} 筆`,
+              size: 'xxs',
+              color: theme.header,
+              align: 'end',
+              flex: 3,
+            },
+          ],
         },
         {
           type: 'separator',
-          color: '#FCA5A5',
+          color: theme.sep,
           margin: 'xs',
         },
         ...alertItems,
+        {
+          type: 'separator',
+          color: theme.border,
+          margin: 'sm',
+        },
+        {
+          type: 'text',
+          text: '💡 金額依帳本未對帳消費估算，實際以銀行帳單為準',
+          size: 'xxs',
+          color: '#94A3B8',
+          wrap: true,
+          margin: 'xs',
+        },
       ],
     });
   }
@@ -632,7 +991,7 @@ export function buildFlexBubble({
       const kpiBox = [
         {
           type: 'text',
-          text: `💸 今日總支出 (${todayCount}筆)`,
+          text: `💸 今日總支出 (${expenseCount}筆)`,
           size: 'xs',
           color: '#64748B',
         },
@@ -721,43 +1080,77 @@ export function buildFlexBubble({
       const itemRows = [];
       const displayList = detailedItems.slice(0, 8);
       for (const item of displayList) {
+        const merchant = (item.merchant || '').trim();
+        const catName = (item.categoryName || item.name || '其他').trim();
+        const primaryTitle = merchant || catName;
+        const cleanNote = cleanTransactionNote(item.note);
+        const hasInv = Boolean(item.hasInvoice) || hasInvoiceTag(item.note);
+        const metaParts = [
+          item.timeStr,
+          item.payerName || '家人',
+          merchant ? catName : '',
+          item.paymentLabel,
+        ].filter(Boolean);
+        const metaLine = `${metaParts.join(' · ')}${hasInv ? ' 🧾' : ''}`.trim();
+
+        const rowChildren = [
+          {
+            type: 'box',
+            layout: 'horizontal',
+            contents: [
+              {
+                type: 'text',
+                text: `${item.icon || '📝'} ${primaryTitle}`,
+                size: 'sm',
+                weight: 'bold',
+                color: '#0F172A',
+                flex: 7,
+                wrap: true,
+                maxLines: 1,
+              },
+              {
+                type: 'text',
+                text: `${item.type === 'income' ? '+' : '-'}NT$ ${Number(item.amount || 0).toLocaleString()}`,
+                size: 'sm',
+                weight: 'bold',
+                align: 'end',
+                color: item.type === 'income' ? '#16A34A' : '#E11D48',
+                flex: 5,
+              },
+            ],
+          },
+        ];
+
+        if (metaLine) {
+          rowChildren.push({
+            type: 'text',
+            text: metaLine,
+            size: 'xxs',
+            color: '#94A3B8',
+            wrap: true,
+            maxLines: 1,
+            margin: 'none',
+          });
+        }
+
+        if (cleanNote) {
+          rowChildren.push({
+            type: 'text',
+            text: cleanNote,
+            size: 'xs',
+            color: '#475569',
+            wrap: true,
+            maxLines: 2,
+            margin: 'none',
+          });
+        }
+
         itemRows.push({
           type: 'box',
           layout: 'vertical',
           spacing: 'none',
-          margin: 'xs',
-          contents: [
-            {
-              type: 'box',
-              layout: 'horizontal',
-              contents: [
-                {
-                  type: 'text',
-                  text: `${item.icon} ${item.name}`,
-                  size: 'sm',
-                  weight: 'bold',
-                  color: '#0F172A',
-                  flex: 7,
-                },
-                {
-                  type: 'text',
-                  text: `${item.type === 'income' ? '+' : '-'}NT$ ${item.amount.toLocaleString()}`,
-                  size: 'sm',
-                  weight: 'bold',
-                  align: 'end',
-                  color: item.type === 'income' ? '#16A34A' : '#E11D48',
-                  flex: 5,
-                },
-              ],
-            },
-            {
-              type: 'text',
-              text: `${item.payerName}${item.note ? ` · ${item.note}` : ''}`,
-              size: 'xs',
-              color: '#94A3B8',
-              margin: 'none',
-            },
-          ],
+          margin: 'sm',
+          contents: rowChildren,
         });
       }
 
@@ -939,6 +1332,7 @@ export function buildTextMessage({
   todayIncome,
   todayBalance,
   todayCount,
+  todayExpenseCount,
   memberExpenseMap,
   detailedItems,
   monthExpense,
@@ -948,6 +1342,7 @@ export function buildTextMessage({
   audienceLabel = '',
   omitSummary = false,
 }) {
+  const expenseCount = typeof todayExpenseCount === 'number' ? todayExpenseCount : todayCount;
   const lines = [
     `💖 甜心記帳本 · 收支日報${audienceLabel ? ` (${audienceLabel})` : ''}`,
     `🏠 ${ledgerName || '家庭公帳'}`,
@@ -956,11 +1351,34 @@ export function buildTextMessage({
   ];
 
   if (billingAlerts && billingAlerts.length > 0) {
-    lines.push('💳 信用卡帳單與繳款警戒提醒：');
+    lines.push(`💳 信用卡帳單提醒 (共 ${billingAlerts.length} 筆)：`);
+    let lastSubgroupKey = '';
     billingAlerts.forEach(a => {
-      lines.push(`• ${a.title}`);
-      lines.push(`  ${a.body}`);
+      if (a.displayTitle && a.amountLabel) {
+        const subKey = a.type === 'due_soon' ? `due_soon_${a.dueDateStr}_${a.diffDays}` : a.type;
+        if (subKey !== lastSubgroupKey) {
+          lastSubgroupKey = subKey;
+          const groupLabel =
+            a.type === 'due_today'
+              ? '🔴 今日繳款截止'
+              : a.type === 'due_soon'
+              ? `🟠 即將到期（${a.dueDateStr} · 剩 ${a.diffDays} 天）`
+              : '🔵 本期已出帳';
+          lines.push(groupLabel);
+        }
+        lines.push(`  • ${a.displayTitle}｜${a.amountLabel}`);
+        const subParts = [];
+        if (a.shortCardList) subParts.push(a.shortCardList);
+        if (a.type === 'statement' && a.dueDateStr) subParts.push(`繳款日 ${a.dueDateStr}`);
+        if (subParts.length > 0) {
+          lines.push(`    (${subParts.join(' · ')})`);
+        }
+      } else {
+        lines.push(`• ${a.title}`);
+        if (a.body) lines.push(`  ${a.body}`);
+      }
     });
+    lines.push('💡 金額依帳本未對帳消費估算，實際以銀行帳單為準');
     lines.push('───────────────');
   }
 
@@ -983,7 +1401,7 @@ export function buildTextMessage({
       lines.push(`🎉 今日全家零支出！`);
       lines.push(`今天沒有任何花費開銷，荷包滿滿～大家辛苦囉！`);
     } else {
-      lines.push(`💸 今日總支出 (${todayCount}筆)`);
+      lines.push(`💸 今日總支出 (${expenseCount}筆)`);
       lines.push(`   NT$ ${todayExpense.toLocaleString()}`);
 
       if (todayIncome > 0) {
@@ -1005,8 +1423,27 @@ export function buildTextMessage({
         lines.push('');
         lines.push(`🛒 今日消費清單：`);
         detailedItems.slice(0, 8).forEach(item => {
-          lines.push(`• ${item.icon} ${item.name}  -NT$ ${item.amount.toLocaleString()}`);
-          lines.push(`  ${item.payerName}${item.note ? ` (${item.note})` : ''}`);
+          const merchant = (item.merchant || '').trim();
+          const catName = (item.categoryName || item.name || '其他').trim();
+          const primaryTitle = merchant || catName;
+          const cleanNote = cleanTransactionNote(item.note);
+          const hasInv = Boolean(item.hasInvoice) || hasInvoiceTag(item.note);
+          const sign = item.type === 'income' ? '+' : '-';
+          const metaParts = [
+            item.timeStr,
+            item.payerName || '家人',
+            merchant ? catName : '',
+            item.paymentLabel,
+          ].filter(Boolean);
+          const metaLine = `${metaParts.join(' · ')}${hasInv ? ' 🧾' : ''}`.trim();
+
+          lines.push(`• ${item.icon || '📝'} ${primaryTitle}  ${sign}NT$ ${Number(item.amount || 0).toLocaleString()}`);
+          if (metaLine) {
+            lines.push(`  ${metaLine}`);
+          }
+          if (cleanNote) {
+            lines.push(`  備註：${cleanNote}`);
+          }
         });
         if (detailedItems.length > 8) {
           lines.push(`  ... 另有 ${detailedItems.length - 8} 筆請看 App`);
@@ -1111,7 +1548,7 @@ function createLedgerReportBuilder({
       return snapshotCache.get(ledgerId);
     }
 
-    const [{ data: todayTx, error: txErr }, { data: monthTx }] = await Promise.all([
+    const [{ data: todayTx, error: txErr }, { data: monthTx }, { data: ledgerAccounts }] = await Promise.all([
       supabase
         .from('transactions')
         .select('*')
@@ -1125,6 +1562,10 @@ function createLedgerReportBuilder({
         .eq('ledger_id', ledgerId)
         .gte('transacted_at', timeRange.startOfMonthIso)
         .lte('transacted_at', timeRange.endOfDayIso),
+      supabase
+        .from('payment_accounts')
+        .select('id, name, type')
+        .eq('ledger_id', ledgerId),
     ]);
 
     if (txErr) {
@@ -1132,6 +1573,11 @@ function createLedgerReportBuilder({
       snapshotCache.set(ledgerId, null);
       return null;
     }
+
+    const accountMap = new Map();
+    (ledgerAccounts || []).forEach(acc => {
+      if (acc?.id) accountMap.set(acc.id, acc);
+    });
 
     let monthExpense = 0;
     let monthIncome = 0;
@@ -1143,6 +1589,8 @@ function createLedgerReportBuilder({
 
     let todayExpense = 0;
     let todayIncome = 0;
+    let todayExpenseCount = 0;
+    let todayIncomeCount = 0;
     const memberExpenseMap = new Map();
     const detailedItems = [];
 
@@ -1150,9 +1598,15 @@ function createLedgerReportBuilder({
       const amt = Number(t.amount) || 0;
       const cat = catMap.get(t.category_id) || { name: '其他', icon: '📝' };
       const payer = profileMap.get(t.paid_by) || profileMap.get(t.creator_id) || { display_name: '家人', avatar_url: '👤' };
+      const cleanNote = cleanTransactionNote(t.note);
+      const hasInvoice = hasInvoiceTag(t.note);
+      const timeStr = formatTaiwanTimeHHmm(t.transacted_at);
+      const paymentLabel = resolvePaymentLabel(t, accountMap);
+      const merchant = (t.merchant || '').trim();
 
       if (t.type === 'expense') {
         todayExpense += amt;
+        todayExpenseCount += 1;
         const cur = memberExpenseMap.get(payer.display_name) || { total: 0, count: 0, avatar: payer.avatar_url || '👤' };
         cur.total += amt;
         cur.count += 1;
@@ -1163,18 +1617,29 @@ function createLedgerReportBuilder({
           amount: amt,
           icon: cat.icon || '📝',
           name: cat.name || '其他',
-          note: t.note || '',
+          categoryName: cat.name || '其他',
+          merchant,
+          note: cleanNote,
+          hasInvoice,
           payerName: payer.display_name,
+          timeStr,
+          paymentLabel,
         });
       } else if (t.type === 'income') {
         todayIncome += amt;
+        todayIncomeCount += 1;
         detailedItems.push({
           type: 'income',
           amount: amt,
           icon: '💰',
           name: cat.name || '收入',
-          note: t.note || '',
+          categoryName: cat.name || '收入',
+          merchant,
+          note: cleanNote,
+          hasInvoice,
           payerName: payer.display_name,
+          timeStr,
+          paymentLabel,
         });
       }
     });
@@ -1183,7 +1648,9 @@ function createLedgerReportBuilder({
       todayExpense,
       todayIncome,
       todayBalance: todayIncome - todayExpense,
-      todayCount: (todayTx || []).length,
+      todayCount: todayExpenseCount + todayIncomeCount,
+      todayExpenseCount,
+      todayIncomeCount,
       memberExpenseMap,
       detailedItems,
       monthExpense,
