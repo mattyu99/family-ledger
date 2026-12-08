@@ -312,12 +312,16 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
         <View style={[styles.container, { backgroundColor: colors.background.canvas }]}>
           {/* 頂部標題與關閉列 */}
           <View style={[styles.header, { borderBottomColor: colors.border.default }]}>
-            <View style={{ flex: 1, marginRight: 8 }}>
+            <View style={styles.headerTopRow}>
               <View style={styles.titleRow}>
-                <Text style={styles.storeIcon}>
+                <Text style={styles.storeIcon} maxFontSizeMultiplier={1.15}>
                   {isVote ? '🗳️' : (isChore ? (isScholarship ? '🏆' : '🧹') : (isParcel ? '📦' : (isGrocery ? '🛒' : '🧋')))}
                 </Text>
-                <Text style={[styles.storeTitle, { color: colors.text.primary }]} numberOfLines={1}>
+                <Text
+                  style={[styles.storeTitle, { color: colors.text.primary }]}
+                  numberOfLines={2}
+                  maxFontSizeMultiplier={1.15}
+                >
                   {summary.storeName &&
                   summary.storeName !== '點餐店家' &&
                   summary.storeName !== '採買賣場' &&
@@ -332,76 +336,78 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                             : (isParcel ? '網購湊單／包裹' : (isGrocery ? '賣場採買' : '點餐開團'))))}
                 </Text>
               </View>
-              <Text style={[styles.storeSubtitle, { color: colors.text.muted }]} numberOfLines={1}>
-                {isVote
-                  ? (isOrganizer ? '家庭民主投票 · 長按方案可修改或下架' : '家庭民主投票 · 點擊「+1」投票表達意願')
-                  : (isChore
-                      ? (isScholarship
-                          ? '獎學金與成績懸賞 · 核對完成後打勾，底部可一鍵核發零用錢'
-                          : '家庭家事與懸賞分工 · 做完可直接打勾劃線，點人名隨時換人')
-                      : (isParcel
-                          ? '網購湊單與包裹代領看板 · 買妥或領完可直接點擊劃線'
-                          : (isGrocery
-                              ? '賣場推車採買看板 · 放入推車可直接劃線核對'
-                              : '櫃檯大字點餐看板 · 點完可直接點擊劃線核對')))}
-              </Text>
+
+              <View style={styles.headerActions}>
+                {(onAppendItem || onAddQuickItem) && (
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (isExpired) {
+                        if (isOrganizer) {
+                          showAlert('已截止收單', '目前已超過截止時間。身為發起人，您可以點選下方的「+15分」順延截止時間，或點選下方進行拍板敲定！');
+                        } else {
+                          showAlert('已截止收單', '目前已超過截止時間，無法再追加提案囉！如需繼續參與，請聯繫發起人順延截止時間。');
+                        }
+                        return;
+                      }
+                      if (onAppendItem) {
+                        setIsInlineAppendOpen(true);
+                      } else {
+                        onAddQuickItem?.();
+                      }
+                    }}
+                    style={[
+                      styles.quickAddBtn,
+                      isExpired
+                        ? { opacity: 0.6, backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default }
+                        : { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder },
+                    ]}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.quickAddBtnText,
+                        { color: isExpired ? colors.text.muted : colors.brand.primaryText },
+                      ]}
+                      maxFontSizeMultiplier={1.15}
+                    >
+                      {isExpired
+                        ? '🔒 已截止'
+                        : (isVote
+                            ? '＋ 提案'
+                            : (isChore ? (isScholarship ? '＋ 加項' : '＋ 任務') : (isGrocery ? '＋ 我要買' : (isParcel ? '＋ 包裹' : '＋ 追加'))))}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  onPress={onClose}
+                  style={[
+                    styles.headerCloseIconBtn,
+                    {
+                      backgroundColor: colors.background.cardSubtle,
+                      borderWidth: 1,
+                      borderColor: colors.border.default,
+                    },
+                  ]}
+                  accessibilityLabel="關閉"
+                >
+                  <Text style={[styles.headerCloseIconText, { color: colors.text.secondary }]} maxFontSizeMultiplier={1.1}>✕</Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              {(onAppendItem || onAddQuickItem) && (
-                <TouchableOpacity
-                  onPress={() => {
-                    if (isExpired) {
-                      if (isOrganizer) {
-                        showAlert('已截止收單', '目前已超過截止時間。身為發起人，您可以點選下方的「+15分」順延截止時間，或點選下方進行拍板敲定！');
-                      } else {
-                        showAlert('已截止收單', '目前已超過截止時間，無法再追加提案囉！如需繼續參與，請聯繫發起人順延截止時間。');
-                      }
-                      return;
-                    }
-                    if (onAppendItem) {
-                      setIsInlineAppendOpen(true);
-                    } else {
-                      onAddQuickItem?.();
-                    }
-                  }}
-                  style={[
-                    styles.quickAddBtn,
-                    isExpired
-                      ? { opacity: 0.6, backgroundColor: colors.background.cardSubtle, borderColor: colors.border.default }
-                      : { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder },
-                  ]}
-                  activeOpacity={0.7}
-                >
-                  <Text
-                    style={[
-                      styles.quickAddBtnText,
-                      { color: isExpired ? colors.text.muted : colors.brand.primaryText },
-                    ]}
-                  >
-                    {isExpired
-                      ? '🔒 已截止'
-                      : (isVote
-                          ? '＋ 提案'
-                          : (isChore ? (isScholarship ? '＋ 加項' : '＋ 任務') : (isGrocery ? '＋ 我要買' : (isParcel ? '＋ 包裹' : '＋ 追加'))))}
-                  </Text>
-                </TouchableOpacity>
-              )}
-              <TouchableOpacity
-                onPress={onClose}
-                style={[
-                  styles.headerCloseIconBtn,
-                  {
-                    backgroundColor: colors.background.cardSubtle,
-                    borderWidth: 1,
-                    borderColor: colors.border.default,
-                  },
-                ]}
-                accessibilityLabel="關閉"
-              >
-                <Text style={[styles.headerCloseIconText, { color: colors.text.secondary }]}>✕</Text>
-              </TouchableOpacity>
-            </View>
+            <Text style={[styles.storeSubtitle, { color: colors.text.muted }]} maxFontSizeMultiplier={1.15}>
+              {isVote
+                ? (isOrganizer ? '家庭民主投票 · 長按方案可修改或下架' : '家庭民主投票 · 點擊「+1」投票表達意願')
+                : (isChore
+                    ? (isScholarship
+                        ? '獎學金與成績懸賞 · 核對完成後打勾，底部可一鍵核發零用錢'
+                        : '家庭家事與懸賞分工 · 做完可直接打勾劃線，點人名隨時換人')
+                    : (isParcel
+                        ? '網購湊單與包裹代領看板 · 買妥或領完可直接點擊劃線'
+                        : (isGrocery
+                            ? '賣場推車採買看板 · 放入推車可直接劃線核對'
+                            : '櫃檯大字點餐看板 · 點完可直接點擊劃線核對')))}
+            </Text>
           </View>
 
           {/* 統計大看板 */}
@@ -935,8 +941,8 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                           onPress={handleFinalizeVotePress}
                           style={[styles.voteFooterBtn, { backgroundColor: '#10B981' }]}
                         >
-                          <Text style={styles.voteFooterBtnIcon}>🏆</Text>
-                          <Text style={styles.voteFooterBtnText} numberOfLines={1}>
+                          <Text style={styles.voteFooterBtnIcon} maxFontSizeMultiplier={1.15}>🏆</Text>
+                          <Text style={styles.voteFooterBtnText} maxFontSizeMultiplier={1.15}>
                             拍板最高票
                           </Text>
                         </TouchableOpacity>
@@ -946,8 +952,8 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                           onPress={handleConvertToFoodOrderPress}
                           style={[styles.voteFooterBtn, { backgroundColor: colors.brand.primary }]}
                         >
-                          <Text style={styles.voteFooterBtnIcon}>🧋</Text>
-                          <Text style={[styles.voteFooterBtnText, { color: colors.brand.onPrimary }]} numberOfLines={1}>
+                          <Text style={styles.voteFooterBtnIcon} maxFontSizeMultiplier={1.15}>🧋</Text>
+                          <Text style={[styles.voteFooterBtnText, { color: colors.brand.onPrimary }]} maxFontSizeMultiplier={1.15}>
                             轉點餐開團
                           </Text>
                         </TouchableOpacity>
@@ -962,8 +968,8 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                           }}
                           style={[styles.voteFooterBtn, { backgroundColor: '#059669' }]}
                         >
-                          <Text style={styles.voteFooterBtnIcon}>✓</Text>
-                          <Text style={styles.voteFooterBtnText} numberOfLines={1}>
+                          <Text style={styles.voteFooterBtnIcon} maxFontSizeMultiplier={1.15}>✓</Text>
+                          <Text style={styles.voteFooterBtnText} maxFontSizeMultiplier={1.15}>
                             已拍板！一鍵歸檔
                           </Text>
                         </TouchableOpacity>
@@ -973,8 +979,8 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                           onPress={handleConvertToFoodOrderPress}
                           style={[styles.voteFooterBtn, { backgroundColor: colors.brand.primary }]}
                         >
-                          <Text style={styles.voteFooterBtnIcon}>🧋</Text>
-                          <Text style={[styles.voteFooterBtnText, { color: colors.brand.onPrimary }]} numberOfLines={1}>
+                          <Text style={styles.voteFooterBtnIcon} maxFontSizeMultiplier={1.15}>🧋</Text>
+                          <Text style={[styles.voteFooterBtnText, { color: colors.brand.onPrimary }]} maxFontSizeMultiplier={1.15}>
                             轉點餐開團
                           </Text>
                         </TouchableOpacity>
@@ -1023,8 +1029,8 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                       }}
                       style={[styles.settleBtn, { backgroundColor: colors.brand.primary }]}
                     >
-                      <Text style={styles.settleBtnIcon}>💰</Text>
-                      <Text style={[styles.settleBtnText, { color: colors.brand.onPrimary }]}>
+                      <Text style={styles.settleBtnIcon} maxFontSizeMultiplier={1.15}>💰</Text>
+                      <Text style={[styles.settleBtnText, { color: colors.brand.onPrimary }]} maxFontSizeMultiplier={1.15}>
                         {earnedMembers.length === 1
                           ? `核發零用錢給 ${earnedMembers[0].memberName} ($${totalEarnedAmount})`
                           : `一鍵全發零用錢 (共 $${totalEarnedAmount} / ${earnedMembers.length}人分流記帳)`}
@@ -1040,8 +1046,8 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                     }}
                     style={[styles.settleBtn, { backgroundColor: colors.brand.primary }]}
                   >
-                    <Text style={styles.settleBtnIcon}>✓</Text>
-                    <Text style={[styles.settleBtnText, { color: colors.brand.onPrimary }]}>任務全部完成！一鍵歸檔</Text>
+                    <Text style={styles.settleBtnIcon} maxFontSizeMultiplier={1.15}>✓</Text>
+                    <Text style={[styles.settleBtnText, { color: colors.brand.onPrimary }]} maxFontSizeMultiplier={1.15}>任務全部完成！一鍵歸檔</Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -1060,8 +1066,8 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                       { backgroundColor: colors.brand.primary },
                     ]}
                   >
-                    <Text style={styles.settleBtnIcon}>{isParcel ? '📦' : (isGrocery ? '🛒' : '💰')}</Text>
-                    <Text style={[styles.settleBtnText, { color: colors.brand.onPrimary }]}>
+                    <Text style={styles.settleBtnIcon} maxFontSizeMultiplier={1.15}>{isParcel ? '📦' : (isGrocery ? '🛒' : '💰')}</Text>
+                    <Text style={[styles.settleBtnText, { color: colors.brand.onPrimary }]} maxFontSizeMultiplier={1.15}>
                       {isParcel
                         ? `結單／領齊了！前往辦妥與核對 ${settleStats.hasEffectiveAmount ? `($${settleStats.effectiveAmount})` : ''}`
                         : (isGrocery
@@ -1738,32 +1744,47 @@ const styles = StyleSheet.create({
     backgroundColor: '#F9FAFB',
   },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingTop: Platform.OS === 'android' ? 8 : 12,
     paddingBottom: 10,
     borderBottomWidth: 1,
     borderBottomColor: '#E5E7EB',
   },
+  headerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   titleRow: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
   storeIcon: {
     fontSize: 24,
+    flexShrink: 0,
   },
   storeTitle: {
     fontSize: 20,
+    lineHeight: 26,
     fontWeight: '900',
     color: '#111827',
+    flexShrink: 1,
   },
   storeSubtitle: {
-    fontSize: 12,
+    fontSize: 12.5,
+    lineHeight: 17.5,
     color: '#6B7280',
-    marginTop: 2,
+    marginTop: 4,
   },
   quickAddBtn: {
     paddingHorizontal: 10,
@@ -1990,17 +2011,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#10B981',
-    paddingVertical: 14,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+    minWidth: 0,
     borderRadius: 14,
     gap: 8,
   },
   settleBtnIcon: {
-    fontSize: 20,
+    fontSize: 19,
+    flexShrink: 0,
   },
   settleBtnText: {
-    fontSize: 16,
+    fontSize: 15.5,
+    lineHeight: 21,
     fontWeight: '800',
     color: '#FFFFFF',
+    flexShrink: 1,
+    textAlign: 'center',
   },
   claimBtn: {
     backgroundColor: '#FEF3C7',
@@ -2031,16 +2058,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   choreEarnedName: {
     fontSize: 13,
     fontWeight: '700',
     color: '#374151',
+    flex: 1,
+    minWidth: 0,
   },
   choreEarnedAmount: {
     fontSize: 14,
     fontWeight: '900',
     color: '#D97706',
+    flexShrink: 0,
   },
   pickerBackdrop: {
     flex: 1,
@@ -2352,20 +2383,26 @@ const styles = StyleSheet.create({
   },
   voteFooterBtn: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 12,
+    paddingHorizontal: 10,
     borderRadius: 12,
     gap: 6,
   },
   voteFooterBtnIcon: {
-    fontSize: 18,
+    fontSize: 17,
+    flexShrink: 0,
   },
   voteFooterBtnText: {
     fontSize: 14.5,
+    lineHeight: 19,
     fontWeight: '800',
     color: '#FFFFFF',
+    flexShrink: 1,
+    textAlign: 'center',
   },
   voteWaitingBox: {
     backgroundColor: '#F3F4F6',
