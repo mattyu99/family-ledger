@@ -1989,6 +1989,26 @@ export function formatLinkedTransactionSummary(tx?: {
   return `🔗 接力待辦：${shortTitle}${statusText} ›`;
 }
 
+/**
+ * 構造「將已辦妥記事恢復為待辦中」的二次確認提示文案，避免列表瀏覽時誤觸解除歸檔狀態。
+ */
+export function buildReopenMemoConfirmPrompt(hasLinkedFinancialTx: boolean): {
+  title: string;
+  message: string;
+  confirmText: string;
+  cancelText: string;
+} {
+  return {
+    title: '恢復為待辦中？',
+    message: hasLinkedFinancialTx
+      ? '這筆記事已辦妥並連動了收支明細。確定要取消已辦妥狀態、重新恢復為待辦事項嗎？（已連動的收支明細不會被刪除）'
+      : '確定要取消「已辦妥」狀態，將這筆記事重新恢復為待辦事項嗎？',
+    confirmText: '恢復待辦',
+    cancelText: '保持已辦妥',
+  };
+}
+
+
 
 
 

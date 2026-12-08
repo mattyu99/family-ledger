@@ -32,6 +32,7 @@ import {
   removeMemoTag,
   getMemoTagDisplayLabel,
   isCollabActivityMemo,
+  buildReopenMemoConfirmPrompt,
 } from '../memo';
 import { computeGroupOrderSummary } from '../groupOrder';
 import { hydrateTransactionWithInvoice } from '../ledgerUtils';
@@ -927,6 +928,18 @@ describe('生活備忘與待辦清單核心模組測試 (memo.ts)', () => {
         expect(getMemoTagDisplayLabel('⚓ 測試')).toBe('測試');
         expect(getMemoTagDisplayLabel('')).toBe('分類標籤');
         expect(getMemoTagDisplayLabel(undefined)).toBe('分類標籤');
+      });
+
+      it('buildReopenMemoConfirmPrompt 應依據是否連動收支明細提供對應的二次確認文案', () => {
+        const plainPrompt = buildReopenMemoConfirmPrompt(false);
+        expect(plainPrompt.title).toBe('恢復為待辦中？');
+        expect(plainPrompt.confirmText).toBe('恢復待辦');
+        expect(plainPrompt.cancelText).toBe('保持已辦妥');
+        expect(plainPrompt.message).not.toContain('收支明細');
+
+        const linkedPrompt = buildReopenMemoConfirmPrompt(true);
+        expect(linkedPrompt.title).toBe('恢復為待辦中？');
+        expect(linkedPrompt.message).toContain('收支明細不會被刪除');
       });
     });
   });

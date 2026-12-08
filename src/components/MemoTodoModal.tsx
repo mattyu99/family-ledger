@@ -10,13 +10,13 @@ import {
   BackHandler,
 } from 'react-native';
 import { Text } from './common/Text';
-import { showAlert } from '../lib/alert';
+import { showAlert, showConfirm } from '../lib/alert';
 
 import { Transaction } from '../types/database';
 import { useLedger } from '../context/LedgerContext';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
-import { parseMemoNote, getLocalDateYmd, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, isMemoPinned, checkMemoPinQuota, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, formatLinkedTransactionSummary, updateChecklistItemReply, MemoChecklistItem } from '../lib/memo';
+import { parseMemoNote, getLocalDateYmd, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, isMemoPinned, checkMemoPinQuota, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, formatLinkedTransactionSummary, updateChecklistItemReply, buildReopenMemoConfirmPrompt, MemoChecklistItem } from '../lib/memo';
 import { formatMemoReminderBadge } from '../lib/lunar';
 import { HorizontalScrollView } from './HorizontalScrollView';
 import {
@@ -665,7 +665,20 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                           onPress={(e) => {
                             e.stopPropagation?.();
                             if (isCompleted) {
-                              toggleMemoSettled?.(item.id);
+                              const hasLinkedFinancialTx = linkedTxs.some(t => t.type !== 'memo');
+                              const prompt = buildReopenMemoConfirmPrompt(hasLinkedFinancialTx);
+                              showConfirm(
+                                prompt.title,
+                                prompt.message,
+                                () => {
+                                  toggleMemoSettled?.(item.id);
+                                },
+                                undefined,
+                                {
+                                  confirmText: prompt.confirmText,
+                                  cancelText: prompt.cancelText,
+                                }
+                              );
                             } else if (onCompleteMemo) {
                               onCompleteMemo(item);
                             } else {
@@ -1003,13 +1016,21 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                               <TouchableOpacity
                                 key={checkItem.index}
                                 style={[styles.checklistItemRow, itemDone && styles.checklistItemRowCompleted]}
-                                activeOpacity={0.7}
+                                activeOpacity={isCompleted ? 1 : 0.7}
+                                disabled={isCompleted}
                                 onPress={(e) => {
                                   e.stopPropagation?.();
+                                  if (isCompleted) return;
                                   toggleMemoChecklistItem(item.id, checkItem.index);
                                 }}
                               >
-                                <View style={[styles.checklistItemBox, itemDone && styles.checklistItemBoxChecked]}>
+                                <View
+                                  style={[
+                                    styles.checklistItemBox,
+                                    itemDone && styles.checklistItemBoxChecked,
+                                    isCompleted && (itemDone ? styles.checklistItemBoxLockedChecked : styles.checklistItemBoxLocked),
+                                  ]}
+                                >
                                   {itemDone && <Text style={styles.checklistItemCheckIcon}>✓</Text>}
                                 </View>
                                 {dateBadge && (
@@ -2033,6 +2054,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   checklistItemBoxChecked: {
     borderColor: '#10B981',
     backgroundColor: '#10B981',
+  },
+  checklistItemBoxLocked: {
+    opacity: 0.45,
+    backgroundColor: isDark ? colors.background.canvas : '#F1F5F9',
+    borderColor: colors.border.default,
+  },
+  checklistItemBoxLockedChecked: {
+    opacity: 0.72,
   },
   checklistItemDateBadge: {
     paddingHorizontal: 5,

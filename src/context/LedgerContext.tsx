@@ -10094,7 +10094,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // 切換生活記事內特定子檢核清單項目的勾選狀態 [ ] <-> [x]，並智慧接力推進下一期提醒日期
   const toggleMemoChecklistItem = React.useCallback(async (transactionId: string, itemIndex: number): Promise<boolean> => {
     const targetTx = transactions.find(t => t.id === transactionId);
-    if (!targetTx || !targetTx.note) return false;
+    // 已辦妥歸檔的記事處於唯讀封存狀態，禁止直接異動子清單勾選與接力提醒
+    if (!targetTx || !targetTx.note || targetTx.is_settled) return false;
     const nextNote = toggleChecklistItem(targetTx.note, itemIndex);
     if (nextNote === targetTx.note) return false;
 

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, StyleSheet, TouchableOpacity, Linking, Platform, useWindowDimensions } from 'react-native';
 import { Text } from './common/Text';
-import { showAlert } from '../lib/alert';
+import { showAlert, showConfirm } from '../lib/alert';
 
 import { Transaction } from '../types/database';
 import { useLedger } from '../context/LedgerContext';
@@ -9,7 +9,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useFontSize } from '../theme/FontSizeContext';
 import { getCategoryIcon } from '../lib/icons';
 import { formatPaymentLabel, parseExpenseDiscount, parseTransferFee, isTransferToMember, stripTransferMerchantWrapper } from '../lib/payment';
-import { parseMemoNote, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, isMemoPinned, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, formatLinkedTransactionSummary, updateChecklistItemReply, MemoChecklistItem } from '../lib/memo';
+import { parseMemoNote, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, isMemoPinned, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, formatLinkedTransactionSummary, updateChecklistItemReply, buildReopenMemoConfirmPrompt, MemoChecklistItem } from '../lib/memo';
 import { MemoItemReplyModal } from './MemoItemReplyModal';
 import { formatMemoReminderBadge } from '../lib/lunar';
 import { stripInvoiceTag, getInvoicePeriodKey } from '../lib/invoice';
@@ -260,7 +260,20 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
               onPress={(e) => {
                 e.stopPropagation?.();
                 if (isCompleted) {
-                  toggleMemoSettled?.(transaction.id);
+                  const hasLinkedFinancialTx = linkedTargets.some(t => t.type !== 'memo');
+                  const prompt = buildReopenMemoConfirmPrompt(hasLinkedFinancialTx);
+                  showConfirm(
+                    prompt.title,
+                    prompt.message,
+                    () => {
+                      toggleMemoSettled?.(transaction.id);
+                    },
+                    undefined,
+                    {
+                      confirmText: prompt.confirmText,
+                      cancelText: prompt.cancelText,
+                    }
+                  );
                 } else if (onCompleteMemo) {
                   onCompleteMemo(transaction);
                 } else {
@@ -689,9 +702,11 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                         borderColor: isDark ? colors.border.default : '#FDE68A',
                       },
                     ]}
-                    activeOpacity={0.7}
+                    activeOpacity={isCompleted ? 1 : 0.7}
+                    disabled={isCompleted}
                     onPress={(e) => {
                       e.stopPropagation?.();
+                      if (isCompleted) return;
                       toggleMemoChecklistItem(transaction.id, item.index);
                     }}
                   >
@@ -703,6 +718,15 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                           borderColor: '#B45309',
                         },
                         itemDone && styles.checklistItemBoxChecked,
+                        isCompleted && (itemDone
+                          ? styles.checklistItemBoxLockedChecked
+                          : [
+                              styles.checklistItemBoxLocked,
+                              isDark && {
+                                backgroundColor: colors.background.canvas,
+                                borderColor: colors.border.default,
+                              },
+                            ]),
                       ]}
                     >
                       {itemDone && <Text style={styles.checklistItemCheckIcon}>✓</Text>}
@@ -2244,6 +2268,14 @@ const styles = StyleSheet.create({
   checklistItemBoxChecked: {
     borderColor: '#10B981',
     backgroundColor: '#10B981',
+  },
+  checklistItemBoxLocked: {
+    opacity: 0.45,
+    backgroundColor: '#F1F5F9',
+    borderColor: '#CBD5E1',
+  },
+  checklistItemBoxLockedChecked: {
+    opacity: 0.72,
   },
   checklistItemDateBadge: {
     paddingHorizontal: 5,
