@@ -247,6 +247,25 @@ export const findMatchingTransaction = (
 
     const txDateStr = extractLocalYmdFromIso(tx.transacted_at);
     const txDateMs = parseLocalYmdToNoonMs(txDateStr);
+    const signedDiffDays =
+      !isNaN(invoiceDateMs) && !isNaN(txDateMs)
+        ? Math.round((invoiceDateMs - txDateMs) / (1000 * 60 * 60 * 24))
+        : NaN;
+    const absDiffDays = isNaN(signedDiffDays) ? 999 : Math.abs(signedDiffDays);
+
+    // 店家名稱模糊吻合判斷（同時支援原始與去贅字簡稱比對，例如 台灣電力公司 vs 台電）
+    let isMerchantMatch = false;
+    if (tx.merchant && invoice.sellerName) {
+      const normalizeName = (s: string) => s.toLowerCase().replace(/[\s·-]/g, '');
+      const txNames = [normalizeName(tx.merchant), normalizeName(cleanBusinessName(tx.merchant))].filter(Boolean);
+      const invNames = [
+        normalizeName(invoice.sellerName),
+        normalizeName(cleanBusinessName(invoice.sellerName, invoice.sellerTaxId)),
+      ].filter(Boolean);
+      isMerchantMatch = txNames.some(txM =>
+        invNames.some(invM => txM === invM || (txM.length >= 2 && invM.length >= 2 && (invM.includes(txM) || txM.includes(invM))))
+      );
+    }
 
     if (!isExactInvoiceNumMatch) {
       // 硬條件 2：若已有發票號碼且與當前發票不同，不搶佔他人已綁定的發票
@@ -254,18 +273,27 @@ export const findMatchingTransaction = (
         continue;
       }
 
-      // 硬條件 3：日期差距在 ±1.5 天之內 (考慮店家跨午夜批次上傳)
-      if (isNaN(invoiceDateMs) || isNaN(txDateMs)) continue;
-      const diffHours = Math.abs(txDateMs - invoiceDateMs) / (1000 * 60 * 60);
-      if (diffHours > 36) continue;
+      // 硬條件 3：同店家允許發票晚開 -1 ～ +7 天（例如水電週末繳費、網購延後出貨開發票），否則維持嚴格 ±1 天
+      if (isNaN(signedDiffDays)) continue;
+      if (isMerchantMatch) {
+        if (signedDiffDays < -1 || signedDiffDays > 7) continue;
+      } else {
+        if (Math.abs(signedDiffDays) > 1) continue;
+      }
     }
 
     // 評分機制 (Score)
     let score = 10; // 通過金額與日期的基礎分
 
-    // 同一天加分
+    // 日期越近分數越高：同天 > 差 1 天 > 差 2~3 天 > 差 4~7 天
     if (txDateStr && invoiceYmd && txDateStr === invoiceYmd) {
       score += 20;
+    } else if (absDiffDays === 1) {
+      score += 12;
+    } else if (absDiffDays <= 3) {
+      score += 6;
+    } else if (absDiffDays <= 7) {
+      score += 2;
     }
 
     // 發票號碼早已吻合加滿分
@@ -278,17 +306,9 @@ export const findMatchingTransaction = (
       score += 40;
     }
 
-    // 店家名稱模糊吻合加分（同時支援原始與去贅字簡稱比對，例如 7-11 vs 統一超商股份有限公司）
-    if (tx.merchant && invoice.sellerName) {
-      const normalizeName = (s: string) => s.toLowerCase().replace(/[\s·-]/g, '');
-      const txNames = [normalizeName(tx.merchant), normalizeName(cleanBusinessName(tx.merchant))].filter(Boolean);
-      const invNames = [normalizeName(invoice.sellerName), normalizeName(cleanBusinessName(invoice.sellerName))].filter(Boolean);
-      const isMerchantMatch = txNames.some(txM =>
-        invNames.some(invM => txM === invM || (txM.length >= 2 && invM.length >= 2 && (invM.includes(txM) || txM.includes(invM))))
-      );
-      if (isMerchantMatch) {
-        score += 30;
-      }
+    // 店家名稱模糊吻合加分
+    if (isMerchantMatch) {
+      score += 30;
     }
 
     if (score > highestScore) {

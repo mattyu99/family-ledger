@@ -245,10 +245,10 @@ export const cleanBusinessName = (rawName: string, hqBan?: string): string => {
   if (hqBan === '70765909' || name.includes('悠遊卡')) {
     return '悠遊卡';
   }
-  if (hqBan === '03795904' || name.includes('台灣電力') || name.includes('台電')) {
+  if (hqBan === '03795904' || name.includes('台灣電力') || name.includes('臺灣電力') || name.includes('台電') || name.includes('臺電')) {
     return '台電';
   }
-  if (hqBan === '52242444' || name.includes('台灣自來水') || name.includes('台水')) {
+  if (hqBan === '52242444' || name.includes('台灣自來水') || name.includes('臺灣自來水') || name.includes('台水') || name.includes('臺水')) {
     return '台水';
   }
   if (

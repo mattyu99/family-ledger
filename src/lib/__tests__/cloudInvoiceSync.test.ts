@@ -223,7 +223,7 @@ describe('cloudInvoiceSync 智慧比對引擎測試', () => {
       expect(match).toBeUndefined();
     });
 
-    it('日期差距超過 2 天時不應媒合', () => {
+    it('日期差距超過 2 天時（-2 天且無發票號碼）不應媒合', () => {
       const invoice: CloudInvoiceItem = {
         invoiceNumber: 'EF-21608064',
         invoiceDate: '2026-11-01',
@@ -233,6 +233,189 @@ describe('cloudInvoiceSync 智慧比對引擎測試', () => {
 
       const match = findMatchingTransaction(invoice, existingTransactions);
       expect(match).toBeUndefined();
+    });
+
+    it('週六手動記帳台灣電力公司，週一開立台電發票（+2 天）應成功媒合', () => {
+      const taipowerTxs: Transaction[] = [
+        {
+          id: 'tx_taipower_sat',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_utility',
+          amount: 1382,
+          type: 'expense',
+          paid_by: 'user_dad',
+          transacted_at: '2026-11-28T12:00:00.000Z',
+          merchant: '台灣電力公司',
+          note: '[2-5樓電費] 2026年 10~11月期',
+          is_settled: true,
+          created_at: '2026-11-28T12:00:00.000Z',
+        },
+      ];
+
+      const invoice: CloudInvoiceItem = {
+        invoiceNumber: 'HN-19506627',
+        invoiceDate: '2026-11-30',
+        sellerName: '台灣電力股份有限公司',
+        sellerTaxId: '03795904',
+        amount: 1382,
+      };
+
+      const match = findMatchingTransaction(invoice, taipowerTxs);
+      expect(match?.id).toBe('tx_taipower_sat');
+    });
+
+    it('同店家發票晚開 +7 天應成功媒合，晚開 +8 天則不應媒合', () => {
+      const taipowerTxs: Transaction[] = [
+        {
+          id: 'tx_taipower_base',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_utility',
+          amount: 1382,
+          type: 'expense',
+          paid_by: 'user_dad',
+          transacted_at: '2026-11-28T12:00:00.000Z',
+          merchant: '台灣電力公司',
+          is_settled: true,
+          created_at: '2026-11-28T12:00:00.000Z',
+        },
+      ];
+
+      const plus7Match = findMatchingTransaction(
+        {
+          invoiceNumber: 'HN-19506627',
+          invoiceDate: '2026-12-05',
+          sellerName: '台電',
+          amount: 1382,
+        },
+        taipowerTxs
+      );
+      expect(plus7Match?.id).toBe('tx_taipower_base');
+
+      const plus8Match = findMatchingTransaction(
+        {
+          invoiceNumber: 'HN-19506627',
+          invoiceDate: '2026-12-06',
+          sellerName: '台電',
+          amount: 1382,
+        },
+        taipowerTxs
+      );
+      expect(plus8Match).toBeUndefined();
+    });
+
+    it('同店家但發票早於記帳 -2 天時不應媒合（僅限 -1 ～ +7 天）', () => {
+      const taipowerTxs: Transaction[] = [
+        {
+          id: 'tx_taipower_base',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_utility',
+          amount: 1382,
+          type: 'expense',
+          paid_by: 'user_dad',
+          transacted_at: '2026-11-28T12:00:00.000Z',
+          merchant: '台灣電力公司',
+          is_settled: true,
+          created_at: '2026-11-28T12:00:00.000Z',
+        },
+      ];
+
+      const minus2Match = findMatchingTransaction(
+        {
+          invoiceNumber: 'HN-19506627',
+          invoiceDate: '2026-11-26',
+          sellerName: '台電',
+          amount: 1382,
+        },
+        taipowerTxs
+      );
+      expect(minus2Match).toBeUndefined();
+    });
+
+    it('店家不同或未填店家時，發票晚開 +2 天不應媒合（維持 ±1 天嚴格限制）', () => {
+      const txs: Transaction[] = [
+        {
+          id: 'tx_diff_merchant',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_utility',
+          amount: 1382,
+          type: 'expense',
+          paid_by: 'user_dad',
+          transacted_at: '2026-11-28T12:00:00.000Z',
+          merchant: '中華電信',
+          is_settled: true,
+          created_at: '2026-11-28T12:00:00.000Z',
+        },
+        {
+          id: 'tx_empty_merchant',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_utility',
+          amount: 1382,
+          type: 'expense',
+          paid_by: 'user_dad',
+          transacted_at: '2026-11-28T12:00:00.000Z',
+          merchant: '',
+          is_settled: true,
+          created_at: '2026-11-28T12:00:00.000Z',
+        },
+      ];
+
+      const match = findMatchingTransaction(
+        {
+          invoiceNumber: 'HN-19506627',
+          invoiceDate: '2026-11-30',
+          sellerName: '台電',
+          amount: 1382,
+        },
+        txs
+      );
+      expect(match).toBeUndefined();
+    });
+
+    it('同時存在 11/28 與 11/30 兩筆同金額同店家紀錄時，11/30 發票應優先媒合日期最接近的 11/30 紀錄', () => {
+      const txs: Transaction[] = [
+        {
+          id: 'tx_1128',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_utility',
+          amount: 1382,
+          type: 'expense',
+          paid_by: 'user_dad',
+          transacted_at: '2026-11-28T12:00:00.000Z',
+          merchant: '台灣電力公司',
+          is_settled: true,
+          created_at: '2026-11-28T12:00:00.000Z',
+        },
+        {
+          id: 'tx_1130',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_utility',
+          amount: 1382,
+          type: 'expense',
+          paid_by: 'user_dad',
+          transacted_at: '2026-11-30T12:00:00.000Z',
+          merchant: '台灣電力公司',
+          is_settled: true,
+          created_at: '2026-11-30T12:00:00.000Z',
+        },
+      ];
+
+      const match = findMatchingTransaction(
+        {
+          invoiceNumber: 'HN-19506627',
+          invoiceDate: '2026-11-30',
+          sellerName: '台電',
+          amount: 1382,
+        },
+        txs
+      );
+      expect(match?.id).toBe('tx_1130');
     });
   });
 
@@ -314,6 +497,62 @@ describe('cloudInvoiceSync 智慧比對引擎測試', () => {
       expect(newTx.data.account_id).toBe('acc_cc_mom');
       expect(newTx.data.invoice_sync_status).toBe('cloud_imported');
       expect(newTx.data.note).toBe('鮮乳 $350');
+    });
+
+    it('週六手動記台電電費後週一開立雲端發票匯入，應自動補齊既有紀錄而非重複新增', () => {
+      const existingTransactions: Transaction[] = [
+        {
+          id: 'tx_taipower_manual',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_utility',
+          amount: 1382,
+          type: 'expense',
+          paid_by: 'user_dad',
+          transacted_at: '2026-11-28T12:00:00.000Z',
+          merchant: '台灣電力公司',
+          payment_method: 'credit_card',
+          account_id: 'acc_jko_dad',
+          note: '[2-5樓電費] 2026年 10~11月期',
+          is_settled: true,
+          created_at: '2026-11-28T12:00:00.000Z',
+        },
+      ];
+
+      const cloudInvoices: CloudInvoiceItem[] = [
+        {
+          invoiceNumber: 'HN-19506627',
+          invoiceDate: '2026-11-30',
+          sellerName: '台灣電力股份有限公司',
+          sellerTaxId: '03795904',
+          amount: 1382,
+          carrierType: '3J0002',
+          carrierNo: '/ABC+123',
+          items: [{ name: '電費', quantity: 1, unit_price: 1382, amount: 1382 }],
+        },
+      ];
+
+      const result = processCloudInvoicesSync(
+        cloudInvoices,
+        existingTransactions,
+        mockAccounts,
+        mockMembers,
+        'user_dad',
+        'ledger_1',
+        'cat_general'
+      );
+
+      expect(result.stats.updatedCount).toBe(1);
+      expect(result.stats.newCount).toBe(0);
+
+      const updated = result.updatedTransactions[0];
+      expect(updated.transactionId).toBe('tx_taipower_manual');
+      expect(updated.updates.invoice_number).toBe('HN-19506627');
+      expect(updated.updates.invoice_sync_status).toBe('matched_cloud');
+      expect(updated.updates.note).toBe('[2-5樓電費] 2026年 10~11月期\n發票明細：電費 $1382');
+      expect(updated.updates.paid_by).toBeUndefined();
+      expect(updated.updates.category_id).toBeUndefined();
+      expect(updated.original.category_id).toBe('cat_utility');
     });
 
     it('媒合補齊既有交易時若原備註為空應補上品項金額文字，若僅含發票標籤亦應補上且不覆蓋手寫備註', () => {
