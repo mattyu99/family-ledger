@@ -1258,7 +1258,6 @@ const SQL_TABLE_COLUMN_POLICIES: Record<string, Record<string, FieldPolicy>> = {
     created_by: 'excluded_meta',
     created_at: 'excluded_meta',
     updated_at: 'excluded_meta',
-    admin_pin: 'excluded_sensitive',
     is_read_only: 'backup',
     allow_new_members: 'backup',
   },
@@ -1272,8 +1271,6 @@ const SQL_TABLE_COLUMN_POLICIES: Record<string, Record<string, FieldPolicy>> = {
     auth_email: 'excluded_sensitive',
     auth_provider: 'excluded_sensitive',
     is_locked: 'excluded_sensitive',
-    claim_code: 'excluded_sensitive',
-    claim_code_expires_at: 'excluded_sensitive',
   },
   ledger_members: {
     id: 'excluded_meta',

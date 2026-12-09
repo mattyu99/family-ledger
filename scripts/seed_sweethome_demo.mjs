@@ -130,7 +130,6 @@ async function seed() {
     name: '💖 甜心示範家庭 (SWEETHOME)',
     description: '甜心記帳本官方標準示範家庭帳本（體驗試玩專用）',
     currency: 'TWD',
-    admin_pin: '8888',
     is_read_only: false,
     allow_new_members: true,
   });

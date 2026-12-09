@@ -23,9 +23,14 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     email TEXT,
     display_name TEXT NOT NULL,
     avatar_url TEXT,
+    auth_email TEXT,
+    auth_provider TEXT CHECK (auth_provider IS NULL OR auth_provider IN ('google', 'apple', 'email')),
+    is_locked BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_profiles_auth_email ON public.profiles(auth_email);
 
 -- 移除 profiles 對 auth.users 的強制外鍵約束，允許家庭公帳建立無獨立登入帳號的家庭成員 (如長輩、小孩)
 ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_id_fkey;
@@ -61,15 +66,12 @@ CREATE TABLE IF NOT EXISTS public.ledgers (
     name TEXT NOT NULL,
     description TEXT,
     currency TEXT DEFAULT 'TWD' NOT NULL,
+    is_read_only BOOLEAN DEFAULT FALSE,
+    allow_new_members BOOLEAN DEFAULT TRUE,
     created_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
 );
-
--- 保留 ledgers.admin_pin 欄位維持舊版相容（但不再設預設 8888 與 NOT NULL，且絕不存放明文，改由 ledger_secrets 單向雜湊隔離）
-ALTER TABLE public.ledgers ADD COLUMN IF NOT EXISTS admin_pin TEXT;
-ALTER TABLE public.ledgers ALTER COLUMN admin_pin DROP DEFAULT;
-ALTER TABLE public.ledgers ALTER COLUMN admin_pin DROP NOT NULL;
 
 -- 2.1 管理員安全碼私有雜湊表（0 公開 RLS Policy，僅限內部 SECURITY DEFINER 與 service_role 存取）
 CREATE TABLE IF NOT EXISTS public.ledger_secrets (
@@ -85,62 +87,21 @@ ALTER TABLE public.ledger_secrets ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.ledger_secrets FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.ledger_secrets TO service_role;
 
--- 無損遷移既有帳本安全碼至 ledger_secrets，並清空 ledgers.admin_pin 明文
-DO $$
-DECLARE
-    v_row RECORD;
-    v_raw TEXT;
-BEGIN
-    PERFORM set_config('search_path', 'public, extensions', true);
-
-    FOR v_row IN
-        SELECT id, admin_pin
-        FROM public.ledgers
-    LOOP
-        v_raw := COALESCE(NULLIF(TRIM(v_row.admin_pin), ''), '8888');
-        INSERT INTO public.ledger_secrets (
-            ledger_id, admin_pin_hash, pin_length, is_default_pin, updated_at
-        )
-        VALUES (
-            v_row.id,
-            crypt(v_raw, gen_salt('bf')),
-            length(v_raw),
-            (v_raw = '8888'),
-            NOW()
-        )
-        ON CONFLICT (ledger_id) DO NOTHING;
-    END LOOP;
-
-    UPDATE public.ledgers
-    SET admin_pin = NULL
-    WHERE admin_pin IS NOT NULL;
-END $$;
-
--- 新建帳本自動同步安全碼雜湊至 ledger_secrets，並清除 ledgers.admin_pin 明文
+-- 新建帳本自動初始化預設安全碼雜湊至 ledger_secrets
 CREATE OR REPLACE FUNCTION public.sync_new_ledger_pin_secret()
 RETURNS TRIGGER AS $$
-DECLARE
-    v_raw TEXT;
 BEGIN
-    v_raw := COALESCE(NULLIF(TRIM(NEW.admin_pin), ''), '8888');
-
     INSERT INTO public.ledger_secrets (
         ledger_id, admin_pin_hash, pin_length, is_default_pin, updated_at
     )
     VALUES (
         NEW.id,
-        crypt(v_raw, gen_salt('bf')),
-        length(v_raw),
-        (v_raw = '8888'),
+        crypt('8888', gen_salt('bf')),
+        4,
+        TRUE,
         NOW()
     )
     ON CONFLICT (ledger_id) DO NOTHING;
-
-    IF NEW.admin_pin IS NOT NULL THEN
-        UPDATE public.ledgers
-        SET admin_pin = NULL
-        WHERE id = NEW.id;
-    END IF;
 
     RETURN NEW;
 END;
@@ -181,12 +142,6 @@ ALTER TABLE public.invite_lookup_attempts ENABLE ROW LEVEL SECURITY;
 CREATE INDEX IF NOT EXISTS idx_invite_lookup_attempts_updated_at
     ON public.invite_lookup_attempts (updated_at);
 
--- 為 ledgers 表新增 is_read_only 欄位（唯讀封存保護模式，預設 FALSE）
-ALTER TABLE public.ledgers ADD COLUMN IF NOT EXISTS is_read_only BOOLEAN DEFAULT FALSE;
-
--- 為 ledgers 表新增 allow_new_members 欄位（家庭門禁安全鎖：允許新成員加入，預設 TRUE）
-ALTER TABLE public.ledgers ADD COLUMN IF NOT EXISTS allow_new_members BOOLEAN DEFAULT TRUE;
-
 -- 3. 帳本成員關聯表 (角色與權限)
 CREATE TABLE IF NOT EXISTS public.ledger_members (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -198,10 +153,6 @@ CREATE TABLE IF NOT EXISTS public.ledger_members (
     custom_avatar TEXT, -- 成員在此帳本的專屬頭像 (為 NULL 則採用 profiles.avatar_url)
     UNIQUE (ledger_id, user_id)
 );
-
--- 支援既有資料庫向下相容擴充
-ALTER TABLE public.ledger_members ADD COLUMN IF NOT EXISTS custom_name TEXT;
-ALTER TABLE public.ledger_members ADD COLUMN IF NOT EXISTS custom_avatar TEXT;
 
 -- 4. 記帳分類表
 CREATE TABLE IF NOT EXISTS public.categories (
@@ -225,40 +176,25 @@ CREATE TABLE IF NOT EXISTS public.transactions (
     type TEXT CHECK (type IN ('expense', 'income', 'transfer', 'memo')) DEFAULT 'expense' NOT NULL,
     paid_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL, -- 實際付款人
     merchant TEXT, -- 店家 / 付款對象 (選填)
+    payment_method TEXT DEFAULT 'cash', -- 付款方式
+    account_id UUID, -- 卡片/帳戶 ID
+    is_reconciled BOOLEAN DEFAULT FALSE, -- 是否已對帳
     transacted_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL,
     note TEXT,
     image_url TEXT, -- 收據或發票照片網址
-    is_settled BOOLEAN DEFAULT FALSE NOT NULL, -- 款項是否已結清
+    is_settled BOOLEAN DEFAULT FALSE NOT NULL, -- 款項是否已結清 / 待辦是否已辦妥
+    completed_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL, -- 辦妥人
+    completed_at TIMESTAMPTZ, -- 辦妥時間
+    reminder_date TEXT, -- 提醒日期 (YYYY-MM-DD)
+    completion_note TEXT, -- 辦妥說明
+    linked_transaction_id UUID, -- 連動之支出或記事 ID
+    reminder_target TEXT DEFAULT 'family', -- 提醒對象範圍
     created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 解除歷史 NOT NULL 與 ON DELETE SET NULL 的矛盾約束
-ALTER TABLE public.transactions ALTER COLUMN creator_id DROP NOT NULL;
-
--- 為 transactions 表新增 merchant 欄位（店家/付款對象）
-ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS merchant TEXT;
-
--- 為 transactions 表新增 payment_method (付款方式), account_id (卡片/帳戶ID), is_reconciled (是否已對帳)
-ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS payment_method TEXT DEFAULT 'cash';
-ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS account_id UUID;
-ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS is_reconciled BOOLEAN DEFAULT FALSE;
-
--- 為 transactions 表新增生活備忘與待辦延伸欄位：completed_by (辦妥人), completed_at (辦妥時間), reminder_date (提醒日期), completion_note (辦妥說明), linked_transaction_id (連動之支出或記事 ID), reminder_target (提醒對象範圍)
-ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS completed_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL;
-ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
-ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS reminder_date TEXT;
-ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS completion_note TEXT;
-ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS linked_transaction_id UUID;
-ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS reminder_target TEXT DEFAULT 'family';
-
 -- 確保 Supabase Realtime DELETE 事件包含完整欄位（含 ledger_id 與 id），防止 RLS 阻斷 DELETE 推播
 ALTER TABLE public.transactions REPLICA IDENTITY FULL;
-
--- 放寬 transactions.type 支援 'memo' (生活記事手帳)
-ALTER TABLE public.transactions DROP CONSTRAINT IF EXISTS transactions_type_check;
-ALTER TABLE public.transactions ADD CONSTRAINT transactions_type_check 
-    CHECK (type IN ('expense', 'income', 'transfer', 'memo'));
 
 -- 建立交易明細高效能複合索引 (大幅加速海量歷史帳本載入、排序、分類統計與對帳，消弭全表掃描)
 CREATE INDEX IF NOT EXISTS idx_transactions_ledger_transacted 
@@ -334,9 +270,6 @@ CREATE TABLE IF NOT EXISTS public.ledger_invites (
     created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
-ALTER TABLE public.ledger_invites ALTER COLUMN expires_at DROP NOT NULL;
-ALTER TABLE public.ledger_invites ALTER COLUMN max_uses DROP DEFAULT;
-
 -- 補齊高頻查詢外鍵索引（加速個人帳本清單、成員反查、分類／帳戶／邀請碼讀取）
 CREATE INDEX IF NOT EXISTS idx_ledgers_created_by
     ON public.ledgers (created_by);
@@ -373,8 +306,10 @@ BEGIN
         RETURN FALSE;
     END IF;
 
-    -- 官方示範帳本 (SWEETHOME) 永遠放行
-    IF target_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
+    -- 官方示範帳本 (SWEETHOME) 僅於已建置示範母本時放行
+    IF target_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid
+       AND EXISTS (SELECT 1 FROM public.ledgers WHERE id = 'ee100000-0000-4000-8000-000000000001'::uuid)
+    THEN
         RETURN TRUE;
     END IF;
 
@@ -588,11 +523,7 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 REVOKE ALL ON FUNCTION public.is_system_super_admin() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.is_system_super_admin() TO authenticated, service_role;
 
--- Profiles 規則：僅本人、同帳本成員或系統總管可讀取（同步清空殘留認領碼），已建立連線之成員可新增，僅本人或同帳本成員可維護未加鎖成員
-UPDATE public.profiles
-SET claim_code = NULL,
-    claim_code_expires_at = NULL
-WHERE claim_code IS NOT NULL;
+-- Profiles 規則：僅本人、同帳本成員或系統總管可讀取，已建立連線之成員可新增，僅本人或同帳本成員可維護未加鎖成員
 
 DROP POLICY IF EXISTS "Public profiles are viewable by everyone" ON public.profiles;
 DROP POLICY IF EXISTS "Authorized users can view profiles" ON public.profiles;
@@ -1340,109 +1271,6 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 REVOKE ALL ON FUNCTION public.join_ledger_by_invite(TEXT, TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.join_ledger_by_invite(TEXT, TEXT, TEXT) TO anon, authenticated, service_role;
 
--- 修改管理員安全 PIN 碼的 RPC 函式 (僅限 Owner/Admin 操作，寫入 ledger_secrets 單向雜湊並清除明文)
-DROP FUNCTION IF EXISTS public.update_admin_pin(UUID, TEXT);
-
-CREATE OR REPLACE FUNCTION public.update_admin_pin(
-    target_ledger_id UUID,
-    new_pin TEXT
-)
-RETURNS JSONB AS $$
-DECLARE
-    clean_pin TEXT := TRIM(COALESCE(new_pin, ''));
-BEGIN
-    IF target_ledger_id IS NULL THEN
-        RETURN jsonb_build_object('success', false, 'error', 'ledger_not_found', 'message', '找不到指定的帳本');
-    END IF;
-
-    IF target_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
-        RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本受唯讀保護，無法修改安全 PIN 碼');
-    END IF;
-
-    IF coalesce(auth.role(), '') <> 'service_role'
-       AND (auth.uid() IS NULL OR NOT public.is_ledger_admin(target_ledger_id))
-    THEN
-        RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '只有帳本管理員才能修改安全 PIN 碼');
-    END IF;
-
-    IF length(clean_pin) < 4 OR length(clean_pin) > 8 THEN
-        RETURN jsonb_build_object('success', false, 'error', 'invalid_pin_length', 'message', 'PIN 碼長度需在 4 至 8 碼之間');
-    END IF;
-
-    IF NOT EXISTS (SELECT 1 FROM public.ledgers WHERE id = target_ledger_id) THEN
-        RETURN jsonb_build_object('success', false, 'error', 'ledger_not_found', 'message', '找不到指定的帳本');
-    END IF;
-
-    INSERT INTO public.ledger_secrets (
-        ledger_id, admin_pin_hash, pin_length, is_default_pin, updated_at
-    )
-    VALUES (
-        target_ledger_id,
-        crypt(clean_pin, gen_salt('bf')),
-        length(clean_pin),
-        (clean_pin = '8888'),
-        NOW()
-    )
-    ON CONFLICT (ledger_id) DO UPDATE SET
-        admin_pin_hash = EXCLUDED.admin_pin_hash,
-        pin_length = EXCLUDED.pin_length,
-        is_default_pin = EXCLUDED.is_default_pin,
-        updated_at = NOW();
-
-    UPDATE public.ledgers
-    SET admin_pin = NULL,
-        updated_at = NOW()
-    WHERE id = target_ledger_id;
-
-    RETURN jsonb_build_object(
-        'success', true,
-        'ledger_id', target_ledger_id,
-        'pin_length', length(clean_pin),
-        'is_default_pin', (clean_pin = '8888')
-    );
-END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
-
-REVOKE ALL ON FUNCTION public.update_admin_pin(UUID, TEXT) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.update_admin_pin(UUID, TEXT) TO authenticated, service_role;
-
--- 切換家庭門禁安全鎖 (僅限 Owner/Admin 操作)
-DROP FUNCTION IF EXISTS public.update_allow_new_members(UUID, BOOLEAN);
-
-CREATE OR REPLACE FUNCTION public.update_allow_new_members(
-    target_ledger_id UUID,
-    is_allowed BOOLEAN
-)
-RETURNS JSONB AS $$
-BEGIN
-    IF target_ledger_id IS NULL THEN
-        RETURN jsonb_build_object('success', false, 'error', 'ledger_not_found', 'message', '找不到指定的帳本');
-    END IF;
-
-    IF target_ledger_id = 'ee100000-0000-4000-8000-000000000001'::uuid THEN
-        RETURN jsonb_build_object('success', false, 'error', 'demo_ledger_read_only', 'message', '官方示範帳本受唯讀保護，無法調整門禁安全設定');
-    END IF;
-
-    IF auth.uid() IS NULL OR NOT public.is_ledger_admin(target_ledger_id) THEN
-        RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '只有帳本管理員才能調整門禁安全設定');
-    END IF;
-
-    UPDATE public.ledgers
-    SET allow_new_members = COALESCE(is_allowed, TRUE),
-        updated_at = NOW()
-    WHERE id = target_ledger_id;
-
-    IF NOT FOUND THEN
-        RETURN jsonb_build_object('success', false, 'error', 'ledger_not_found', 'message', '找不到指定的帳本');
-    END IF;
-
-    RETURN jsonb_build_object('success', true, 'allow_new_members', COALESCE(is_allowed, TRUE));
-END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp;
-
-REVOKE ALL ON FUNCTION public.update_allow_new_members(UUID, BOOLEAN) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.update_allow_new_members(UUID, BOOLEAN) TO authenticated, service_role;
-
 -- 取得帳本邀請預覽與成員名冊 (SECURITY DEFINER 供訪客在加入前預覽帳本資訊與認領成員)
 DROP FUNCTION IF EXISTS public.get_ledger_invite_preview(TEXT);
 
@@ -1885,15 +1713,6 @@ CREATE TABLE IF NOT EXISTS public.recurring_rules (
     updated_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 資料庫遷移：若資料表已存在，安全補齊分期付款欄位與每季週期支援
-ALTER TABLE public.recurring_rules ADD COLUMN IF NOT EXISTS is_installment BOOLEAN DEFAULT FALSE;
-ALTER TABLE public.recurring_rules ADD COLUMN IF NOT EXISTS total_installments INT;
-ALTER TABLE public.recurring_rules ADD COLUMN IF NOT EXISTS current_installment INT DEFAULT 1;
-ALTER TABLE public.recurring_rules ADD COLUMN IF NOT EXISTS installment_start_period TEXT;
-ALTER TABLE public.recurring_rules DROP CONSTRAINT IF EXISTS recurring_rules_frequency_check;
-ALTER TABLE public.recurring_rules ADD CONSTRAINT recurring_rules_frequency_check
-    CHECK (frequency IN ('monthly', 'bimonthly', 'quarterly', 'yearly'));
-
 -- 啟用 RLS
 ALTER TABLE public.recurring_rules ENABLE ROW LEVEL SECURITY;
 CREATE INDEX IF NOT EXISTS idx_recurring_rules_ledger_id
@@ -1938,6 +1757,7 @@ CREATE TABLE IF NOT EXISTS public.member_devices (
     device_name TEXT NOT NULL,                   -- 例如 "iPhone 16 Pro", "Pixel 8", "Windows Chrome Web"
     platform TEXT CHECK (platform IN ('ios', 'android', 'web')) NOT NULL,
     app_version TEXT,                            -- 記錄該裝置 App 版本 (例如 "1.0.5.1")
+    push_token TEXT,                             -- 裝置遠端推播 Token (Expo Push Token)
     last_active_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL,
     created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL,
     UNIQUE (ledger_id, device_id)
@@ -1980,30 +1800,6 @@ ALTER TABLE public.member_devices REPLICA IDENTITY FULL;
 -- 🎮 官方示範體驗 (SWEETHOME) 訪客試玩統計架構：
 -- 目前透過 member_devices (UNIQUE(ledger_id, device_id)) 原生記錄訪客裝置指紋與平台，
 -- 雲端未建立獨立 tryout 統計表，故總綱不再定義未建置之試玩表。
-
--- ==============================================================================
--- 9. Google 帳號綁定與身分電子鎖欄位擴充 (Phase 2)
--- ==============================================================================
--- 擴充 profiles 資料表以支援 Google 帳號一鍵綁定與身分電子鎖
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS auth_email TEXT;
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS auth_provider TEXT DEFAULT 'google';
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS is_locked BOOLEAN DEFAULT FALSE;
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS claim_code TEXT;
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS claim_code_expires_at TIMESTAMPTZ;
-
--- 強制驗證 provider 白名單（安全正規化異常空白值）
-UPDATE public.profiles
-SET auth_provider = NULL
-WHERE auth_provider IS NOT NULL
-  AND auth_provider NOT IN ('google', 'apple', 'email');
-
-ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_auth_provider_check;
-ALTER TABLE public.profiles ADD CONSTRAINT profiles_auth_provider_check
-    CHECK (auth_provider IS NULL OR auth_provider IN ('google', 'apple', 'email'));
-
--- 建立索引加速查詢
-CREATE INDEX IF NOT EXISTS idx_profiles_auth_email ON public.profiles(auth_email);
-CREATE INDEX IF NOT EXISTS idx_profiles_claim_code ON public.profiles(claim_code);
 
 -- ==============================================================================
 -- 10. 雲端帳本總管 RPC 與跨平台穿透管理權限 (Phase 3, v1.0.5.20)
@@ -2263,11 +2059,6 @@ CREATE POLICY "成員可刪除所屬帳本的付款方式" ON public.payment_met
 -- 確保 Realtime 事件可用
 ALTER TABLE public.payment_methods REPLICA IDENTITY FULL;
 
--- 補齊 payment_accounts 悠遊卡完整卡號支援 (card_number)、發卡機構識別 (issuer_bank) 與繳款截止日 (payment_due_day)
-ALTER TABLE public.payment_accounts ADD COLUMN IF NOT EXISTS card_number TEXT;
-ALTER TABLE public.payment_accounts ADD COLUMN IF NOT EXISTS issuer_bank TEXT;
-ALTER TABLE public.payment_accounts ADD COLUMN IF NOT EXISTS payment_due_day INT;
-
 -- ==============================================================================
 -- 13. 家庭公帳月度總預算與成員個人額度表 (Ledger Budgets)
 -- 包含家庭公帳總預算、警戒門檻、分類預算與成員個人專屬月額度 (JSONB)
@@ -2338,9 +2129,6 @@ END $$;
 -- 目的：取代前端的 service_role 超級管理員金鑰，將高權限穿透操作收斂至受控的資料庫內部
 -- 日期：2026-10-30
 -- ==============================================================================
-
--- 0. 確保資料庫必要欄位齊全 (防止因缺少欄位導致 RPC 執行失敗)
-ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
 
 -- 1. 安全刪除交易明細 (含分帳、墓碑表記錄，補上成員權限閉環)
 CREATE OR REPLACE FUNCTION public.secure_delete_transaction(
@@ -3140,8 +2928,6 @@ BEGIN
         auth_email = NULL,
         auth_provider = NULL,
         is_locked = FALSE,
-        claim_code = NULL,
-        claim_code_expires_at = NULL,
         updated_at = NOW()
     WHERE id = p_profile_id;
 
@@ -3627,7 +3413,7 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 REVOKE ALL ON FUNCTION public.secure_deduplicate_ledger_categories(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.secure_deduplicate_ledger_categories(UUID) TO authenticated, service_role;
 
--- 12. 安全更新管理員 PIN 碼（僅限帳本管理員，強制 4~8 碼長度驗證，寫入 ledger_secrets bcrypt 雜湊並清空 ledgers.admin_pin）
+-- 12. 安全更新管理員 PIN 碼（僅限帳本管理員，強制 4~8 碼長度驗證，寫入 ledger_secrets bcrypt 雜湊）
 CREATE OR REPLACE FUNCTION public.secure_set_admin_pin(
     p_ledger_id UUID,
     p_admin_pin TEXT
@@ -3675,8 +3461,7 @@ BEGIN
         updated_at = NOW();
 
     UPDATE public.ledgers
-    SET admin_pin = NULL,
-        updated_at = NOW()
+    SET updated_at = NOW()
     WHERE id = p_ledger_id;
 
     RETURN jsonb_build_object(
@@ -4094,11 +3879,6 @@ BEGIN
                   AND member_budgets ? $2::text'
             USING p_transfer_to_id, p_user_id, p_ledger_id;
         END IF;
-
-        IF to_regclass('public.carrier_rules') IS NOT NULL THEN
-            EXECUTE 'UPDATE public.carrier_rules SET user_id = $1 WHERE ledger_id = $2 AND user_id = $3'
-            USING p_transfer_to_id, p_ledger_id, p_user_id;
-        END IF;
     END IF;
 
     DELETE FROM public.ledger_members WHERE ledger_id = p_ledger_id AND user_id = p_user_id;
@@ -4113,7 +3893,7 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 REVOKE ALL ON FUNCTION public.secure_remove_member(UUID, UUID, UUID, UUID, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.secure_remove_member(UUID, UUID, UUID, UUID, TEXT) TO anon, authenticated, service_role;
 
--- 16. 連結當前連線至已認證信箱之通行證 RPC (防分身專用，僅接受 OAuth JWT / 一次性驗證碼 / 本人已鎖定檔案)
+-- 16. 連結當前連線至已認證信箱之通行證 RPC (防分身專用，僅接受 OAuth JWT 或本人已鎖定檔案)
 DROP FUNCTION IF EXISTS public.link_session_to_email(TEXT, UUID);
 DROP FUNCTION IF EXISTS public.link_session_to_email(TEXT, UUID, TEXT);
 
@@ -4127,9 +3907,7 @@ DECLARE
     v_clean_email TEXT;
     v_jwt_email TEXT;
     v_uid UUID;
-    v_clean_code TEXT;
     v_is_verified BOOLEAN := FALSE;
-    v_matched_profile_id UUID;
 BEGIN
     IF auth.uid() IS NULL THEN
         RETURN jsonb_build_object('success', false, 'error', 'unauthorized', 'message', '需先建立有效連線後才可核發通行證');
@@ -4164,27 +3942,6 @@ BEGIN
         v_is_verified := TRUE;
     END IF;
 
-    v_clean_code := NULLIF(trim(coalesce(p_claim_code, '')), '');
-    IF NOT v_is_verified AND v_clean_code IS NOT NULL THEN
-        SELECT id INTO v_matched_profile_id
-        FROM public.profiles
-        WHERE auth_email IS NOT NULL
-          AND lower(trim(auth_email)) = v_clean_email
-          AND is_locked = TRUE
-          AND claim_code = v_clean_code
-          AND (claim_code_expires_at IS NULL OR claim_code_expires_at > NOW())
-        LIMIT 1;
-
-        IF v_matched_profile_id IS NOT NULL THEN
-            UPDATE public.profiles
-            SET claim_code = NULL,
-                claim_code_expires_at = NULL,
-                updated_at = NOW()
-            WHERE id = v_matched_profile_id;
-            v_is_verified := TRUE;
-        END IF;
-    END IF;
-
     IF NOT v_is_verified THEN
         v_is_verified := EXISTS (
             SELECT 1 FROM public.profiles
@@ -4199,7 +3956,7 @@ BEGIN
         RETURN jsonb_build_object(
             'success', false,
             'error', 'verification_required',
-            'message', '身分驗證未通過：請透過 Google 登入或輸入有效的 6 位數認領驗證碼'
+            'message', '身分驗證未通過：請透過 Google 登入驗證身分'
         );
     END IF;
 
@@ -4292,7 +4049,6 @@ BEGIN
             l.currency,
             l.created_at,
             l.updated_at,
-            NULL::TEXT AS admin_pin,
             COALESCE(ls.is_default_pin, TRUE) AS is_default_pin,
             COALESCE(ls.pin_length, 4) AS pin_length,
             l.is_read_only,
@@ -4940,15 +4696,11 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 REVOKE ALL ON FUNCTION public.unbind_line_group(UUID, UUID, TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.unbind_line_group(UUID, UUID, TEXT) TO authenticated, service_role;
 
--- 擴充 payment_accounts 支援網購會員載具卡 ('carrier')
-ALTER TABLE public.payment_accounts DROP CONSTRAINT IF EXISTS payment_accounts_type_check;
-ALTER TABLE public.payment_accounts ADD CONSTRAINT payment_accounts_type_check 
-  CHECK (type IN ('credit_card', 'stored_value', 'cash', 'bank', 'carrier', 'other'));
-
 -- 登記版本履歷記錄
 INSERT INTO public.schema_migrations (version, description)
 VALUES 
     ('00000000_baseline_schema', '系統全量基準綱要 (Initial Schema)'),
+    ('20261030_add_push_token_to_member_devices', '為 member_devices 新增 push_token 欄位以支援跨裝置即時推播與小工具背景同步'),
     ('20261030_zero_token_architecture', '零金鑰安全架構、全域 RLS 放行與 14 大核心預存程序'),
     ('20261102_secure_ledger_and_invites_rpc', '零金鑰架構加固：補齊帳本管理、邀請碼與成員維護之 SECURITY DEFINER 預存程序'),
     ('20261105_carrier_account_type', '擴充 payment_accounts 支援網購會員載具卡 (type: carrier)'),
@@ -4972,5 +4724,7 @@ VALUES
     ('20261201_phase8_p0_null_guard_and_indexes', '第八波 P0 安全修復：修補三支管理函式 NULL 權限繞過並撤銷匿名執行權、修正門禁鎖 NULL 比較陷阱、補齊示範帳本分帳與墓碑唯讀鎖及 8 個高頻外鍵索引'),
     ('20261201_phase9_profile_demo_guard_and_revoke', '第九波收官：profiles 更新政策排除官方示範帳本防止示範成員遭改名，並撤銷 add_family_member 匿名執行權'),
     ('20261201_phase10_invite_limits_and_uuid_lock', '第十波安全強化：邀請碼支援效期與次數上限控管、老成員重連豁免免扣次數、並關閉陌生人 UUID 旁路'),
-    ('20261201_phase11_ledger_secrets_pin_hash', '第十一波商用級安全升級：啟用 pgcrypto 並建立私有表 ledger_secrets 單向雜湊隔離管理員安全碼、清空 ledgers 明文、新增狀態查詢與自動同步觸發器')
+    ('20261201_phase11_ledger_secrets_pin_hash', '第十一波商用級安全升級：啟用 pgcrypto 並建立私有表 ledger_secrets 單向雜湊隔離管理員安全碼、清空 ledgers 明文、新增狀態查詢與自動同步觸發器'),
+    ('20261209_atomic_secure_update_transaction', '將 secure_update_transaction 重構為單一次原子 UPDATE，避免 Realtime 推播半更新舊狀態'),
+    ('20261209_clean_v2_schema_baseline', '乾淨版 v2 基準架構：移除歷史相容欄位與舊版 RPC、補齊欄位並強化示範帳本存在檢查')
 ON CONFLICT (version) DO UPDATE SET applied_at = NOW();

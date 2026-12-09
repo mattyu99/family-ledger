@@ -61,7 +61,6 @@ async function run() {
     description: '[READ_ONLY] Adarian Money 歷史記帳封存帳本（純查詢用）',
     currency: 'TWD',
     created_by: ZHI_PROFILE_ID,
-    admin_pin: '8888',
   };
 
   const { error: lErr1 } = await supabase.from('ledgers').upsert({
