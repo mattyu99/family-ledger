@@ -84,6 +84,7 @@ import {
   isValidInvoiceNumber,
   fetchMerchantOnlineByTaxId,
   cleanBusinessName,
+  applyInvoiceDatePreservingTime,
   ParsedInvoiceData,
 } from '../lib/invoice';
 import { inferScannedInvoiceCategoryId } from '../lib/cloudInvoiceSync';
@@ -612,10 +613,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       setAmount(String(parsed.totalAmount));
     }
     if (parsed.invoiceDate) {
-      try {
-        const d = new Date(parsed.invoiceDate);
-        if (!isNaN(d.getTime())) setSelectedDate(d);
-      } catch {}
+      setSelectedDate(prev => applyInvoiceDatePreservingTime(parsed.invoiceDate, prev) || prev);
     }
     if (parsed.merchantName) {
       const cleanName = cleanBusinessName(parsed.merchantName);

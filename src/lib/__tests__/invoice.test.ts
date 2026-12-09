@@ -11,6 +11,7 @@ import {
   parseTaiwanInvoiceLeftQRCodeItems,
   parseTaiwanInvoiceRightQRCode,
   mergeParsedInvoiceData,
+  applyInvoiceDatePreservingTime,
   ParsedInvoiceData,
 } from '../invoice';
 import { hydrateTransactionWithInvoice } from '../ledgerUtils';
@@ -384,6 +385,41 @@ describe('台灣統一發票與條碼解析核心模組測試 (invoice.ts)', () 
       expect(doudouTxs.length).toBe(3); // 文具王國粉蠟筆、阿公獎勵金、小美冰淇淋
       expect(doudouTxs.some((t: any) => t.type === 'income')).toBe(true);
       expect(doudouTxs.some((t: any) => t.type === 'expense')).toBe(true);
+    });
+  });
+
+  describe('補登發票保留消費時間 (applyInvoiceDatePreservingTime)', () => {
+    it('傳入 YYYY-MM-DD 並搭配既有交易時間時，應維持原本地時分秒而非 UTC 00:00', () => {
+      const baseDate = new Date(2026, 11, 6, 19, 47, 32, 332);
+      const result = applyInvoiceDatePreservingTime('2026-12-06', baseDate.toISOString());
+
+      expect(result).not.toBeNull();
+      expect(result!.getFullYear()).toBe(2026);
+      expect(result!.getMonth()).toBe(11);
+      expect(result!.getDate()).toBe(6);
+      expect(result!.getHours()).toBe(19);
+      expect(result!.getMinutes()).toBe(47);
+      expect(result!.getSeconds()).toBe(32);
+      expect(result!.getMilliseconds()).toBe(332);
+    });
+
+    it('傳入 YYYY/MM/DD 變更為不同日期時，應更新年月日並保留原本地時分秒', () => {
+      const baseDate = new Date(2026, 11, 9, 21, 15, 8, 0);
+      const result = applyInvoiceDatePreservingTime('2026/12/05', baseDate);
+
+      expect(result).not.toBeNull();
+      expect(result!.getFullYear()).toBe(2026);
+      expect(result!.getMonth()).toBe(11);
+      expect(result!.getDate()).toBe(5);
+      expect(result!.getHours()).toBe(21);
+      expect(result!.getMinutes()).toBe(15);
+      expect(result!.getSeconds()).toBe(8);
+    });
+
+    it('遇到非法日曆日期或空字串時，應安全回傳 null', () => {
+      expect(applyInvoiceDatePreservingTime('')).toBeNull();
+      expect(applyInvoiceDatePreservingTime('2026-02-31')).toBeNull();
+      expect(applyInvoiceDatePreservingTime('not-a-date')).toBeNull();
     });
   });
 });

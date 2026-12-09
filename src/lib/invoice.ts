@@ -1246,3 +1246,66 @@ export const stripInvoiceTag = (note: string | undefined): string => {
     .trim();
 };
 
+/**
+ * 將發票開立日期 ("YYYY-MM-DD" 或 "YYYY/MM/DD") 套用為本地日期，同時保留基準時間的時、分、秒、毫秒。
+ * 避免直接呼叫 new Date("YYYY-MM-DD") 落入 UTC 00:00（台灣時間 08:00）而覆蓋原消費時間。
+ */
+export const applyInvoiceDatePreservingTime = (
+  invoiceDateYmd: string,
+  baseDateOrIso?: Date | string | null
+): Date | null => {
+  if (!invoiceDateYmd || typeof invoiceDateYmd !== 'string') return null;
+  const trimmed = invoiceDateYmd.trim();
+  if (!trimmed) return null;
+
+  let year: number;
+  let month: number;
+  let day: number;
+
+  const ymdMatch = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/);
+  if (ymdMatch) {
+    year = parseInt(ymdMatch[1], 10);
+    month = parseInt(ymdMatch[2], 10);
+    day = parseInt(ymdMatch[3], 10);
+  } else {
+    const fallback = new Date(trimmed);
+    if (isNaN(fallback.getTime())) return null;
+    year = fallback.getFullYear();
+    month = fallback.getMonth() + 1;
+    day = fallback.getDate();
+  }
+
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+
+  const calendarCheck = new Date(year, month - 1, day);
+  if (
+    isNaN(calendarCheck.getTime()) ||
+    calendarCheck.getFullYear() !== year ||
+    calendarCheck.getMonth() !== month - 1 ||
+    calendarCheck.getDate() !== day
+  ) {
+    return null;
+  }
+
+  let base: Date | null = null;
+  if (baseDateOrIso instanceof Date) {
+    if (!isNaN(baseDateOrIso.getTime())) base = baseDateOrIso;
+  } else if (typeof baseDateOrIso === 'string' && baseDateOrIso.trim()) {
+    const parsedBase = new Date(baseDateOrIso);
+    if (!isNaN(parsedBase.getTime())) base = parsedBase;
+  }
+
+  const effectiveBase = base || new Date();
+  return new Date(
+    year,
+    month - 1,
+    day,
+    effectiveBase.getHours(),
+    effectiveBase.getMinutes(),
+    effectiveBase.getSeconds(),
+    effectiveBase.getMilliseconds()
+  );
+};
+

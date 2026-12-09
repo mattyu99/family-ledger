@@ -102,6 +102,8 @@ import {
   isAccountBoundToUser,
   isDemoMemberProfile,
   isRealAuthEmail,
+  upsertAndSortTransactionsByDate,
+  formatCrossDayToastDateTag,
 } from '../lib/ledgerUtils';
 import {
   deduplicateCategories,
@@ -1700,7 +1702,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               payer_profile: canonicalPayer || newRow.payer_profile,
               category: getCategoryById(newRow.category_id, newRow.category),
             });
-            const updated = [item, ...prev];
+            const updated = upsertAndSortTransactionsByDate(prev, item, 'insert');
             transactionsRef.current = updated;
             inMemoryLedgerTxCacheRef.current.set(ledgerId, updated);
             persistTransactionsCache(updated, ledgerId);
@@ -1741,14 +1743,16 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               const cat = getCategoryById(newRow.category_id);
               const isIncome = newRow.type === 'income';
               const amountStr = Number(newRow.amount).toLocaleString();
-              const displayDetail = [parsedMerchant ? `[${parsedMerchant}]` : '', parsedNote || ''].filter(Boolean).join(' ');
+              const cleanNote = stripInvoiceTag(parsedNote || '');
+              const displayDetail = [parsedMerchant ? `[${parsedMerchant}]` : '', cleanNote].filter(Boolean).join(' ');
+              const dateTag = formatCrossDayToastDateTag(newRow.transacted_at);
 
               setLiveToast({
                 id: `insert-${newRow.id}-${Date.now()}`,
                 type: 'insert',
                 actorName,
                 avatar: actorAvatar,
-                title: `🎉 ${actorName} 剛記了一筆！`,
+                title: dateTag ? `🎉 ${actorName} 補記了一筆 (${dateTag})！` : `🎉 ${actorName} 剛記了一筆！`,
                 message: `${cat.icon} ${cat.name} ${isIncome ? '+' : '-'}NT$ ${amountStr}${displayDetail ? ` (${displayDetail})` : ''}`,
                 amount: Number(newRow.amount),
                 createdAt: Date.now(),
@@ -1822,29 +1826,28 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setTransactions((prev) => {
             prevTx = prev.find((t) => t.id === updatedRow.id);
             const canonicalPayer = getMemberById(updatedRow.paid_by);
-            const updated = prev.map((t) =>
-              t.id === updatedRow.id
-                ? hydrateTransactionWithInvoice({
-                    ...t,
-                    ...updatedRow,
-                    type: resolvedType,
-                    reminder_date: decodedMemo.isMemo ? decodedMemo.reminderDate : (reminderDate !== undefined ? reminderDate : t.reminder_date),
-                    reminder_calendar: decodedMemo.isMemo ? decodedMemo.reminderCalendar : (reminderCalendar !== undefined ? reminderCalendar : t.reminder_calendar),
-                    reminder_repeat: decodedMemo.isMemo ? decodedMemo.reminderRepeat : (reminderRepeat !== undefined ? reminderRepeat : t.reminder_repeat),
-                    reminder_relay: reminderRelay !== undefined ? reminderRelay : t.reminder_relay,
-                    reminder_relay_offset: decodedMemo.isMemo
-                      ? (reminderRelay ? reminderRelayOffset : undefined)
-                      : (reminderRelayOffset !== undefined ? (reminderRelay ? reminderRelayOffset : undefined) : t.reminder_relay_offset),
-                    completed_by: updatedRow.is_settled ? (completedBy || t.completed_by) : undefined,
-                    is_pinned: isPinned !== undefined ? isPinned : t.is_pinned,
-                    merchant: parsedMerchant || updatedRow.merchant || t.merchant || undefined,
-                    note: parsedNote || '',
-                    amount: resolvedType === 'memo' ? 0 : Number(updatedRow.amount),
-                    payer_profile: canonicalPayer || updatedRow.payer_profile || t.payer_profile,
-                    category: getCategoryById(updatedRow.category_id, updatedRow.category || t.category),
-                  })
-                : t
-            );
+            const nextItem: Transaction = hydrateTransactionWithInvoice({
+              ...(prevTx || {}),
+              ...updatedRow,
+              type: resolvedType,
+              reminder_date: decodedMemo.isMemo ? decodedMemo.reminderDate : (reminderDate !== undefined ? reminderDate : prevTx?.reminder_date),
+              reminder_calendar: decodedMemo.isMemo ? decodedMemo.reminderCalendar : (reminderCalendar !== undefined ? reminderCalendar : prevTx?.reminder_calendar),
+              reminder_repeat: decodedMemo.isMemo ? decodedMemo.reminderRepeat : (reminderRepeat !== undefined ? reminderRepeat : prevTx?.reminder_repeat),
+              reminder_target: updatedRow.reminder_target || prevTx?.reminder_target || 'family',
+              reminder_relay: reminderRelay !== undefined ? reminderRelay : Boolean(prevTx?.reminder_relay),
+              reminder_relay_offset: decodedMemo.isMemo
+                ? (reminderRelay ? reminderRelayOffset : undefined)
+                : (reminderRelayOffset !== undefined ? (reminderRelay ? reminderRelayOffset : undefined) : prevTx?.reminder_relay_offset),
+              completed_by: updatedRow.is_settled ? (completedBy || prevTx?.completed_by) : undefined,
+              is_pinned: isPinned !== undefined ? isPinned : Boolean(prevTx?.is_pinned),
+              merchant: parsedMerchant || updatedRow.merchant || prevTx?.merchant || undefined,
+              note: parsedNote || '',
+              amount: resolvedType === 'memo' ? 0 : Number(updatedRow.amount),
+              paid_by: canonicalPayer?.id || updatedRow.paid_by || prevTx?.paid_by,
+              payer_profile: canonicalPayer || updatedRow.payer_profile || prevTx?.payer_profile,
+              category: getCategoryById(updatedRow.category_id, updatedRow.category || prevTx?.category),
+            });
+            const updated = upsertAndSortTransactionsByDate(prev, nextItem, 'update');
             transactionsRef.current = updated;
             inMemoryLedgerTxCacheRef.current.set(ledgerId, updated);
             persistTransactionsCache(updated, ledgerId);
@@ -1974,14 +1977,16 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               const cat = getCategoryById(updatedRow.category_id);
               const isIncome = updatedRow.type === 'income';
               const amountStr = Number(updatedRow.amount).toLocaleString();
-              const displayDetail = [parsedMerchant ? `[${parsedMerchant}]` : '', parsedNote || ''].filter(Boolean).join(' ');
+              const cleanNote = stripInvoiceTag(parsedNote || '');
+              const displayDetail = [parsedMerchant ? `[${parsedMerchant}]` : '', cleanNote].filter(Boolean).join(' ');
+              const dateTag = formatCrossDayToastDateTag(updatedRow.transacted_at || prevTx?.transacted_at);
 
               setLiveToast({
                 id: `update-${updatedRow.id}-${Date.now()}`,
                 type: 'update',
                 actorName,
                 avatar: actorAvatar,
-                title: `✏️ ${actorName} 更新了帳目`,
+                title: dateTag ? `✏️ ${actorName} 更新了帳目 (${dateTag})` : `✏️ ${actorName} 更新了帳目`,
                 message: `${cat.icon} ${cat.name} ${isIncome ? '+' : '-'}NT$ ${amountStr}${displayDetail ? ` (${displayDetail})` : ''}`,
                 amount: Number(updatedRow.amount),
                 createdAt: Date.now(),

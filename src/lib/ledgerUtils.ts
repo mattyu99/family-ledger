@@ -439,3 +439,63 @@ export const isAccountBoundToUser = (
   return false;
 };
 
+const getSortableTransactionTimestamp = (tx: {
+  transacted_at?: string | null;
+  created_at?: string | null;
+}): number => {
+  if (tx.transacted_at) {
+    const ts = new Date(tx.transacted_at).getTime();
+    if (!isNaN(ts)) return ts;
+  }
+  if (tx.created_at) {
+    const ts = new Date(tx.created_at).getTime();
+    if (!isNaN(ts)) return ts;
+  }
+  return 0;
+};
+
+/**
+ * 將即時同步收到的單筆交易插入或更新至明細陣列，並依 transacted_at 降冪排序確保位置與雲端一致。
+ */
+export const upsertAndSortTransactionsByDate = <
+  T extends { id: string; transacted_at?: string | null; created_at?: string | null }
+>(
+  list: T[],
+  incoming: T,
+  mode: 'insert' | 'update'
+): T[] => {
+  const exists = list.some((t) => t.id === incoming.id);
+  if (mode === 'insert' && exists) {
+    return list;
+  }
+
+  const nextList = exists
+    ? list.map((t) => (t.id === incoming.id ? incoming : t))
+    : [incoming, ...list];
+
+  return [...nextList].sort(
+    (a, b) => getSortableTransactionTimestamp(b) - getSortableTransactionTimestamp(a)
+  );
+};
+
+/**
+ * 若交易日期非「今天」，回傳易讀日期標籤（同年為 "M/D"，跨年為 "YYYY/M/D"）；若為今天或無效日期則回傳空字串。
+ */
+export const formatCrossDayToastDateTag = (
+  transactedAtIso?: string | null,
+  now: Date = new Date()
+): string => {
+  if (!transactedAtIso || typeof transactedAtIso !== 'string') return '';
+  const d = new Date(transactedAtIso);
+  if (isNaN(d.getTime())) return '';
+
+  const sameYear = d.getFullYear() === now.getFullYear();
+  const sameMonth = d.getMonth() === now.getMonth();
+  const sameDate = d.getDate() === now.getDate();
+  if (sameYear && sameMonth && sameDate) return '';
+
+  const month = d.getMonth() + 1;
+  const day = d.getDate();
+  return sameYear ? `${month}/${day}` : `${d.getFullYear()}/${month}/${day}`;
+};
+

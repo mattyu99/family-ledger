@@ -85,6 +85,7 @@ import {
   stripInvoiceTag,
   fetchMerchantOnlineByTaxId,
   cleanBusinessName,
+  applyInvoiceDatePreservingTime,
   ParsedInvoiceData,
 } from '../lib/invoice';
 import { inferScannedInvoiceCategoryId } from '../lib/cloudInvoiceSync';
@@ -335,6 +336,10 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const [completionNote, setCompletionNote] = useState<string>(() => transaction?.completion_note || '');
   const [linkedTxId, setLinkedTxId] = useState<string>(() => transaction?.linked_transaction_id || '');
   const [transactedAt, setTransactedAt] = useState<string>(() => transaction?.transacted_at || new Date().toISOString());
+  const transactedAtRef = useRef<string>(transactedAt);
+  useEffect(() => {
+    transactedAtRef.current = transactedAt;
+  }, [transactedAt]);
   const [hourStr, setHourStr] = useState<string>(() => {
     const d = transaction?.transacted_at ? new Date(transaction.transacted_at) : new Date();
     return isNaN(d.getTime()) ? '00' : String(d.getHours()).padStart(2, '0');
@@ -686,10 +691,17 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       setAmount(String(parsed.totalAmount));
     }
     if (parsed.invoiceDate) {
-      try {
-        const d = new Date(parsed.invoiceDate);
-        if (!isNaN(d.getTime())) setTransactedAt(d.toISOString());
-      } catch {}
+      const nextDate = applyInvoiceDatePreservingTime(
+        parsed.invoiceDate,
+        transactedAtRef.current || transaction?.transacted_at
+      );
+      if (nextDate) {
+        const nextIso = nextDate.toISOString();
+        transactedAtRef.current = nextIso;
+        setTransactedAt(nextIso);
+        setHourStr(String(nextDate.getHours()).padStart(2, '0'));
+        setMinuteStr(String(nextDate.getMinutes()).padStart(2, '0'));
+      }
     }
     if (parsed.merchantName) {
       const cleanName = cleanBusinessName(parsed.merchantName);
@@ -773,7 +785,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         return `${cleanPrev}\n${newItemsNote}`;
       });
     }
-  }, [type, categories, transactions, recordTaxIdMerchant]);
+  }, [type, categories, transactions, recordTaxIdMerchant, transaction?.transacted_at]);
 
   const handleInvoiceInput = (text: string) => {
     const parsed = parseTaiwanInvoiceQRCode(text, taxIdMerchantMap);
@@ -1295,7 +1307,14 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       setReceiptSourceModalVisible(false);
       setViewingPhotoModal(false);
       setReminderDatePickerVisible(false);
-      setTransactedAt(transaction.transacted_at || new Date().toISOString());
+      const resetIso = transaction.transacted_at || new Date().toISOString();
+      transactedAtRef.current = resetIso;
+      setTransactedAt(resetIso);
+      const resetDate = new Date(resetIso);
+      if (!isNaN(resetDate.getTime())) {
+        setHourStr(String(resetDate.getHours()).padStart(2, '0'));
+        setMinuteStr(String(resetDate.getMinutes()).padStart(2, '0'));
+      }
       setDatePickerVisible(false);
     }
     prevVisibleRef.current = visible;
