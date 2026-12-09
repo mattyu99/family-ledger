@@ -13,8 +13,6 @@ export interface Profile {
   auth_email?: string;
   auth_provider?: 'google' | null;
   is_locked?: boolean;
-  claim_code?: string;
-  claim_code_expires_at?: string;
   mof_barcode?: string; // 財政部手機條碼 (例如 "/ABC+123")
   mof_sync_enabled?: boolean; // 是否啟用雲端發票自動同步
   mof_last_synced_at?: string; // 最後同步時間戳記
@@ -29,7 +27,6 @@ export interface Ledger {
   created_at: string;
   updated_at?: string;
   userRole?: RoleType;
-  admin_pin?: string;
   userDisplayName?: string;
   userAvatar?: string;
   is_read_only?: boolean;

@@ -34,7 +34,6 @@ describe('帳本備份與還原資料完整性測試 (Backup & Restore Integrity
     currency: 'TWD',
     created_by: '22222222-2222-4222-8222-222222222221',
     created_at: '2026-01-01T00:00:00.000Z',
-    admin_pin: '9527',
     is_read_only: false,
     allow_new_members: true,
   };
@@ -437,8 +436,6 @@ describe('帳本備份與還原資料完整性測試 (Backup & Restore Integrity
 
     const row = buildCloudTransactionUpsertRow(tx, {
       fallbackCreatorId: mockMembers[0].id,
-      hasMerchantColumn: true,
-      hasPaymentColumns: true,
     });
 
     // 雲端真實存在的 6 個待辦延伸欄位應全部保留
@@ -587,7 +584,6 @@ describe('帳本備份與還原資料完整性測試 (Backup & Restore Integrity
     const targetLedger: Ledger = {
       ...mockLedger,
       id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-      admin_pin: '1357',
       allow_new_members: true,
     };
 
@@ -706,8 +702,6 @@ describe('帳本備份與還原資料完整性測試 (Backup & Restore Integrity
       currentUser: mockMembers[0],
       memberAliasMap: {},
       deletedTxIdsRef: { current: new Set<string>() },
-      hasMerchantColumnRef: { current: true },
-      hasPaymentColumnsRef: { current: true },
       setLedgers: jest.fn(),
       members: [mockMembers[0]],
       setMembers: jest.fn(),
@@ -743,8 +737,8 @@ describe('帳本備份與還原資料完整性測試 (Backup & Restore Integrity
 
     expect(result.success).toBe(true);
 
-    // 1. 不覆寫目標帳本的 admin_pin 與跨帳本門禁開關
-    expect(latestLedger.admin_pin).toBe('1357');
+    // 1. 不將舊備份中的 admin_pin 寫入目標帳本，亦不覆寫跨帳本門禁開關
+    expect((latestLedger as any).admin_pin).toBeUndefined();
     expect(latestLedger.allow_new_members).toBe(true);
     expect(latestLedger.is_read_only).toBe(false);
     expect(AsyncStorage.setItem).not.toHaveBeenCalledWith(
@@ -823,7 +817,6 @@ describe('帳本備份與還原資料完整性測試 (Backup & Restore Integrity
     let latestLedger: Ledger = {
       ...mockLedger,
       id: sameLedgerId,
-      admin_pin: '7788',
       allow_new_members: true,
       is_read_only: false,
     };
@@ -883,8 +876,6 @@ describe('帳本備份與還原資料完整性測試 (Backup & Restore Integrity
       currentUser: mockMembers[0],
       memberAliasMap: {},
       deletedTxIdsRef: { current: new Set<string>() },
-      hasMerchantColumnRef: { current: true },
-      hasPaymentColumnsRef: { current: true },
       setLedgers: jest.fn(),
       members: [mockMembers[0]],
       setMembers: jest.fn(),
@@ -921,8 +912,8 @@ describe('帳本備份與還原資料完整性測試 (Backup & Restore Integrity
     expect(latestAccounts[0].payment_due_day).toBe(3);
     expect(latestAccounts[0].card_number).toBe('4147000000008829');
 
-    // 同帳本還原應同步 is_read_only 與 allow_new_members 至雲端 RPC，但絕不改動 admin_pin
-    expect(latestLedger.admin_pin).toBe('7788');
+    // 同帳本還原應同步 is_read_only 與 allow_new_members 至雲端 RPC，但絕不寫入 admin_pin
+    expect((latestLedger as any).admin_pin).toBeUndefined();
     expect(latestLedger.is_read_only).toBe(true);
     expect(latestLedger.allow_new_members).toBe(false);
     const ledgerRpc = opLog.find(x => x.table === 'rpc:secure_update_ledger');
@@ -1003,8 +994,6 @@ describe('帳本備份與還原資料完整性測試 (Backup & Restore Integrity
       currentUser: mockMembers[0],
       memberAliasMap: {},
       deletedTxIdsRef: { current: new Set<string>() },
-      hasMerchantColumnRef: { current: true },
-      hasPaymentColumnsRef: { current: true },
       setLedgers: jest.fn(),
       members: [mockMembers[0]],
       setMembers: jest.fn(),
@@ -1062,7 +1051,6 @@ const LEDGER_TYPE_POLICY: Record<keyof Ledger, FieldPolicy> = {
   currency: 'backup',
   is_read_only: 'backup',
   allow_new_members: 'backup',
-  admin_pin: 'excluded_sensitive',
   created_by: 'excluded_meta',
   created_at: 'excluded_meta',
   updated_at: 'excluded_meta',
@@ -1085,8 +1073,6 @@ const PROFILE_TYPE_POLICY: Record<keyof Profile, FieldPolicy> = {
   auth_email: 'excluded_sensitive',
   auth_provider: 'excluded_sensitive',
   is_locked: 'excluded_sensitive',
-  claim_code: 'excluded_sensitive',
-  claim_code_expires_at: 'excluded_sensitive',
 };
 
 const CATEGORY_TYPE_POLICY: Record<keyof Category, FieldPolicy> = {
@@ -1463,7 +1449,6 @@ describe('資料庫與型別欄位變動自動防漏守門 (Schema & Type Drift 
       created_by: userA,
       created_at: '2026-01-01T00:00:00.000Z',
       updated_at: '2026-11-27T00:00:00.000Z',
-      admin_pin: '9999',
       is_read_only: false,
       allow_new_members: true,
       userRole: 'owner',
@@ -1482,8 +1467,6 @@ describe('資料庫與型別欄位變動自動防漏守門 (Schema & Type Drift 
       auth_email: 'dad.google@gmail.com',
       auth_provider: 'google',
       is_locked: true,
-      claim_code: 'CLM-1234',
-      claim_code_expires_at: '2026-12-31T00:00:00.000Z',
       mof_barcode: '/DAD+888',
       mof_sync_enabled: true,
       mof_last_synced_at: '2026-11-27T00:00:00.000Z',
@@ -1709,8 +1692,6 @@ describe('資料庫與型別欄位變動自動防漏守門 (Schema & Type Drift 
     for (const tx of [fullExpenseTx, fullMemoTx]) {
       const cloudRow = buildCloudTransactionUpsertRow(tx, {
         fallbackCreatorId: userA,
-        hasMerchantColumn: true,
-        hasPaymentColumns: true,
       });
       for (const key of Object.keys(cloudRow)) {
         expect({ cloudKey: key, existsInSql: txSchemaCols.has(key) }).toEqual({

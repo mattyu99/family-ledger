@@ -705,8 +705,6 @@ export function useDeviceAuth({
             auth_email: null,
             auth_provider: null,
             is_locked: false,
-            claim_code: null,
-            claim_code_expires_at: null,
             updated_at: new Date().toISOString(),
           };
           const { data, error } = await supabase.from('profiles').update(payload).eq('id', targetId).select('id');
@@ -759,7 +757,9 @@ export function useDeviceAuth({
 
   const claimGoogleIdentity = useCallback(async (codeOrEmail: string): Promise<{ success: boolean; message?: string; profile?: Profile }> => {
     const clean = (codeOrEmail || '').trim();
-    if (!clean) return { success: false, message: '請輸入有效的 Google Email 或 6 位數認領驗證碼' };
+    if (!clean || !clean.includes('@')) {
+      return { success: false, message: '請先以 Google 帳號完成登入驗證，再輸入已綁定的 Google Email' };
+    }
 
     try {
       if (!isConfigured) {
@@ -773,23 +773,18 @@ export function useDeviceAuth({
         : '';
 
       // 安全防線：以 Email 認領受保護身分時，必須已透過相同 Google 帳號完成真實 OAuth 登入，禁止僅輸入他人 Email 冒領
-      if (clean.includes('@')) {
-        if (!verifiedSessionEmail || verifiedSessionEmail !== clean.toLowerCase()) {
-          return {
-            success: false,
-            message: '為保護家庭成員身分，請點擊「以 Google 帳號直接解鎖認領」完成本人登入驗證，或輸入由原裝置產生的 6 位數認領驗證碼。',
-          };
-        }
+      if (!verifiedSessionEmail || verifiedSessionEmail !== clean.toLowerCase()) {
+        return {
+          success: false,
+          message: '為保護家庭成員身分，請點擊「開啟 Google 登入驗證」完成本人登入驗證後再認領。',
+        };
       }
 
-      let query = supabase.from('profiles').select('*').eq('is_locked', true);
-      if (clean.includes('@')) {
-        query = query.eq('auth_email', clean.toLowerCase());
-      } else {
-        query = query.eq('claim_code', clean);
-      }
-
-      const { data: matchedProfiles, error } = await query;
+      const { data: matchedProfiles, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('is_locked', true)
+        .eq('auth_email', clean.toLowerCase());
       if (error || !matchedProfiles || matchedProfiles.length === 0) {
         return { success: false, message: '找不到符合且受保護的 Google 身分稱謂，請確認輸入是否正確' };
       }
@@ -802,26 +797,17 @@ export function useDeviceAuth({
       );
       const matched = (inCurrentLedger || realProfile || matchedProfiles[0]) as Profile;
 
-      if (!clean.includes('@') && (matched as any).claim_code_expires_at) {
-        const expiresAt = new Date((matched as any).claim_code_expires_at).getTime();
-        if (Date.now() > expiresAt) {
-          return { success: false, message: '驗證碼已過期（超過 10 分鐘），請重新驗證 Google 登入以獲取新驗證碼' };
-        }
-      }
-
-      // 跨裝置 Google 授權與 RLS 權限鏈接：
-      // 透過資料庫端驗證（Google OAuth JWT 或 6 位數一次性 claim_code 原子核銷）寫入獨立通行證表 auth_session_links
+      // 跨裝置 Google 授權與 RLS 權限鏈接：透過 Google OAuth JWT 寫入獨立通行證表 auth_session_links
       if (currentAuthUserId && isRealAuthEmail(matched.auth_email)) {
         try {
           const { data: linkRes, error: linkErr } = await supabase.rpc('link_session_to_email', {
             p_email: matched.auth_email!.trim().toLowerCase(),
             p_session_uid: currentAuthUserId,
-            p_claim_code: clean.includes('@') ? null : clean,
           });
           if (linkErr || (linkRes && linkRes.success === false)) {
             return {
               success: false,
-              message: linkRes?.message || linkErr?.message || '身分驗證未通過，請重新透過 Google 登入或獲取新的驗證碼',
+              message: linkRes?.message || linkErr?.message || '身分驗證未通過，請重新透過 Google 登入',
             };
           }
         } catch (linkErr) {
@@ -831,20 +817,6 @@ export function useDeviceAuth({
       }
 
       await registerDevice(matched.id, currentLedger.id);
-
-      if (!clean.includes('@')) {
-        try {
-          const payload = {
-            claim_code: null,
-            claim_code_expires_at: null,
-            updated_at: new Date().toISOString(),
-          };
-          const { data, error } = await supabase.from('profiles').update(payload).eq('id', matched.id).select('id');
-          if (error || !data || data.length === 0) {
-            await supabase.from('profiles').update(payload).eq('id', matched.id);
-          }
-        } catch {}
-      }
 
       setCurrentUser(matched);
       await AsyncStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(matched));

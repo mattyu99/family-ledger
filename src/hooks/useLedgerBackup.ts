@@ -114,9 +114,7 @@ export const buildCloudTransactionUpsertRow = (
   t: Transaction,
   options: {
     fallbackCreatorId?: string;
-    hasMerchantColumn: boolean;
-    hasPaymentColumns: boolean;
-  }
+  } = {}
 ): Record<string, any> => {
   const creatorId = (t.creator_id && isValidUUID(t.creator_id))
     ? t.creator_id
@@ -133,6 +131,7 @@ export const buildCloudTransactionUpsertRow = (
     transacted_at: t.transacted_at,
     is_settled: Boolean(t.is_settled),
     note: t.note || '',
+    merchant: t.merchant || null,
     created_at: t.created_at || new Date().toISOString(),
     updated_at: t.updated_at || new Date().toISOString(),
   };
@@ -140,19 +139,14 @@ export const buildCloudTransactionUpsertRow = (
   if (t.image_url) {
     p.image_url = t.image_url;
   }
-  if (options.hasMerchantColumn) {
-    p.merchant = t.merchant || null;
+  if (t.payment_method) {
+    p.payment_method = t.payment_method;
   }
-  if (options.hasPaymentColumns) {
-    if (t.payment_method) {
-      p.payment_method = t.payment_method;
-    }
-    if (t.account_id && isValidUUID(t.account_id) && !t.account_id.startsWith('50000000')) {
-      p.account_id = t.account_id;
-    }
-    if (t.is_reconciled !== undefined) {
-      p.is_reconciled = t.is_reconciled;
-    }
+  if (t.account_id && isValidUUID(t.account_id) && !t.account_id.startsWith('50000000')) {
+    p.account_id = t.account_id;
+  }
+  if (t.is_reconciled !== undefined) {
+    p.is_reconciled = t.is_reconciled;
   }
 
   // 雲端 public.transactions 實際存在的 6 個待辦/記事延伸欄位
@@ -379,8 +373,6 @@ export interface ExecuteLedgerRestoreContext {
   currentUser: Profile;
   memberAliasMap: Record<string, Profile>;
   deletedTxIdsRef: React.MutableRefObject<Set<string>>;
-  hasMerchantColumnRef: React.MutableRefObject<boolean>;
-  hasPaymentColumnsRef: React.MutableRefObject<boolean>;
   setLedgers: React.Dispatch<React.SetStateAction<Ledger[]>>;
   members: Profile[];
   setMembers: React.Dispatch<React.SetStateAction<Profile[]>>;
@@ -419,8 +411,6 @@ export const executeLedgerRestore = async ({
   currentUser,
   memberAliasMap,
   deletedTxIdsRef,
-  hasMerchantColumnRef,
-  hasPaymentColumnsRef,
   setLedgers,
   members,
   setMembers,
@@ -544,7 +534,7 @@ export const executeLedgerRestore = async ({
               display_name: rawName,
               avatar_url: bm.avatar_url || '😊',
               role: bm.role || 'member',
-              email: prevMatched?.email || `${rawName.toLowerCase()}@family.local`,
+              email: prevMatched?.email,
               auth_email: prevMatched?.auth_email,
               auth_provider: prevMatched?.auth_provider,
               is_locked: prevMatched?.is_locked,
@@ -604,7 +594,6 @@ export const executeLedgerRestore = async ({
               display_name: rawName,
               avatar_url: bm.avatar_url || '😊',
               role: bm.role || 'member',
-              email: `${rawName.toLowerCase()}@family.local`,
               custom_name: bm.custom_name || null,
               custom_avatar: bm.custom_avatar || null,
               mof_barcode: bm.mof_barcode || undefined,
@@ -1349,8 +1338,6 @@ export const executeLedgerRestore = async ({
         const txsToUpsert = sanitizedTxs.map(t =>
           buildCloudTransactionUpsertRow(t, {
             fallbackCreatorId: currentUser?.id,
-            hasMerchantColumn: hasMerchantColumnRef.current,
-            hasPaymentColumns: hasPaymentColumnsRef.current,
           })
         );
 
@@ -1358,33 +1345,7 @@ export const executeLedgerRestore = async ({
           const batch = txsToUpsert.slice(i, i + 500);
           const { error: batchErr } = await supabase.from('transactions').upsert(batch, { onConflict: 'id' });
           if (batchErr) {
-            // 先保留完整 6 個待辦欄位走安全 RPC，僅於確認資料庫缺欄位 (42703/PGRST204) 時才降級移除
-            const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_batch_add_transactions', { p_transactions: batch });
-            const rpcFailed = Boolean(rpcErr || rpcRes?.success === false);
-            if (rpcFailed) {
-              const errMsg = String(batchErr?.message || rpcErr?.message || rpcRes?.error || '');
-              const isMissingCol =
-                batchErr?.code === '42703' ||
-                batchErr?.code === 'PGRST204' ||
-                errMsg.includes('column') ||
-                errMsg.includes('schema cache');
-              if (isMissingCol) {
-                const compatBatch = batch.map((item: any) => {
-                  const copy = { ...item };
-                  delete copy.reminder_date;
-                  delete copy.reminder_target;
-                  delete copy.completed_by;
-                  delete copy.completed_at;
-                  delete copy.completion_note;
-                  delete copy.linked_transaction_id;
-                  return copy;
-                });
-                const { error: compatErr } = await supabase.from('transactions').upsert(compatBatch, { onConflict: 'id' });
-                if (compatErr) {
-                  await supabase.rpc('secure_batch_add_transactions', { p_transactions: compatBatch });
-                }
-              }
-            }
+            await supabase.rpc('secure_batch_add_transactions', { p_transactions: batch });
           }
         }
 
@@ -1644,8 +1605,6 @@ export interface UseLedgerBackupProps {
   currentUser: Profile;
   memberAliasMap: Record<string, Profile>;
   deletedTxIdsRef: React.MutableRefObject<Set<string>>;
-  hasMerchantColumnRef: React.MutableRefObject<boolean>;
-  hasPaymentColumnsRef: React.MutableRefObject<boolean>;
   setLedgers: React.Dispatch<React.SetStateAction<Ledger[]>>;
   members: Profile[];
   setMembers: React.Dispatch<React.SetStateAction<Profile[]>>;
@@ -1678,8 +1637,6 @@ export function useLedgerBackup({
   currentUser,
   memberAliasMap,
   deletedTxIdsRef,
-  hasMerchantColumnRef,
-  hasPaymentColumnsRef,
   setLedgers,
   members,
   setMembers,
@@ -1796,8 +1753,6 @@ export function useLedgerBackup({
       currentUser,
       memberAliasMap,
       deletedTxIdsRef,
-      hasMerchantColumnRef,
-      hasPaymentColumnsRef,
       setLedgers,
       members,
       setMembers,

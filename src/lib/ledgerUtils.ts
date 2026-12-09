@@ -261,8 +261,6 @@ export const deduplicateMembers = (memberList: Profile[], creatorId?: string): P
       if (m.auth_email && !existing.auth_email) existing.auth_email = m.auth_email;
       if (m.auth_provider && !existing.auth_provider) existing.auth_provider = m.auth_provider;
       if (m.is_locked) existing.is_locked = true;
-      if (m.claim_code && !existing.claim_code) existing.claim_code = m.claim_code;
-      if (m.claim_code_expires_at && !existing.claim_code_expires_at) existing.claim_code_expires_at = m.claim_code_expires_at;
       // 保留正常 Emoji 大頭貼（若 existing 的是 URL 而 m 是 Emoji，換回 Emoji）
       if (isHttpAvatarUrl(existing.avatar_url) && m.avatar_url && !isHttpAvatarUrl(m.avatar_url)) {
         existing.avatar_url = m.avatar_url;

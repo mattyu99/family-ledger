@@ -32,7 +32,7 @@ export const ClaimGoogleModal: React.FC<ClaimGoogleModalProps> = ({ visible, onC
   const handleClaim = async () => {
     const trimmed = claimInput.trim();
     if (!trimmed) {
-      showAlert('請輸入資訊', '請輸入綁定的 Google Email 或 6 位數認領驗證碼');
+      showAlert('請輸入資訊', '請輸入已綁定的 Google Email');
       return;
     }
     setIsClaiming(true);
@@ -46,7 +46,7 @@ export const ClaimGoogleModal: React.FC<ClaimGoogleModalProps> = ({ visible, onC
           `已成功恢復為【${res.profile?.display_name || '受保護身分'}】！\n設備已完成登記並同步家庭公帳。`
         );
       } else {
-        showAlert('認領失敗', res.message || '找不到對應身分或驗證碼無效');
+        showAlert('認領失敗', res.message || '找不到對應身分或驗證未通過');
       }
     } finally {
       setIsClaiming(false);
@@ -96,18 +96,18 @@ export const ClaimGoogleModal: React.FC<ClaimGoogleModalProps> = ({ visible, onC
 
             <View style={styles.claimMethodDividerRow}>
               <View style={styles.claimMethodDividerLine} />
-              <Text style={styles.claimMethodDividerText}>或輸入驗證資訊</Text>
+              <Text style={styles.claimMethodDividerText}>或手動確認已登入之 Google 信箱</Text>
               <View style={styles.claimMethodDividerLine} />
             </View>
 
             <View style={styles.claimMethodCard}>
-              <Text style={styles.claimMethodTitle}>方式二：輸入綁定 Email 或 6 位數認領碼</Text>
+              <Text style={styles.claimMethodTitle}>方式二：輸入已驗證的 Google Email</Text>
               <Text style={styles.claimMethodDesc}>
-                輸入您在舊手機已綁定的 Google 信箱，或是授權頁面顯示的 6 位數一次性認領碼：
+                若您剛才已在瀏覽器完成 Google 登入授權，請輸入該 Google 信箱進行身分比對與認領：
               </Text>
               <TextInput
                 style={styles.modalInput}
-                placeholder="例如：dad@gmail.com 或 739201"
+                placeholder="例如：dad@gmail.com"
                 placeholderTextColor={isDark ? colors.text.muted : '#9CA3AF'}
                 value={claimInput}
                 onChangeText={setClaimInput}

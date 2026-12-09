@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef, useMemo 
 import { Platform, AppState, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Transaction, Category, Ledger, Profile, TransactionType, CategoryType, PaymentMethod, PaymentAccount, AccountType, CustomPaymentMethod, RecurringRule, MemberDevice, LedgerBudget } from '../types/database';
-import { supabase, supabaseAdmin, isConfigured, SUPABASE_URL, SUPABASE_ANON_KEY } from '../lib/supabase';
+import { supabase, isConfigured, SUPABASE_URL, SUPABASE_ANON_KEY } from '../lib/supabase';
 // 零金鑰架構：所有 REST/穿透呼叫皆採用標準 anonKey，由資料庫端 RLS 政策放行讀取
 const getStorageServiceToken = (): string => SUPABASE_ANON_KEY;
 import { generateUUID } from '../lib/uuid';
@@ -795,8 +795,6 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [recentMemoTags, setRecentMemoTags] = useState<string[]>(DEFAULT_MEMO_QUICK_TAGS);
   const [dismissedMemoTags, setDismissedMemoTags] = useState<string[]>([]);
   const dismissedMemoTagsRef = useRef<Set<string>>(new Set());
-  const hasMerchantColumnRef = useRef<boolean>(true);
-  const hasPaymentColumnsRef = useRef<boolean>(true);
   const deletedTxIdsRef = useRef<Set<string>>(new Set());
   const recentToastTimestampsRef = useRef<Map<string, number>>(new Map());
   const recentUpdatersRef = useRef<Map<string, { updaterId: string; updaterName: string; updaterAvatar: string; timestamp: number }>>(new Map());
@@ -1199,8 +1197,6 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     currentUser,
     memberAliasMap,
     deletedTxIdsRef,
-    hasMerchantColumnRef,
-    hasPaymentColumnsRef,
   });
 
   useEffect(() => {
@@ -3606,10 +3602,6 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       AsyncStorage.setItem(deletedKey, JSON.stringify(dedupedDeleted)).catch(() => {});
     }
 
-    // 欄位支援性快取：merchant 與 payment 欄位已永久存在於雲端資料庫
-    hasMerchantColumnRef.current = true;
-    hasPaymentColumnsRef.current = true;
-
     const healList: { id: string; paid_by: string }[] = [];
 
     // 單筆明細正規化轉換函式
@@ -3886,20 +3878,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               paid_by: safePaidBy,
               transacted_at: ut.transacted_at,
               note: ut.note,
+              merchant: ut.merchant || null,
               is_settled: ut.is_settled,
             };
 
-            if (hasMerchantColumnRef.current && ut.merchant) {
-              syncPayload.merchant = ut.merchant;
-            } else if (ut.merchant && ut.type !== 'memo' && !syncPayload.note?.startsWith(`[${ut.merchant}]`)) {
-              syncPayload.note = `[${ut.merchant}] ${ut.note || ''}`.trim();
-            }
-
-            if (hasPaymentColumnsRef.current) {
-              if (ut.payment_method) syncPayload.payment_method = ut.payment_method;
-              if (ut.account_id && !ut.account_id.startsWith('50000000')) syncPayload.account_id = ut.account_id;
-              if (ut.is_reconciled !== undefined) syncPayload.is_reconciled = ut.is_reconciled;
-            }
+            if (ut.payment_method) syncPayload.payment_method = ut.payment_method;
+            if (ut.account_id && !ut.account_id.startsWith('50000000')) syncPayload.account_id = ut.account_id;
+            if (ut.is_reconciled !== undefined) syncPayload.is_reconciled = ut.is_reconciled;
 
             const { error: insErr } = await supabase.from('transactions').insert(syncPayload);
             if (!insErr) {
@@ -5661,19 +5646,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     'is_reconciled',
     'note',
     'reminder_date',
-    'reminder_calendar',
-    'reminder_repeat',
     'reminder_target',
     'completed_by',
     'completed_at',
     'completion_note',
     'linked_transaction_id',
-    'invoice_number',
-    'invoice_period',
-    'invoice_random_code',
-    'invoice_status',
-    'invoice_prize_amount',
-    'invoice_prize_name',
     'image_url',
     'is_settled',
     'created_at',
@@ -5771,13 +5748,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         .eq('id', accountId)
         .select('id');
       if (error || !data || data.length === 0) {
-        const { error: rpcErr } = await supabase.rpc('secure_update_account_balance', {
+        await supabase.rpc('secure_update_account_balance', {
           p_account_id: accountId,
           p_balance: balance,
         });
-        if (rpcErr) {
-          await supabaseAdmin.from('payment_accounts').update(payload).eq('id', accountId);
-        }
       }
     } catch {
       try {
@@ -5831,8 +5805,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               await dequeueOfflineMutation(item.id);
               // 同步確保雲端與墓碑無遺漏殘留
               try {
-                await supabaseAdmin.from('deleted_transactions').insert({ id: txId, ledger_id: targetLedgerId });
-                await supabaseAdmin.from('transactions').delete().eq('id', txId);
+                await supabase.from('deleted_transactions').insert({ id: txId, ledger_id: targetLedgerId });
+                await supabase.from('transactions').delete().eq('id', txId);
               } catch {}
               continue;
             }
@@ -5851,31 +5825,26 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               } catch {}
             }
             if (error) {
-              const { error: adminErr } = await supabaseAdmin.from('transactions').upsert(cleanPayload);
-              if (!adminErr) {
-                error = null;
-              } else {
-                try {
-                  const token = getStorageServiceToken();
-                  const res = await fetch(`${SUPABASE_URL}/rest/v1/transactions`, {
-                    method: 'POST',
-                    headers: {
-                      apikey: token,
-                      Authorization: `Bearer ${token}`,
-                      'Content-Type': 'application/json',
-                      Prefer: 'resolution=merge-duplicates',
-                    },
-                    body: JSON.stringify(cleanPayload),
-                  });
-                  if (res.ok) {
-                    error = null;
-                  } else {
-                    const errBody = await res.text();
-                    console.warn('[OfflineOutbox] 服務權杖補同步未通過:', errBody);
-                  }
-                } catch (bypassErr: any) {
-                  console.warn('[OfflineOutbox] 服務權杖穿透通道例外:', bypassErr?.message);
+              try {
+                const token = getStorageServiceToken();
+                const res = await fetch(`${SUPABASE_URL}/rest/v1/transactions`, {
+                  method: 'POST',
+                  headers: {
+                    apikey: token,
+                    Authorization: `Bearer ${token}`,
+                    'Content-Type': 'application/json',
+                    Prefer: 'resolution=merge-duplicates',
+                  },
+                  body: JSON.stringify(cleanPayload),
+                });
+                if (res.ok) {
+                  error = null;
+                } else {
+                  const errBody = await res.text();
+                  console.warn('[OfflineOutbox] 補同步未通過:', errBody);
                 }
+              } catch (bypassErr: any) {
+                console.warn('[OfflineOutbox] 穿透通道例外:', bypassErr?.message);
               }
             }
 
@@ -5892,10 +5861,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   split_amount: s.split_amount,
                   is_settled: s.is_settled,
                 }));
-                const { error: spErr } = await supabase.from('transaction_splits').upsert(splitRows);
-                if (spErr) {
-                  await supabaseAdmin.from('transaction_splits').upsert(splitRows);
-                }
+                await supabase.from('transaction_splits').upsert(splitRows);
               } catch {}
             }
 
@@ -5970,46 +5936,30 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               }
             }
 
-            // 雙軌穿透通道 (支援具備管理權杖環境)
+            // REST API 穿透通道備援
             if (rowsAffected === 0) {
-              let { data: adminRows, error: adminErr } = await supabaseAdmin.from('transactions').update(cleanData).eq('id', id).select('id');
-              if (!adminErr && adminRows && adminRows.length > 0) {
-                syncError = null;
-                rowsAffected = adminRows.length;
-              } else {
-                if (adminErr && (adminErr.code === '23514' || adminErr.message?.includes('check constraint'))) {
-                  cleanData.type = 'transfer';
-                  const retryAdmin = await supabaseAdmin.from('transactions').update(cleanData).eq('id', id).select('id');
-                  if (!retryAdmin.error && retryAdmin.data && retryAdmin.data.length > 0) {
-                    syncError = null;
-                    rowsAffected = retryAdmin.data.length;
+              try {
+                const token = getStorageServiceToken();
+                if (token) {
+                  const res = await fetch(`${SUPABASE_URL}/rest/v1/transactions?id=eq.${id}`, {
+                    method: 'PATCH',
+                    headers: {
+                      apikey: token,
+                      Authorization: `Bearer ${token}`,
+                      'Content-Type': 'application/json',
+                      Prefer: 'return=representation',
+                    },
+                    body: JSON.stringify(cleanData),
+                  });
+                  if (res.ok) {
+                    const patchData = await res.json().catch(() => null);
+                    if (patchData && patchData.length > 0) {
+                      syncError = null;
+                      rowsAffected = patchData.length;
+                    }
                   }
                 }
-                if (rowsAffected === 0) {
-                  try {
-                    const token = getStorageServiceToken();
-                    if (token) {
-                      const res = await fetch(`${SUPABASE_URL}/rest/v1/transactions?id=eq.${id}`, {
-                        method: 'PATCH',
-                        headers: {
-                          apikey: token,
-                          Authorization: `Bearer ${token}`,
-                          'Content-Type': 'application/json',
-                          Prefer: 'return=representation',
-                        },
-                        body: JSON.stringify(cleanData),
-                      });
-                      if (res.ok) {
-                        const patchData = await res.json().catch(() => null);
-                        if (patchData && patchData.length > 0) {
-                          syncError = null;
-                          rowsAffected = patchData.length;
-                        }
-                      }
-                    }
-                  } catch {}
-                }
-              }
+              } catch {}
             }
             if (rowsAffected === 0) {
               if (syncError && !getStorageServiceToken()) {
@@ -6039,37 +5989,31 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
             if (!deletedOk) {
               try {
-                await supabaseAdmin.from('transaction_splits').delete().eq('transaction_id', id);
+                await supabase.from('transaction_splits').delete().eq('transaction_id', id);
               } catch {}
               let { data: delRows, error } = await supabase.from('transactions').delete().eq('id', id).select('id');
               let rowsAffected = delRows ? delRows.length : 0;
               if (error || rowsAffected === 0) {
-                const { data: adminRows, error: adminErr } = await supabaseAdmin.from('transactions').delete().eq('id', id).select('id');
-                if (!adminErr) {
-                  error = null;
-                  rowsAffected = adminRows ? adminRows.length : 1;
-                } else {
-                  try {
-                    const token = getStorageServiceToken();
-                    if (token) {
-                      const res = await fetch(`${SUPABASE_URL}/rest/v1/transactions?id=eq.${id}`, {
-                        method: 'DELETE',
-                        headers: {
-                          apikey: token,
-                          Authorization: `Bearer ${token}`,
-                        },
-                      });
-                      if (res.ok) {
-                        error = null;
-                        rowsAffected = 1;
-                      }
+                try {
+                  const token = getStorageServiceToken();
+                  if (token) {
+                    const res = await fetch(`${SUPABASE_URL}/rest/v1/transactions?id=eq.${id}`, {
+                      method: 'DELETE',
+                      headers: {
+                        apikey: token,
+                        Authorization: `Bearer ${token}`,
+                      },
+                    });
+                    if (res.ok) {
+                      error = null;
+                      rowsAffected = 1;
                     }
-                  } catch {}
-                }
+                  }
+                } catch {}
               }
-              // 雙軌補入墓碑表防復活
+              // 補入墓碑表防復活
               try {
-                await supabaseAdmin.from('deleted_transactions').insert({ id, ledger_id: targetLedgerId });
+                await supabase.from('deleted_transactions').insert({ id, ledger_id: targetLedgerId });
               } catch {}
               if (error && !getStorageServiceToken()) throw error;
               if (rowsAffected === 0) {
@@ -6538,13 +6482,17 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
 
         // 查詢該帳本在最後造訪時間之後建立的新交易，並過濾本人跨帳本記帳、個人私密記事及一般隨手記事
-        const { data: latestTxs } = await supabase
+        const { data: latestTxs, error: latestTxsError } = await supabase
           .from('transactions')
-          .select('id, type, amount, created_at, transacted_at, creator_id, paid_by, merchant, note, is_pinned, reminder_date, reminder_target')
+          .select('id, type, amount, created_at, transacted_at, creator_id, paid_by, merchant, note, reminder_date, reminder_target')
           .eq('ledger_id', otherL.id)
           .gt('created_at', lastVisitedStr)
           .order('created_at', { ascending: false })
           .limit(20);
+
+        if (latestTxsError) {
+          console.warn('查詢跨帳本未讀動態失敗:', otherL.id, latestTxsError.message);
+        }
 
         if (latestTxs && latestTxs.length > 0) {
           const ownIds = await getOwnIdentityIdsForLedger(otherL.id, authId);
@@ -6955,7 +6903,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           } catch {}
 
           if (!rpcOk) {
-            await supabaseAdmin.from('ledgers').update({
+            await supabase.from('ledgers').update({
               description: newDesc,
               is_read_only: nextVal,
               updated_at: new Date().toISOString(),
@@ -7001,21 +6949,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }
         } catch {}
 
-        // 2. 嘗試舊版 update_allow_new_members RPC
+        // 2. 標準連線更新保底
         if (!rpcOk) {
           try {
-            const { data: oldRes } = await supabase.rpc('update_allow_new_members', {
-              target_ledger_id: targetId,
-              is_allowed: allowed,
-            });
-            if (oldRes && oldRes.success) rpcOk = true;
-          } catch {}
-        }
-
-        // 3. 雙軌服務權杖穿透保底
-        if (!rpcOk) {
-          try {
-            await supabaseAdmin
+            await supabase
               .from('ledgers')
               .update({ allow_new_members: allowed, updated_at: new Date().toISOString() })
               .eq('id', targetId);
@@ -7068,7 +7005,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         } catch {}
 
         if (!rpcOk) {
-          const { error } = await supabaseAdmin
+          const { error } = await supabase
             .from('ledgers')
             .update({ name: clean, updated_at: new Date().toISOString() })
             .eq('id', currentLedger.id);
@@ -7215,31 +7152,18 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      // 2. 獲取帳本實體 (若標準查詢受限於尚未入冊之 RLS，自動透過 Admin 客戶端保底檢索)
+      // 2. 獲取帳本實體
       if (isValidUUID(targetLedgerId)) {
-        let { data: lData } = await supabase.from('ledgers').select('*').eq('id', targetLedgerId).maybeSingle();
-        if (!lData) {
-          const { data: adminLData } = await supabaseAdmin.from('ledgers').select('*').eq('id', targetLedgerId).maybeSingle();
-          lData = adminLData;
-        }
+        const { data: lData } = await supabase.from('ledgers').select('*').eq('id', targetLedgerId).maybeSingle();
         if (lData) targetLedger = lData as unknown as Ledger;
       }
 
       if (!targetLedger) {
-        let { data: invRow } = await supabase
+        const { data: invRow } = await supabase
           .from('ledger_invites')
           .select('ledger_id, invite_code, ledgers(*)')
           .ilike('invite_code', code)
           .maybeSingle();
-
-        if (!invRow) {
-          const { data: adminInvRow } = await supabaseAdmin
-            .from('ledger_invites')
-            .select('ledger_id, invite_code, ledgers(*)')
-            .ilike('invite_code', code)
-            .maybeSingle();
-          invRow = adminInvRow;
-        }
 
         if (invRow && invRow.ledgers) {
           targetLedger = invRow.ledgers as unknown as Ledger;
@@ -7248,11 +7172,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       if (!targetLedger && isValidUUID(code)) {
-        let { data: lData } = await supabase.from('ledgers').select('*').eq('id', code).maybeSingle();
-        if (!lData) {
-          const { data: adminLData } = await supabaseAdmin.from('ledgers').select('*').eq('id', code).maybeSingle();
-          lData = adminLData;
-        }
+        const { data: lData } = await supabase.from('ledgers').select('*').eq('id', code).maybeSingle();
         if (lData) {
           targetLedger = lData as unknown as Ledger;
           targetLedgerId = lData.id;
@@ -7340,15 +7260,15 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       if (isConfigured) {
         // 1. 同步當前裝置 Session 在 profiles 中的稱謂與頭像 (無論新成員或認領，Profile 始終對齊真實稱謂，杜絕預設「家庭成員」殘留)
-        await supabaseAdmin.from('profiles').upsert({
+        await supabase.from('profiles').upsert({
           id: authUserId,
           display_name: finalDisplayName,
           avatar_url: finalAvatar,
           updated_at: new Date().toISOString(),
         });
 
-        // 2. 寫入 ledger_members 表（以最高服務權杖確保當前新成員順利入冊，絕不受未認證 RLS 阻擋）
-        await supabaseAdmin.from('ledger_members').upsert({
+        // 2. 寫入 ledger_members 表
+        await supabase.from('ledger_members').upsert({
           ledger_id: targetLedger.id,
           user_id: authUserId,
           role: assignedRole,
@@ -7661,8 +7581,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         if (!rpcOk) {
           // 清理此帳本舊的邀請紀錄，確保舊碼作廢
-          await supabaseAdmin.from('ledger_invites').delete().eq('ledger_id', currentLedger.id);
-          await supabaseAdmin.from('ledger_invites').insert({
+          await supabase.from('ledger_invites').delete().eq('ledger_id', currentLedger.id);
+          await supabase.from('ledger_invites').insert({
             ledger_id: currentLedger.id,
             invite_code: newCode,
             created_by: uid,
@@ -7730,8 +7650,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         } catch {}
 
         if (!rpcHandled) {
-          // 檢查此代碼是否已被「其他家庭」使用 (以 Admin 權限跨帳本檢測)
-          const { data: existing } = await supabaseAdmin
+          // 檢查此代碼是否已被「其他家庭」使用
+          const { data: existing } = await supabase
             .from('ledger_invites')
             .select('id, ledger_id')
             .ilike('invite_code', clean)
@@ -7742,8 +7662,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             return false;
           }
 
-          await supabaseAdmin.from('ledger_invites').delete().eq('ledger_id', currentLedger.id);
-          const { error } = await supabaseAdmin.from('ledger_invites').insert({
+          await supabase.from('ledger_invites').delete().eq('ledger_id', currentLedger.id);
+          const { error } = await supabase.from('ledger_invites').insert({
             ledger_id: currentLedger.id,
             invite_code: clean,
             created_by: uid,
@@ -7808,7 +7728,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const myAuthId = session?.user?.id;
         const userIdsToRemove = Array.from(new Set([myAuthId, currentUser?.id].filter(Boolean) as string[]));
         if (userIdsToRemove.length > 0) {
-          await supabaseAdmin
+          await supabase
             .from('ledger_members')
             .delete()
             .eq('ledger_id', currentLedger.id)
@@ -7816,7 +7736,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         // 清除此裝置在該帳本的註冊記錄
         const devId = await getDeviceId();
-        await supabaseAdmin
+        await supabase
           .from('member_devices')
           .delete()
           .eq('ledger_id', currentLedger.id)
@@ -7999,7 +7919,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         authUserId = session?.user?.id;
         const userIdsToRemove = Array.from(new Set([authUserId, currentUser?.id].filter(Boolean) as string[]));
         if (userIdsToRemove.length > 0) {
-          await supabaseAdmin
+          await supabase
             .from('ledger_members')
             .delete()
             .eq('ledger_id', targetLedgerId)
@@ -8007,7 +7927,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
 
         const devId = await getDeviceId();
-        await supabaseAdmin
+        await supabase
           .from('member_devices')
           .delete()
           .eq('ledger_id', targetLedgerId)
@@ -8351,25 +8271,15 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           paid_by: newTx.paid_by,
           transacted_at: newTx.transacted_at,
           is_settled: newTx.is_settled,
+          merchant: newTx.merchant || null,
+          note: newTx.type === 'memo' ? stripMemoInternalTag(newTx.note) : newTx.note,
         };
 
-        const cleanNote = newTx.type === 'memo' ? stripMemoInternalTag(newTx.note) : newTx.note;
-        if (hasMerchantColumnRef.current) {
-          insertPayload.merchant = newTx.merchant || null;
-          insertPayload.note = cleanNote;
-        } else {
-          insertPayload.note = (newTx.merchant && newTx.type !== 'memo')
-            ? `[${newTx.merchant}] ${cleanNote || ''}`.trim()
-            : cleanNote;
+        if (newTx.payment_method) insertPayload.payment_method = newTx.payment_method;
+        if (newTx.account_id && !newTx.account_id.startsWith('50000000')) {
+          insertPayload.account_id = newTx.account_id;
         }
-
-        if (hasPaymentColumnsRef.current) {
-          if (newTx.payment_method) insertPayload.payment_method = newTx.payment_method;
-          if (newTx.account_id && !newTx.account_id.startsWith('50000000')) {
-            insertPayload.account_id = newTx.account_id;
-          }
-          if (newTx.is_reconciled !== undefined) insertPayload.is_reconciled = newTx.is_reconciled;
-        }
+        if (newTx.is_reconciled !== undefined) insertPayload.is_reconciled = newTx.is_reconciled;
 
         if (newTx.completion_note) insertPayload.completion_note = newTx.completion_note;
         if (newTx.linked_transaction_id && isValidUUID(newTx.linked_transaction_id)) {
@@ -8404,32 +8314,6 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         } else {
           const insertRes = await supabase.from('transactions').insert(insertPayload);
           txError = insertRes.error;
-
-          // 若雲端 DB 尚未放寬 check constraint 允許 'memo' (23514)，自動退回為 'transfer' 重試
-          if (txError && (txError.code === '23514' || txError.message?.includes('check constraint') || txError.message?.includes('transactions_type_check'))) {
-            insertPayload.type = 'transfer';
-            const retryTypeRes = await supabase.from('transactions').insert(insertPayload);
-            txError = retryTypeRes.error;
-          }
-
-          // 如果雲端尚未執行 ALTER TABLE 加欄位導致 42703 (column does not exist) 或 PGRST204，自動切換回相容模式重試
-          if (txError && (txError.code === '42703' || txError.code === 'PGRST204' || txError.message?.includes('column') || txError.message?.includes('schema cache'))) {
-            hasMerchantColumnRef.current = false;
-            hasPaymentColumnsRef.current = false;
-            delete insertPayload.merchant;
-            delete insertPayload.payment_method;
-            delete insertPayload.account_id;
-            delete insertPayload.is_reconciled;
-            delete insertPayload.completion_note;
-            delete insertPayload.linked_transaction_id;
-            delete insertPayload.image_url;
-            delete insertPayload.reminder_target;
-            insertPayload.note = (newTx.merchant && newTx.type !== 'memo')
-              ? `[${newTx.merchant}] ${cleanNote || ''}`.trim()
-              : cleanNote;
-            const retryRes = await supabase.from('transactions').insert(insertPayload);
-            txError = retryRes.error;
-          }
 
           // 若因外鍵 (23503) 約束報錯，自動修正為安全成員與預設分類並重試
           if (txError && (txError.code === '23503' || txError.message?.includes('foreign key'))) {
@@ -8785,18 +8669,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           if (tx.completed_by) {
             payload.completed_by = tx.completed_by;
           }
-          const cleanTxNote = tx.type === 'memo' ? stripMemoInternalTag(tx.note) : tx.note;
-          if (hasMerchantColumnRef.current) {
-            payload.merchant = tx.merchant || null;
-            payload.note = cleanTxNote;
-          } else {
-            payload.note = (tx.merchant && tx.type !== 'memo') ? `[${tx.merchant}] ${cleanTxNote || ''}`.trim() : cleanTxNote;
-          }
-          if (hasPaymentColumnsRef.current) {
-            if (tx.payment_method) payload.payment_method = tx.payment_method;
-            if (tx.account_id && !tx.account_id.startsWith('50000000')) payload.account_id = tx.account_id;
-            if (tx.is_reconciled !== undefined) payload.is_reconciled = tx.is_reconciled;
-          }
+          payload.merchant = tx.merchant || null;
+          payload.note = tx.type === 'memo' ? stripMemoInternalTag(tx.note) : tx.note;
+          if (tx.payment_method) payload.payment_method = tx.payment_method;
+          if (tx.account_id && !tx.account_id.startsWith('50000000')) payload.account_id = tx.account_id;
+          if (tx.is_reconciled !== undefined) payload.is_reconciled = tx.is_reconciled;
           if (tx.linked_transaction_id && isValidUUID(tx.linked_transaction_id)) {
             payload.linked_transaction_id = tx.linked_transaction_id;
           }
@@ -8825,22 +8702,6 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const insertRes = await supabase.from('transactions').insert(payloads);
           txError = insertRes.error;
 
-          if (txError && (txError.code === '42703' || txError.code === 'PGRST204' || txError.message?.includes('column') || txError.message?.includes('schema cache'))) {
-            hasMerchantColumnRef.current = false;
-            hasPaymentColumnsRef.current = false;
-            const compatPayloads = payloads.map(p => {
-              const cp = { ...p };
-              delete cp.merchant;
-              delete cp.payment_method;
-              delete cp.account_id;
-              delete cp.is_reconciled;
-              delete cp.linked_transaction_id;
-              return cp;
-            });
-            const retryRes = await supabase.from('transactions').insert(compatPayloads);
-            txError = retryRes.error;
-          }
-
           if (txError && (txError.code === '23503' || txError.message?.includes('foreign key'))) {
             const safePayloads = payloads.map(p => ({
               ...p,
@@ -8852,7 +8713,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             txError = retryFkRes.error;
           }
 
-          // 雙軌穿透：若一般連線受限於 RLS 或 Session 報錯，優先嘗試安全預存程序 RPC 穿透寫入 (無需 service_role 金鑰)
+          // 雙軌穿透：若一般連線受限於 RLS 或 Session 報錯，嘗試安全預存程序 RPC 穿透寫入
           if (txError) {
             try {
               const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_batch_add_transactions', {
@@ -8860,22 +8721,6 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               });
               if (!rpcErr && rpcRes && rpcRes.success !== false) {
                 txError = null;
-              } else {
-                const adminRes = await supabaseAdmin.from('transactions').insert(payloads);
-                if (!adminRes.error) {
-                  txError = null;
-                } else {
-                  const safePayloads = payloads.map(p => ({
-                    ...p,
-                    paid_by: validCreatorId || authUserId,
-                    category_id: null,
-                    account_id: null,
-                  }));
-                  const adminRetry = await supabaseAdmin.from('transactions').insert(safePayloads);
-                  if (!adminRetry.error) {
-                    txError = null;
-                  }
-                }
               }
             } catch {}
           }
@@ -9076,50 +8921,34 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         if (!deletedOk) {
           try {
-            await supabaseAdmin.from('transaction_splits').delete().eq('transaction_id', id);
-          } catch {
             await supabase.from('transaction_splits').delete().eq('transaction_id', id);
-          }
+          } catch {}
 
-          // 先寫入墓碑表以防舊裝置復活（雙軌服務權杖穿透寫入）
+          // 先寫入墓碑表以防舊裝置復活
           try {
-            const { error: tombErr } = await supabase.from('deleted_transactions').insert({ id, ledger_id: currentLedger.id });
-            if (tombErr) {
-              await supabaseAdmin.from('deleted_transactions').insert({ id, ledger_id: currentLedger.id });
-            }
-          } catch {
-            try {
-              await supabaseAdmin.from('deleted_transactions').insert({ id, ledger_id: currentLedger.id });
-            } catch {}
-          }
+            await supabase.from('deleted_transactions').insert({ id, ledger_id: currentLedger.id });
+          } catch {}
 
           let { data: delRows, error } = await supabase.from('transactions').delete().eq('id', id).select('id');
           let rowsAffected = delRows ? delRows.length : 0;
 
-          // 若一般連線受限於 RLS (刪除 0 筆或報錯)，切換 supabaseAdmin 服務權杖穿透刪除
           if (error || rowsAffected === 0) {
-            const { data: adminRows, error: adminErr } = await supabaseAdmin.from('transactions').delete().eq('id', id).select('id');
-            if (!adminErr) {
-              error = null;
-              rowsAffected = adminRows ? adminRows.length : 1;
-            } else {
-              try {
-                const token = getStorageServiceToken();
-                if (token) {
-                  const res = await fetch(`${SUPABASE_URL}/rest/v1/transactions?id=eq.${id}&ledger_id=eq.${currentLedger.id}`, {
-                    method: 'DELETE',
-                    headers: {
-                      apikey: token,
-                      Authorization: `Bearer ${token}`,
-                    },
-                  });
-                  if (res.ok) {
-                    error = null;
-                    rowsAffected = 1;
-                  }
+            try {
+              const token = getStorageServiceToken();
+              if (token) {
+                const res = await fetch(`${SUPABASE_URL}/rest/v1/transactions?id=eq.${id}&ledger_id=eq.${currentLedger.id}`, {
+                  method: 'DELETE',
+                  headers: {
+                    apikey: token,
+                    Authorization: `Bearer ${token}`,
+                  },
+                });
+                if (res.ok) {
+                  error = null;
+                  rowsAffected = 1;
                 }
-              } catch {}
-            }
+              }
+            } catch {}
           }
 
           if (error || rowsAffected === 0) {
@@ -9655,43 +9484,16 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           updatePayload.reminder_date = isTargetMemo
             ? (effectiveReminder || null)
             : (data.reminder_date && data.reminder_date.trim() ? data.reminder_date.trim() : null);
-          if (!updatePayload.reminder_date) {
-            updatePayload.reminder_calendar = null;
-            updatePayload.reminder_repeat = null;
-            // 記事解綁：無提醒日期之純記事亦能獨立享有全家共享或個人專屬屬性
-          }
         } else if (isTargetMemo && effectiveRelay && effectiveReminder !== targetTx?.reminder_date) {
           updatePayload.reminder_date = effectiveReminder || null;
-        }
-        if (data.reminder_calendar !== undefined && updatePayload.reminder_date) {
-          updatePayload.reminder_calendar = isTargetMemo ? (effectiveCalendar || null) : (data.reminder_calendar || null);
-        } else if (isTargetMemo && effectiveRelay && updatePayload.reminder_date) {
-          updatePayload.reminder_calendar = effectiveCalendar || 'solar';
-        }
-        if (data.reminder_repeat !== undefined && updatePayload.reminder_date) {
-          updatePayload.reminder_repeat = isTargetMemo ? (effectiveRepeat || null) : (data.reminder_repeat || null);
-        } else if (isTargetMemo && effectiveRelay && updatePayload.reminder_date) {
-          updatePayload.reminder_repeat = effectiveRepeat || 'once';
         }
         if (data.reminder_target !== undefined) {
           updatePayload.reminder_target = data.reminder_target || 'family';
         }
         updatePayload.updated_at = new Date().toISOString();
 
-        if (hasMerchantColumnRef.current) {
-          if (data.merchant !== undefined || isTargetMemo) updatePayload.merchant = cleanMerchant || null;
-          if (data.note !== undefined || formattedInvoiceNumber !== undefined) updatePayload.note = effectiveNote;
-        } else {
-          // 若雲端無 merchant 欄位，包裝進 note (僅限消費店家，生活記事絕不包入 note)
-          if (!isTargetMemo && (data.note !== undefined || data.merchant !== undefined || formattedInvoiceNumber !== undefined)) {
-            const effectiveMerchant = data.merchant !== undefined ? cleanMerchant : targetTx?.merchant;
-            updatePayload.note = effectiveMerchant
-              ? `[${effectiveMerchant}] ${effectiveNote}`.trim()
-              : effectiveNote;
-          } else if (isTargetMemo) {
-            updatePayload.note = effectiveNote;
-          }
-        }
+        if (data.merchant !== undefined || isTargetMemo) updatePayload.merchant = cleanMerchant || null;
+        if (data.note !== undefined || formattedInvoiceNumber !== undefined) updatePayload.note = effectiveNote;
 
         // 1. 優先嘗試資料庫安全預存程序 RPC (完全無需 service_role 超管金鑰，安全穿透 RLS)
         let rowsAffected = 0;
@@ -9718,11 +9520,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           error = rpcEx;
         }
 
-        // 2. 若 RPC 尚未就緒或失敗，嘗試標準用戶客戶端更新
+        // 2. 若 RPC 尚未就緒或失敗，嘗試標準用戶客戶端更新（嚴格使用清洗後的 clean 欄位）
         if (rowsAffected === 0) {
-          let { data: updatedRows, error: stdErr } = await supabase
+          const { data: updatedRows, error: stdErr } = await supabase
             .from('transactions')
-            .update(updatePayload)
+            .update(clean)
             .eq('id', id)
             .select('id');
 
@@ -9731,103 +9533,34 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             rowsAffected = updatedRows.length;
           } else {
             error = stdErr;
-            // 若雲端 DB 尚未放寬 check constraint 允許 'memo' (23514)，自動退回為 'transfer' 重試
-            if (error && (error.code === '23514' || error.message?.includes('check constraint') || error.message?.includes('transactions_type_check'))) {
-              updatePayload.type = 'transfer';
-              const retryTypeRes = await supabase.from('transactions').update(updatePayload).eq('id', id).select('id');
-              error = retryTypeRes.error;
-              rowsAffected = retryTypeRes.data ? retryTypeRes.data.length : 0;
-            }
-
-            // 如果雲端尚未執行 ALTER TABLE 加欄位導致 42703 (column does not exist) 或 PGRST204，自動切換回相容模式重試
-            if (error && (error.code === '42703' || error.code === 'PGRST204' || error.message?.includes('column') || error.message?.includes('schema cache'))) {
-              hasMerchantColumnRef.current = false;
-              hasPaymentColumnsRef.current = false;
-              delete updatePayload.merchant;
-              delete updatePayload.payment_method;
-              delete updatePayload.account_id;
-              delete updatePayload.is_reconciled;
-              delete updatePayload.completion_note;
-              delete updatePayload.linked_transaction_id;
-              delete updatePayload.image_url;
-              delete updatePayload.reminder_target;
-              delete updatePayload.completed_by;
-              delete updatePayload.completed_at;
-              delete updatePayload.reminder_date;
-              delete updatePayload.reminder_calendar;
-              delete updatePayload.reminder_repeat;
-              const effectiveMerchant = (!isTargetMemo && data.merchant !== undefined) ? cleanMerchant : (!isTargetMemo ? targetTx?.merchant : undefined);
-              updatePayload.note = effectiveMerchant
-                ? `[${effectiveMerchant}] ${effectiveNote}`.trim()
-                : effectiveNote;
-              const retryRes = await supabase.from('transactions').update(updatePayload).eq('id', id).select('id');
-              error = retryRes.error;
-              rowsAffected = retryRes.data ? retryRes.data.length : 0;
-            }
           }
         }
 
-        // 3. 雙軌穿透：管理員通道備用
+        // 3. 備用 fetch REST API 穿透
         if (error || rowsAffected === 0) {
           try {
-              let adminRes = await supabaseAdmin
-                .from('transactions')
-                .update(clean)
-                .eq('id', id)
-                .select('id');
-
-              if (adminRes.error && (adminRes.error.code === '23514' || adminRes.error.message?.includes('check constraint'))) {
-                clean.type = 'transfer';
-                adminRes = await supabaseAdmin.from('transactions').update(clean).eq('id', id).select('id');
-              }
-
-              if (adminRes.error && (adminRes.error.code === '42703' || adminRes.error.code === 'PGRST204' || adminRes.error.message?.includes('column'))) {
-                delete clean.merchant;
-                delete clean.payment_method;
-                delete clean.account_id;
-                delete clean.is_reconciled;
-                delete clean.completion_note;
-                delete clean.linked_transaction_id;
-                delete clean.image_url;
-                delete clean.reminder_target;
-                delete clean.completed_by;
-                delete clean.completed_at;
-                delete clean.reminder_date;
-                delete clean.reminder_calendar;
-                delete clean.reminder_repeat;
-                const effectiveMerchant = data.merchant !== undefined ? cleanMerchant : targetTx?.merchant;
-                clean.note = effectiveMerchant ? `[${effectiveMerchant}] ${effectiveNote}`.trim() : effectiveNote;
-                adminRes = await supabaseAdmin.from('transactions').update(clean).eq('id', id).select('id');
-              }
-
-              if (!adminRes.error && adminRes.data && adminRes.data.length > 0) {
-                error = null;
-                rowsAffected = adminRes.data.length;
-              } else if (adminRes.error) {
-                // 備用 fetch REST API 穿透
-                const token = getStorageServiceToken();
-                if (token) {
-                  const res = await fetch(`${SUPABASE_URL}/rest/v1/transactions?id=eq.${id}`, {
-                    method: 'PATCH',
-                    headers: {
-                      apikey: token,
-                      Authorization: `Bearer ${token}`,
-                      'Content-Type': 'application/json',
-                      Prefer: 'return=representation',
-                    },
-                    body: JSON.stringify(clean),
-                  });
-                  if (res.ok) {
-                    const patchData = await res.json().catch(() => null);
-                    if (patchData && patchData.length > 0) {
-                      error = null;
-                      rowsAffected = patchData.length;
-                    }
-                  }
+            const token = getStorageServiceToken();
+            if (token) {
+              const res = await fetch(`${SUPABASE_URL}/rest/v1/transactions?id=eq.${id}`, {
+                method: 'PATCH',
+                headers: {
+                  apikey: token,
+                  Authorization: `Bearer ${token}`,
+                  'Content-Type': 'application/json',
+                  Prefer: 'return=representation',
+                },
+                body: JSON.stringify(clean),
+              });
+              if (res.ok) {
+                const patchData = await res.json().catch(() => null);
+                if (patchData && patchData.length > 0) {
+                  error = null;
+                  rowsAffected = patchData.length;
                 }
               }
-            } catch (penetrationErr) {
-            console.warn('雙軌穿透更新異常:', penetrationErr);
+            }
+          } catch (penetrationErr) {
+            console.warn('REST 備援更新異常:', penetrationErr);
           }
         }
 
@@ -9859,19 +9592,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               paid_by: nextMemoTx.paid_by,
               transacted_at: nextMemoTx.transacted_at,
               is_settled: false,
+              merchant: nextMemoTx.merchant || null,
+              note: stripMemoInternalTag(nextMemoTx.note),
             };
-            const cleanNextMemoNote = stripMemoInternalTag(nextMemoTx.note);
-            if (hasMerchantColumnRef.current) {
-              nextInsertPayload.merchant = nextMemoTx.merchant || null;
-              nextInsertPayload.note = cleanNextMemoNote;
-            } else {
-              nextInsertPayload.note = cleanNextMemoNote;
-            }
-            let { error: nextErr } = await supabase.from('transactions').insert(nextInsertPayload);
-            if (nextErr && (nextErr.code === '23514' || nextErr.message?.includes('check constraint'))) {
-              nextInsertPayload.type = 'transfer';
-              await supabase.from('transactions').insert(nextInsertPayload);
-            }
+            await supabase.from('transactions').insert(nextInsertPayload);
           } catch (nextSyncErr) {
             console.warn('雲端同步下一期週期記事失敗:', nextSyncErr);
           }
@@ -10227,14 +9951,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     let newMemberId = generateUUID();
     let newMember: Profile = {
       id: newMemberId,
-      email: `${name.toLowerCase()}@family.local`,
       display_name: name,
       avatar_url: avatar,
     };
 
     if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
       try {
-        const { data: rpcRes, error: rpcErr } = await supabase.rpc('add_family_member', {
+        const { data: rpcRes } = await supabase.rpc('add_family_member', {
           target_ledger_id: currentLedger.id,
           member_name: name,
           member_avatar: avatar,
@@ -10243,14 +9966,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (rpcRes && rpcRes.success && rpcRes.member) {
           newMember = {
             id: rpcRes.member.id,
-            email: `${name.toLowerCase()}@family.local`,
             display_name: rpcRes.member.display_name,
             avatar_url: rpcRes.member.avatar_url,
           };
         } else {
-          // 備用直寫 (若尚未建立 RPC 函式或 RPC 失敗，以服務權杖穿透確保入冊)
-          await supabaseAdmin.from('profiles').upsert(newMember);
-          await supabaseAdmin.from('ledger_members').insert({
+          // 備用直寫
+          await supabase.from('profiles').upsert(newMember);
+          await supabase.from('ledger_members').insert({
             ledger_id: currentLedger.id,
             user_id: newMember.id,
             role: 'member',
@@ -10313,15 +10035,14 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // 2. 雲端同步更新 (優先更新此帳本專屬的 custom_name，避免污染其他帳本稱謂)
     if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
       try {
-        const { error: lmErr } = await supabaseAdmin
+        const { error: lmErr } = await supabase
           .from('ledger_members')
           .update({ custom_name: cleanName, custom_avatar: avatar })
           .eq('ledger_id', currentLedger.id)
           .eq('user_id', id);
 
-        // 若資料庫尚未遷移 custom_name 欄位，自動降級更新 profiles 全域稱謂
         if (lmErr && lmErr.message?.includes('custom_name')) {
-          await supabaseAdmin
+          await supabase
             .from('profiles')
             .update({ display_name: cleanName, avatar_url: avatar, updated_at: new Date().toISOString() })
             .eq('id', id);
@@ -10403,26 +10124,26 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         } catch {}
 
         if (!rpcOk) {
-          // 2. 雙軌服務權杖穿透保底
-          await supabaseAdmin
+          // 2. 標準連線備援
+          await supabase
             .from('transactions')
             .update({ creator_id: finalTransferToId })
             .eq('ledger_id', currentLedger.id)
             .eq('creator_id', id);
 
-          await supabaseAdmin
+          await supabase
             .from('transactions')
             .update({ paid_by: finalTransferToId })
             .eq('ledger_id', currentLedger.id)
             .eq('paid_by', id);
 
-          await supabaseAdmin
+          await supabase
             .from('ledger_members')
             .delete()
             .eq('ledger_id', currentLedger.id)
             .eq('user_id', id);
 
-          await supabaseAdmin
+          await supabase
             .from('member_devices')
             .delete()
             .eq('ledger_id', currentLedger.id)
@@ -10482,11 +10203,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             p_category: catPayload,
           });
           if (rpcErr || !rpcRes || rpcRes.success === false) {
-            const { error: adminErr } = await supabaseAdmin.from('categories').insert(catPayload);
-            if (adminErr) {
-              console.warn('雲端新增分類失敗 (RPC 與 Admin 備援皆未通過):', adminErr.message);
-              return false;
-            }
+            console.warn('雲端新增分類失敗 (RPC 未通過):', rpcErr?.message || rpcRes?.message);
+            return false;
           }
         }
       }
@@ -10548,18 +10266,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             p_cat_id: id,
             p_payload: updatePayload,
           });
-          if (!rpcErr && rpcRes && rpcRes.success !== false) {
-            error = null;
-          } else {
-            const { error: adminErr } = await supabaseAdmin
-              .from('categories')
-              .update(updatePayload)
-              .eq('id', id)
-              .select('id');
-            if (adminErr) {
-              console.warn('雲端更新分類失敗:', adminErr.message);
-              return false;
-            }
+          if (rpcErr || !rpcRes || rpcRes.success === false) {
+            console.warn('雲端更新分類失敗:', rpcErr?.message || rpcRes?.message);
+            return false;
           }
         }
       }
@@ -10604,14 +10313,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_delete_category', {
             p_cat_id: id,
           });
-          if (!rpcErr && rpcRes && rpcRes.success !== false) {
-            error = null;
-          } else {
-            const { error: adminErr } = await supabaseAdmin.from('categories').delete().eq('id', id).select('id');
-            if (adminErr) {
-              console.warn('雲端刪除分類失敗:', adminErr.message);
-              return { success: false, error: adminErr.message };
-            }
+          if (rpcErr || !rpcRes || rpcRes.success === false) {
+            const errMsg = rpcErr?.message || rpcRes?.message || '刪除分類失敗';
+            console.warn('雲端刪除分類失敗:', errMsg);
+            return { success: false, error: errMsg };
           }
         }
       }
