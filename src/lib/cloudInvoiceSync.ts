@@ -139,6 +139,81 @@ export const findMatchingAccount = (
 };
 
 /**
+ * 從 ISO 時間戳或純日期字串提取本地日曆日期 ("YYYY-MM-DD")；純日期不經 UTC 解析避免偏移
+ */
+export const extractLocalYmdFromIso = (isoOrYmd?: string): string => {
+  if (!isoOrYmd || typeof isoOrYmd !== 'string') return '';
+  const trimmed = isoOrYmd.trim();
+  if (!trimmed) return '';
+
+  const ymdMatch = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if (ymdMatch) {
+    const y = parseInt(ymdMatch[1], 10);
+    const m = parseInt(ymdMatch[2], 10);
+    const d = parseInt(ymdMatch[3], 10);
+    if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return '';
+    const check = new Date(y, m - 1, d);
+    if (check.getFullYear() !== y || check.getMonth() !== m - 1 || check.getDate() !== d) {
+      return '';
+    }
+    return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  }
+
+  const parsed = new Date(trimmed);
+  if (isNaN(parsed.getTime())) return '';
+  return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+};
+
+/**
+ * 將 "YYYY-MM-DD" 或 "YYYY/MM/DD" 轉為本地中午 12:00 的毫秒時間戳，避免跨時區日差誤差
+ */
+export const parseLocalYmdToNoonMs = (ymd: string): number => {
+  if (!ymd || typeof ymd !== 'string') return NaN;
+  const match = ymd.trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if (!match) return NaN;
+  const y = parseInt(match[1], 10);
+  const m = parseInt(match[2], 10);
+  const d = parseInt(match[3], 10);
+  if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return NaN;
+  const dt = new Date(y, m - 1, d, 12, 0, 0, 0);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) {
+    return NaN;
+  }
+  return dt.getTime();
+};
+
+/**
+ * 將雲端發票日期與選填時間以本地時區組合為 ISO 字串，避免硬補 `.000Z` 導致偏移或下午消費跨日
+ */
+export const buildLocalCloudInvoiceTransactedAtIso = (
+  invoiceDate: string,
+  invoiceTime?: string
+): string => {
+  const ymd = extractLocalYmdFromIso(invoiceDate);
+  if (!ymd) return new Date().toISOString();
+  const [y, m, d] = ymd.split('-').map(Number);
+
+  let hh = 12;
+  let mm = 0;
+  let ss = 0;
+  if (invoiceTime && typeof invoiceTime === 'string') {
+    const timeMatch = invoiceTime.trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+    if (timeMatch) {
+      const parsedH = parseInt(timeMatch[1], 10);
+      const parsedM = parseInt(timeMatch[2], 10);
+      const parsedS = timeMatch[3] ? parseInt(timeMatch[3], 10) : 0;
+      if (parsedH >= 0 && parsedH <= 23 && parsedM >= 0 && parsedM <= 59 && parsedS >= 0 && parsedS <= 59) {
+        hh = parsedH;
+        mm = parsedM;
+        ss = parsedS;
+      }
+    }
+  }
+
+  return new Date(y, m - 1, d, hh, mm, ss, 0).toISOString();
+};
+
+/**
  * 智慧媒合：在現有手動交易中尋找最吻合的交易進行無條件自動補齊
  */
 export const findMatchingTransaction = (
@@ -148,7 +223,8 @@ export const findMatchingTransaction = (
   alreadyMatchedTxIds: Set<string> = new Set()
 ): Transaction | undefined => {
   const invoiceAmt = Math.round(invoice.amount);
-  const invoiceDateMs = new Date(invoice.invoiceDate).getTime();
+  const invoiceYmd = extractLocalYmdFromIso(invoice.invoiceDate);
+  const invoiceDateMs = parseLocalYmdToNoonMs(invoiceYmd);
 
   let bestMatch: Transaction | undefined;
   let highestScore = -1;
@@ -169,8 +245,8 @@ export const findMatchingTransaction = (
       normalizedTxInv === normalizedInv
     );
 
-    const txDateStr = tx.transacted_at.split('T')[0];
-    const txDateMs = new Date(txDateStr).getTime();
+    const txDateStr = extractLocalYmdFromIso(tx.transacted_at);
+    const txDateMs = parseLocalYmdToNoonMs(txDateStr);
 
     if (!isExactInvoiceNumMatch) {
       // 硬條件 2：若已有發票號碼且與當前發票不同，不搶佔他人已綁定的發票
@@ -179,6 +255,7 @@ export const findMatchingTransaction = (
       }
 
       // 硬條件 3：日期差距在 ±1.5 天之內 (考慮店家跨午夜批次上傳)
+      if (isNaN(invoiceDateMs) || isNaN(txDateMs)) continue;
       const diffHours = Math.abs(txDateMs - invoiceDateMs) / (1000 * 60 * 60);
       if (diffHours > 36) continue;
     }
@@ -187,7 +264,7 @@ export const findMatchingTransaction = (
     let score = 10; // 通過金額與日期的基礎分
 
     // 同一天加分
-    if (txDateStr === invoice.invoiceDate) {
+    if (txDateStr && invoiceYmd && txDateStr === invoiceYmd) {
       score += 20;
     }
 
@@ -773,7 +850,7 @@ export const processCloudInvoicesSync = (
         amount: inv.amount,
         type: 'expense',
         paid_by: targetPayerId,
-        transacted_at: `${inv.invoiceDate}T${inv.invoiceTime || '12:00:00'}.000Z`,
+        transacted_at: buildLocalCloudInvoiceTransactedAtIso(inv.invoiceDate, inv.invoiceTime),
         merchant: cleanedSellerName,
         payment_method:
           effectiveAcc?.type === 'credit_card'
@@ -837,7 +914,7 @@ export const generateMockCloudInvoices = (
   accounts: PaymentAccount[] = [],
   todayYmd?: string
 ): CloudInvoiceItem[] => {
-  const baseDate = todayYmd || new Date().toISOString().split('T')[0];
+  const baseDate = todayYmd || extractLocalYmdFromIso(new Date().toISOString());
   const invoices: CloudInvoiceItem[] = [];
 
   // 尋找悠遊卡

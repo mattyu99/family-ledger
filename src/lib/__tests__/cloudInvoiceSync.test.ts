@@ -1,5 +1,7 @@
 import {
   appendInvoiceItemsToNote,
+  buildLocalCloudInvoiceTransactedAtIso,
+  extractLocalYmdFromIso,
   findExistingCarrierAccount,
   findMatchingAccount,
   findMatchingTransaction,
@@ -7,6 +9,7 @@ import {
   getRecentCloudSyncedTransactions,
   inferCloudInvoiceCategoryId,
   inferScannedInvoiceCategoryId,
+  parseLocalYmdToNoonMs,
   parseMofInvoiceCsv,
   processCloudInvoicesSync,
   shouldRecordMerchantToHistory,
@@ -1320,6 +1323,119 @@ D|XX99999999|100|測試項目|
           mockCategories
         )
       ).toBeUndefined();
+    });
+  });
+
+  describe('雲端發票本地時區處理與凌晨跨日比對', () => {
+    it('buildLocalCloudInvoiceTransactedAtIso 應以本地時區組合日期與時間，不因硬補 Z 而跨日', () => {
+      const noTimeIso = buildLocalCloudInvoiceTransactedAtIso('2026-12-06');
+      const noTimeDate = new Date(noTimeIso);
+      expect(noTimeDate.getFullYear()).toBe(2026);
+      expect(noTimeDate.getMonth()).toBe(11);
+      expect(noTimeDate.getDate()).toBe(6);
+      expect(noTimeDate.getHours()).toBe(12);
+      expect(noTimeDate.getMinutes()).toBe(0);
+      expect(noTimeDate.getSeconds()).toBe(0);
+
+      const afternoonIso = buildLocalCloudInvoiceTransactedAtIso('2026-12-06', '17:40:22');
+      const afternoonDate = new Date(afternoonIso);
+      expect(afternoonDate.getFullYear()).toBe(2026);
+      expect(afternoonDate.getMonth()).toBe(11);
+      expect(afternoonDate.getDate()).toBe(6);
+      expect(afternoonDate.getHours()).toBe(17);
+      expect(afternoonDate.getMinutes()).toBe(40);
+      expect(afternoonDate.getSeconds()).toBe(22);
+
+      const shortTimeIso = buildLocalCloudInvoiceTransactedAtIso('2026/12/06', '08:25');
+      const shortTimeDate = new Date(shortTimeIso);
+      expect(shortTimeDate.getFullYear()).toBe(2026);
+      expect(shortTimeDate.getMonth()).toBe(11);
+      expect(shortTimeDate.getDate()).toBe(6);
+      expect(shortTimeDate.getHours()).toBe(8);
+      expect(shortTimeDate.getMinutes()).toBe(25);
+      expect(shortTimeDate.getSeconds()).toBe(0);
+
+      expect(extractLocalYmdFromIso('2026/12/6')).toBe('2026-12-06');
+      expect(isNaN(parseLocalYmdToNoonMs('2026-02-31'))).toBe(true);
+    });
+
+    it('processCloudInvoicesSync 匯入全新雲端發票時，transacted_at 轉回本地應維持原發票日期與時間', () => {
+      const inv: CloudInvoiceItem = {
+        invoiceNumber: 'AB-88776655',
+        invoiceDate: '2026-12-06',
+        invoiceTime: '17:40:22',
+        sellerName: '全聯福利中心 成功店',
+        amount: 350,
+        carrierType: '2G0001',
+        carrierNo: '4147-****-****-8829',
+      };
+
+      const res = processCloudInvoicesSync(
+        [inv],
+        [],
+        mockAccounts,
+        mockMembers,
+        'user_dad',
+        'ledger_1',
+        'cat_dining',
+        [],
+        []
+      );
+
+      expect(res.newTransactions).toHaveLength(1);
+      const localDt = new Date(res.newTransactions[0].data.transacted_at);
+      expect(localDt.getFullYear()).toBe(2026);
+      expect(localDt.getMonth()).toBe(11);
+      expect(localDt.getDate()).toBe(6);
+      expect(localDt.getHours()).toBe(17);
+      expect(localDt.getMinutes()).toBe(40);
+      expect(localDt.getSeconds()).toBe(22);
+    });
+
+    it('findMatchingTransaction 應依本地日期比對，凌晨 00:30 消費可獲得同日加分優先媒合當日交易', () => {
+      const midnightLocalIso = new Date(2026, 11, 6, 0, 30, 0).toISOString();
+      const nextDayNoonLocalIso = new Date(2026, 11, 7, 12, 0, 0).toISOString();
+
+      const txs: Transaction[] = [
+        {
+          id: 'tx_next_day',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_dining',
+          amount: 120,
+          type: 'expense',
+          paid_by: 'user_dad',
+          merchant: '早餐店',
+          transacted_at: nextDayNoonLocalIso,
+          is_settled: false,
+          created_at: nextDayNoonLocalIso,
+        },
+        {
+          id: 'tx_same_day_midnight',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_dining',
+          amount: 120,
+          type: 'expense',
+          paid_by: 'user_dad',
+          merchant: '早餐店',
+          transacted_at: midnightLocalIso,
+          is_settled: false,
+          created_at: midnightLocalIso,
+        },
+      ];
+
+      const inv: CloudInvoiceItem = {
+        invoiceNumber: 'CD-11223344',
+        invoiceDate: '2026-12-06',
+        sellerName: '巷口小店',
+        amount: 120,
+        carrierType: '3J0002',
+        carrierNo: '/ABCD123',
+      };
+
+      const matched = findMatchingTransaction(inv, txs);
+      expect(matched?.id).toBe('tx_same_day_midnight');
     });
   });
 });
