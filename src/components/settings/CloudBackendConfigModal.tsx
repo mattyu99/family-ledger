@@ -12,6 +12,7 @@ import { useLedger } from '../../context/LedgerContext';
 import {
   getSupabaseAnonKey,
   isForbiddenSecretKey,
+  isOfficialSupabaseEndpoint,
   parseSupabaseProjectRef,
   SupabaseConnectionTestResult,
   testSupabaseConnection,
@@ -65,8 +66,18 @@ export const CloudBackendConfigModal: React.FC<CloudBackendConfigModalProps> = (
     [anonKeyInput],
   );
 
+  const officialEndpointDetected = useMemo(
+    () => isOfficialSupabaseEndpoint(urlInput, anonKeyInput),
+    [urlInput, anonKeyInput],
+  );
+
   const canRunCheck = Boolean(
-    urlInput.trim() && anonKeyInput.trim() && !forbiddenSecretDetected && !isTesting && !isSwitching,
+    urlInput.trim() &&
+      anonKeyInput.trim() &&
+      !forbiddenSecretDetected &&
+      !officialEndpointDetected &&
+      !isTesting &&
+      !isSwitching,
   );
 
   const handleTestConnection = async (): Promise<SupabaseConnectionTestResult | null> => {
@@ -80,6 +91,13 @@ export const CloudBackendConfigModal: React.FC<CloudBackendConfigModalProps> = (
       showAlert(
         '基於安全考量禁止使用',
         '偵測到您輸入了私密金鑰（Secret / Service Role Key），請改填公開金鑰（Publishable / Anon Key）。',
+      );
+      return null;
+    }
+    if (isOfficialSupabaseEndpoint(cleanUrl, cleanKey)) {
+      showAlert(
+        '不需設定官方預設雲端',
+        '偵測到這是官方預設雲端連線資訊，無需設為自建雲端。若要使用官方雲端，維持預設或點選「切回官方預設雲端」即可。',
       );
       return null;
     }
@@ -324,7 +342,25 @@ export const CloudBackendConfigModal: React.FC<CloudBackendConfigModalProps> = (
           </View>
         )}
 
-        {testResult && !forbiddenSecretDetected && (
+        {!forbiddenSecretDetected && officialEndpointDetected && (
+          <View
+            style={[
+              styles.feedbackBox,
+              {
+                backgroundColor: colors.status.infoBg,
+                borderColor: isDark ? 'rgba(59, 130, 246, 0.35)' : '#BFDBFE',
+              },
+            ]}
+          >
+            <Text style={[styles.feedbackText, { color: colors.status.info }]}>
+              {isCustomBackend
+                ? 'ℹ️ 偵測到這是官方預設雲端資訊。如需切換回官方雲端，請直接點選下方「↩️ 切回官方預設雲端」。'
+                : 'ℹ️ 偵測到這是官方預設雲端資訊。目前已經是官方預設連線，無需重複設為自建雲端。'}
+            </Text>
+          </View>
+        )}
+
+        {testResult && !forbiddenSecretDetected && !officialEndpointDetected && (
           <View
             style={[
               styles.feedbackBox,

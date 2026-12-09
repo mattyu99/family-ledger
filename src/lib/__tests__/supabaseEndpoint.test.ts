@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   CUSTOM_SUPABASE_ENDPOINT_STORAGE_KEY,
+  DEFAULT_SUPABASE_ANON_KEY,
+  DEFAULT_SUPABASE_URL,
   applyCustomSupabaseEndpoint,
   getActiveEndpointInfo,
   getScopedStorageKey,
@@ -9,6 +11,7 @@ import {
   initSupabaseEndpoint,
   isCustomSupabaseBackend,
   isForbiddenSecretKey,
+  isOfficialSupabaseEndpoint,
   parseSupabaseProjectRef,
   resetToOfficialSupabaseEndpoint,
   testSupabaseConnection,
@@ -235,6 +238,63 @@ describe('supabase 動態端點切換與命名空間隔離測試', () => {
       await resetToOfficialSupabaseEndpoint();
       const restoredOfficialQueue = await resetOfflineQueueMemoryCache();
       expect(restoredOfficialQueue.map((m) => m.id)).toEqual(['official-mut-1']);
+    });
+  });
+
+  describe('7. isOfficialSupabaseEndpoint 排除官方預設雲端誤輸入', () => {
+    it('應辨識官方預設網址（含大小寫或帶路徑斜線）及官方預設公開金鑰', () => {
+      const upperOfficialUrl = DEFAULT_SUPABASE_URL.toUpperCase();
+      const urlWithPath = `${DEFAULT_SUPABASE_URL}/rest/v1/`;
+
+      expect(isOfficialSupabaseEndpoint(DEFAULT_SUPABASE_URL, '')).toBe(true);
+      expect(isOfficialSupabaseEndpoint(upperOfficialUrl, 'sb_publishable_custom_other_12345')).toBe(true);
+      expect(isOfficialSupabaseEndpoint(urlWithPath, '')).toBe(true);
+      expect(isOfficialSupabaseEndpoint('https://other-private-proj.supabase.co', DEFAULT_SUPABASE_ANON_KEY)).toBe(true);
+
+      expect(
+        isOfficialSupabaseEndpoint('https://other-private-proj.supabase.co', 'sb_publishable_custom_other_12345')
+      ).toBe(false);
+    });
+
+    it('testSupabaseConnection 傳入官方端點或官方金鑰時應直接攔截且不呼叫 fetch', async () => {
+      const fetchSpy = jest.fn();
+      globalThis.fetch = fetchSpy as any;
+
+      const byUrlRes = await testSupabaseConnection(
+        `${DEFAULT_SUPABASE_URL.toUpperCase()}/rest/v1`,
+        'sb_publishable_custom_other_12345'
+      );
+      expect(byUrlRes.ok).toBe(false);
+      expect(byUrlRes.message).toContain('官方預設雲端');
+
+      const byKeyRes = await testSupabaseConnection(
+        'https://other-private-proj.supabase.co',
+        DEFAULT_SUPABASE_ANON_KEY
+      );
+      expect(byKeyRes.ok).toBe(false);
+      expect(byKeyRes.message).toContain('官方預設雲端');
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('applyCustomSupabaseEndpoint 傳入官方端點變體或官方金鑰時應拋出錯誤並維持既有端點狀態', async () => {
+      await applyCustomSupabaseEndpoint(
+        'https://privateproj123.supabase.co',
+        'sb_publishable_valid_custom_key_12345'
+      );
+
+      await expect(
+        applyCustomSupabaseEndpoint(
+          `${DEFAULT_SUPABASE_URL.toUpperCase()}/`,
+          'sb_publishable_custom_other_12345'
+        )
+      ).rejects.toThrow('官方預設雲端');
+
+      await expect(
+        applyCustomSupabaseEndpoint('https://other-private-proj.supabase.co', DEFAULT_SUPABASE_ANON_KEY)
+      ).rejects.toThrow('官方預設雲端');
+
+      expect(getActiveEndpointInfo().projectRef).toBe('privateproj123');
+      expect(isCustomSupabaseBackend()).toBe(true);
     });
   });
 });

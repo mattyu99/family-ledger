@@ -113,7 +113,17 @@ export const isForbiddenSecretKey = (key: string): boolean => {
  * 正規化 Supabase URL（去除結尾斜線）
  */
 export const normalizeSupabaseUrl = (rawUrl: string): string => {
-  return (rawUrl || '').trim().replace(/\/+$/, '');
+  const trimmed = (rawUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, '')}`;
+    }
+  } catch {
+    // 非標準 URL 格式維持原樣去除結尾斜線
+  }
+  return trimmed;
 };
 
 /**
@@ -135,6 +145,39 @@ export const parseSupabaseProjectRef = (rawUrl: string): string | null => {
   } catch {
     return null;
   }
+};
+
+/**
+ * 檢查輸入的 URL 或 ANON Key 是否屬於官方預設雲端專案（忽略大小寫與尾端路徑/斜線差異）
+ */
+export const isOfficialSupabaseEndpoint = (
+  rawUrl?: string,
+  rawAnonKey?: string
+): boolean => {
+  const defaultUrl = normalizeSupabaseUrl(DEFAULT_SUPABASE_URL);
+  const defaultKey = (DEFAULT_SUPABASE_ANON_KEY || '').trim();
+
+  const candidateUrl = normalizeSupabaseUrl(rawUrl || '');
+  if (candidateUrl && defaultUrl) {
+    try {
+      const candidateHost = new URL(candidateUrl).hostname.toLowerCase();
+      const officialHost = new URL(defaultUrl).hostname.toLowerCase();
+      if (candidateHost && officialHost && candidateHost === officialHost) {
+        return true;
+      }
+    } catch {
+      if (candidateUrl.toLowerCase() === defaultUrl.toLowerCase()) {
+        return true;
+      }
+    }
+  }
+
+  const candidateKey = (rawAnonKey || '').trim();
+  if (candidateKey && defaultKey && candidateKey === defaultKey) {
+    return true;
+  }
+
+  return false;
 };
 
 const maskAnonKey = (key: string): string => {
@@ -449,6 +492,14 @@ export const testSupabaseConnection = async (
     };
   }
 
+  if (isOfficialSupabaseEndpoint(url, anonKey)) {
+    return {
+      ok: false,
+      message:
+        '偵測到這是官方預設雲端連線資訊，無需設為自建雲端。若要使用官方雲端，維持預設或點選「切回官方預設雲端」即可。',
+    };
+  }
+
   try {
     const tableRes = await fetch(`${url}/rest/v1/ledgers?select=id&limit=1`, {
       method: 'GET',
@@ -557,14 +608,10 @@ export const applyCustomSupabaseEndpoint = async (
     throw new Error('安全防護攔截：禁止填入 service_role 或 sb_secret_ 私鑰');
   }
 
-  if (url === normalizeSupabaseUrl(DEFAULT_SUPABASE_URL)) {
-    await resetToOfficialSupabaseEndpoint();
-    return {
-      url: DEFAULT_SUPABASE_URL,
-      anonKey: DEFAULT_SUPABASE_ANON_KEY,
-      projectRef: officialProjectRef,
-      updatedAt: new Date().toISOString(),
-    };
+  if (isOfficialSupabaseEndpoint(url, anonKey)) {
+    throw new Error(
+      '偵測到官方預設雲端連線，無法設為自建私有雲端；如需使用官方雲端，請點選「切回官方預設雲端」。'
+    );
   }
 
   const endpoint: CustomSupabaseEndpoint = {
