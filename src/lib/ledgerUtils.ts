@@ -6,7 +6,7 @@ import {
   getInvoicePeriodKey,
 } from './invoice';
 import { checkInvoiceWinning } from './lottery';
-import { decodeMemoMerchantTag, stripMemoInternalTag } from './memo';
+import { decodeMemoMerchantTag, stripMemoInternalTag, isChecklistOnlyChange } from './memo';
 import {
   DEMO_USER_DAD,
   DEMO_USER_MOM,
@@ -497,5 +497,52 @@ export const formatCrossDayToastDateTag = (
   const month = d.getMonth() + 1;
   const day = d.getDate();
   return sameYear ? `${month}/${day}` : `${d.getFullYear()}/${month}/${day}`;
+};
+
+export interface PreBroadcastNoteSnapshot {
+  prevNote: string;
+  appliedNote: string;
+  timestamp: number;
+}
+
+const PRE_BROADCAST_SNAPSHOT_TTL_MS = 15000;
+
+/**
+ * 判斷生活記事更新是否純屬核取清單子項目勾選/取消打勾微進度（靜默不彈泡泡）。
+ * 若因 Broadcast 先搶先套用新 note 而使畫面上的 prevNote === nextNote，
+ * 會自動回退取用 Broadcast 前保留的 preBroadcastSnapshot.prevNote 進行準確比對。
+ */
+export const shouldSuppressMemoUpdateToast = (params: {
+  prevNote?: string | null;
+  nextNote?: string | null;
+  isChecklistToggleFresh?: boolean;
+  preBroadcastSnapshot?: PreBroadcastNoteSnapshot | null;
+  now?: number;
+}): boolean => {
+  const {
+    prevNote,
+    nextNote,
+    isChecklistToggleFresh = false,
+    preBroadcastSnapshot,
+    now = Date.now(),
+  } = params;
+
+  if (isChecklistToggleFresh) {
+    return true;
+  }
+
+  const normalizedNext = nextNote ?? '';
+  const hasValidSnapshot = Boolean(
+    preBroadcastSnapshot &&
+      now - preBroadcastSnapshot.timestamp < PRE_BROADCAST_SNAPSHOT_TTL_MS &&
+      preBroadcastSnapshot.appliedNote === normalizedNext
+  );
+
+  const effectivePrevNote = hasValidSnapshot ? preBroadcastSnapshot!.prevNote : prevNote;
+  if (!effectivePrevNote || !nextNote) {
+    return false;
+  }
+
+  return isChecklistOnlyChange(effectivePrevNote, nextNote);
 };
 

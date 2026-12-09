@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.19';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.19 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 32;
+export const APP_BUILD_REVISION = 33;
 
-// 完整版本字串 (例如 "1.0.19.32")
+// 完整版本字串 (例如 "1.0.19.33")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-04 ~ 2026-12-09',
     title: 'LINE 日報明細與帳單提醒升級、帳單支付頁精簡改版、生活記事與唯讀體驗升級及全站配色強化',
     highlights: [
+      '✅ 記事清單打勾靜默同步與通知內容修正：修復在生活記事勾選或取消勾選子項目時誤彈舊狀態泡泡的問題，改為即時靜默更新進度，並確保各類記事與帳目通知皆正確顯示最新內容。',
       '🧾 補登發票保留消費時間與跨日同步優化：編輯舊帳掃描補登發票時完整保留原本消費時分，家人更新跨日明細時即時依日期正確排列並於通知泡泡標註日期與隱藏發票編碼。',
       '💚 LINE 收支日報明細與帳單提醒改版：消費清單補齊店家、時間與付款方式並自動隱藏發票編碼，同銀行信用卡帳單自動歸戶合併並依緊急度分群，重點一目了然。',
       '🗳️ 協作看板格式統一與投票提案升級：統一五大看板的主題、補充說明與參考金額欄位，修正含金額投票提案顯示並支援三欄編輯與舊格式修復，提案時不再誤抓點餐熱銷榜。',

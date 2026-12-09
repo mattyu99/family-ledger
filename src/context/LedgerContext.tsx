@@ -16,7 +16,7 @@ import {
 } from '../lib/payment';
 import { mergeCloudPaymentAccountsWithLocal } from '../lib/bankIssuer';
 import { DEFAULT_RECURRING_PRESETS, getCurrentPeriodKey, getBillPeriodLabel, getInstallmentInfo, appendPeriodKey } from '../lib/recurring';
-import { parseMemoNote, encodeMemoMerchantTag, decodeMemoMerchantTag, DEFAULT_MEMO_QUICK_TAGS, extractMemoTag, toggleChecklistItem, isChecklistOnlyChange, stripMemoInternalTag, isValidMerchantName, computeNextRelayReminderDate, isMemoActionTag, isMemoRelayEnabled, getMemoRelayOffsetDays } from '../lib/memo';
+import { parseMemoNote, encodeMemoMerchantTag, decodeMemoMerchantTag, DEFAULT_MEMO_QUICK_TAGS, extractMemoTag, toggleChecklistItem, stripMemoInternalTag, isValidMerchantName, computeNextRelayReminderDate, isMemoActionTag, isMemoRelayEnabled, getMemoRelayOffsetDays } from '../lib/memo';
 import { CalendarSystem, MemoRepeatFrequency, getNextMemoReminderDate, formatMemoReminderBadge } from '../lib/lunar';
 import { formatInvoiceNumber, getInvoicePeriodKey, encodeInvoiceTag, decodeInvoiceTag, stripInvoiceTag } from '../lib/invoice';
 import { shouldRecordMerchantToHistory } from '../lib/cloudInvoiceSync';
@@ -104,6 +104,8 @@ import {
   isRealAuthEmail,
   upsertAndSortTransactionsByDate,
   formatCrossDayToastDateTag,
+  shouldSuppressMemoUpdateToast,
+  PreBroadcastNoteSnapshot,
 } from '../lib/ledgerUtils';
 import {
   deduplicateCategories,
@@ -802,6 +804,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const localMutatedTxIdsRef = useRef<Map<string, number>>(new Map());
   // 記錄最近發生的核取清單打勾微操作（防泡泡轟炸：打勾純屬微進度，雙方畫面秒級劃線跳變，徹底靜默不彈泡泡）
   const recentChecklistToggleTxIdsRef = useRef<Map<string, number>>(new Map());
+  // 暫存 TX_UPDATED Broadcast 搶先套用前的原始 note，供隨後到達的 postgres_changes UPDATE 準確比對差異
+  const broadcastPreUpdatedNoteRef = useRef<Map<string, PreBroadcastNoteSnapshot>>(new Map());
 
   const shouldShowToast = React.useCallback((id: string, actionType: string): boolean => {
     // 若該筆更新為本機 15 秒內剛剛發起的操作，一律靜默同步，絕不對自己彈泡泡
@@ -1822,30 +1826,30 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             if (memoTag) recordMemoTag(memoTag);
           }
 
-          let prevTx: Transaction | undefined;
+          const prevTx = transactionsRef.current.find((t) => t.id === updatedRow.id);
           setTransactions((prev) => {
-            prevTx = prev.find((t) => t.id === updatedRow.id);
+            const existingTx = prev.find((t) => t.id === updatedRow.id);
             const canonicalPayer = getMemberById(updatedRow.paid_by);
             const nextItem: Transaction = hydrateTransactionWithInvoice({
-              ...(prevTx || {}),
+              ...(existingTx || {}),
               ...updatedRow,
               type: resolvedType,
-              reminder_date: decodedMemo.isMemo ? decodedMemo.reminderDate : (reminderDate !== undefined ? reminderDate : prevTx?.reminder_date),
-              reminder_calendar: decodedMemo.isMemo ? decodedMemo.reminderCalendar : (reminderCalendar !== undefined ? reminderCalendar : prevTx?.reminder_calendar),
-              reminder_repeat: decodedMemo.isMemo ? decodedMemo.reminderRepeat : (reminderRepeat !== undefined ? reminderRepeat : prevTx?.reminder_repeat),
-              reminder_target: updatedRow.reminder_target || prevTx?.reminder_target || 'family',
-              reminder_relay: reminderRelay !== undefined ? reminderRelay : Boolean(prevTx?.reminder_relay),
+              reminder_date: decodedMemo.isMemo ? decodedMemo.reminderDate : (reminderDate !== undefined ? reminderDate : existingTx?.reminder_date),
+              reminder_calendar: decodedMemo.isMemo ? decodedMemo.reminderCalendar : (reminderCalendar !== undefined ? reminderCalendar : existingTx?.reminder_calendar),
+              reminder_repeat: decodedMemo.isMemo ? decodedMemo.reminderRepeat : (reminderRepeat !== undefined ? reminderRepeat : existingTx?.reminder_repeat),
+              reminder_target: updatedRow.reminder_target || existingTx?.reminder_target || 'family',
+              reminder_relay: reminderRelay !== undefined ? reminderRelay : Boolean(existingTx?.reminder_relay),
               reminder_relay_offset: decodedMemo.isMemo
                 ? (reminderRelay ? reminderRelayOffset : undefined)
-                : (reminderRelayOffset !== undefined ? (reminderRelay ? reminderRelayOffset : undefined) : prevTx?.reminder_relay_offset),
-              completed_by: updatedRow.is_settled ? (completedBy || prevTx?.completed_by) : undefined,
-              is_pinned: isPinned !== undefined ? isPinned : Boolean(prevTx?.is_pinned),
-              merchant: parsedMerchant || updatedRow.merchant || prevTx?.merchant || undefined,
+                : (reminderRelayOffset !== undefined ? (reminderRelay ? reminderRelayOffset : undefined) : existingTx?.reminder_relay_offset),
+              completed_by: updatedRow.is_settled ? (completedBy || existingTx?.completed_by) : undefined,
+              is_pinned: isPinned !== undefined ? isPinned : Boolean(existingTx?.is_pinned),
+              merchant: parsedMerchant || updatedRow.merchant || existingTx?.merchant || undefined,
               note: parsedNote || '',
               amount: resolvedType === 'memo' ? 0 : Number(updatedRow.amount),
-              paid_by: canonicalPayer?.id || updatedRow.paid_by || prevTx?.paid_by,
-              payer_profile: canonicalPayer || updatedRow.payer_profile || prevTx?.payer_profile,
-              category: getCategoryById(updatedRow.category_id, updatedRow.category || prevTx?.category),
+              paid_by: canonicalPayer?.id || updatedRow.paid_by || existingTx?.paid_by,
+              payer_profile: canonicalPayer || updatedRow.payer_profile || existingTx?.payer_profile,
+              category: getCategoryById(updatedRow.category_id, updatedRow.category || existingTx?.category),
             });
             const updated = upsertAndSortTransactionsByDate(prev, nextItem, 'update');
             transactionsRef.current = updated;
@@ -1953,8 +1957,16 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               // 若此筆更新「純粹僅為勾選/取消打勾品項」，僅即時同步畫面劃線與進度，雙方徹底靜默不彈泡泡打擾！
               const isChecklistToggleFresh = recentChecklistToggleTxIdsRef.current.has(updatedRow.id) &&
                 (Date.now() - (recentChecklistToggleTxIdsRef.current.get(updatedRow.id) || 0) < 15000);
-              const isChecklistOnly = Boolean(prevTx?.note && parsedNote && isChecklistOnlyChange(prevTx.note, parsedNote));
-              const isMicroProgress = isChecklistToggleFresh || isChecklistOnly;
+              const preBroadcastSnapshot = broadcastPreUpdatedNoteRef.current.get(updatedRow.id);
+              const isMicroProgress = shouldSuppressMemoUpdateToast({
+                prevNote: prevTx?.note,
+                nextNote: parsedNote,
+                isChecklistToggleFresh,
+                preBroadcastSnapshot,
+              });
+              if (preBroadcastSnapshot && preBroadcastSnapshot.appliedNote === (parsedNote || '')) {
+                broadcastPreUpdatedNoteRef.current.delete(updatedRow.id);
+              }
 
               if (isFromOther && isImportantMemo && !isMicroProgress && shouldShowToast(updatedRow.id, 'update-memo')) {
                 const actorName = (isFreshUpdater && recentUpdater.updaterName) || (effectiveUpdaterId ? getMemberById(effectiveUpdaterId)?.display_name : undefined) || '家人';
@@ -2017,12 +2029,33 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const isFromOther = !myId || data.updaterId !== myId;
           if (!isFromOther) return;
 
-          // 若附帶新 note，即刻同步更新本機 state (零延遲無縫刷新畫面與看板)
+          // 若附帶新 note，先保存修改前快照供隨後 postgres_changes 比對，再即刻同步更新本機 state (零延遲無縫刷新畫面與看板)
           if (data.note !== undefined) {
+            const currentTarget = transactionsRef.current.find((t) => t.id === data.id);
+            const nextNoteStr = data.note || '';
+            if (currentTarget && (currentTarget.note || '') !== nextNoteStr) {
+              const existingSnap = broadcastPreUpdatedNoteRef.current.get(data.id);
+              const nowTs = Date.now();
+              if (existingSnap && nowTs - existingSnap.timestamp < 15000) {
+                broadcastPreUpdatedNoteRef.current.set(data.id, {
+                  prevNote: existingSnap.prevNote,
+                  appliedNote: nextNoteStr,
+                  timestamp: nowTs,
+                });
+              } else {
+                broadcastPreUpdatedNoteRef.current.set(data.id, {
+                  prevNote: currentTarget.note || '',
+                  appliedNote: nextNoteStr,
+                  timestamp: nowTs,
+                });
+              }
+            }
+
             setTransactions((prev) => {
               const target = prev.find((t) => t.id === data.id);
               if (!target) return prev;
               const updated = prev.map((t) => (t.id === data.id ? { ...t, note: data.note } : t));
+              transactionsRef.current = updated;
               inMemoryLedgerTxCacheRef.current.set(ledgerId, updated);
               persistTransactionsCache(updated, ledgerId);
               return updated;
@@ -2078,22 +2111,21 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const myId = currentUserRef.current?.id;
           if (myId && actorId === myId) return;
 
-          let targetNote = '';
-          let targetCreatorId: string | undefined;
-          let targetCompletionNote: string | undefined;
-          let isImportantTarget = false;
+          const targetTx = transactionsRef.current.find((t) => t.id === id);
+          const targetNote = targetTx?.note || '';
+          const targetCreatorId = targetTx?.creator_id;
+          const targetCompletionNote = targetTx?.completion_note;
+          const parsedTargetMemo = parseMemoNote(targetNote);
+          const isImportantTarget = Boolean(
+            targetTx &&
+              targetTx.reminder_target !== 'personal' &&
+              (isGroupOrderMemo(parsedTargetMemo.title, targetNote) ||
+                Boolean(targetTx.is_pinned) ||
+                Boolean(targetTx.reminder_date))
+          );
           setTransactions((prev) => {
             const target = prev.find((t) => t.id === id);
             if (!target) return prev;
-            targetNote = target.note || '';
-            targetCreatorId = target.creator_id;
-            targetCompletionNote = target.completion_note;
-            const parsedTargetMemo = parseMemoNote(targetNote);
-            isImportantTarget =
-              target.reminder_target !== 'personal' &&
-              (isGroupOrderMemo(parsedTargetMemo.title, targetNote) ||
-                Boolean(target.is_pinned) ||
-                Boolean(target.reminder_date));
             const updated = prev.map((t) =>
               t.id === id
                 ? {
@@ -2181,12 +2213,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
           } catch {}
 
-          let wasMemo = broadcastTxType === 'memo';
+          const existingDeletedTx = transactionsRef.current.find((t) => t.id === deletedId);
+          const wasMemo = broadcastTxType === 'memo' || existingDeletedTx?.type === 'memo';
           setTransactions((prev) => {
             const target = prev.find((t) => t.id === deletedId);
             if (!target) return prev;
-            if (target.type === 'memo') wasMemo = true;
             const updated = prev.filter((t) => t.id !== deletedId);
+            transactionsRef.current = updated;
             inMemoryLedgerTxCacheRef.current.set(ledgerId, updated);
             persistTransactionsCache(updated, ledgerId);
             return updated;
@@ -2230,14 +2263,14 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               }
             } catch {}
 
-            let wasMemo = oldRow?.type === 'memo';
-            let hadTargetInState = false;
+            const existingDeletedTx = transactionsRef.current.find((t) => t.id === deletedId);
+            const wasMemo = oldRow?.type === 'memo' || existingDeletedTx?.type === 'memo';
+            const hadTargetInState = Boolean(existingDeletedTx);
             setTransactions((prev) => {
               const target = prev.find((t) => t.id === deletedId);
               if (!target) return prev;
-              hadTargetInState = true;
-              if (target.type === 'memo') wasMemo = true;
               const updated = prev.filter((t) => t.id !== deletedId);
+              transactionsRef.current = updated;
               inMemoryLedgerTxCacheRef.current.set(ledgerId, updated);
               persistTransactionsCache(updated, ledgerId);
               return updated;
@@ -9556,6 +9589,37 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isDemoPublicVisitorMemo({ note: data.note, merchant: data.merchant })
       );
 
+      // 優先於雲端寫入前即刻發送 Broadcast，確保其他裝置先收到 isChecklistToggle 與更新者身分標記
+      if (channelRef.current && (!isDemoLedgerId(currentLedger.id) || isDemoPublicTx)) {
+        try {
+          const updaterId = effectiveCurrentUser?.id || currentUser?.id;
+          const updater = getMemberById(updaterId);
+          const updaterName = updater?.display_name || '家人';
+          const updaterAvatar = updater?.avatar_url || '✏️';
+          if (updaterId) {
+            recentUpdatersRef.current.set(id, { updaterId, updaterName, updaterAvatar, timestamp: Date.now() });
+            channelRef.current.send({
+              type: 'broadcast',
+              event: 'TX_UPDATED',
+              payload: {
+                id,
+                updaterId,
+                updaterName,
+                updaterAvatar,
+                ledgerId: currentLedger.id,
+                isDemoPublic: isDemoPublicTx,
+                orderMutationInfo: data.orderMutationInfo,
+                orderAppendInfo: data.orderAppendInfo,
+                isChecklistToggle: data.isChecklistToggle,
+                note: effectiveNote || data.note,
+                txType: isTargetMemo ? 'memo' : (data.type || targetTx?.type),
+                memoTitle: isTargetMemo ? parseMemoNote(data.note || targetTx?.note).title : undefined,
+              },
+            });
+          }
+        } catch (err) {}
+      }
+
       if (isConfigured && (!isDemoLedgerId(currentLedger.id) || isDemoPublicTx)) {
         const updatePayload: any = {};
         if (data.amount !== undefined) updatePayload.amount = isTargetMemo ? 0 : data.amount;
@@ -9812,37 +9876,6 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             console.warn('雲端同步下一期週期記事失敗:', nextSyncErr);
           }
         }
-      }
-
-      // 即時廣播更新事件給所有已連線裝置（跨裝置即時反應更新者；示範體驗沙盒僅限公開訪客留言可廣播）
-      if (channelRef.current && (!isDemoLedgerId(currentLedger.id) || isDemoPublicTx)) {
-        try {
-          const updaterId = effectiveCurrentUser?.id || currentUser?.id;
-          const updater = getMemberById(updaterId);
-          const updaterName = updater?.display_name || '家人';
-          const updaterAvatar = updater?.avatar_url || '✏️';
-          if (updaterId) {
-            recentUpdatersRef.current.set(id, { updaterId, updaterName, updaterAvatar, timestamp: Date.now() });
-            channelRef.current.send({
-              type: 'broadcast',
-              event: 'TX_UPDATED',
-              payload: {
-                id,
-                updaterId,
-                updaterName,
-                updaterAvatar,
-                ledgerId: currentLedger.id,
-                isDemoPublic: isDemoPublicTx,
-                orderMutationInfo: data.orderMutationInfo,
-                orderAppendInfo: data.orderAppendInfo,
-                isChecklistToggle: data.isChecklistToggle,
-                note: effectiveNote || data.note,
-                txType: isTargetMemo ? 'memo' : (data.type || targetTx?.type),
-                memoTitle: isTargetMemo ? parseMemoNote(data.note || targetTx?.note).title : undefined,
-              },
-            });
-          }
-        } catch (err) {}
       }
 
       if (!isCloudSynced && !isDemoLedgerId(currentLedger.id)) {

@@ -2420,7 +2420,7 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 REVOKE ALL ON FUNCTION public.secure_delete_transaction(UUID, UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.secure_delete_transaction(UUID, UUID) TO authenticated, service_role;
 
--- 2. 安全更新交易明細 (純 PL/pgSQL 流程控制，補上成員權限閉環)
+-- 2. 安全更新交易明細 (單次原子 UPDATE，避免多欄位拆分更新產生半更新 Realtime 事件)
 CREATE OR REPLACE FUNCTION public.secure_update_transaction(
     p_tx_id UUID,
     p_payload JSONB
@@ -2461,105 +2461,119 @@ BEGIN
         );
     END IF;
 
-    -- 針對各欄位進行純淨個別更新
-    IF p_payload ? 'amount' AND NULLIF(p_payload->>'amount', '') IS NOT NULL THEN
-        UPDATE public.transactions SET amount = (p_payload->>'amount')::NUMERIC WHERE id = p_tx_id;
-    END IF;
+    UPDATE public.transactions
+    SET
+        amount = CASE
+            WHEN p_payload ? 'amount' AND NULLIF(p_payload->>'amount', '') IS NOT NULL
+                THEN (p_payload->>'amount')::NUMERIC
+            ELSE amount
+        END,
+        "type" = CASE
+            WHEN p_payload ? 'type' AND NULLIF(p_payload->>'type', '') IS NOT NULL
+                THEN (p_payload->>'type')
+            ELSE "type"
+        END,
+        category_id = CASE
+            WHEN p_payload ? 'category_id' THEN
+                CASE
+                    WHEN (p_payload->>'category_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                        THEN (p_payload->>'category_id')::UUID
+                    ELSE NULL
+                END
+            ELSE category_id
+        END,
+        paid_by = CASE
+            WHEN p_payload ? 'paid_by' THEN
+                CASE
+                    WHEN (p_payload->>'paid_by') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                        THEN (p_payload->>'paid_by')::UUID
+                    ELSE NULL
+                END
+            ELSE paid_by
+        END,
+        merchant = CASE
+            WHEN p_payload ? 'merchant' THEN NULLIF(p_payload->>'merchant', '')
+            ELSE merchant
+        END,
+        payment_method = CASE
+            WHEN p_payload ? 'payment_method' AND NULLIF(p_payload->>'payment_method', '') IS NOT NULL
+                THEN (p_payload->>'payment_method')
+            ELSE payment_method
+        END,
+        account_id = CASE
+            WHEN p_payload ? 'account_id' THEN
+                CASE
+                    WHEN (p_payload->>'account_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                        THEN (p_payload->>'account_id')::UUID
+                    ELSE NULL
+                END
+            ELSE account_id
+        END,
+        note = CASE
+            WHEN p_payload ? 'note' THEN (p_payload->>'note')
+            ELSE note
+        END,
+        image_url = CASE
+            WHEN p_payload ? 'image_url' THEN NULLIF(p_payload->>'image_url', '')
+            ELSE image_url
+        END,
+        is_settled = CASE
+            WHEN p_payload ? 'is_settled' AND (p_payload->>'is_settled') IS NOT NULL
+                THEN (p_payload->>'is_settled')::BOOLEAN
+            ELSE is_settled
+        END,
+        is_reconciled = CASE
+            WHEN p_payload ? 'is_reconciled' AND (p_payload->>'is_reconciled') IS NOT NULL
+                THEN (p_payload->>'is_reconciled')::BOOLEAN
+            ELSE is_reconciled
+        END,
+        completed_by = CASE
+            WHEN p_payload ? 'completed_by' THEN
+                CASE
+                    WHEN (p_payload->>'completed_by') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                        THEN (p_payload->>'completed_by')::UUID
+                    ELSE NULL
+                END
+            ELSE completed_by
+        END,
+        completed_at = CASE
+            WHEN p_payload ? 'completed_at' THEN
+                CASE
+                    WHEN NULLIF(p_payload->>'completed_at', '') IS NOT NULL AND (p_payload->>'completed_at') != 'null'
+                        THEN (p_payload->>'completed_at')::TIMESTAMPTZ
+                    ELSE NULL
+                END
+            ELSE completed_at
+        END,
+        completion_note = CASE
+            WHEN p_payload ? 'completion_note' THEN (p_payload->>'completion_note')
+            ELSE completion_note
+        END,
+        reminder_date = CASE
+            WHEN p_payload ? 'reminder_date' THEN NULLIF(p_payload->>'reminder_date', '')
+            ELSE reminder_date
+        END,
+        reminder_target = CASE
+            WHEN p_payload ? 'reminder_target' THEN NULLIF(p_payload->>'reminder_target', '')
+            ELSE reminder_target
+        END,
+        linked_transaction_id = CASE
+            WHEN p_payload ? 'linked_transaction_id' THEN
+                CASE
+                    WHEN (p_payload->>'linked_transaction_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                        THEN (p_payload->>'linked_transaction_id')::UUID
+                    ELSE NULL
+                END
+            ELSE linked_transaction_id
+        END,
+        transacted_at = CASE
+            WHEN p_payload ? 'transacted_at' AND NULLIF(p_payload->>'transacted_at', '') IS NOT NULL
+                THEN (p_payload->>'transacted_at')::TIMESTAMPTZ
+            ELSE transacted_at
+        END,
+        updated_at = NOW()
+    WHERE id = p_tx_id;
 
-    IF p_payload ? 'type' AND NULLIF(p_payload->>'type', '') IS NOT NULL THEN
-        UPDATE public.transactions SET "type" = (p_payload->>'type') WHERE id = p_tx_id;
-    END IF;
-
-    IF p_payload ? 'category_id' THEN
-        IF (p_payload->>'category_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
-            UPDATE public.transactions SET category_id = (p_payload->>'category_id')::UUID WHERE id = p_tx_id;
-        ELSE
-            UPDATE public.transactions SET category_id = NULL WHERE id = p_tx_id;
-        END IF;
-    END IF;
-
-    IF p_payload ? 'paid_by' THEN
-        IF (p_payload->>'paid_by') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
-            UPDATE public.transactions SET paid_by = (p_payload->>'paid_by')::UUID WHERE id = p_tx_id;
-        ELSE
-            UPDATE public.transactions SET paid_by = NULL WHERE id = p_tx_id;
-        END IF;
-    END IF;
-
-    IF p_payload ? 'merchant' THEN
-        UPDATE public.transactions SET merchant = NULLIF(p_payload->>'merchant', '') WHERE id = p_tx_id;
-    END IF;
-
-    IF p_payload ? 'payment_method' AND NULLIF(p_payload->>'payment_method', '') IS NOT NULL THEN
-        UPDATE public.transactions SET payment_method = (p_payload->>'payment_method') WHERE id = p_tx_id;
-    END IF;
-
-    IF p_payload ? 'account_id' THEN
-        IF (p_payload->>'account_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
-            UPDATE public.transactions SET account_id = (p_payload->>'account_id')::UUID WHERE id = p_tx_id;
-        ELSE
-            UPDATE public.transactions SET account_id = NULL WHERE id = p_tx_id;
-        END IF;
-    END IF;
-
-    IF p_payload ? 'note' THEN
-        UPDATE public.transactions SET note = (p_payload->>'note') WHERE id = p_tx_id;
-    END IF;
-
-    IF p_payload ? 'image_url' THEN
-        UPDATE public.transactions SET image_url = NULLIF(p_payload->>'image_url', '') WHERE id = p_tx_id;
-    END IF;
-
-    IF p_payload ? 'is_settled' AND (p_payload->>'is_settled') IS NOT NULL THEN
-        UPDATE public.transactions SET is_settled = (p_payload->>'is_settled')::BOOLEAN WHERE id = p_tx_id;
-    END IF;
-
-    IF p_payload ? 'is_reconciled' AND (p_payload->>'is_reconciled') IS NOT NULL THEN
-        UPDATE public.transactions SET is_reconciled = (p_payload->>'is_reconciled')::BOOLEAN WHERE id = p_tx_id;
-    END IF;
-
-    IF p_payload ? 'completed_by' THEN
-        IF (p_payload->>'completed_by') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
-            UPDATE public.transactions SET completed_by = (p_payload->>'completed_by')::UUID WHERE id = p_tx_id;
-        ELSE
-            UPDATE public.transactions SET completed_by = NULL WHERE id = p_tx_id;
-        END IF;
-    END IF;
-
-    IF p_payload ? 'completed_at' THEN
-        IF NULLIF(p_payload->>'completed_at', '') IS NOT NULL AND (p_payload->>'completed_at') != 'null' THEN
-            UPDATE public.transactions SET completed_at = (p_payload->>'completed_at')::TIMESTAMPTZ WHERE id = p_tx_id;
-        ELSE
-            UPDATE public.transactions SET completed_at = NULL WHERE id = p_tx_id;
-        END IF;
-    END IF;
-
-    IF p_payload ? 'completion_note' THEN
-        UPDATE public.transactions SET completion_note = (p_payload->>'completion_note') WHERE id = p_tx_id;
-    END IF;
-
-    IF p_payload ? 'reminder_date' THEN
-        UPDATE public.transactions SET reminder_date = NULLIF(p_payload->>'reminder_date', '') WHERE id = p_tx_id;
-    END IF;
-
-    IF p_payload ? 'reminder_target' THEN
-        UPDATE public.transactions SET reminder_target = NULLIF(p_payload->>'reminder_target', '') WHERE id = p_tx_id;
-    END IF;
-
-    IF p_payload ? 'linked_transaction_id' THEN
-        IF (p_payload->>'linked_transaction_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
-            UPDATE public.transactions SET linked_transaction_id = (p_payload->>'linked_transaction_id')::UUID WHERE id = p_tx_id;
-        ELSE
-            UPDATE public.transactions SET linked_transaction_id = NULL WHERE id = p_tx_id;
-        END IF;
-    END IF;
-
-    IF p_payload ? 'transacted_at' AND NULLIF(p_payload->>'transacted_at', '') IS NOT NULL THEN
-        UPDATE public.transactions SET transacted_at = (p_payload->>'transacted_at')::TIMESTAMPTZ WHERE id = p_tx_id;
-    END IF;
-
-    -- 最後統整更新 updated_at 並獲取受影響筆數
-    UPDATE public.transactions SET updated_at = NOW() WHERE id = p_tx_id;
     GET DIAGNOSTICS v_updated_count = ROW_COUNT;
 
     RETURN jsonb_build_object(
