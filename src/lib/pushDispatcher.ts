@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { supabase, isConfigured, SUPABASE_URL, SUPABASE_ANON_KEY } from './supabase';
+import { supabase, isSupabaseConfigured, getSupabaseUrl, getSupabaseAnonKey } from './supabase';
 import { getDeviceId } from './device';
 
 let cachedPushToken: string | null = null;
@@ -130,7 +130,7 @@ export interface PushNotificationPayload {
  * 發送家庭跨裝置即時推播（自動過濾發送者本機，向同帳本其他成員裝置發送）
  */
 export async function sendFamilyPushNotification(payload: PushNotificationPayload): Promise<number> {
-  if (!isConfigured || !payload.ledgerId) {
+  if (!isSupabaseConfigured() || !payload.ledgerId) {
     return 0;
   }
 
@@ -156,7 +156,8 @@ export async function sendFamilyPushNotification(payload: PushNotificationPayloa
       devices = clientDevs;
     } else {
       try {
-        let anonUrl = `${SUPABASE_URL}/rest/v1/member_devices?ledger_id=eq.${encodeURIComponent(payload.ledgerId)}&device_id=neq.${encodeURIComponent(currentDeviceId)}&push_token=not.is.null&select=device_id,push_token`;
+        const anonKey = getSupabaseAnonKey();
+        let anonUrl = `${getSupabaseUrl()}/rest/v1/member_devices?ledger_id=eq.${encodeURIComponent(payload.ledgerId)}&device_id=neq.${encodeURIComponent(currentDeviceId)}&push_token=not.is.null&select=device_id,push_token`;
         if (payload.targetMemberId) {
           anonUrl += `&member_id=eq.${encodeURIComponent(payload.targetMemberId)}`;
         }
@@ -164,8 +165,8 @@ export async function sendFamilyPushNotification(payload: PushNotificationPayloa
           anonUrl,
           {
             headers: {
-              apikey: SUPABASE_ANON_KEY,
-              Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+              apikey: anonKey,
+              Authorization: `Bearer ${anonKey}`,
             },
           }
         );

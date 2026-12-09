@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from './supabase';
+import { supabase, getSupabaseUrl, getSupabaseAnonKey, isCustomSupabaseBackend } from './supabase';
 import { getDeviceId, getDeviceName, getDevicePlatform } from './device';
 import { SWEETHOME_LEDGER_ID, SWEETHOME_MEMBERS } from '../constants/sweethomeDemo';
 import { APP_FULL_VERSION } from '../constants/version';
@@ -122,6 +122,9 @@ export async function recordDemoTryoutSafely(options?: {
   inAdminMode?: boolean;
 }): Promise<boolean> {
   try {
+    if (isCustomSupabaseBackend()) {
+      return false;
+    }
     const isExcluded = await shouldExcludeFromDemoAnalytics(options);
     if (isExcluded) {
       return false;
@@ -153,12 +156,13 @@ export async function recordDemoTryoutSafely(options?: {
 
     // 2. Web 網頁版或備援：使用 REST API 直接 fetch
     try {
-      const url = `${SUPABASE_URL}/rest/v1/member_devices?on_conflict=ledger_id,device_id`;
+      const anonKey = getSupabaseAnonKey();
+      const url = `${getSupabaseUrl()}/rest/v1/member_devices?on_conflict=ledger_id,device_id`;
       await fetch(url, {
         method: 'POST',
         headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+          apikey: anonKey,
+          Authorization: `Bearer ${anonKey}`,
           'Content-Type': 'application/json',
           Prefer: 'resolution=merge-duplicates',
         },
@@ -192,11 +196,12 @@ export async function fetchDemoTryoutsStats(): Promise<DemoTryoutsStats> {
     // 2. 備援 REST API fetch
     if (error || !data) {
       try {
-        const url = `${SUPABASE_URL}/rest/v1/member_devices?ledger_id=eq.${encodeURIComponent(SWEETHOME_LEDGER_ID)}&select=device_id,platform,last_active_at,created_at&order=last_active_at.desc`;
+        const anonKey = getSupabaseAnonKey();
+        const url = `${getSupabaseUrl()}/rest/v1/member_devices?ledger_id=eq.${encodeURIComponent(SWEETHOME_LEDGER_ID)}&select=device_id,platform,last_active_at,created_at&order=last_active_at.desc`;
         const res = await fetch(url, {
           headers: {
-            apikey: SUPABASE_ANON_KEY,
-            Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+            apikey: anonKey,
+            Authorization: `Bearer ${anonKey}`,
           },
         });
         if (res.ok) {

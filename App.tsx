@@ -82,7 +82,7 @@ import { CloudLedgerManagerModal } from './src/components/CloudLedgerManagerModa
 import { ImageViewerModal } from './src/components/ImageViewerModal';
 import { LiveToastBanner } from './src/components/LiveToastBanner';
 import { AppLockOverlay } from './src/components/AppLockOverlay';
-import { AppearanceThemeModal } from './src/components/settings';
+import { AppearanceThemeModal, CloudBackendConfigModal } from './src/components/settings';
 import { DemoQuestBanner, STORAGE_KEY_QUESTS } from './src/components/DemoQuestBanner';
 import { getLatestDrawnPeriodKey } from './src/lib/invoice';
 import { computeGroupOrderSummary, generateGroupOrderSettlementNote, getGroupOrderSettlementStats } from './src/lib/groupOrder';
@@ -156,6 +156,8 @@ const AppContent: React.FC = () => {
     isLocalHydrated,
     resetDemoLedger,
     switchCurrentUser,
+    activeEndpoint,
+    isCustomBackend,
   } = useLedger();
 
   // 僅在本機快取讀取完成後才顯示體驗帳本紫色導覽 UI，防止更新或冷啟動瞬間閃爍
@@ -164,6 +166,7 @@ const AppContent: React.FC = () => {
   // 分頁狀態
   const [activeTab, setActiveTab] = useState<'transactions' | 'analytics' | 'bills' | 'family'>('transactions');
   const [appearanceModalVisible, setAppearanceModalVisible] = useState<boolean>(false);
+  const [cloudBackendModalVisible, setCloudBackendModalVisible] = useState<boolean>(false);
 
   // 明細篩選狀態
   const [filterMonth, setFilterMonth] = useState<string>(() => {
@@ -730,8 +733,30 @@ const AppContent: React.FC = () => {
         <ScrollView contentContainerStyle={styles.welcomeScroll}>
           <View style={styles.welcomeContainer}>
             <View style={styles.welcomeHero}>
-              <View style={[styles.welcomeBadge, { backgroundColor: colors.brand.primarySubtle }]}>
-                <Text style={[styles.welcomeBadgeText, { color: colors.brand.primaryText }]}>跨裝置即時同步</Text>
+              <View
+                style={[
+                  styles.welcomeBadge,
+                  {
+                    backgroundColor: isCustomBackend
+                      ? colors.status.incomeBg
+                      : colors.brand.primarySubtle,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.welcomeBadgeText,
+                    {
+                      color: isCustomBackend
+                        ? colors.status.income
+                        : colors.brand.primaryText,
+                    },
+                  ]}
+                >
+                  {isCustomBackend
+                    ? `🏠 自建私有雲端 (${activeEndpoint.projectRef || '自訂'})`
+                    : '跨裝置即時同步'}
+                </Text>
               </View>
               <Text style={[styles.welcomeTitle, { color: colors.text.primary }]}>甜心記帳本</Text>
               <Text style={[styles.welcomeDesc, { color: colors.text.secondary }]}>
@@ -789,6 +814,24 @@ const AppContent: React.FC = () => {
                   家人已建立帳本？輸入 4~8 碼邀請代碼（或貼上 LINE 邀請連結）立即進入同一本公帳。
                 </Text>
               </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.welcomeCloudSwitchBtn,
+                  {
+                    backgroundColor: colors.background.cardSubtle,
+                    borderColor: colors.border.default,
+                  },
+                ]}
+                onPress={() => setCloudBackendModalVisible(true)}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.welcomeCloudSwitchText, { color: colors.text.secondary }]}>
+                  {isCustomBackend
+                    ? '☁️ 變更雲端資料庫 / 切回官方雲端'
+                    : '☁️ 進階：連接自建私有雲端資料庫'}
+                </Text>
+              </TouchableOpacity>
             </View>
           </View>
         </ScrollView>
@@ -808,6 +851,10 @@ const AppContent: React.FC = () => {
           inviteCode={pendingInviteCode}
           onConfirm={(code) => confirmPendingInvite()}
           onCancel={cancelPendingInvite}
+        />
+        <CloudBackendConfigModal
+          visible={cloudBackendModalVisible}
+          onClose={() => setCloudBackendModalVisible(false)}
         />
       </SafeAreaView>
     );
@@ -1948,6 +1995,20 @@ const styles = StyleSheet.create({
   welcomeCardDescSecondary: {
     fontSize: 13,
     lineHeight: 18,
+  },
+  welcomeCloudSwitchBtn: {
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+  },
+  welcomeCloudSwitchText: {
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   topBar: {
     flexDirection: 'row',

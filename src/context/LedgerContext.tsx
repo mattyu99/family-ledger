@@ -2,9 +2,22 @@ import React, { createContext, useContext, useState, useEffect, useRef, useMemo 
 import { Platform, AppState, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Transaction, Category, Ledger, Profile, TransactionType, CategoryType, PaymentMethod, PaymentAccount, AccountType, CustomPaymentMethod, RecurringRule, MemberDevice, LedgerBudget } from '../types/database';
-import { supabase, isConfigured, SUPABASE_URL, SUPABASE_ANON_KEY } from '../lib/supabase';
-// 零金鑰架構：所有 REST/穿透呼叫皆採用標準 anonKey，由資料庫端 RLS 政策放行讀取
-const getStorageServiceToken = (): string => SUPABASE_ANON_KEY;
+import {
+  supabase,
+  ActiveEndpointInfo,
+  initSupabaseEndpoint,
+  isSupabaseConfigured,
+  isCustomSupabaseBackend,
+  getSupabaseUrl,
+  getSupabaseAnonKey,
+  getActiveEndpointInfo,
+  getScopedStorageKey,
+  applyCustomSupabaseEndpoint,
+  resetToOfficialSupabaseEndpoint,
+} from '../lib/supabase';
+// 零金鑰架構：所有 REST/穿透呼叫皆採用當前啟用後端之 anonKey，由資料庫端 RLS 政策放行讀取
+const getStorageServiceToken = (): string => getSupabaseAnonKey();
+const scopedKey = (key: string): string => getScopedStorageKey(key);
 import { generateUUID } from '../lib/uuid';
 import { hashPinForOffline, generateRandomPin } from '../lib/pinHash';
 import {
@@ -23,7 +36,12 @@ import { shouldRecordMerchantToHistory } from '../lib/cloudInvoiceSync';
 import { checkInvoiceWinning, syncLotteryDrawsAsync } from '../lib/lottery';
 import { APP_FULL_VERSION } from '../constants/version';
 import { getDeviceId, getDeviceName, getDevicePlatform } from '../lib/device';
-import { scheduleMemoReminderNotifications } from '../lib/billingNotifications';
+import {
+  scheduleBillingReminderNotifications,
+  scheduleMemoReminderNotifications,
+  cancelBillingScheduledNotifications,
+  cancelMemoScheduledNotifications,
+} from '../lib/billingNotifications';
 import {
   persistTransactionsSafely,
   readCachedTransactionsRaw,
@@ -38,6 +56,7 @@ import {
   updateMutationFailure,
   subscribeOfflineQueue,
   cancelOfflineMutationByTxId,
+  resetOfflineQueueMemoryCache,
 } from '../lib/offlineQueue';
 
 
@@ -215,12 +234,12 @@ const fetchLedgerMemberRowsWithFallback = async (ledgerId: string): Promise<any[
       const token = getStorageServiceToken();
       const headers = { apikey: token, Authorization: `Bearer ${token}` };
       let res = await fetch(
-        `${SUPABASE_URL}/rest/v1/ledger_members?ledger_id=eq.${encodeURIComponent(ledgerId)}&select=user_id,role,custom_name,custom_avatar,profiles(*)`,
+        `${getSupabaseUrl()}/rest/v1/ledger_members?ledger_id=eq.${encodeURIComponent(ledgerId)}&select=user_id,role,custom_name,custom_avatar,profiles(*)`,
         { headers }
       );
       if (!res.ok) {
         res = await fetch(
-          `${SUPABASE_URL}/rest/v1/ledger_members?ledger_id=eq.${encodeURIComponent(ledgerId)}&select=user_id,role,profiles(*)`,
+          `${getSupabaseUrl()}/rest/v1/ledger_members?ledger_id=eq.${encodeURIComponent(ledgerId)}&select=user_id,role,profiles(*)`,
           { headers }
         );
       }
@@ -653,11 +672,23 @@ interface LedgerContextType {
   isDemoLedger: boolean;
   isLocalHydrated: boolean;
   resetDemoLedger: () => Promise<void>;
+  activeEndpoint: ActiveEndpointInfo;
+  isCustomBackend: boolean;
+  switchCloudBackend: (
+    mode: 'official' | 'custom',
+    url?: string,
+    anonKey?: string,
+  ) => Promise<{ success: boolean; message?: string }>;
 }
 
 const LedgerContext = createContext<LedgerContextType | null>(null);
 
 export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [activeEndpoint, setActiveEndpoint] = useState<ActiveEndpointInfo>(() => getActiveEndpointInfo());
+  const isConfigured = isSupabaseConfigured();
+  const isCustomBackend = activeEndpoint.mode === 'custom';
+  const notificationRescheduleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingBackendRescheduleRef = useRef<boolean>(false);
   const [currentLedger, setCurrentLedger] = useState<Ledger>(DEFAULT_LEDGER);
   const [ledgers, setLedgers] = useState<Ledger[]>([DEFAULT_LEDGER]);
   const [members, setMembers] = useState<Profile[]>(DEFAULT_MEMBERS);
@@ -827,7 +858,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setRecentMerchants(prev => {
       const filtered = prev.filter(item => item.toLowerCase() !== clean.toLowerCase() && isValidMerchantName(item));
       const updated = [clean, ...filtered].slice(0, 50);
-      AsyncStorage.setItem(STORAGE_KEYS.RECENT_MERCHANTS, JSON.stringify(updated)).catch(() => {});
+      AsyncStorage.setItem(scopedKey(STORAGE_KEYS.RECENT_MERCHANTS), JSON.stringify(updated)).catch(() => {});
       return updated;
     });
   }, []);
@@ -841,7 +872,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     setTaxIdMerchantMap(prev => {
       const updated = { ...prev, [cleanId]: cleanName };
-      AsyncStorage.setItem(STORAGE_KEYS.TAX_ID_MERCHANTS, JSON.stringify(updated)).catch(() => {});
+      AsyncStorage.setItem(scopedKey(STORAGE_KEYS.TAX_ID_MERCHANTS), JSON.stringify(updated)).catch(() => {});
       return updated;
     });
   }, []);
@@ -862,7 +893,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       dismissedMemoTagsRef.current.delete(lower);
       setDismissedMemoTags(prev => {
         const next = prev.filter(t => t.toLowerCase() !== lower);
-        AsyncStorage.setItem(STORAGE_KEYS.DISMISSED_MEMO_TAGS, JSON.stringify(next)).catch(() => {});
+        AsyncStorage.setItem(scopedKey(STORAGE_KEYS.DISMISSED_MEMO_TAGS), JSON.stringify(next)).catch(() => {});
         return next;
       });
     }
@@ -870,7 +901,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setRecentMemoTags(prev => {
       const filtered = prev.filter(item => item.toLowerCase() !== lower);
       const updated = [clean, ...filtered].slice(0, 30);
-      AsyncStorage.setItem(STORAGE_KEYS.RECENT_MEMO_TAGS, JSON.stringify(updated)).catch(() => {});
+      AsyncStorage.setItem(scopedKey(STORAGE_KEYS.RECENT_MEMO_TAGS), JSON.stringify(updated)).catch(() => {});
       return updated;
     });
   }, []);
@@ -885,14 +916,14 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setDismissedMemoTags(prev => {
       if (prev.some(t => t.toLowerCase() === lower)) return prev;
       const updated = [...prev, clean];
-      AsyncStorage.setItem(STORAGE_KEYS.DISMISSED_MEMO_TAGS, JSON.stringify(updated)).catch(() => {});
+      AsyncStorage.setItem(scopedKey(STORAGE_KEYS.DISMISSED_MEMO_TAGS), JSON.stringify(updated)).catch(() => {});
       return updated;
     });
 
     // 2. 從常用標籤清單中移除
     setRecentMemoTags(prev => {
       const updated = prev.filter(item => item.toLowerCase() !== lower);
-      AsyncStorage.setItem(STORAGE_KEYS.RECENT_MEMO_TAGS, JSON.stringify(updated)).catch(() => {});
+      AsyncStorage.setItem(scopedKey(STORAGE_KEYS.RECENT_MEMO_TAGS), JSON.stringify(updated)).catch(() => {});
       return updated;
     });
   }, []);
@@ -1199,11 +1230,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     deletedTxIdsRef,
   });
 
-  useEffect(() => {
-    const loadLocalCache = async () => {
-      try {
-        // 優先載入本地分類快取
-        const savedCategories = await AsyncStorage.getItem(STORAGE_KEYS.CATEGORIES);
+  const loadLocalCacheInternal = async (): Promise<boolean> => {
+    let hasCachedJoined = false;
+    try {
+      await initSupabaseEndpoint();
+      setActiveEndpoint(getActiveEndpointInfo());
+      // 優先載入本地分類快取
+        const savedCategories = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.CATEGORIES));
         let activeCategories = DEFAULT_CATEGORIES;
         if (savedCategories) {
           try {
@@ -1233,7 +1266,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           } catch {}
         }
 
-        const savedLedgerStr = await AsyncStorage.getItem(STORAGE_KEYS.LEDGER);
+        const savedLedgerStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.LEDGER));
         let parsedSavedLedger: Ledger | null = null;
         let parsedLedgerId: string | null = null;
         if (savedLedgerStr) {
@@ -1257,7 +1290,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const deletedSet = new Set<string>();
         try {
           const deletedKeys = [
-            STORAGE_KEYS.DELETED_TX_IDS,
+            scopedKey(STORAGE_KEYS.DELETED_TX_IDS),
             parsedLedgerId ? `${STORAGE_KEYS.DELETED_TX_IDS}_${parsedLedgerId}` : null,
           ].filter(Boolean) as string[];
 
@@ -1280,7 +1313,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           AsyncStorage.getItem(`${STORAGE_KEYS.TRANSACTIONS}_${parsedLedgerId}`)
             .then((scopedExists) => {
               if (scopedExists) {
-                AsyncStorage.removeItem(STORAGE_KEYS.TRANSACTIONS).catch(() => {});
+                AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.TRANSACTIONS)).catch(() => {});
               }
             })
             .catch(() => {});
@@ -1347,19 +1380,19 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
 
         const perLedgerUser = parsedLedgerId ? await AsyncStorage.getItem(`${STORAGE_KEYS.CURRENT_USER}_${parsedLedgerId}`) : null;
-        const savedUser = perLedgerUser || await AsyncStorage.getItem(STORAGE_KEYS.CURRENT_USER);
+        const savedUser = perLedgerUser || await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.CURRENT_USER));
         if (savedUser) {
           const parsed = JSON.parse(savedUser);
           if (isValidUUID(parsed.id)) {
             setCurrentUser(parsed);
           } else {
-            await AsyncStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+            await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.CURRENT_USER));
           }
         }
 
         if (isDemoLedgerId(parsedLedgerId)) {
           const perLedgerMembersStr = parsedLedgerId ? await AsyncStorage.getItem(`${STORAGE_KEYS.MEMBERS}_${parsedLedgerId}`) : null;
-          const globalMembersStr = await AsyncStorage.getItem(STORAGE_KEYS.MEMBERS);
+          const globalMembersStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.MEMBERS));
           let rawParsed: any[] = [];
           try {
             if (perLedgerMembersStr) {
@@ -1379,36 +1412,36 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             if (parsedLedgerId) {
               await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${parsedLedgerId}`, JSON.stringify(sanitizedDemoMembers));
             }
-            await AsyncStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(sanitizedDemoMembers));
+            await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.MEMBERS), JSON.stringify(sanitizedDemoMembers));
           }
         } else {
-          const savedMembers = await AsyncStorage.getItem(STORAGE_KEYS.MEMBERS);
+          const savedMembers = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.MEMBERS));
           if (savedMembers) {
             const parsed = JSON.parse(savedMembers);
             const validMembers = parsed.filter((m: any) => isValidUUID(m.id));
             if (validMembers.length > 0) {
               setMembers(validMembers);
             } else {
-              await AsyncStorage.removeItem(STORAGE_KEYS.MEMBERS);
+              await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.MEMBERS));
             }
           }
         }
 
-        const savedAlias = await AsyncStorage.getItem(STORAGE_KEYS.ALIAS_MAP);
+        const savedAlias = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.ALIAS_MAP));
         if (savedAlias) {
           try {
             setMemberAliasMap(JSON.parse(savedAlias));
           } catch {}
         }
 
-        const savedHasJoined = await AsyncStorage.getItem(STORAGE_KEYS.HAS_JOINED);
-        const savedCode = await AsyncStorage.getItem(STORAGE_KEYS.INVITE_CODE);
+        const savedHasJoined = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.HAS_JOINED));
+        const savedCode = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.INVITE_CODE));
         if (savedCode) setInviteCode(savedCode);
 
         const savedLedger = savedLedgerStr;
-        const savedUserStr = await AsyncStorage.getItem(STORAGE_KEYS.CURRENT_USER);
+        const savedUserStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.CURRENT_USER));
 
-        const savedLedgersStr = await AsyncStorage.getItem(STORAGE_KEYS.LEDGERS);
+        const savedLedgersStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.LEDGERS));
         if (savedLedgersStr) {
           try {
             const parsedList = JSON.parse(savedLedgersStr);
@@ -1427,34 +1460,57 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           // 只要本機存有真實帳本快取，自動修復任何舊版殘留的 'false' 標記，100% 保持已加入狀態
           setHasJoinedLedger(true);
           if (savedHasJoined !== 'true') {
-            await AsyncStorage.setItem(STORAGE_KEYS.HAS_JOINED, 'true');
+            await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.HAS_JOINED), 'true');
           }
         }
 
         // 本機快取黃金絕對鎖定 (Local-First Absolute Lock)：
         // 只要本機存有真實帳本、已加入標記、邀請碼或使用者身分紀錄，100% 鎖死為已加入狀態
         if (savedLedger || savedHasJoined === 'true' || savedCode || savedUserStr) {
+          hasCachedJoined = true;
           setHasJoinedLedger(true);
         } else {
           // 僅在「完全無任何帳本快取、身分紀錄與邀請碼」的全新冷啟動時，才顯示初始歡迎畫面
+          hasCachedJoined = false;
           setHasJoinedLedger(false);
+          if (isCustomSupabaseBackend()) {
+            setTransactions([]);
+            setMembers([]);
+            setRawMembers([]);
+            setMemberAliasMap({});
+            setLedgers([]);
+            setInviteCode('');
+            setCurrentLedger({
+              id: '',
+              name: '尚未建立帳本',
+              currency: 'TWD',
+              created_by: '',
+              created_at: '',
+            });
+            setCurrentUser({
+              id: '',
+              display_name: '新成員',
+              avatar_url: '👤',
+              role: 'member',
+            } as Profile);
+          }
         }
         setIsLocalHydrated(true);
 
-        const savedBound = await AsyncStorage.getItem(STORAGE_KEYS.DEVICE_BOUND);
+        const savedBound = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.DEVICE_BOUND));
         if (savedBound === 'true') setIsDeviceBound(true);
 
-        const savedRole = await AsyncStorage.getItem(STORAGE_KEYS.USER_ROLE);
+        const savedRole = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.USER_ROLE));
         if (savedRole === 'owner' || savedRole === 'member') {
           setUserRole(savedRole as any);
         }
 
-        await AsyncStorage.removeItem(STORAGE_KEYS.ADMIN_PIN).catch(() => {});
+        await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.ADMIN_PIN)).catch(() => {});
 
-        const savedLastBackup = await AsyncStorage.getItem(STORAGE_KEYS.LAST_BACKUP_AT);
+        const savedLastBackup = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.LAST_BACKUP_AT));
         if (savedLastBackup) setLastBackupAt(savedLastBackup);
 
-        const savedAutoBackup = await AsyncStorage.getItem(STORAGE_KEYS.AUTO_BACKUP_CONFIG);
+        const savedAutoBackup = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.AUTO_BACKUP_CONFIG));
         if (savedAutoBackup) {
           try {
             const parsed = JSON.parse(savedAutoBackup);
@@ -1463,7 +1519,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           } catch {}
         }
 
-        const savedRecentMerchants = await AsyncStorage.getItem(STORAGE_KEYS.RECENT_MERCHANTS);
+        const savedRecentMerchants = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.RECENT_MERCHANTS));
         if (savedRecentMerchants) {
           try {
             const parsed = JSON.parse(savedRecentMerchants);
@@ -1471,13 +1527,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               const cleaned = parsed.filter(isValidMerchantName);
               setRecentMerchants(cleaned);
               if (cleaned.length !== parsed.length) {
-                AsyncStorage.setItem(STORAGE_KEYS.RECENT_MERCHANTS, JSON.stringify(cleaned)).catch(() => {});
+                AsyncStorage.setItem(scopedKey(STORAGE_KEYS.RECENT_MERCHANTS), JSON.stringify(cleaned)).catch(() => {});
               }
             }
           } catch {}
         }
 
-        const savedRecentMemoTags = await AsyncStorage.getItem(STORAGE_KEYS.RECENT_MEMO_TAGS);
+        const savedRecentMemoTags = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.RECENT_MEMO_TAGS));
         if (savedRecentMemoTags) {
           try {
             const parsed = JSON.parse(savedRecentMemoTags);
@@ -1485,13 +1541,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               const cleaned = parsed.filter(t => typeof t === 'string' && !isMemoActionTag(t));
               setRecentMemoTags(cleaned);
               if (cleaned.length !== parsed.length) {
-                AsyncStorage.setItem(STORAGE_KEYS.RECENT_MEMO_TAGS, JSON.stringify(cleaned)).catch(() => {});
+                AsyncStorage.setItem(scopedKey(STORAGE_KEYS.RECENT_MEMO_TAGS), JSON.stringify(cleaned)).catch(() => {});
               }
             }
           } catch {}
         }
 
-        const savedDismissedMemoTags = await AsyncStorage.getItem(STORAGE_KEYS.DISMISSED_MEMO_TAGS);
+        const savedDismissedMemoTags = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.DISMISSED_MEMO_TAGS));
         if (savedDismissedMemoTags) {
           try {
             const parsed = JSON.parse(savedDismissedMemoTags);
@@ -1502,7 +1558,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           } catch {}
         }
 
-        const savedTaxIdMerchants = await AsyncStorage.getItem(STORAGE_KEYS.TAX_ID_MERCHANTS);
+        const savedTaxIdMerchants = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.TAX_ID_MERCHANTS));
         if (savedTaxIdMerchants) {
           try {
             const parsed = JSON.parse(savedTaxIdMerchants);
@@ -1515,7 +1571,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const ledgerId = parsedLedgerId;
         const savedAccounts =
           (ledgerId && await AsyncStorage.getItem(`${STORAGE_KEYS.PAYMENT_ACCOUNTS}_${ledgerId}`)) ||
-          (!isDemoLedgerId(ledgerId) ? await AsyncStorage.getItem(STORAGE_KEYS.PAYMENT_ACCOUNTS) : null);
+          (!isDemoLedgerId(ledgerId) ? await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.PAYMENT_ACCOUNTS)) : null);
         if (savedAccounts) {
           try {
             const parsed = JSON.parse(savedAccounts);
@@ -1528,11 +1584,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               setPaymentAccounts(SWEETHOME_ACCOUNTS);
             }
           } catch {}
-        } else if (!ledgerId || ledgerId === SWEETHOME_LEDGER_ID) {
+        } else if ((!ledgerId && !isCustomSupabaseBackend()) || ledgerId === SWEETHOME_LEDGER_ID) {
           setPaymentAccounts(SWEETHOME_ACCOUNTS);
+        } else {
+          setPaymentAccounts([]);
         }
 
-        const savedMethods = (ledgerId && await AsyncStorage.getItem(`${STORAGE_KEYS.PAYMENT_METHODS}_${ledgerId}`)) || await AsyncStorage.getItem(STORAGE_KEYS.PAYMENT_METHODS);
+        const savedMethods = (ledgerId && await AsyncStorage.getItem(`${STORAGE_KEYS.PAYMENT_METHODS}_${ledgerId}`)) || await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.PAYMENT_METHODS));
         if (savedMethods) {
           try {
             const parsed = JSON.parse(savedMethods);
@@ -1566,9 +1624,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               setRecurringRules(validRules);
             }
           } catch {}
-        } else if (ledgerId === DEMO_LEDGER_ID || !ledgerId) {
+        } else if ((ledgerId === DEMO_LEDGER_ID || !ledgerId) && !isCustomSupabaseBackend()) {
           setRecurringRules(DEMO_RECURRING_RULES);
-        } else if (ledgerId === SWEETHOME_LEDGER_ID) {
+        } else if (ledgerId === SWEETHOME_LEDGER_ID && !isCustomSupabaseBackend()) {
           const freshDemoRules = getSweethomeRecurringRules();
           setRecurringRules(freshDemoRules);
           await AsyncStorage.setItem(`${STORAGE_KEYS.RECURRING_RULES}_${SWEETHOME_LEDGER_ID}`, JSON.stringify(freshDemoRules));
@@ -1576,7 +1634,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setRecurringRules([]);
         }
         // 清理歷史版本殘留之全域無前綴 key，防止跨帳本洩漏
-        AsyncStorage.removeItem(STORAGE_KEYS.RECURRING_RULES).catch(() => {});
+        AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.RECURRING_RULES)).catch(() => {});
 
         // 載入本機裝置指紋與成員裝置快取
         const devId = await getDeviceId();
@@ -1600,8 +1658,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } finally {
         setIsLocalHydrated(true);
       }
-    };
-    loadLocalCache();
+      return hasCachedJoined;
+  };
+
+  useEffect(() => {
+    loadLocalCacheInternal();
   }, []);
 
   // 輔助函式：建立 Realtime WebSocket 訂閱
@@ -2315,7 +2376,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               if (deletedUserId) {
                 setMembers((prev) => {
                   const updated = prev.filter((m) => m.id !== deletedUserId);
-                  AsyncStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(updated));
+                  AsyncStorage.setItem(scopedKey(STORAGE_KEYS.MEMBERS), JSON.stringify(updated));
                   AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${ledgerId}`, JSON.stringify(updated));
                   return updated;
                 });
@@ -2336,12 +2397,12 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               const dedupedMembers = deduplicateMembers(loadedMembers, currentLedger.created_by);
               const updatedAliasMap = buildMemberAliasMap(dedupedMembers, loadedMembers);
               setMemberAliasMap(updatedAliasMap);
-              await AsyncStorage.setItem(STORAGE_KEYS.ALIAS_MAP, JSON.stringify(updatedAliasMap));
+              await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.ALIAS_MAP), JSON.stringify(updatedAliasMap));
               await AsyncStorage.setItem(`${STORAGE_KEYS.ALIAS_MAP}_${ledgerId}`, JSON.stringify(updatedAliasMap));
 
               if (dedupedMembers.length > 0) {
                 setMembers(dedupedMembers);
-                await AsyncStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(dedupedMembers));
+                await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.MEMBERS), JSON.stringify(dedupedMembers));
                 await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${ledgerId}`, JSON.stringify(dedupedMembers));
               }
 
@@ -2368,7 +2429,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 const isMeAdmin = isMeCreator || hasAdminByName || hasAdminByEmail || (myRow?.role === 'owner' || myRow?.role === 'admin');
                 const newRole = isMeAdmin ? 'owner' : ((myRow?.role as 'owner' | 'admin' | 'member') || 'member');
                 setUserRole(newRole);
-                await AsyncStorage.setItem(STORAGE_KEYS.USER_ROLE, newRole);
+                await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.USER_ROLE), newRole);
               }
             }
           } catch (err) {
@@ -2402,12 +2463,12 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               const dedupedMembers = deduplicateMembers(loadedMembers, currentLedger.created_by);
               const updatedAliasMap = buildMemberAliasMap(dedupedMembers, loadedMembers);
               setMemberAliasMap(updatedAliasMap);
-              await AsyncStorage.setItem(STORAGE_KEYS.ALIAS_MAP, JSON.stringify(updatedAliasMap));
+              await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.ALIAS_MAP), JSON.stringify(updatedAliasMap));
               await AsyncStorage.setItem(`${STORAGE_KEYS.ALIAS_MAP}_${ledgerId}`, JSON.stringify(updatedAliasMap));
 
               if (dedupedMembers.length > 0) {
                 setMembers(dedupedMembers);
-                await AsyncStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(dedupedMembers));
+                await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.MEMBERS), JSON.stringify(dedupedMembers));
                 await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${ledgerId}`, JSON.stringify(dedupedMembers));
               }
             }
@@ -2439,7 +2500,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               try {
                 const token = getStorageServiceToken();
                 const res = await fetch(
-                  `${SUPABASE_URL}/rest/v1/categories?or=(ledger_id.eq.${encodeURIComponent(ledgerId)},ledger_id.is.null)&select=*&order=sort_order.asc`,
+                  `${getSupabaseUrl()}/rest/v1/categories?or=(ledger_id.eq.${encodeURIComponent(ledgerId)},ledger_id.is.null)&select=*&order=sort_order.asc`,
                   { headers: { apikey: token, Authorization: `Bearer ${token}` } }
                 );
                 if (res.ok) {
@@ -2451,7 +2512,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
             if (catRows && catRows.length > 0) {
               const cleanRows = applyCategoriesList(catRows, ledgerId);
-              AsyncStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(cleanRows));
+              AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(cleanRows));
               AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${ledgerId}`, JSON.stringify(cleanRows));
             }
           } catch (err) {
@@ -2481,7 +2542,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               freshAccounts = accRows;
             } else if (!isDemoLedgerId(ledgerId)) {
               const token = getStorageServiceToken();
-              const res = await fetch(`${SUPABASE_URL}/rest/v1/payment_accounts?ledger_id=eq.${ledgerId}&select=*&order=sort_order.asc`, {
+              const res = await fetch(`${getSupabaseUrl()}/rest/v1/payment_accounts?ledger_id=eq.${ledgerId}&select=*&order=sort_order.asc`, {
                 headers: { apikey: token, Authorization: `Bearer ${token}` },
               });
               if (res.ok) {
@@ -2495,7 +2556,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               try {
                 const localStr =
                   (await AsyncStorage.getItem(`${STORAGE_KEYS.PAYMENT_ACCOUNTS}_${ledgerId}`)) ||
-                  (await AsyncStorage.getItem(STORAGE_KEYS.PAYMENT_ACCOUNTS));
+                  (await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.PAYMENT_ACCOUNTS)));
                 if (localStr) {
                   const parsed = JSON.parse(localStr);
                   if (Array.isArray(parsed)) localAccounts = parsed;
@@ -2503,7 +2564,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               } catch {}
               const mergedAccounts = mergeCloudPaymentAccountsWithLocal(freshAccounts, localAccounts);
               setPaymentAccounts(mergedAccounts);
-              AsyncStorage.setItem(STORAGE_KEYS.PAYMENT_ACCOUNTS, JSON.stringify(mergedAccounts));
+              AsyncStorage.setItem(scopedKey(STORAGE_KEYS.PAYMENT_ACCOUNTS), JSON.stringify(mergedAccounts));
               AsyncStorage.setItem(`${STORAGE_KEYS.PAYMENT_ACCOUNTS}_${ledgerId}`, JSON.stringify(mergedAccounts));
             }
           } catch (err) {
@@ -2534,7 +2595,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               try {
                 const token = getStorageServiceToken();
                 const res = await fetch(
-                  `${SUPABASE_URL}/rest/v1/payment_methods?ledger_id=eq.${encodeURIComponent(ledgerId)}&select=*&order=sort_order.asc`,
+                  `${getSupabaseUrl()}/rest/v1/payment_methods?ledger_id=eq.${encodeURIComponent(ledgerId)}&select=*&order=sort_order.asc`,
                   { headers: { apikey: token, Authorization: `Bearer ${token}` } }
                 );
                 if (res.ok) {
@@ -2546,7 +2607,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
             if (cloudMethods !== null) {
               const methodLedgerKey = `${STORAGE_KEYS.PAYMENT_METHODS}_${ledgerId}`;
-              const savedMethodsStr = (await AsyncStorage.getItem(methodLedgerKey)) || (await AsyncStorage.getItem(STORAGE_KEYS.PAYMENT_METHODS));
+              const savedMethodsStr = (await AsyncStorage.getItem(methodLedgerKey)) || (await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.PAYMENT_METHODS)));
               let localSaved: CustomPaymentMethod[] = [];
               if (savedMethodsStr) {
                 try { localSaved = JSON.parse(savedMethodsStr); } catch {}
@@ -2571,7 +2632,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
               const merged = mergePaymentMethods(allDefs, localSaved);
               setPaymentMethods(merged);
-              await AsyncStorage.setItem(STORAGE_KEYS.PAYMENT_METHODS, JSON.stringify(merged));
+              await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.PAYMENT_METHODS), JSON.stringify(merged));
               await AsyncStorage.setItem(methodLedgerKey, JSON.stringify(merged));
             }
           } catch (err) {
@@ -2600,7 +2661,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               rulesList = ruleRows;
             } else if (!isDemoLedgerId(ledgerId)) {
               const token = getStorageServiceToken();
-              const res = await fetch(`${SUPABASE_URL}/rest/v1/recurring_rules?ledger_id=eq.${ledgerId}&select=*&order=created_at.desc`, {
+              const res = await fetch(`${getSupabaseUrl()}/rest/v1/recurring_rules?ledger_id=eq.${ledgerId}&select=*&order=created_at.desc`, {
                 headers: { apikey: token, Authorization: `Bearer ${token}` },
               });
               if (res.ok) {
@@ -2643,7 +2704,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               try {
                 const token = getStorageServiceToken();
                 const res = await fetch(
-                  `${SUPABASE_URL}/rest/v1/member_devices?ledger_id=eq.${encodeURIComponent(ledgerId)}&select=*&order=last_active_at.desc`,
+                  `${getSupabaseUrl()}/rest/v1/member_devices?ledger_id=eq.${encodeURIComponent(ledgerId)}&select=*&order=last_active_at.desc`,
                   {
                     headers: {
                       apikey: token,
@@ -2771,7 +2832,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               parsedMembers.some((m: any) => !m || !SWEETHOME_MEMBERS.some(sm => sm.id === m.id))
             ) {
               AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${targetLedger.id}`, JSON.stringify(sanitizedDemoMembers)).catch(() => {});
-              AsyncStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(sanitizedDemoMembers)).catch(() => {});
+              AsyncStorage.setItem(scopedKey(STORAGE_KEYS.MEMBERS), JSON.stringify(sanitizedDemoMembers)).catch(() => {});
             }
           } else {
             setMembers(parsedMembers);
@@ -2946,7 +3007,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         await AsyncStorage.setItem(`${STORAGE_KEYS.RECURRING_RULES}_${SWEETHOME_LEDGER_ID}`, JSON.stringify(freshDemoRules));
       }
     } catch {}
-    await AsyncStorage.setItem(STORAGE_KEYS.LEDGER, JSON.stringify(targetLedger));
+    await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGER), JSON.stringify(targetLedger));
 
     // 記錄當前帳本最後造訪時間，並消除本機該帳本的未讀紅點標記
     await touchLedgerLastVisited(targetLedger.id);
@@ -3005,7 +3066,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       if (needsUpdate) {
         setCurrentLedger(targetLedger);
-        AsyncStorage.setItem(STORAGE_KEYS.LEDGER, JSON.stringify(targetLedger)).catch(() => {});
+        AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGER), JSON.stringify(targetLedger)).catch(() => {});
       }
     }
 
@@ -3015,7 +3076,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const demoCode = targetLedger.id === DEMO_LEDGER_ID ? 'FAM-8823' : SWEETHOME_INVITE_CODE;
       setInviteCode(demoCode);
       setInviteMeta({ expiresAt: null, maxUses: null, usedCount: 0 });
-      AsyncStorage.setItem(STORAGE_KEYS.INVITE_CODE, demoCode).catch(() => {});
+      AsyncStorage.setItem(scopedKey(STORAGE_KEYS.INVITE_CODE), demoCode).catch(() => {});
     } else if (inviteRows && inviteRows.length > 0 && inviteRows[0].invite_code) {
       const inv = inviteRows[0];
       setInviteCode(inv.invite_code);
@@ -3024,13 +3085,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         maxUses: typeof inv.max_uses === 'number' ? inv.max_uses : null,
         usedCount: typeof inv.used_count === 'number' ? inv.used_count : 0,
       });
-      AsyncStorage.setItem(STORAGE_KEYS.INVITE_CODE, inv.invite_code).catch(() => {});
+      AsyncStorage.setItem(scopedKey(STORAGE_KEYS.INVITE_CODE), inv.invite_code).catch(() => {});
     } else {
       const fallbackCode = 'FAM-' + (targetLedger.id ? targetLedger.id.replace(/-/g, '').slice(0, 4).toUpperCase() : '8823');
       const fallbackExpiresAt = new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString();
       setInviteCode(fallbackCode);
       setInviteMeta({ expiresAt: fallbackExpiresAt, maxUses: null, usedCount: 0 });
-      AsyncStorage.setItem(STORAGE_KEYS.INVITE_CODE, fallbackCode).catch(() => {});
+      AsyncStorage.setItem(scopedKey(STORAGE_KEYS.INVITE_CODE), fallbackCode).catch(() => {});
       if (isConfigured && !isDemoLedgerId(targetLedger.id)) {
         supabase.from('ledger_invites').upsert({
           ledger_id: targetLedger.id,
@@ -3047,7 +3108,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const demoCats =
         targetLedger.id === SWEETHOME_LEDGER_ID ? SWEETHOME_CATEGORIES : DEFAULT_CATEGORIES;
       const cleanDemoCats = applyCategoriesList(demoCats, targetLedger.id);
-      await AsyncStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(cleanDemoCats));
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(cleanDemoCats));
       await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${targetLedger.id}`, JSON.stringify(cleanDemoCats));
     } else {
       let activeCatRows: Category[] = (!catRes?.error && catRes?.data && catRes.data.length > 0) ? catRes.data : [];
@@ -3057,7 +3118,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         try {
           const token = getStorageServiceToken();
           const res = await fetch(
-            `${SUPABASE_URL}/rest/v1/categories?or=(ledger_id.eq.${targetLedger.id},ledger_id.is.null)&select=*&order=sort_order.asc`,
+            `${getSupabaseUrl()}/rest/v1/categories?or=(ledger_id.eq.${targetLedger.id},ledger_id.is.null)&select=*&order=sort_order.asc`,
             {
               headers: {
                 apikey: token,
@@ -3192,7 +3253,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (appendedCat) {
           finalCats = applyCategoriesList(finalCats, targetLedger.id);
         }
-        await AsyncStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(finalCats));
+        await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(finalCats));
         await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${targetLedger.id}`, JSON.stringify(finalCats));
       } else {
         // 查詢為空或失敗時絕不擅自往雲端補插預設分類，避免產生重複項目；優先保留本機快取
@@ -3208,7 +3269,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             if (Array.isArray(parsed) && parsed.length > 0) cachedCats = parsed;
           }
           if (cachedCats.length === 0) {
-            const globalCatStr = await AsyncStorage.getItem(STORAGE_KEYS.CATEGORIES);
+            const globalCatStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.CATEGORIES));
             if (globalCatStr) {
               const parsed = JSON.parse(globalCatStr);
               if (Array.isArray(parsed) && parsed.length > 0) {
@@ -3237,12 +3298,12 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const token = getStorageServiceToken();
         const headers = { apikey: token, Authorization: `Bearer ${token}` };
         let res = await fetch(
-          `${SUPABASE_URL}/rest/v1/ledger_members?ledger_id=eq.${targetLedger.id}&select=user_id,role,custom_name,custom_avatar,profiles(*)`,
+          `${getSupabaseUrl()}/rest/v1/ledger_members?ledger_id=eq.${targetLedger.id}&select=user_id,role,custom_name,custom_avatar,profiles(*)`,
           { headers }
         );
         if (!res.ok) {
           res = await fetch(
-            `${SUPABASE_URL}/rest/v1/ledger_members?ledger_id=eq.${targetLedger.id}&select=user_id,role,profiles(*)`,
+            `${getSupabaseUrl()}/rest/v1/ledger_members?ledger_id=eq.${targetLedger.id}&select=user_id,role,profiles(*)`,
             { headers }
           );
         }
@@ -3371,12 +3432,12 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     setMemberAliasMap(aliasMap);
-    await AsyncStorage.setItem(STORAGE_KEYS.ALIAS_MAP, JSON.stringify(aliasMap));
+    await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.ALIAS_MAP), JSON.stringify(aliasMap));
     await AsyncStorage.setItem(`${STORAGE_KEYS.ALIAS_MAP}_${targetLedger.id}`, JSON.stringify(aliasMap));
 
     if (dedupedMembers.length > 0) {
       setMembers(dedupedMembers);
-      await AsyncStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(dedupedMembers));
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.MEMBERS), JSON.stringify(dedupedMembers));
       await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${targetLedger.id}`, JSON.stringify(dedupedMembers));
 
       const myMemberRow = activeMemberRows?.find((r: any) => r.user_id === authUserId);
@@ -3493,7 +3554,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       // 0 管理員自癒保護：若雲端帳本全體成員皆無任何管理員 (0 admin)，且本機曾記錄為管理員，自動救援恢復為 owner
       if (!isUnclaimedMember) {
         const hasAnyAdminInLedger = dedupedMembers.some(m => m.role === 'owner' || m.role === 'admin' || targetLedger.created_by === m.id);
-        const savedLocalRole = await AsyncStorage.getItem(STORAGE_KEYS.USER_ROLE);
+        const savedLocalRole = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.USER_ROLE));
         if (!hasAnyAdminInLedger && (savedLocalRole === 'owner' || savedLocalRole === 'admin')) {
           role = 'owner';
         }
@@ -3517,18 +3578,18 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         canonicalMe.role = 'owner';
         dedupedMembers = dedupedMembers.map(m => m.id === canonicalMe?.id || ((m.display_name || '').trim().toLowerCase() === myName) ? { ...m, role: 'owner' as const } : m);
         setMembers(dedupedMembers);
-        AsyncStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(dedupedMembers));
+        AsyncStorage.setItem(scopedKey(STORAGE_KEYS.MEMBERS), JSON.stringify(dedupedMembers));
         AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${targetLedger.id}`, JSON.stringify(dedupedMembers));
       }
 
       setUserRole(role);
-      await AsyncStorage.setItem(STORAGE_KEYS.USER_ROLE, role);
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.USER_ROLE), role);
 
       if (canonicalMe) {
         const activeMe = canonicalMe;
         setCurrentUser(activeMe);
         if (!isDemoLedgerId(targetLedger.id)) {
-          await AsyncStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(activeMe));
+          await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CURRENT_USER), JSON.stringify(activeMe));
         }
         // 關鍵：未認領身分絕不寫入該帳本專屬記憶快取！避免將未認領狀態或冒用狀態固化
         if (!isUnclaimedMember) {
@@ -3579,7 +3640,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       try {
         const token = getStorageServiceToken();
         const res = await fetch(
-          `${SUPABASE_URL}/rest/v1/deleted_transactions?ledger_id=eq.${encodeURIComponent(targetLedger.id)}&select=id&order=deleted_at.desc&limit=500`,
+          `${getSupabaseUrl()}/rest/v1/deleted_transactions?ledger_id=eq.${encodeURIComponent(targetLedger.id)}&select=id&order=deleted_at.desc&limit=500`,
           { headers: { apikey: token, Authorization: `Bearer ${token}` } }
         );
         if (res.ok) {
@@ -3723,7 +3784,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         try {
           const token = getStorageServiceToken();
           const res = await fetch(
-            `${SUPABASE_URL}/rest/v1/transactions?ledger_id=eq.${targetLedger.id}&select=*&order=transacted_at.desc&limit=1000`,
+            `${getSupabaseUrl()}/rest/v1/transactions?ledger_id=eq.${targetLedger.id}&select=*&order=transacted_at.desc&limit=1000`,
             {
               headers: {
                 apikey: token,
@@ -3825,7 +3886,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           if (missingProfiles && missingProfiles.length > 0) {
             aliasMap = buildMemberAliasMap(dedupedMembers, loadedMembers, missingProfiles);
             setMemberAliasMap(aliasMap);
-            AsyncStorage.setItem(STORAGE_KEYS.ALIAS_MAP, JSON.stringify(aliasMap)).catch(() => {});
+            AsyncStorage.setItem(scopedKey(STORAGE_KEYS.ALIAS_MAP), JSON.stringify(aliasMap)).catch(() => {});
             AsyncStorage.setItem(`${STORAGE_KEYS.ALIAS_MAP}_${targetLedger.id}`, JSON.stringify(aliasMap)).catch(() => {});
           }
         } catch (e) {
@@ -3944,8 +4005,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           finalTx = [...missingTxs, ...finalTx];
         }
 
-        // 🌐 示範家庭全台看板迴響：嚴格僅同步雲端「公開生活記事與訪客留言」，絕不抓取舊版展示收支
-        if (isConfigured) {
+        // 🌐 示範家庭全台看板迴響：僅在官方預設雲端才同步雲端「公開生活記事與訪客留言」，自建雲端絕對隔離
+        if (isConfigured && !isCustomSupabaseBackend()) {
           try {
             const { data: cloudDemoTxs } = await supabase
               .from('transactions')
@@ -4164,7 +4225,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
                 // 雙軌服務權杖穿透拉取歷史分批 (REST Keyset Fallback)
                 const token = getStorageServiceToken();
-                let restUrl = `${SUPABASE_URL}/rest/v1/transactions?ledger_id=eq.${targetLedgerId}&select=*&order=transacted_at.desc&limit=${CHUNK_SIZE}`;
+                let restUrl = `${getSupabaseUrl()}/rest/v1/transactions?ledger_id=eq.${targetLedgerId}&select=*&order=transacted_at.desc&limit=${CHUNK_SIZE}`;
                 if (cursor) {
                   restUrl += `&transacted_at=${useStrictLt ? 'lt' : 'lte'}.${encodeURIComponent(cursor)}`;
                 }
@@ -4269,7 +4330,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         try {
           const token = getStorageServiceToken();
           const res = await fetch(
-            `${SUPABASE_URL}/rest/v1/payment_accounts?ledger_id=eq.${targetLedger.id}&select=*&order=sort_order.asc`,
+            `${getSupabaseUrl()}/rest/v1/payment_accounts?ledger_id=eq.${targetLedger.id}&select=*&order=sort_order.asc`,
             {
               headers: {
                 apikey: token,
@@ -4459,7 +4520,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           scopedCloudAccs = mergeCloudPaymentAccountsWithLocal(scopedCloudAccs, localCachedAccounts);
 
           setPaymentAccounts(scopedCloudAccs);
-          await AsyncStorage.setItem(STORAGE_KEYS.PAYMENT_ACCOUNTS, JSON.stringify(scopedCloudAccs));
+          await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.PAYMENT_ACCOUNTS), JSON.stringify(scopedCloudAccs));
           await AsyncStorage.setItem(ledgerSpecificKey, JSON.stringify(scopedCloudAccs));
           await AsyncStorage.setItem(initKey, 'true');
         } else if (savedLedgerAccounts) {
@@ -4482,7 +4543,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         } else {
           // 全新建立或雲端無卡片的真實帳本：一律保持純淨 0 張卡片，絕不自動塞入預設示範卡片
           setPaymentAccounts([]);
-          await AsyncStorage.setItem(STORAGE_KEYS.PAYMENT_ACCOUNTS, JSON.stringify([]));
+          await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.PAYMENT_ACCOUNTS), JSON.stringify([]));
           await AsyncStorage.setItem(ledgerSpecificKey, JSON.stringify([]));
           await AsyncStorage.setItem(initKey, 'true');
         }
@@ -4494,7 +4555,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // (E-2) 載入自訂/常用付款方式 (定義雲端共享，開關各自獨立)
     try {
       const methodLedgerKey = `${STORAGE_KEYS.PAYMENT_METHODS}_${targetLedger.id}`;
-      const savedMethodsStr = (await AsyncStorage.getItem(methodLedgerKey)) || (await AsyncStorage.getItem(STORAGE_KEYS.PAYMENT_METHODS));
+      const savedMethodsStr = (await AsyncStorage.getItem(methodLedgerKey)) || (await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.PAYMENT_METHODS)));
       let localSaved: CustomPaymentMethod[] = [];
       if (savedMethodsStr) {
         try {
@@ -4515,7 +4576,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           try {
             const token = getStorageServiceToken();
             const res = await fetch(
-              `${SUPABASE_URL}/rest/v1/payment_methods?ledger_id=eq.${targetLedger.id}&select=*&order=sort_order.asc`,
+              `${getSupabaseUrl()}/rest/v1/payment_methods?ledger_id=eq.${targetLedger.id}&select=*&order=sort_order.asc`,
               {
                 headers: {
                   apikey: token,
@@ -4597,7 +4658,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const merged = mergePaymentMethods(allDefs, localSaved);
       setPaymentMethods(merged);
-      await AsyncStorage.setItem(STORAGE_KEYS.PAYMENT_METHODS, JSON.stringify(merged));
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.PAYMENT_METHODS), JSON.stringify(merged));
       await AsyncStorage.setItem(methodLedgerKey, JSON.stringify(merged));
     } catch (methodErr) {
       console.warn('載入付款方式失敗:', methodErr);
@@ -4621,7 +4682,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           try {
             const token = getStorageServiceToken();
             const res = await fetch(
-              `${SUPABASE_URL}/rest/v1/recurring_rules?ledger_id=eq.${targetLedger.id}&select=*&order=created_at.desc`,
+              `${getSupabaseUrl()}/rest/v1/recurring_rules?ledger_id=eq.${targetLedger.id}&select=*&order=created_at.desc`,
               {
                 headers: {
                   apikey: token,
@@ -4701,14 +4762,14 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       if (!lookupEmail) {
         try {
-          const savedGoogleEmail = await AsyncStorage.getItem('@family_ledger_google_email');
+          const savedGoogleEmail = await AsyncStorage.getItem(scopedKey('@family_ledger_google_email'));
           if (savedGoogleEmail && !savedGoogleEmail.endsWith('@family.local')) lookupEmail = savedGoogleEmail;
         } catch {}
       }
 
       if (!lookupEmail) {
         try {
-          const savedUserStr = await AsyncStorage.getItem(STORAGE_KEYS.CURRENT_USER);
+          const savedUserStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.CURRENT_USER));
           if (savedUserStr) {
             const u = JSON.parse(savedUserStr);
             if (u?.auth_email && !u.auth_email.endsWith('@family.local')) {
@@ -4755,7 +4816,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               (prev || []).forEach(l => { if (l && l.id) map.set(l.id, l); });
               mappedLedgers.forEach(l => { if (l && l.id) map.set(l.id, l); });
               const merged = Array.from(map.values());
-              AsyncStorage.setItem(STORAGE_KEYS.LEDGERS, JSON.stringify(merged)).catch(() => {});
+              AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGERS), JSON.stringify(merged)).catch(() => {});
               return merged;
             });
             return { success: true, count: mappedLedgers.length };
@@ -4792,7 +4853,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const token = getStorageServiceToken();
         const inList = candidateUserIds.map(id => encodeURIComponent(id)).join(',');
         const res = await fetch(
-          `${SUPABASE_URL}/rest/v1/ledger_members?user_id=in.(${inList})&select=ledger_id,role,joined_at,ledgers(*),profiles(*)&order=joined_at.desc`,
+          `${getSupabaseUrl()}/rest/v1/ledger_members?user_id=in.(${inList})&select=ledger_id,role,joined_at,ledgers(*),profiles(*)&order=joined_at.desc`,
           { headers: { apikey: token, Authorization: `Bearer ${token}` } }
         );
         if (res.ok) {
@@ -4895,7 +4956,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               try {
                 const token = getStorageServiceToken();
                 const res = await fetch(
-                  `${SUPABASE_URL}/rest/v1/ledger_members?ledger_id=eq.${encodeURIComponent(l.id)}&select=profiles(id,display_name,avatar_url,auth_email)`,
+                  `${getSupabaseUrl()}/rest/v1/ledger_members?ledger_id=eq.${encodeURIComponent(l.id)}&select=profiles(id,display_name,avatar_url,auth_email)`,
                   { headers: { apikey: token, Authorization: `Bearer ${token}` } }
                 );
                 if (res.ok) {
@@ -4941,7 +5002,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           // 雲端最新權威名冊覆蓋與補充
           allUserLedgers.forEach(l => { if (l && l.id) map.set(l.id, l); });
           const merged = Array.from(map.values());
-          AsyncStorage.setItem(STORAGE_KEYS.LEDGERS, JSON.stringify(merged)).catch(() => {});
+          AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGERS), JSON.stringify(merged)).catch(() => {});
           return merged;
         });
       }
@@ -4971,7 +5032,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       // 同步更新本機快取
       await persistTransactionsCache(demoTxs, SWEETHOME_LEDGER_ID);
-      await AsyncStorage.setItem(STORAGE_KEYS.INVITE_CODE, SWEETHOME_INVITE_CODE);
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.INVITE_CODE), SWEETHOME_INVITE_CODE);
       await AsyncStorage.setItem(`${STORAGE_KEYS.PAYMENT_ACCOUNTS}_${SWEETHOME_LEDGER_ID}`, JSON.stringify(demoAccounts));
       await AsyncStorage.setItem(`${STORAGE_KEYS.RECURRING_RULES}_${SWEETHOME_LEDGER_ID}`, JSON.stringify(demoRules));
       await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${SWEETHOME_LEDGER_ID}`, JSON.stringify(SWEETHOME_MEMBERS));
@@ -4994,6 +5055,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // 2. 當連線設定具備時，啟動 Supabase 身分驗證與雲端即時同步
   const initLedger = async () => {
     try {
+      await initSupabaseEndpoint();
+      setActiveEndpoint(getActiveEndpointInfo());
       let { data: { session } } = await supabase.auth.getSession();
       if (!session) {
         // Web 端 AsyncStorage 非同步讀取 localStorage，給予多次漸進式重試，杜絕太早放棄而建立新匿名帳號
@@ -5020,9 +5083,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       let savedGoogleEmail = '';
       try {
-        savedGoogleEmail = (await AsyncStorage.getItem('@family_ledger_google_email')) || '';
+        savedGoogleEmail = (await AsyncStorage.getItem(scopedKey('@family_ledger_google_email'))) || '';
         if (!savedGoogleEmail) {
-          const savedUserStr = await AsyncStorage.getItem(STORAGE_KEYS.CURRENT_USER);
+          const savedUserStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.CURRENT_USER));
           if (savedUserStr) {
             const u = JSON.parse(savedUserStr);
             if (u?.auth_email && !u.auth_email.endsWith('@family.local')) {
@@ -5044,7 +5107,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         let savedLocalName = '';
         let savedLocalAvatar = '';
         try {
-          const savedUserStr = await AsyncStorage.getItem(STORAGE_KEYS.CURRENT_USER);
+          const savedUserStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.CURRENT_USER));
           if (savedUserStr) {
             const u = JSON.parse(savedUserStr);
             if (u?.display_name && u.display_name.trim() !== '家庭成員' && !isDemoMemberProfile(u)) {
@@ -5135,7 +5198,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         // 若 authUser 無真實 Google email（例如手機端為匿名 Session），反查本機快取或該 Session 在 profiles 中綁定的 Google 信箱
         if (!lookupEmail) {
           try {
-            const savedUserStr = await AsyncStorage.getItem(STORAGE_KEYS.CURRENT_USER);
+            const savedUserStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.CURRENT_USER));
             if (savedUserStr) {
               const u = JSON.parse(savedUserStr);
               if (u?.auth_email && !u.auth_email.endsWith('@family.local')) {
@@ -5205,7 +5268,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             .in('user_id', candidateUserIds)
             .order('joined_at', { ascending: false });
 
-          const savedLedgerStr = await AsyncStorage.getItem(STORAGE_KEYS.LEDGER);
+          const savedLedgerStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.LEDGER));
           validMemberLedgers = (memberLedgers || []).map((m: any) => {
             if (m.ledgers && isValidUUID(m.ledgers.id)) return m;
             if (m.ledger_id && isValidUUID(m.ledger_id)) {
@@ -5221,7 +5284,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const targetInvite = urlInviteCode || urlJoinId;
 
         // 讀取本地快取的帳本 ID 與邀請碼
-        const savedLedgerStr = await AsyncStorage.getItem(STORAGE_KEYS.LEDGER);
+        const savedLedgerStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.LEDGER));
         let savedLedgerId: string | null = null;
         if (savedLedgerStr) {
           try {
@@ -5231,7 +5294,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
           } catch {}
         }
-        const savedCode = await AsyncStorage.getItem(STORAGE_KEYS.INVITE_CODE);
+        const savedCode = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.INVITE_CODE));
 
         // 額外保底：查出由 candidateUserIds 建立之所有帳本，確保發起人永遠能見到自己建立的公帳
         try {
@@ -5299,7 +5362,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (shouldAutoJoin) {
           try {
             let foundLedger: any = null;
-            const savedRole = (await AsyncStorage.getItem(STORAGE_KEYS.USER_ROLE)) || 'member';
+            const savedRole = (await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.USER_ROLE))) || 'member';
 
             // 1. 優先以邀請碼呼叫 RPC 重新綁定當前 Supabase Session（已屬原成員或建立者由後端自動識別，不傳入預設明文 PIN）
             if (savedCode) {
@@ -5571,18 +5634,18 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             const isCreator = activeLedger.created_by === authUser.id;
             const role = isCreator ? 'owner' : ((targetRecord.role as 'owner' | 'admin' | 'member') || 'member');
             setUserRole(role);
-            await AsyncStorage.setItem(STORAGE_KEYS.USER_ROLE, role);
+            await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.USER_ROLE), role);
             if (!isMountedRef.current) return;
 
             await loadLedgerData(activeLedger, authUser.id);
             processOfflineQueue().catch(() => {});
             setHasJoinedLedger(true);
-            await AsyncStorage.setItem(STORAGE_KEYS.HAS_JOINED, 'true');
+            await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.HAS_JOINED), 'true');
           }
         } else {
           // 情境 C：雲端查無成員名冊或離線狀態 (Local-First: 絕對不可任意清理使用者本地已加入的帳本！)
           if (!isMountedRef.current) return;
-          const savedLedgerStr = await AsyncStorage.getItem(STORAGE_KEYS.LEDGER);
+          const savedLedgerStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.LEDGER));
           if (savedLedgerStr) {
             try {
               const cachedLedger = JSON.parse(savedLedgerStr);
@@ -5598,9 +5661,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             } catch {}
           }
           // 僅在確定本機「完全沒有任何帳本快取、身分紀錄與邀請碼」時，才顯示初始加入畫面
-          const savedHasJoined = await AsyncStorage.getItem(STORAGE_KEYS.HAS_JOINED);
-          const savedCode = await AsyncStorage.getItem(STORAGE_KEYS.INVITE_CODE);
-          const savedUser = await AsyncStorage.getItem(STORAGE_KEYS.CURRENT_USER);
+          const savedHasJoined = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.HAS_JOINED));
+          const savedCode = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.INVITE_CODE));
+          const savedUser = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.CURRENT_USER));
           if (savedHasJoined !== 'true' && !savedLedgerStr && !savedCode && !savedUser) {
             setHasJoinedLedger(false);
           } else {
@@ -5615,14 +5678,20 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     useEffect(() => {
       isMountedRef.current = true;
-      if (!isConfigured) {
-        setIsCloudSynced(false);
-        return;
-      }
-
-      initLedger();
+      let cancelled = false;
+      (async () => {
+        await initSupabaseEndpoint();
+        if (cancelled || !isMountedRef.current) return;
+        setActiveEndpoint(getActiveEndpointInfo());
+        if (!isSupabaseConfigured()) {
+          setIsCloudSynced(false);
+          return;
+        }
+        await initLedger();
+      })();
 
       return () => {
+        cancelled = true;
         isMountedRef.current = false;
         if (channelRef.current) {
           supabase.removeChannel(channelRef.current);
@@ -5827,7 +5896,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             if (error) {
               try {
                 const token = getStorageServiceToken();
-                const res = await fetch(`${SUPABASE_URL}/rest/v1/transactions`, {
+                const res = await fetch(`${getSupabaseUrl()}/rest/v1/transactions`, {
                   method: 'POST',
                   headers: {
                     apikey: token,
@@ -5941,7 +6010,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               try {
                 const token = getStorageServiceToken();
                 if (token) {
-                  const res = await fetch(`${SUPABASE_URL}/rest/v1/transactions?id=eq.${id}`, {
+                  const res = await fetch(`${getSupabaseUrl()}/rest/v1/transactions?id=eq.${id}`, {
                     method: 'PATCH',
                     headers: {
                       apikey: token,
@@ -5997,7 +6066,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 try {
                   const token = getStorageServiceToken();
                   if (token) {
-                    const res = await fetch(`${SUPABASE_URL}/rest/v1/transactions?id=eq.${id}`, {
+                    const res = await fetch(`${getSupabaseUrl()}/rest/v1/transactions?id=eq.${id}`, {
                       method: 'DELETE',
                       headers: {
                         apikey: token,
@@ -6118,7 +6187,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       // 2. 清除墓碑 ID 紀錄與記憶體快取，準備從雲端重抓最新明細並重建瘦身後快取
       deletedTxIdsRef.current.clear();
-      await AsyncStorage.removeItem(STORAGE_KEYS.DELETED_TX_IDS).catch(() => {});
+      await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.DELETED_TX_IDS)).catch(() => {});
       await AsyncStorage.removeItem(`${STORAGE_KEYS.DELETED_TX_IDS}_${currentLedger.id}`).catch(() => {});
       inMemoryLedgerTxCacheRef.current.delete(currentLedger.id);
 
@@ -6145,7 +6214,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const token = getStorageServiceToken();
         const headers = { apikey: token, Authorization: `Bearer ${token}` };
         const [accRes] = await Promise.all([
-          fetch(`${SUPABASE_URL}/rest/v1/payment_accounts?ledger_id=eq.${currentLedger.id}&select=id`, { headers }),
+          fetch(`${getSupabaseUrl()}/rest/v1/payment_accounts?ledger_id=eq.${currentLedger.id}&select=id`, { headers }),
         ]);
         if (accRes.ok) {
           const accs = await accRes.json();
@@ -6169,18 +6238,124 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
+  // 切換雲端資料庫後端（官方預設雲端 ↔ 自建私有雲端）
+  const switchCloudBackend = async (
+    mode: 'official' | 'custom',
+    url?: string,
+    anonKey?: string,
+  ): Promise<{ success: boolean; message?: string }> => {
+    try {
+      // 1. 方式 1：先清除前一個後端所排定的本地推播提醒，保留使用者通知偏好，並標記待新後端帳本載入完成後自動重排
+      pendingBackendRescheduleRef.current = true;
+      if (notificationRescheduleTimerRef.current) {
+        clearTimeout(notificationRescheduleTimerRef.current);
+        notificationRescheduleTimerRef.current = null;
+      }
+      await Promise.all([
+        cancelBillingScheduledNotifications().catch(() => {}),
+        cancelMemoScheduledNotifications().catch(() => {}),
+      ]);
+
+      // 2. 斷開舊後端 Realtime WebSocket 訂閱
+      if (channelRef.current) {
+        try {
+          supabase.removeChannel(channelRef.current);
+        } catch {}
+        channelRef.current = null;
+      }
+
+      // 3. 套用新的目標端點（官方預設 / 自建私有雲端）
+      if (mode === 'official') {
+        await resetToOfficialSupabaseEndpoint();
+      } else {
+        await applyCustomSupabaseEndpoint(url || '', anonKey || '');
+      }
+
+      const nextEndpoint = getActiveEndpointInfo();
+      setActiveEndpoint(nextEndpoint);
+
+      // 4. 重新載入對應命名空間的離線待補傳佇列
+      const nextQueue = await resetOfflineQueueMemoryCache();
+      setOfflineQueue(nextQueue);
+
+      // 5. 重置當前記憶體狀態，準備載入新後端本地快取或進入乾淨歡迎頁
+      activeLoadingLedgerIdRef.current = null;
+      inMemoryLedgerTxCacheRef.current.clear();
+      deletedTxIdsRef.current.clear();
+      setIsCloudSynced(false);
+      setIsGoogleAuthenticated(false);
+      setGoogleUserEmail(null);
+      setIsDeviceBound(false);
+      setUserRole('member');
+      setPendingInviteCode(null);
+      setInviteCode(nextEndpoint.mode === 'custom' ? '' : SWEETHOME_INVITE_CODE);
+
+      const hasCachedLedger = await loadLocalCacheInternal();
+      if (!hasCachedLedger) {
+        if (nextEndpoint.mode === 'custom') {
+          setTransactions([]);
+          setMembers([]);
+          setRawMembers([]);
+          setMemberAliasMap({});
+          setCategories(DEFAULT_CATEGORIES);
+          setCategoryAliasMap({});
+          setLedgers([]);
+          setPaymentAccounts([]);
+          setPaymentMethods(DEFAULT_PAYMENT_METHODS);
+          setRecurringRules([]);
+          setMemberDevices([]);
+          setCurrentLedger({
+            id: '',
+            name: '尚未建立帳本',
+            currency: 'TWD',
+            created_by: '',
+            created_at: '',
+          });
+          setCurrentUser({
+            id: '',
+            display_name: '新成員',
+            avatar_url: '👤',
+            role: 'member',
+          } as Profile);
+        } else {
+          setLedgers([DEFAULT_LEDGER]);
+          setCurrentLedger(DEFAULT_LEDGER);
+          setMembers(DEFAULT_MEMBERS);
+          setTransactions(INITIAL_TRANSACTIONS.map(hydrateTransactionWithInvoice));
+          setCurrentUser(DEFAULT_MEMBERS[0]);
+          setPaymentAccounts(SWEETHOME_ACCOUNTS);
+          setPaymentMethods(DEFAULT_PAYMENT_METHODS);
+          setRecurringRules(DEMO_RECURRING_RULES);
+        }
+        setHasJoinedLedger(false);
+      }
+
+      // 6. 若已配置有效雲端連線，立即啟動新後端認證與帳本同步（同時重新排程提醒）
+      if (isSupabaseConfigured()) {
+        await initLedger();
+      }
+
+      return { success: true };
+    } catch (err: any) {
+      return {
+        success: false,
+        message: err?.message || '切換雲端資料庫失敗，請檢查連線設定',
+      };
+    }
+  };
+
   // Google 帳號一鍵登入與同步 (Phase 3)
   // 3. 當 App 從背景回到前景時，自動檢查並重新載入最新雲端資料，並自動完成待處理的 Google 授權同步
   useEffect(() => {
     const subscription = AppState.addEventListener('change', async (nextAppState) => {
       if (nextAppState === 'active' && isConfigured) {
         try {
-          const pendingSyncCode = await AsyncStorage.getItem('@family_ledger_pending_sync_code');
+          const pendingSyncCode = await AsyncStorage.getItem(scopedKey('@family_ledger_pending_sync_code'));
           if (pendingSyncCode) {
             console.log('App 回到前景，自動檢查待驗證 Google 授權碼:', pendingSyncCode);
             const res = await claimGoogleIdentity(pendingSyncCode);
             if (res.success) {
-              await AsyncStorage.removeItem('@family_ledger_pending_sync_code');
+              await AsyncStorage.removeItem(scopedKey('@family_ledger_pending_sync_code'));
               await initLedger();
               triggerLiveToast({
                 id: `auth-sync-${Date.now()}`,
@@ -6212,7 +6387,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => {
       subscription.remove();
     };
-  }, [currentLedger, isConfigured]);
+  }, [currentLedger, isConfigured, activeEndpoint.url]);
 
   // 4. 監聽行動端 Deep Link 與 Supabase Auth 事件 (Phase 2 Google 綁定與授權回傳)
   useEffect(() => {
@@ -6342,7 +6517,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     auth_provider: 'google',
                     is_locked: true,
                   };
-                  AsyncStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(updated)).catch(() => {});
+                  AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CURRENT_USER), JSON.stringify(updated)).catch(() => {});
                   if (currentLedger?.id) {
                     AsyncStorage.setItem(`${STORAGE_KEYS.CURRENT_USER}_${currentLedger.id}`, JSON.stringify(updated)).catch(() => {});
                   }
@@ -6388,14 +6563,14 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 }
                 await registerDevice(matched.id, currentLedger.id);
                 setCurrentUser(matched);
-                await AsyncStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(matched));
+                await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CURRENT_USER), JSON.stringify(matched));
                 if (currentLedger?.id) {
                   await AsyncStorage.setItem(`${STORAGE_KEYS.CURRENT_USER}_${currentLedger.id}`, JSON.stringify(matched));
                 }
                 if (matched.role === 'owner' || matched.role === 'admin' || currentLedger.created_by === matched.id) {
                   const targetRole = matched.role === 'owner' || matched.role === 'admin' ? matched.role : 'owner';
                   setUserRole(targetRole);
-                  await AsyncStorage.setItem(STORAGE_KEYS.USER_ROLE, targetRole);
+                  await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.USER_ROLE), targetRole);
                 }
                 await refreshLedger();
                 triggerLiveToast({
@@ -6444,7 +6619,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       linkSub.remove();
       authListener?.unsubscribe?.();
     };
-  }, [currentLedger, isConfigured]);
+  }, [currentLedger, isConfigured, activeEndpoint.url]);
 
   // 檢查使用者所屬之其他帳本是否有未讀新動態
   const checkUnreadLedgers = async (
@@ -6771,22 +6946,22 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       // 步驟 4：本地狀態與快取秒開初始化（0ms 極速切換，離線驗證改存單向 SHA-256 雜湊）
       setUserRole('owner');
-      await AsyncStorage.setItem(STORAGE_KEYS.USER_ROLE, 'owner');
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.USER_ROLE), 'owner');
       setInviteCode(newCode);
       setInviteMeta({
         expiresAt: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString(),
         maxUses: null,
         usedCount: 0,
       });
-      await AsyncStorage.setItem(STORAGE_KEYS.INVITE_CODE, newCode);
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.INVITE_CODE), newCode);
       const offlineHash = hashPinForOffline(newLedger.id, finalPin);
-      await AsyncStorage.setItem(STORAGE_KEYS.ADMIN_PIN_HASH, offlineHash);
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.ADMIN_PIN_HASH), offlineHash);
       await AsyncStorage.setItem(`${STORAGE_KEYS.ADMIN_PIN_HASH}_${newLedger.id}`, offlineHash);
-      await AsyncStorage.removeItem(STORAGE_KEYS.ADMIN_PIN).catch(() => {});
+      await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.ADMIN_PIN)).catch(() => {});
       await AsyncStorage.removeItem(`${STORAGE_KEYS.ADMIN_PIN}_${newLedger.id}`).catch(() => {});
       setAdminPin('');
       await refreshPinStatus(newLedger.id);
-      await AsyncStorage.setItem(STORAGE_KEYS.HAS_JOINED, 'true');
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.HAS_JOINED), 'true');
       setHasJoinedLedger(true);
       await AsyncStorage.setItem(`${STORAGE_KEYS.LEDGER_READ_ONLY}_${newLedger.id}`, String(isReadOnly));
       await AsyncStorage.setItem(`${STORAGE_KEYS.LEDGER_ALLOW_NEW_MEMBERS}_${newLedger.id}`, 'true');
@@ -6795,23 +6970,23 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setTransactions([]);
       inMemoryLedgerTxCacheRef.current.set(newLedger.id, []);
       await AsyncStorage.setItem(`${STORAGE_KEYS.TRANSACTIONS}_${newLedger.id}`, '[]');
-      AsyncStorage.removeItem(STORAGE_KEYS.TRANSACTIONS).catch(() => {});
+      AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.TRANSACTIONS)).catch(() => {});
 
       setPaymentAccounts([]);
       await AsyncStorage.setItem(`${STORAGE_KEYS.PAYMENT_ACCOUNTS}_${newLedger.id}`, '[]');
-      await AsyncStorage.setItem(STORAGE_KEYS.PAYMENT_ACCOUNTS, '[]');
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.PAYMENT_ACCOUNTS), '[]');
       await AsyncStorage.setItem(`${STORAGE_KEYS.ACCOUNTS_INITIALIZED}_${newLedger.id}`, 'true');
 
       setRecurringRules([]);
       await AsyncStorage.setItem(`${STORAGE_KEYS.RECURRING_RULES}_${newLedger.id}`, '[]');
-      await AsyncStorage.setItem(STORAGE_KEYS.RECURRING_RULES, '[]');
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.RECURRING_RULES), '[]');
 
       setPaymentMethods(DEFAULT_PAYMENT_METHODS);
       await AsyncStorage.setItem(`${STORAGE_KEYS.PAYMENT_METHODS}_${newLedger.id}`, JSON.stringify(DEFAULT_PAYMENT_METHODS));
-      await AsyncStorage.setItem(STORAGE_KEYS.PAYMENT_METHODS, JSON.stringify(DEFAULT_PAYMENT_METHODS));
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.PAYMENT_METHODS), JSON.stringify(DEFAULT_PAYMENT_METHODS));
 
       const cleanNewCats = applyCategoriesList(catsToInsert, newLedger.id);
-      await AsyncStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(cleanNewCats));
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(cleanNewCats));
       await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${newLedger.id}`, JSON.stringify(cleanNewCats));
 
       const updatedMe: Profile = {
@@ -6826,12 +7001,12 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
       setCurrentUser(updatedMe);
       setMembers([updatedMe]);
-      await AsyncStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(updatedMe));
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CURRENT_USER), JSON.stringify(updatedMe));
       await AsyncStorage.setItem(`${STORAGE_KEYS.CURRENT_USER}_${newLedger.id}`, JSON.stringify(updatedMe));
       await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${newLedger.id}`, JSON.stringify([updatedMe]));
 
       setCurrentLedger(newLedger);
-      await AsyncStorage.setItem(STORAGE_KEYS.LEDGER, JSON.stringify(newLedger));
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGER), JSON.stringify(newLedger));
 
       const updatedLedgerItem = {
         ...newLedger,
@@ -6845,7 +7020,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           updatedLedgerItem,
           ...(prev || []).filter(l => l.id !== newLedger.id),
         ];
-        AsyncStorage.setItem(STORAGE_KEYS.LEDGERS, JSON.stringify(nextList)).catch(() => {});
+        AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGERS), JSON.stringify(nextList)).catch(() => {});
         return nextList;
       });
 
@@ -6868,13 +7043,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const updatedLedgers = ledgers.map(l => l.id === ledgerId ? { ...l, is_read_only: nextVal } : l);
       setLedgers(updatedLedgers);
-      await AsyncStorage.setItem(STORAGE_KEYS.LEDGERS, JSON.stringify(updatedLedgers));
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGERS), JSON.stringify(updatedLedgers));
       await AsyncStorage.setItem(`${STORAGE_KEYS.LEDGER_READ_ONLY}_${ledgerId}`, String(nextVal));
 
       if (currentLedger.id === ledgerId) {
         const updatedCur = { ...currentLedger, is_read_only: nextVal };
         setCurrentLedger(updatedCur);
-        await AsyncStorage.setItem(STORAGE_KEYS.LEDGER, JSON.stringify(updatedCur));
+        await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGER), JSON.stringify(updatedCur));
       }
 
       if (isConfigured && !isDemoLedgerId(ledgerId)) {
@@ -6928,7 +7103,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (targetId === currentLedger.id) {
           const updated = { ...currentLedger, allow_new_members: allowed };
           setCurrentLedger(updated);
-          await AsyncStorage.setItem(STORAGE_KEYS.LEDGER, JSON.stringify(updated));
+          await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGER), JSON.stringify(updated));
         }
         await AsyncStorage.setItem(`${STORAGE_KEYS.LEDGER_ALLOW_NEW_MEMBERS}_${targetId}`, String(allowed));
         return { success: true };
@@ -6965,7 +7140,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (targetId === currentLedger.id) {
         const updated = { ...currentLedger, allow_new_members: allowed };
         setCurrentLedger(updated);
-        await AsyncStorage.setItem(STORAGE_KEYS.LEDGER, JSON.stringify(updated));
+        await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGER), JSON.stringify(updated));
       }
       setLedgers(prev => prev.map(l => (l.id === targetId ? { ...l, allow_new_members: allowed } : l)));
       await AsyncStorage.setItem(`${STORAGE_KEYS.LEDGER_ALLOW_NEW_MEMBERS}_${targetId}`, String(allowed));
@@ -6986,7 +7161,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const updatedLedger = { ...currentLedger, name: clean };
     setCurrentLedger(updatedLedger);
     setLedgers(prev => prev.map(l => (l.id === currentLedger.id ? { ...l, name: clean } : l)));
-    await AsyncStorage.setItem(STORAGE_KEYS.LEDGER, JSON.stringify(updatedLedger));
+    await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGER), JSON.stringify(updatedLedger));
 
     if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
       try {
@@ -7048,12 +7223,18 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      // 🎮 官方示範體驗帳本 (SWEETHOME)：100% 純本機沙盒加入，絕不觸碰雲端表單
+      // 🎮 官方示範體驗帳本 (SWEETHOME)：100% 純本機沙盒加入，絕不觸碰雲端表單（自建雲端不啟用）
       if (
         code.toUpperCase() === SWEETHOME_INVITE_CODE ||
         isDemoLedgerId(code) ||
         isDemoLedgerId(extractedJoinId)
       ) {
+        if (isCustomSupabaseBackend()) {
+          return {
+            success: false,
+            message: '目前為自建私有雲端模式，未提供官方示範帳本，請輸入家庭邀請碼或建立新帳本。',
+          };
+        }
         const demoUser = claimedMember || SWEETHOME_MEMBERS[0];
         const demoRole: 'owner' | 'admin' | 'member' =
           demoUser.id === SWEETHOME_MEMBERS[0].id ? 'owner' : 'member';
@@ -7065,10 +7246,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setHasJoinedLedger(true);
         // 示範沙盒僅寫入 SWEETHOME 專屬記憶快取，絕不覆寫真實帳本共用的全域 CURRENT_USER
         await AsyncStorage.setItem(`${STORAGE_KEYS.CURRENT_USER}_${SWEETHOME_LEDGER_ID}`, JSON.stringify(demoUser));
-        await AsyncStorage.setItem(STORAGE_KEYS.USER_ROLE, demoRole);
-        await AsyncStorage.setItem(STORAGE_KEYS.INVITE_CODE, SWEETHOME_INVITE_CODE);
-        await AsyncStorage.setItem(STORAGE_KEYS.HAS_JOINED, 'true');
-        await AsyncStorage.setItem(STORAGE_KEYS.LEDGER, JSON.stringify(SWEETHOME_LEDGER));
+        await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.USER_ROLE), demoRole);
+        await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.INVITE_CODE), SWEETHOME_INVITE_CODE);
+        await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.HAS_JOINED), 'true');
+        await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGER), JSON.stringify(SWEETHOME_LEDGER));
         await loadLedgerData(SWEETHOME_LEDGER, demoUser.id);
 
         // 🎮 匿名訪客試玩打點統計（三層白名單嚴格排除智爸、家人與開發環境）
@@ -7287,27 +7468,27 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
 
       setCurrentUser(updatedMe);
-      await AsyncStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(updatedMe));
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CURRENT_USER), JSON.stringify(updatedMe));
       await AsyncStorage.setItem(`${STORAGE_KEYS.CURRENT_USER}_${targetLedger.id}`, JSON.stringify(updatedMe));
 
       setUserRole(assignedRole);
-      await AsyncStorage.setItem(STORAGE_KEYS.USER_ROLE, assignedRole);
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.USER_ROLE), assignedRole);
       setInviteCode(code);
       setPendingInviteCode(null);
-      await AsyncStorage.setItem(STORAGE_KEYS.INVITE_CODE, code);
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.INVITE_CODE), code);
 
       const cleanedInputPin = adminPinInput?.trim();
       if (cleanedInputPin && (isCreator || isClaimingAdmin)) {
         const offlineHash = hashPinForOffline(targetLedger.id, cleanedInputPin);
-        await AsyncStorage.setItem(STORAGE_KEYS.ADMIN_PIN_HASH, offlineHash);
+        await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.ADMIN_PIN_HASH), offlineHash);
         await AsyncStorage.setItem(`${STORAGE_KEYS.ADMIN_PIN_HASH}_${targetLedger.id}`, offlineHash);
       }
-      await AsyncStorage.removeItem(STORAGE_KEYS.ADMIN_PIN).catch(() => {});
+      await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.ADMIN_PIN)).catch(() => {});
       await AsyncStorage.removeItem(`${STORAGE_KEYS.ADMIN_PIN}_${targetLedger.id}`).catch(() => {});
       setAdminPin('');
       await refreshPinStatus(targetLedger.id);
 
-      await AsyncStorage.setItem(STORAGE_KEYS.HAS_JOINED, 'true');
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.HAS_JOINED), 'true');
       setHasJoinedLedger(true);
       setLedgers(prev => [{ ...targetLedger, userRole: assignedRole, userDisplayName: finalDisplayName, userAvatar: finalAvatar }, ...prev.filter(l => l.id !== targetLedger.id)]);
 
@@ -7355,12 +7536,18 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const lookupCode = code || extractedJoinId;
 
-      // 🎮 官方示範體驗帳本 (SWEETHOME)：本機即刻預覽 4 位示範成員
+      // 🎮 官方示範體驗帳本 (SWEETHOME)：本機即刻預覽 4 位示範成員（自建雲端不啟用）
       if (
         lookupCode.toUpperCase() === SWEETHOME_INVITE_CODE ||
         isDemoLedgerId(lookupCode) ||
         isDemoLedgerId(extractedJoinId)
       ) {
+        if (isCustomSupabaseBackend()) {
+          return {
+            success: false,
+            message: '目前為自建私有雲端模式，未提供官方示範帳本。',
+          };
+        }
         return {
           success: true,
           ledgerId: SWEETHOME_LEDGER_ID,
@@ -7602,7 +7789,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       maxUses: maxUses && maxUses > 0 ? maxUses : null,
       usedCount: 0,
     });
-    await AsyncStorage.setItem(STORAGE_KEYS.INVITE_CODE, newCode);
+    await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.INVITE_CODE), newCode);
     return newCode;
   };
 
@@ -7689,7 +7876,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       maxUses: maxUses && maxUses > 0 ? maxUses : null,
       usedCount: 0,
     });
-    await AsyncStorage.setItem(STORAGE_KEYS.INVITE_CODE, clean);
+    await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.INVITE_CODE), clean);
     return true;
   };
 
@@ -7758,10 +7945,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     await AsyncStorage.removeItem(`${STORAGE_KEYS.LAST_VISITED_PREFIX}${currentLedger.id}`);
 
     // 徹底清除全域交易與快取，避免殘留孤兒明細污染下一本帳本或重新加入時膨脹
-    await AsyncStorage.removeItem(STORAGE_KEYS.TRANSACTIONS);
-    await AsyncStorage.removeItem(STORAGE_KEYS.MEMBERS);
-    await AsyncStorage.removeItem(STORAGE_KEYS.PAYMENT_ACCOUNTS);
-    await AsyncStorage.removeItem(STORAGE_KEYS.ALIAS_MAP);
+    await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.TRANSACTIONS));
+    await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.MEMBERS));
+    await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.PAYMENT_ACCOUNTS));
+    await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.ALIAS_MAP));
     inMemoryLedgerTxCacheRef.current.clear();
     setTransactions([]);
     setMembers([]);
@@ -7771,10 +7958,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // 重要：自帳本清單中移除當前帳本，避免切換清單殘留幽靈帳本
     setLedgers(prev => prev.filter(l => l.id !== currentLedger.id));
 
-    await AsyncStorage.setItem(STORAGE_KEYS.HAS_JOINED, 'false');
-    await AsyncStorage.removeItem(STORAGE_KEYS.LEDGER);
-    await AsyncStorage.removeItem(STORAGE_KEYS.USER_ROLE);
-    await AsyncStorage.removeItem(STORAGE_KEYS.INVITE_CODE);
+    await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.HAS_JOINED), 'false');
+    await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.LEDGER));
+    await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.USER_ROLE));
+    await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.INVITE_CODE));
     setUserRole('member');
     setIsAdminMode(false);
     setHasJoinedLedger(false);
@@ -7833,8 +8020,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const validRole: 'owner' | 'admin' | 'member' =
           (targetRole === 'owner' || targetRole === 'admin') ? targetRole : 'member';
         setUserRole(validRole);
-        await AsyncStorage.setItem(STORAGE_KEYS.USER_ROLE, validRole);
-        await AsyncStorage.setItem(STORAGE_KEYS.LEDGER, JSON.stringify(targetLedger));
+        await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.USER_ROLE), validRole);
+        await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGER), JSON.stringify(targetLedger));
 
         // 關鍵防閃爍機制：切換前立即預載目標帳本之專屬使用者身分與成員快取
         // 確保 currentLedger 與 currentUser 同步切換，絕不殘留上一本帳本之稱謂 (避免「倉鼠」短暫閃爍為「智爸」)
@@ -7872,7 +8059,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   parsedMems.some((m: any) => !m || !SWEETHOME_MEMBERS.some(sm => sm.id === m.id))
                 ) {
                   AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${targetLedgerId}`, JSON.stringify(sanitizedDemoMembers)).catch(() => {});
-                  AsyncStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(sanitizedDemoMembers)).catch(() => {});
+                  AsyncStorage.setItem(scopedKey(STORAGE_KEYS.MEMBERS), JSON.stringify(sanitizedDemoMembers)).catch(() => {});
                 }
               } else {
                 setMembers(parsedMems);
@@ -7953,7 +8140,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const remainingLedgers = ledgers.filter(l => l.id !== targetLedgerId);
       setLedgers(remainingLedgers);
-      await AsyncStorage.setItem(STORAGE_KEYS.LEDGERS, JSON.stringify(remainingLedgers));
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGERS), JSON.stringify(remainingLedgers));
 
       // 若退出的是目前正在使用的帳本，自動切換至其他已加入帳本或返回首頁
       if (currentLedger.id === targetLedgerId) {
@@ -8342,7 +8529,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           try {
             const token = getStorageServiceToken();
             const clean = cleanTransactionForSync(insertPayload, validCreatorId, currentLedger.id);
-            const res = await fetch(`${SUPABASE_URL}/rest/v1/transactions`, {
+            const res = await fetch(`${getSupabaseUrl()}/rest/v1/transactions`, {
               method: 'POST',
               headers: {
                 apikey: token,
@@ -8936,7 +9123,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             try {
               const token = getStorageServiceToken();
               if (token) {
-                const res = await fetch(`${SUPABASE_URL}/rest/v1/transactions?id=eq.${id}&ledger_id=eq.${currentLedger.id}`, {
+                const res = await fetch(`${getSupabaseUrl()}/rest/v1/transactions?id=eq.${id}&ledger_id=eq.${currentLedger.id}`, {
                   method: 'DELETE',
                   headers: {
                     apikey: token,
@@ -9541,7 +9728,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           try {
             const token = getStorageServiceToken();
             if (token) {
-              const res = await fetch(`${SUPABASE_URL}/rest/v1/transactions?id=eq.${id}`, {
+              const res = await fetch(`${getSupabaseUrl()}/rest/v1/transactions?id=eq.${id}`, {
                 method: 'PATCH',
                 headers: {
                   apikey: token,
@@ -9985,7 +10172,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const updated = [...members.filter(m => m.id !== newMember.id), newMember];
     setMembers(updated);
-    await AsyncStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(updated));
+    await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.MEMBERS), JSON.stringify(updated));
   };
 
   // 編輯成員資料 (名稱與頭像)
@@ -10023,13 +10210,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         custom_avatar: avatar,
       };
       setCurrentUser(updatedMe);
-      await AsyncStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(updatedMe));
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CURRENT_USER), JSON.stringify(updatedMe));
       if (currentLedger?.id) {
         await AsyncStorage.setItem(`${STORAGE_KEYS.CURRENT_USER}_${currentLedger.id}`, JSON.stringify(updatedMe));
       }
     }
 
-    await AsyncStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(updated));
+    await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.MEMBERS), JSON.stringify(updated));
     await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${currentLedger.id}`, JSON.stringify(updated));
 
     // 2. 雲端同步更新 (優先更新此帳本專屬的 custom_name，避免污染其他帳本稱謂)
@@ -10101,7 +10288,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (currentUser.id === id) {
       setCurrentUser(updated[0]);
     }
-    await AsyncStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(updated));
+    await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.MEMBERS), JSON.stringify(updated));
     if (currentLedger?.id) {
       await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${currentLedger.id}`, JSON.stringify(updated));
     }
@@ -10184,7 +10371,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
 
       const updated = applyCategoriesList([...categories, newCat], currentLedger.id);
-      await AsyncStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(updated));
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(updated));
       await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${currentLedger.id}`, JSON.stringify(updated));
 
       if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
@@ -10237,7 +10424,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : c
       );
       setCategories(updated);
-      await AsyncStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(updated));
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(updated));
       await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${currentLedger.id}`, JSON.stringify(updated));
 
       // 同步更新當前交易中的 category 引用
@@ -10284,7 +10471,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     try {
       const updated = categories.filter((c) => c.id !== id);
       setCategories(updated);
-      await AsyncStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(updated));
+      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(updated));
       await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${currentLedger.id}`, JSON.stringify(updated));
 
       // 更新現有交易中指向此分類的項目為 fallback 分類
@@ -10333,6 +10520,54 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return (paymentAccounts || []).filter(a => a.ledger_id === currentLedger.id);
   }, [paymentAccounts, currentLedger?.id]);
 
+  // 方式 1：切換雲端後端後，待新後端帳本與交易/卡片資料載入就緒，自動依新帳本重排本機推播提醒
+  useEffect(() => {
+    if (!pendingBackendRescheduleRef.current || Platform.OS === 'web') return;
+    if (!isLocalHydrated || !hasJoinedLedger || !currentLedger?.id || isDemoLedgerId(currentLedger.id)) {
+      return;
+    }
+
+    if (notificationRescheduleTimerRef.current) {
+      clearTimeout(notificationRescheduleTimerRef.current);
+    }
+
+    const syncedAtSchedule = isCloudSynced;
+    notificationRescheduleTimerRef.current = setTimeout(() => {
+      notificationRescheduleTimerRef.current = null;
+      Promise.all([
+        scheduleBillingReminderNotifications(
+          scopedPaymentAccounts,
+          transactions,
+          currentUser?.id,
+          getMemberById,
+        ).catch(() => {}),
+        scheduleMemoReminderNotifications(transactions, members, currentUser?.id).catch(() => {}),
+      ]).finally(() => {
+        if (syncedAtSchedule || !isSupabaseConfigured()) {
+          pendingBackendRescheduleRef.current = false;
+        }
+      });
+    }, 800);
+
+    return () => {
+      if (notificationRescheduleTimerRef.current) {
+        clearTimeout(notificationRescheduleTimerRef.current);
+        notificationRescheduleTimerRef.current = null;
+      }
+    };
+  }, [
+    activeEndpoint.url,
+    currentLedger?.id,
+    hasJoinedLedger,
+    isLocalHydrated,
+    isCloudSynced,
+    scopedPaymentAccounts,
+    transactions,
+    members,
+    currentUser?.id,
+    getMemberById,
+  ]);
+
   // 一鍵切換本機成員身分（包含管理員 PIN 碼權限防護）
   return (
     <LedgerContext.Provider
@@ -10345,7 +10580,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         currentUser: effectiveCurrentUser,
         setCurrentUser: (u: Profile) => {
           setCurrentUser(u);
-          AsyncStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(u));
+          AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CURRENT_USER), JSON.stringify(u));
           if (currentLedger?.id) {
             AsyncStorage.setItem(`${STORAGE_KEYS.CURRENT_USER}_${currentLedger.id}`, JSON.stringify(u));
           }
@@ -10505,6 +10740,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isDemoLedger,
         isLocalHydrated,
         resetDemoLedger,
+        activeEndpoint,
+        isCustomBackend,
+        switchCloudBackend,
       }}
     >
       {children}

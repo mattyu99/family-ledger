@@ -5,7 +5,13 @@ import {
   cleanBusinessName,
   inferCategoryFromIndustry,
 } from './invoice';
-import { supabase, isConfigured } from './supabase';
+import {
+  supabase,
+  officialSupabase,
+  DEFAULT_IS_CONFIGURED,
+  isSupabaseConfigured,
+  isCustomSupabaseBackend,
+} from './supabase';
 
 const decodeKey = (raw: string): string => {
   if (!raw) return '';
@@ -37,7 +43,7 @@ const GEMINI_API_KEY = decodeKey(RAW_GEMINI_KEY);
  * 只要本機具備有效金鑰或已連接 Supabase 雲端 (可透過 Edge Function 代理) 即為可用
  */
 export const isGeminiAIAvailable = (): boolean => {
-  return Boolean(GEMINI_API_KEY && GEMINI_API_KEY.trim().length > 10) || isConfigured;
+  return Boolean(GEMINI_API_KEY && GEMINI_API_KEY.trim().length > 10) || isSupabaseConfigured() || DEFAULT_IS_CONFIGURED;
 };
 
 export interface GeminiInvoiceResult {
@@ -214,10 +220,13 @@ export const recognizeInvoiceWithGemini = async (
     }
   }
 
-  // 2. 備援機制：若前端直接請求未成功，嘗試透過後端 Edge Function 代理辨識
-  if (isConfigured) {
+  // 2. 備援機制：若前端直接請求未成功，嘗試透過後端 Edge Function 代理辨識（自建庫自動沿用官方主專案無狀態 OCR 服務）
+  const useOfficialOcr = isCustomSupabaseBackend();
+  const canInvokeOcr = useOfficialOcr ? DEFAULT_IS_CONFIGURED : isSupabaseConfigured();
+  if (canInvokeOcr) {
     try {
-      const edgePromise = supabase.functions.invoke('gemini-ocr', {
+      const ocrClient = useOfficialOcr ? officialSupabase : supabase;
+      const edgePromise = ocrClient.functions.invoke('gemini-ocr', {
         body: { base64Data: cleanBase64, mimeType },
       });
       const timeoutPromise = new Promise<{ data: null; error: { message: string } }>((resolve) =>

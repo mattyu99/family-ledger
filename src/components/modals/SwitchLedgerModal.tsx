@@ -15,7 +15,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLedger } from '../../context/LedgerContext';
 import { useTheme } from '../../theme/ThemeContext';
 import { ThemeColors } from '../../theme/colors';
-import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY, isConfigured } from '../../lib/supabase';
+import { supabase, getSupabaseUrl, getSupabaseAnonKey, isSupabaseConfigured } from '../../lib/supabase';
 import { isDemoLedgerId } from '../../constants/sweethomeDemo';
 import { showAlert, showConfirm as showConfirmBase } from '../../lib/alert';
 // statementStorage helper removed
@@ -163,7 +163,7 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
 
     // 2. 雲端非同步精確計數更新 (優先使用 SECURITY DEFINER RPC，服務權杖保底)
     const fetchCloudCounts = async () => {
-      if (!isConfigured) return;
+      if (!isSupabaseConfigured()) return;
       const cloudMap: Record<string, number> = {};
 
       // A. 優先嘗試全體雲端帳本統計 RPC (SECURITY DEFINER，繞過 RLS 精確統計)
@@ -179,7 +179,8 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
       } catch {}
 
       // B. 雙軌穿透保底 (針對 RPC 未覆蓋之帳本)
-      const token = SUPABASE_ANON_KEY;
+      const token = getSupabaseAnonKey();
+      const supabaseUrl = getSupabaseUrl();
       const headers = {
         apikey: token,
         Authorization: `Bearer ${token}`,
@@ -196,7 +197,7 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
           if (!l.id || l.id.startsWith('demo-')) return;
           try {
             const res = await fetch(
-              `${SUPABASE_URL}/rest/v1/transactions?ledger_id=eq.${l.id}&select=id`,
+              `${supabaseUrl}/rest/v1/transactions?ledger_id=eq.${l.id}&select=id`,
               {
                 method: 'GET',
                 headers: {

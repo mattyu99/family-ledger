@@ -1,5 +1,5 @@
 import { Platform, Linking, Share, Clipboard } from 'react-native';
-import { SUPABASE_URL } from './supabase';
+import { getSupabaseUrl } from './supabase';
 import {
   STATEMENT_BUCKET,
   fetchStorageWithAuth,
@@ -85,7 +85,8 @@ export const exportAndDownloadFile = async (params: {
       } catch {}
     }, 8000);
 
-    const uploadUrl = `${SUPABASE_URL}/storage/v1/object/${STATEMENT_BUCKET}/${fullPath}`;
+    const supabaseUrl = getSupabaseUrl();
+    const uploadUrl = `${supabaseUrl}/storage/v1/object/${STATEMENT_BUCKET}/${fullPath}`;
     const res = await fetchStorageWithAuth(uploadUrl, {
       method: 'POST',
       headers: {
@@ -98,7 +99,7 @@ export const exportAndDownloadFile = async (params: {
     clearTimeout(timeoutId);
 
     if (res.ok) {
-      const publicBaseUrl = `${SUPABASE_URL}/storage/v1/object/public/${STATEMENT_BUCKET}/${fullPath}`;
+      const publicBaseUrl = `${supabaseUrl}/storage/v1/object/public/${STATEMENT_BUCKET}/${fullPath}`;
       const downloadUrl = `${publicBaseUrl}?download=${encodeURIComponent(filename)}`;
 
       // 喚起系統預設瀏覽器（Chrome / Safari）直接下載實體檔案至手機 Downloads

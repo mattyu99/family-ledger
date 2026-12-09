@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import { SUPABASE_URL, SUPABASE_ANON_KEY, supabase } from './supabase';
+import { getSupabaseUrl, getSupabaseAnonKey, supabase } from './supabase';
 import { STATEMENT_BUCKET, toHexUtf8, fromHexUtf8 } from './statementStorage';
 
 export const MAX_RECEIPT_FILE_BYTES = 20 * 1024 * 1024;
@@ -217,7 +217,9 @@ export const uploadReceiptPhoto = async (params: {
       isFormData = true;
     }
 
-    let authToken = SUPABASE_ANON_KEY;
+    const supabaseUrl = getSupabaseUrl();
+    const anonKey = getSupabaseAnonKey();
+    let authToken = anonKey;
     try {
       const { data } = await supabase.auth.getSession();
       if (data?.session?.access_token) {
@@ -228,7 +230,7 @@ export const uploadReceiptPhoto = async (params: {
     const buildHeaders = (token: string) => {
       const h: Record<string, string> = {
         'x-upsert': 'true',
-        apikey: SUPABASE_ANON_KEY,
+        apikey: anonKey,
         Authorization: `Bearer ${token}`,
       };
       // FormData 傳送時嚴禁手動設定 Content-Type，由環境自動帶入 multipart boundary
@@ -239,7 +241,7 @@ export const uploadReceiptPhoto = async (params: {
     };
 
     let res = await fetch(
-      `${SUPABASE_URL}/storage/v1/object/${STATEMENT_BUCKET}/${fullPath}`,
+      `${supabaseUrl}/storage/v1/object/${STATEMENT_BUCKET}/${fullPath}`,
       {
         method: 'POST',
         headers: buildHeaders(authToken),
@@ -255,7 +257,7 @@ export const uploadReceiptPhoto = async (params: {
         if (data?.session?.access_token) {
           authToken = data.session.access_token;
           res = await fetch(
-            `${SUPABASE_URL}/storage/v1/object/${STATEMENT_BUCKET}/${fullPath}`,
+            `${supabaseUrl}/storage/v1/object/${STATEMENT_BUCKET}/${fullPath}`,
             {
               method: 'POST',
               headers: buildHeaders(authToken),
@@ -273,7 +275,7 @@ export const uploadReceiptPhoto = async (params: {
       return uri;
     }
 
-    const publicUrl = `${SUPABASE_URL}/storage/v1/object/public/${STATEMENT_BUCKET}/${fullPath}`;
+    const publicUrl = `${supabaseUrl}/storage/v1/object/public/${STATEMENT_BUCKET}/${fullPath}`;
     return publicUrl;
   } catch (err: any) {
     if (sizeLimitError) {

@@ -70,6 +70,7 @@ import {
   WidgetQuickActionsModal,
   BackupAndDataModal,
   SystemMaintenanceModal,
+  CloudBackendConfigModal,
 } from '../components/settings';
 
 type SettingsSheetKey =
@@ -81,6 +82,7 @@ type SettingsSheetKey =
   | 'widget'
   | 'backup'
   | 'system'
+  | 'cloud'
   | null;
 
 interface FamilySettingsScreenProps {
@@ -166,6 +168,8 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
     processOfflineQueue,
     resetLocalCacheAndResync,
     isDemoLedger,
+    activeEndpoint,
+    isCustomBackend,
   } = useLedger();
 
   const {
@@ -1301,11 +1305,17 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
           <SettingsRowItem
             icon="🔧"
             title="系統資訊與維護"
-            subtitle={`v${APP_VERSION} · 清除本機快取重整、版本更新與手冊`}
+            subtitle={`v${APP_VERSION} · ${isCustomBackend ? '自建私有雲端' : '官方雲端'}、快取重整與手冊`}
             badgeText={
-              Platform.OS === 'web' ? 'Web' : Platform.OS === 'ios' ? 'iOS' : 'Android'
+              isCustomBackend
+                ? '私有雲'
+                : Platform.OS === 'web'
+                ? 'Web'
+                : Platform.OS === 'ios'
+                ? 'iOS'
+                : 'Android'
             }
-            badgeTone="neutral"
+            badgeTone={isCustomBackend ? 'success' : 'neutral'}
             isLast
             onPress={() => setActiveSheet('system')}
           />
@@ -1444,6 +1454,14 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
         onTriggerLiveToastDemo={
           onTriggerLiveToastDemo ? () => closeSheetThen(onTriggerLiveToastDemo) : undefined
         }
+        activeEndpointMode={activeEndpoint.mode}
+        activeEndpointProjectRef={activeEndpoint.projectRef}
+        onOpenCloudBackendConfig={() => closeSheetThen(() => setActiveSheet('cloud'))}
+      />
+
+      <CloudBackendConfigModal
+        visible={activeSheet === 'cloud'}
+        onClose={() => setActiveSheet(null)}
       />
     </>
   );

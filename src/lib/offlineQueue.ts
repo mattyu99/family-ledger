@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getScopedStorageKey } from './supabase';
 
 export const OFFLINE_OUTBOX_STORAGE_KEY = '@family_ledger_offline_outbox';
+const getScopedOutboxKey = (): string => getScopedStorageKey(OFFLINE_OUTBOX_STORAGE_KEY);
 
 export type OfflineMutationType =
   | 'insert_transaction'
@@ -23,6 +25,18 @@ type QueueListener = (queue: OfflineMutation[]) => void;
 const listeners = new Set<QueueListener>();
 
 let memoryQueue: OfflineMutation[] | null = null;
+let loadedOutboxKey: string | null = null;
+
+/**
+ * 切換雲端後端時重置記憶體快取，強制從新後端專屬的儲存鍵重新載入離線佇列
+ */
+export async function resetOfflineQueueMemoryCache(): Promise<OfflineMutation[]> {
+  memoryQueue = null;
+  loadedOutboxKey = null;
+  const fresh = await getOfflineQueue();
+  notifyListeners(fresh);
+  return fresh;
+}
 
 const notifyListeners = (queue: OfflineMutation[]) => {
   listeners.forEach((listener) => {
@@ -53,11 +67,13 @@ export function subscribeOfflineQueue(listener: QueueListener): () => void {
  * 讀取本機全部離線排隊操作
  */
 export async function getOfflineQueue(): Promise<OfflineMutation[]> {
-  if (memoryQueue !== null) {
+  const storageKey = getScopedOutboxKey();
+  if (memoryQueue !== null && loadedOutboxKey === storageKey) {
     return memoryQueue;
   }
   try {
-    const raw = await AsyncStorage.getItem(OFFLINE_OUTBOX_STORAGE_KEY);
+    const raw = await AsyncStorage.getItem(storageKey);
+    loadedOutboxKey = storageKey;
     if (!raw) {
       memoryQueue = [];
       return [];
@@ -67,6 +83,7 @@ export async function getOfflineQueue(): Promise<OfflineMutation[]> {
     return memoryQueue;
   } catch (e) {
     console.warn('讀取離線佇列失敗:', e);
+    loadedOutboxKey = storageKey;
     memoryQueue = [];
     return [];
   }
@@ -76,10 +93,12 @@ export async function getOfflineQueue(): Promise<OfflineMutation[]> {
  * 儲存離線佇列至 AsyncStorage
  */
 async function saveOfflineQueue(queue: OfflineMutation[]): Promise<void> {
+  const storageKey = getScopedOutboxKey();
   memoryQueue = queue;
+  loadedOutboxKey = storageKey;
   notifyListeners(queue);
   try {
-    await AsyncStorage.setItem(OFFLINE_OUTBOX_STORAGE_KEY, JSON.stringify(queue));
+    await AsyncStorage.setItem(storageKey, JSON.stringify(queue));
   } catch (e) {
     console.warn('儲存離線佇列失敗:', e);
   }

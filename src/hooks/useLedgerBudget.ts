@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LedgerBudget, Profile, Transaction, Category } from '../types/database';
 import { STORAGE_KEYS } from '../constants/ledgerDefaults';
 import { isDemoLedgerId } from '../constants/sweethomeDemo';
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../lib/supabase';
+import { getSupabaseUrl, getSupabaseAnonKey } from '../lib/supabase';
 import {
   getTransferFeeAmount,
   resolveTransferFeeCategory,
@@ -88,12 +88,13 @@ export function useLedgerBudget({
             budgetRow = data;
           } else {
             try {
+              const anonKey = getSupabaseAnonKey();
               const res = await fetch(
-                `${SUPABASE_URL}/rest/v1/ledger_budgets?ledger_id=eq.${encodeURIComponent(targetLedgerId)}&select=*&limit=1`,
+                `${getSupabaseUrl()}/rest/v1/ledger_budgets?ledger_id=eq.${encodeURIComponent(targetLedgerId)}&select=*&limit=1`,
                 {
                   headers: {
-                    apikey: SUPABASE_ANON_KEY,
-                    Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+                    apikey: anonKey,
+                    Authorization: `Bearer ${anonKey}`,
                   },
                 }
               );
@@ -218,11 +219,12 @@ export function useLedgerBudget({
           .select('id');
 
         if (upsertErr || !upserted || upserted.length === 0) {
-          await fetch(`${SUPABASE_URL}/rest/v1/ledger_budgets?on_conflict=ledger_id`, {
+          const anonKey = getSupabaseAnonKey();
+          await fetch(`${getSupabaseUrl()}/rest/v1/ledger_budgets?on_conflict=ledger_id`, {
             method: 'POST',
             headers: {
-              apikey: SUPABASE_ANON_KEY,
-              Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+              apikey: anonKey,
+              Authorization: `Bearer ${anonKey}`,
               'Content-Type': 'application/json',
               Prefer: 'resolution=merge-duplicates,return=minimal',
             },

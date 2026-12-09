@@ -1,4 +1,4 @@
-import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from './supabase';
+import { supabase, getSupabaseUrl, getSupabaseAnonKey } from './supabase';
 import { isRealAuthEmail } from './ledgerUtils';
 
 export interface CloudLedgerMemberInfo {
@@ -267,12 +267,13 @@ async function fetchWebFallbackSummaries(
         devices = clientDevs;
       } else {
         try {
+          const anonKey = getSupabaseAnonKey();
           const res = await fetch(
-            `${SUPABASE_URL}/rest/v1/member_devices?select=ledger_id,last_active_at&order=last_active_at.desc`,
+            `${getSupabaseUrl()}/rest/v1/member_devices?select=ledger_id,last_active_at&order=last_active_at.desc`,
             {
               headers: {
-                apikey: SUPABASE_ANON_KEY,
-                Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+                apikey: anonKey,
+                Authorization: `Bearer ${anonKey}`,
               },
             }
           );
@@ -309,10 +310,11 @@ async function fetchWebFallbackSummaries(
         rawLedgers = clientLedgers;
       } else {
         try {
-          const res = await fetch(`${SUPABASE_URL}/rest/v1/ledgers?select=*`, {
+          const anonKey = getSupabaseAnonKey();
+          const res = await fetch(`${getSupabaseUrl()}/rest/v1/ledgers?select=*`, {
             headers: {
-              apikey: SUPABASE_ANON_KEY,
-              Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+              apikey: anonKey,
+              Authorization: `Bearer ${anonKey}`,
             },
           });
           if (res.ok) {

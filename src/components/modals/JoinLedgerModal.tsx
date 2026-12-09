@@ -51,7 +51,7 @@ export const JoinLedgerModal: React.FC<JoinLedgerModalProps> = ({
 }) => {
   const { isDark, colors } = useTheme();
   const styles = React.useMemo(() => getStyles(isDark, colors), [isDark, colors]);
-  const { previewInvite, joinLedgerByCode, linkGoogleAccount } = useLedger();
+  const { previewInvite, joinLedgerByCode, linkGoogleAccount, isCustomBackend } = useLedger();
 
   const [joinCodeInput, setJoinCodeInput] = useState(initialCode);
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
@@ -221,7 +221,7 @@ export const JoinLedgerModal: React.FC<JoinLedgerModalProps> = ({
                 <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
                   <TextInput
                     style={[styles.input, { flex: 1, marginBottom: 0 }]}
-                    placeholder="例如：FAM-8823、SWEETHOME"
+                    placeholder={isCustomBackend ? '例如：FAM-8823' : '例如：FAM-8823、SWEETHOME'}
                     placeholderTextColor={isDark ? colors.text.muted : '#9CA3AF'}
                     value={joinCodeInput}
                     onChangeText={setJoinCodeInput}
@@ -238,19 +238,21 @@ export const JoinLedgerModal: React.FC<JoinLedgerModalProps> = ({
                   </TouchableOpacity>
                 </View>
 
-                {/* 🌟 體驗示範帳本快捷膠囊 */}
-                <TouchableOpacity
-                  style={styles.demoFillCapsule}
-                  activeOpacity={0.8}
-                  onPress={() => {
-                    setJoinCodeInput('SWEETHOME');
-                    fetchInvitePreview('SWEETHOME');
-                  }}
-                >
-                  <Text style={styles.demoFillCapsuleText}>
-                    🌟 免等邀請！一鍵帶入「SWEETHOME」試玩展示帳本
-                  </Text>
-                </TouchableOpacity>
+                {/* 🌟 體驗示範帳本快捷膠囊（僅官方預設雲端提供） */}
+                {!isCustomBackend && (
+                  <TouchableOpacity
+                    style={styles.demoFillCapsule}
+                    activeOpacity={0.8}
+                    onPress={() => {
+                      setJoinCodeInput('SWEETHOME');
+                      fetchInvitePreview('SWEETHOME');
+                    }}
+                  >
+                    <Text style={styles.demoFillCapsuleText}>
+                      🌟 免等邀請！一鍵帶入「SWEETHOME」試玩展示帳本
+                    </Text>
+                  </TouchableOpacity>
+                )}
               </View>
             )}
 

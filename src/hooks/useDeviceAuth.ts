@@ -10,7 +10,7 @@ import { STORAGE_KEYS } from '../constants/ledgerDefaults';
 import { isDemoLedgerId, SWEETHOME_MEMBERS } from '../constants/sweethomeDemo';
 import { checkBiometricsCapability, authenticateWithBiometrics } from '../lib/biometrics';
 import { hashPinForOffline, verifyOfflinePinHash } from '../lib/pinHash';
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../lib/supabase';
+import { getSupabaseUrl, getSupabaseAnonKey, getScopedStorageKey } from '../lib/supabase';
 // supabaseAdmin removed for zero-token architecture
 
 export interface UseDeviceAuthProps {
@@ -87,8 +87,8 @@ export function useDeviceAuth({
     }
 
     if (!isConfigured) {
-      const scopedHash = await AsyncStorage.getItem(`${STORAGE_KEYS.ADMIN_PIN_HASH}_${ledgerId}`);
-      const storedHash = scopedHash || (await AsyncStorage.getItem(STORAGE_KEYS.ADMIN_PIN_HASH));
+      const scopedHash = await AsyncStorage.getItem(getScopedStorageKey(`${STORAGE_KEYS.ADMIN_PIN_HASH}_${ledgerId}`));
+      const storedHash = scopedHash || (await AsyncStorage.getItem(getScopedStorageKey(STORAGE_KEYS.ADMIN_PIN_HASH)));
       setPinStatus({
         isDefaultPin: storedHash ? verifyOfflinePinHash(ledgerId, '8888', storedHash) : false,
         pinLength: storedHash ? 6 : 4,
@@ -131,10 +131,10 @@ export function useDeviceAuth({
         if (!rpcErr && rpcRes && rpcRes.success === true && typeof rpcRes.verified === 'boolean') {
           if (rpcRes.verified) {
             const offlineHash = hashPinForOffline(ledgerId, clean);
-            await AsyncStorage.setItem(STORAGE_KEYS.ADMIN_PIN_HASH, offlineHash).catch(() => {});
-            await AsyncStorage.setItem(`${STORAGE_KEYS.ADMIN_PIN_HASH}_${ledgerId}`, offlineHash).catch(() => {});
-            await AsyncStorage.removeItem(STORAGE_KEYS.ADMIN_PIN).catch(() => {});
-            await AsyncStorage.removeItem(`${STORAGE_KEYS.ADMIN_PIN}_${ledgerId}`).catch(() => {});
+            await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.ADMIN_PIN_HASH), offlineHash).catch(() => {});
+            await AsyncStorage.setItem(getScopedStorageKey(`${STORAGE_KEYS.ADMIN_PIN_HASH}_${ledgerId}`), offlineHash).catch(() => {});
+            await AsyncStorage.removeItem(getScopedStorageKey(STORAGE_KEYS.ADMIN_PIN)).catch(() => {});
+            await AsyncStorage.removeItem(getScopedStorageKey(`${STORAGE_KEYS.ADMIN_PIN}_${ledgerId}`)).catch(() => {});
             setPinStatus({ isDefaultPin: clean === '8888', pinLength: clean.length });
             return true;
           }
@@ -151,8 +151,8 @@ export function useDeviceAuth({
     }
 
     if (ledgerId) {
-      const scopedHash = await AsyncStorage.getItem(`${STORAGE_KEYS.ADMIN_PIN_HASH}_${ledgerId}`);
-      const fallbackHash = scopedHash || (await AsyncStorage.getItem(STORAGE_KEYS.ADMIN_PIN_HASH));
+      const scopedHash = await AsyncStorage.getItem(getScopedStorageKey(`${STORAGE_KEYS.ADMIN_PIN_HASH}_${ledgerId}`));
+      const fallbackHash = scopedHash || (await AsyncStorage.getItem(getScopedStorageKey(STORAGE_KEYS.ADMIN_PIN_HASH)));
       return verifyOfflinePinHash(ledgerId, clean, fallbackHash);
     }
     return false;
@@ -292,12 +292,12 @@ export function useDeviceAuth({
 
     const targetId = currentLedger?.id || 'local';
     const offlineHash = hashPinForOffline(targetId, clean);
-    await AsyncStorage.setItem(STORAGE_KEYS.ADMIN_PIN_HASH, offlineHash);
+    await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.ADMIN_PIN_HASH), offlineHash);
     if (currentLedger?.id) {
-      await AsyncStorage.setItem(`${STORAGE_KEYS.ADMIN_PIN_HASH}_${currentLedger.id}`, offlineHash);
-      await AsyncStorage.removeItem(`${STORAGE_KEYS.ADMIN_PIN}_${currentLedger.id}`).catch(() => {});
+      await AsyncStorage.setItem(getScopedStorageKey(`${STORAGE_KEYS.ADMIN_PIN_HASH}_${currentLedger.id}`), offlineHash);
+      await AsyncStorage.removeItem(getScopedStorageKey(`${STORAGE_KEYS.ADMIN_PIN}_${currentLedger.id}`)).catch(() => {});
     }
-    await AsyncStorage.removeItem(STORAGE_KEYS.ADMIN_PIN).catch(() => {});
+    await AsyncStorage.removeItem(getScopedStorageKey(STORAGE_KEYS.ADMIN_PIN)).catch(() => {});
     setAdminPin('');
     setPinStatus({ isDefaultPin: clean === '8888', pinLength: clean.length });
     return true;
@@ -324,12 +324,13 @@ export function useDeviceAuth({
 
     if (!clientRows || clientRows.length <= 1) {
       try {
+        const anonKey = getSupabaseAnonKey();
         const res = await fetch(
-          `${SUPABASE_URL}/rest/v1/member_devices?ledger_id=eq.${encodeURIComponent(lId)}&select=*&order=last_active_at.desc`,
+          `${getSupabaseUrl()}/rest/v1/member_devices?ledger_id=eq.${encodeURIComponent(lId)}&select=*&order=last_active_at.desc`,
           {
             headers: {
-              apikey: SUPABASE_ANON_KEY,
-              Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+              apikey: anonKey,
+              Authorization: `Bearer ${anonKey}`,
             },
           }
         );
@@ -548,13 +549,15 @@ export function useDeviceAuth({
           // 若因跨裝置 Session RLS 導致客戶端 upsert 失敗或靜默 0 筆，自動透過 anon REST 進行穿透登記
           if (upsertErr || !upsertedRows || upsertedRows.length === 0) {
             try {
+              const supabaseUrl = getSupabaseUrl();
+              const anonKey = getSupabaseAnonKey();
               let anonRes = await fetch(
-                `${SUPABASE_URL}/rest/v1/member_devices?on_conflict=ledger_id,device_id`,
+                `${supabaseUrl}/rest/v1/member_devices?on_conflict=ledger_id,device_id`,
                 {
                   method: 'POST',
                   headers: {
-                    apikey: SUPABASE_ANON_KEY,
-                    Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+                    apikey: anonKey,
+                    Authorization: `Bearer ${anonKey}`,
                     'Content-Type': 'application/json',
                     Prefer: 'resolution=merge-duplicates,return=minimal',
                   },
@@ -563,12 +566,12 @@ export function useDeviceAuth({
               );
               if (!anonRes.ok) {
                 await fetch(
-                  `${SUPABASE_URL}/rest/v1/member_devices?on_conflict=ledger_id,device_id`,
+                  `${supabaseUrl}/rest/v1/member_devices?on_conflict=ledger_id,device_id`,
                   {
                     method: 'POST',
                     headers: {
-                      apikey: SUPABASE_ANON_KEY,
-                      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+                      apikey: anonKey,
+                      Authorization: `Bearer ${anonKey}`,
                       'Content-Type': 'application/json',
                       Prefer: 'resolution=merge-duplicates,return=minimal',
                     },
@@ -618,13 +621,14 @@ export function useDeviceAuth({
             .delete()
             .eq('ledger_id', lId)
             .eq('device_id', targetDeviceId);
+          const anonKey = getSupabaseAnonKey();
           await fetch(
-            `${SUPABASE_URL}/rest/v1/member_devices?ledger_id=eq.${encodeURIComponent(lId)}&device_id=eq.${encodeURIComponent(targetDeviceId)}`,
+            `${getSupabaseUrl()}/rest/v1/member_devices?ledger_id=eq.${encodeURIComponent(lId)}&device_id=eq.${encodeURIComponent(targetDeviceId)}`,
             {
               method: 'DELETE',
               headers: {
-                apikey: SUPABASE_ANON_KEY,
-                Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+                apikey: anonKey,
+                Authorization: `Bearer ${anonKey}`,
               },
             }
           );
@@ -725,7 +729,7 @@ export function useDeviceAuth({
 
       if (currentUser.id === targetId) {
         setCurrentUser(updatedUser);
-        await AsyncStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(updatedUser));
+        await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.CURRENT_USER), JSON.stringify(updatedUser));
         if (currentLedger?.id) {
           await AsyncStorage.setItem(`${STORAGE_KEYS.CURRENT_USER}_${currentLedger.id}`, JSON.stringify(updatedUser));
         }
@@ -819,7 +823,7 @@ export function useDeviceAuth({
       await registerDevice(matched.id, currentLedger.id);
 
       setCurrentUser(matched);
-      await AsyncStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(matched));
+      await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.CURRENT_USER), JSON.stringify(matched));
       if (currentLedger?.id) {
         await AsyncStorage.setItem(`${STORAGE_KEYS.CURRENT_USER}_${currentLedger.id}`, JSON.stringify(matched));
       }
@@ -827,13 +831,13 @@ export function useDeviceAuth({
       if (matched.auth_email) {
         setIsGoogleAuthenticated(true);
         setGoogleUserEmail(matched.auth_email);
-        await AsyncStorage.setItem('@family_ledger_google_email', matched.auth_email);
+        await AsyncStorage.setItem(getScopedStorageKey('@family_ledger_google_email'), matched.auth_email);
       }
 
       if (matched.role === 'owner' || matched.role === 'admin' || currentLedger.created_by === matched.id) {
         const targetRole = matched.role === 'owner' || matched.role === 'admin' ? matched.role : 'owner';
         setUserRole(targetRole);
-        await AsyncStorage.setItem(STORAGE_KEYS.USER_ROLE, targetRole);
+        await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.USER_ROLE), targetRole);
       }
 
       await initLedger();
@@ -877,7 +881,7 @@ export function useDeviceAuth({
         }
       } else {
         const syncCode = Math.floor(100000 + Math.random() * 900000).toString();
-        await AsyncStorage.setItem('@family_ledger_pending_sync_code', syncCode);
+        await AsyncStorage.setItem(getScopedStorageKey('@family_ledger_pending_sync_code'), syncCode);
         const redirectUrl = `https://mattyu99.github.io/family-ledger/auth-callback.html?action=login&sync_code=${syncCode}`;
         const { data, error } = await supabase.auth.signInWithOAuth({
           provider: 'google',
@@ -956,12 +960,12 @@ export function useDeviceAuth({
       setUserRole(resolvedRole);
       setIsDeviceBound(true);
 
-      await AsyncStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(updatedUser));
+      await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.CURRENT_USER), JSON.stringify(updatedUser));
       if (currentLedger?.id) {
         await AsyncStorage.setItem(`${STORAGE_KEYS.CURRENT_USER}_${currentLedger.id}`, JSON.stringify(updatedUser));
       }
-      await AsyncStorage.setItem(STORAGE_KEYS.USER_ROLE, resolvedRole);
-      await AsyncStorage.setItem(STORAGE_KEYS.DEVICE_BOUND, 'true');
+      await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.USER_ROLE), resolvedRole);
+      await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.DEVICE_BOUND), 'true');
 
       setLedgers(prev => prev.map(l => l.id === currentLedger.id ? {
         ...l,
@@ -987,7 +991,7 @@ export function useDeviceAuth({
 
   const unbindDevice = useCallback(async () => {
     setIsDeviceBound(false);
-    await AsyncStorage.removeItem(STORAGE_KEYS.DEVICE_BOUND);
+    await AsyncStorage.removeItem(getScopedStorageKey(STORAGE_KEYS.DEVICE_BOUND));
   }, []);
 
   const updateMemberRole = useCallback(async (memberId: string, newRole: 'owner' | 'member'): Promise<boolean> => {
@@ -1013,14 +1017,14 @@ export function useDeviceAuth({
 
     const updated = members.map(m => m.id === memberId ? { ...m, role: newRole } : m);
     setMembers(updated);
-    await AsyncStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(updated));
+    await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.MEMBERS), JSON.stringify(updated));
     await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${currentLedger.id}`, JSON.stringify(updated));
 
     const { data: { session } } = await supabase.auth.getSession();
     const myAuthId = session?.user?.id;
     if (myAuthId === memberId) {
       setUserRole(newRole);
-      await AsyncStorage.setItem(STORAGE_KEYS.USER_ROLE, newRole);
+      await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.USER_ROLE), newRole);
     }
 
     if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
@@ -1071,11 +1075,11 @@ export function useDeviceAuth({
 
     setPreviewMember(null);
     setUserRole('owner');
-    await AsyncStorage.setItem(STORAGE_KEYS.USER_ROLE, 'owner');
+    await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.USER_ROLE), 'owner');
 
     const updatedMembers = members.map(m => (m.id === currentUser.id ? { ...m, role: 'owner' as const } : m));
     setMembers(updatedMembers);
-    await AsyncStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(updatedMembers));
+    await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.MEMBERS), JSON.stringify(updatedMembers));
     await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${currentLedger.id}`, JSON.stringify(updatedMembers));
 
     if (isConfigured && !isDemoLedgerId(currentLedger.id)) {

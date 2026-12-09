@@ -1,4 +1,4 @@
-import { supabase, isConfigured } from './supabase';
+import { supabase, isSupabaseConfigured } from './supabase';
 import { isDemoLedgerId } from '../constants/sweethomeDemo';
 
 export const LINE_BOT_BASIC_ID = '@436nzvzs';
@@ -235,7 +235,7 @@ export async function fetchLineNotificationSettings(
   userId?: string | null,
   ledgerId?: string | null
 ): Promise<LineNotificationSettingsResponse> {
-  if (!isConfigured || !userId) {
+  if (!isSupabaseConfigured() || !userId) {
     return { ...DEFAULT_SETTINGS_RESPONSE };
   }
   try {
@@ -306,7 +306,7 @@ export async function generateLineBindCode(
   ledgerId?: string | null,
   adminPin?: string | null
 ): Promise<{ success: boolean; code?: string; expiresAt?: string; message?: string }> {
-  if (!isConfigured) {
+  if (!isSupabaseConfigured()) {
     return { success: false, message: '目前未連接雲端資料庫，無法產生綁定碼' };
   }
   try {

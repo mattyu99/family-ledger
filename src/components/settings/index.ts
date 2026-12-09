@@ -8,3 +8,4 @@ export * from './AppearanceThemeModal';
 export * from './WidgetQuickActionsModal';
 export * from './BackupAndDataModal';
 export * from './SystemMaintenanceModal';
+export * from './CloudBackendConfigModal';

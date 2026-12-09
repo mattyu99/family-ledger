@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { SUPABASE_URL, SUPABASE_ANON_KEY, supabase } from './supabase';
+import { getSupabaseUrl, getSupabaseAnonKey, supabase } from './supabase';
 import { PaymentAccount } from '../types/database';
 import { detectIssuerBank, getSiblingCardIdsInGroup } from './bankIssuer';
 
@@ -122,7 +122,7 @@ export const parseStorageObject = (
 
   const size = Number(obj?.metadata?.size || obj?.metadata?.contentLength || 0);
   const createdAt = obj?.created_at || obj?.updated_at || new Date().toISOString();
-  const publicUrl = `${SUPABASE_URL}/storage/v1/object/public/${STATEMENT_BUCKET}/${fullPath}`;
+  const publicUrl = `${getSupabaseUrl()}/storage/v1/object/public/${STATEMENT_BUCKET}/${fullPath}`;
 
   const isRule = cardId.startsWith('rule_');
   const ruleId = isRule ? cardId.replace('rule_', '') : undefined;
@@ -192,7 +192,8 @@ export const saveCachedRecurringStatements = async (
 
 // 執行具備標準 anon/session 權限的 Storage API 請求
 export const fetchStorageWithAuth = async (url: string, init: RequestInit): Promise<Response> => {
-  let token = SUPABASE_ANON_KEY;
+  const anonKey = getSupabaseAnonKey();
+  let token = anonKey;
   try {
     const { data } = await supabase.auth.getSession();
     if (data?.session?.access_token) {
@@ -204,7 +205,7 @@ export const fetchStorageWithAuth = async (url: string, init: RequestInit): Prom
     ...init,
     headers: {
       ...(init.headers || {}),
-      apikey: SUPABASE_ANON_KEY,
+      apikey: anonKey,
       Authorization: `Bearer ${token}`,
     },
   });
@@ -218,7 +219,7 @@ export const listCardStatements = async (
   if (!ledgerId || !cardId) return [];
   try {
     const res = await fetchStorageWithAuth(
-      `${SUPABASE_URL}/storage/v1/object/list/${STATEMENT_BUCKET}`,
+      `${getSupabaseUrl()}/storage/v1/object/list/${STATEMENT_BUCKET}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -307,7 +308,7 @@ export const listAllRecurringStatements = async (
 export const deleteCardStatement = async (path: string): Promise<boolean> => {
   if (!path) return false;
   const res = await fetchStorageWithAuth(
-    `${SUPABASE_URL}/storage/v1/object/${STATEMENT_BUCKET}`,
+    `${getSupabaseUrl()}/storage/v1/object/${STATEMENT_BUCKET}`,
     {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
@@ -415,8 +416,9 @@ export const uploadStatementFileOnWeb = async (params: {
   const fullPath = `${ledgerId}/${cardId}/${objectName}`;
 
   // 3. 上傳至 Supabase Storage
+  const supabaseUrl = getSupabaseUrl();
   const res = await fetchStorageWithAuth(
-    `${SUPABASE_URL}/storage/v1/object/${STATEMENT_BUCKET}/${fullPath}`,
+    `${supabaseUrl}/storage/v1/object/${STATEMENT_BUCKET}/${fullPath}`,
     {
       method: 'POST',
       headers: {
@@ -439,7 +441,7 @@ export const uploadStatementFileOnWeb = async (params: {
     }
   }
 
-  const publicUrl = `${SUPABASE_URL}/storage/v1/object/public/${STATEMENT_BUCKET}/${fullPath}`;
+  const publicUrl = `${supabaseUrl}/storage/v1/object/public/${STATEMENT_BUCKET}/${fullPath}`;
   const isRule = cardId.startsWith('rule_');
   const ruleId = isRule ? cardId.replace('rule_', '') : undefined;
 

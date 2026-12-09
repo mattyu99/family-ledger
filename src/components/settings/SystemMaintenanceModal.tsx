@@ -17,6 +17,9 @@ export interface SystemMaintenanceModalProps {
   onOpenChangelogModal: () => void;
   onOpenProductGuideModal: () => void;
   onTriggerLiveToastDemo?: () => void;
+  activeEndpointMode?: 'official' | 'custom';
+  activeEndpointProjectRef?: string;
+  onOpenCloudBackendConfig?: () => void;
 }
 
 export const SystemMaintenanceModal: React.FC<SystemMaintenanceModalProps> = ({
@@ -30,6 +33,9 @@ export const SystemMaintenanceModal: React.FC<SystemMaintenanceModalProps> = ({
   onOpenChangelogModal,
   onOpenProductGuideModal,
   onTriggerLiveToastDemo,
+  activeEndpointMode = 'official',
+  activeEndpointProjectRef,
+  onOpenCloudBackendConfig,
 }) => {
   const { colors, isDark } = useTheme();
 
@@ -97,6 +103,15 @@ export const SystemMaintenanceModal: React.FC<SystemMaintenanceModalProps> = ({
             </Text>
           </View>
         )}
+
+        <View style={styles.versionDetailRow}>
+          <Text style={[styles.versionDetailLabel, { color: colors.text.secondary }]}>雲端連線：</Text>
+          <Text style={[styles.versionDetailValue, { color: activeEndpointMode === 'custom' ? colors.status.income : colors.text.primary }]}>
+            {activeEndpointMode === 'custom'
+              ? `🏠 自建私有雲端${activeEndpointProjectRef ? ` (${activeEndpointProjectRef})` : ''}`
+              : '☁️ 官方預設雲端'}
+          </Text>
+        </View>
       </View>
 
       {/* 更新檢查與歷程／指南入口 */}
@@ -149,6 +164,31 @@ export const SystemMaintenanceModal: React.FC<SystemMaintenanceModalProps> = ({
           家庭公帳記帳、撥零用錢、待辦連動、加值與對帳速查手冊
         </Text>
       </TouchableOpacity>
+
+      {/* ☁️ 雲端資料庫連線設定（進階） */}
+      {onOpenCloudBackendConfig && (
+        <TouchableOpacity
+          style={[
+            styles.actionCardBtn,
+            {
+              backgroundColor: colors.background.cardSubtle,
+              borderColor: colors.border.default,
+              marginTop: 10,
+            },
+          ]}
+          onPress={onOpenCloudBackendConfig}
+          activeOpacity={0.8}
+        >
+          <Text style={[styles.actionCardTitle, { color: colors.text.primary }]}>
+            ☁️ 雲端資料庫連線設定
+          </Text>
+          <Text style={[styles.actionCardSub, { color: colors.text.secondary }]}>
+            {activeEndpointMode === 'custom'
+              ? `目前使用自建私有雲端${activeEndpointProjectRef ? `（${activeEndpointProjectRef}）` : ''}，可隨時切回官方雲端`
+              : '切換官方預設雲端，或連接個人自建私有資料庫'}
+          </Text>
+        </TouchableOpacity>
+      )}
 
       {/* 🔄 清除本機快取並重新同步 (自癒校準) */}
       <TouchableOpacity

@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CarrierRule } from '../types/database';
 import { STORAGE_KEYS } from '../constants/ledgerDefaults';
 import { generateUUID } from './uuid';
-import { supabase, isConfigured } from './supabase';
+import { supabase, isSupabaseConfigured } from './supabase';
 
 export const getCarrierRulesStorageKey = (ledgerId: string): string => {
   return `${STORAGE_KEYS.CARRIER_RULES || '@family_ledger_carrier_rules'}_${ledgerId}`;
@@ -29,7 +29,7 @@ export const loadCarrierRules = async (ledgerId: string): Promise<CarrierRule[]>
   }
 
   // 若本機為空且雲端已設定，嘗試自 Supabase Storage 下載備援
-  if (isConfigured) {
+  if (isSupabaseConfigured()) {
     try {
       const { data, error } = await supabase.storage
         .from('statements')
@@ -65,7 +65,7 @@ export const persistCarrierRules = async (
   }
 
   // 雲端備援同步
-  if (isConfigured) {
+  if (isSupabaseConfigured()) {
     try {
       const jsonStr = JSON.stringify(rules, null, 2);
       const blob = new Blob([jsonStr], { type: 'application/json' });
