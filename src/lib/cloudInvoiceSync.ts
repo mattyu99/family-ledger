@@ -1103,6 +1103,30 @@ export const getRecentCloudSyncedTransactions = (
 };
 
 /**
+ * 判斷單筆交易是否屬於「近 14 天內同步且尚未核對之雲端發票」，
+ * 供待核對清單與明細卡片右下角 ✨ 提示共用單一判斷基準。
+ */
+export const isPendingCloudReviewTransaction = (
+  tx:
+    | Pick<Transaction, 'type' | 'invoice_sync_status' | 'cloud_synced_at' | 'cloud_reviewed_at'>
+    | null
+    | undefined,
+  nowMs: number = Date.now()
+): boolean => {
+  if (!tx || tx.type === 'memo') return false;
+  if (tx.invoice_sync_status !== 'matched_cloud' && tx.invoice_sync_status !== 'cloud_imported') {
+    return false;
+  }
+  if (tx.cloud_reviewed_at) return false;
+  if (!tx.cloud_synced_at) return false;
+  const syncedMs = new Date(tx.cloud_synced_at).getTime();
+  if (!Number.isFinite(syncedMs)) return false;
+  const ageMs = nowMs - syncedMs;
+  const maxAgeMs = CLOUD_REVIEW_WINDOW_HOURS * 3600000;
+  return ageMs < 0 ? Math.abs(ageMs) <= 60000 : ageMs <= maxAgeMs;
+};
+
+/**
  * 判斷目前成員是否有權限核對指定的雲端同步交易：
  * 該筆交易的付款人本人，或帳本管理員（Owner / Admin / 建立者）皆可核對。
  */

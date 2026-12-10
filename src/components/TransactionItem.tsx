@@ -13,6 +13,7 @@ import { parseMemoNote, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCom
 import { MemoItemReplyModal } from './MemoItemReplyModal';
 import { formatMemoReminderBadge } from '../lib/lunar';
 import { stripInvoiceTag, getInvoicePeriodKey } from '../lib/invoice';
+import { isPendingCloudReviewTransaction } from '../lib/cloudInvoiceSync';
 import { isInvoiceClaimExpired } from '../lib/lottery';
 import {
   computeGroupOrderSummary,
@@ -1197,9 +1198,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
   const singleLineNote = displayNote.replace(/\s*\r?\n\s*/g, ' ').trim();
   const noteContent = singleLineNote;
   const hasNote = !!noteContent;
-  const hasRecentlySynced =
-    !!transaction.cloud_synced_at &&
-    (Date.now() - new Date(transaction.cloud_synced_at).getTime()) <= 86400000;
+  const hasRecentlySynced = isPendingCloudReviewTransaction(transaction);
 
   // 估算卡片內部可用橫向寬度（螢幕寬度扣除清單邊距、卡片內距與左側圓形圖示區）
   const contentWidth = Math.max(200, windowWidth - 28 - 24 - 50);

@@ -14,6 +14,7 @@ import {
   getRecentCloudSyncedTransactions,
   inferCloudInvoiceCategoryId,
   inferScannedInvoiceCategoryId,
+  isPendingCloudReviewTransaction,
   parseLocalYmdToNoonMs,
   parseMofInvoiceCsv,
   processCloudInvoicesSync,
@@ -2080,6 +2081,71 @@ D|XX99999999|100|測試項目|
       const pending = getPendingCloudReviewTransactions(txs, { nowMs });
       expect(pending.map(p => p.transaction.id)).toEqual(['tx_pending_13d']);
       expect(pending[0].isUnreviewed).toBe(true);
+    });
+
+    it('isPendingCloudReviewTransaction 應對近 14 天未核對雲端發票回傳 true，已核對、超過 14 天或手動發票回傳 false', () => {
+      const hour1Iso = new Date(nowMs - 3600 * 1000).toISOString();
+      const day5Iso = new Date(nowMs - 5 * 24 * 3600 * 1000).toISOString();
+      const day15Iso = new Date(nowMs - 15 * 24 * 3600 * 1000).toISOString();
+
+      // 超過 24 小時（第 5 天）但仍在 14 天內且未核對 ➔ 亮 ✨
+      expect(
+        isPendingCloudReviewTransaction(
+          {
+            type: 'expense',
+            invoice_sync_status: 'matched_cloud',
+            cloud_synced_at: day5Iso,
+          },
+          nowMs
+        )
+      ).toBe(true);
+
+      // 剛同步不到 1 小時但已標記核對 ➔ 立即消失
+      expect(
+        isPendingCloudReviewTransaction(
+          {
+            type: 'expense',
+            invoice_sync_status: 'cloud_imported',
+            cloud_synced_at: hour1Iso,
+            cloud_reviewed_at: new Date(nowMs - 60000).toISOString(),
+          },
+          nowMs
+        )
+      ).toBe(false);
+
+      // 超過 14 天（第 15 天）➔ 自動消退
+      expect(
+        isPendingCloudReviewTransaction(
+          {
+            type: 'expense',
+            invoice_sync_status: 'cloud_imported',
+            cloud_synced_at: day15Iso,
+          },
+          nowMs
+        )
+      ).toBe(false);
+
+      // 手動發票或生活記事 ➔ false
+      expect(
+        isPendingCloudReviewTransaction(
+          {
+            type: 'expense',
+            invoice_sync_status: 'manual',
+            cloud_synced_at: hour1Iso,
+          },
+          nowMs
+        )
+      ).toBe(false);
+      expect(
+        isPendingCloudReviewTransaction(
+          {
+            type: 'memo',
+            invoice_sync_status: 'cloud_imported',
+            cloud_synced_at: hour1Iso,
+          },
+          nowMs
+        )
+      ).toBe(false);
     });
 
     it('canReviewCloudInvoiceTransaction 應允許本人與帳本管理員核對，禁止非管理員成員代核他人發票', () => {
