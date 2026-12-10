@@ -996,7 +996,15 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
               ]}
             >
               <View style={styles.heroHeaderRow}>
-                <Text style={styles.heroTitle} maxFontSizeMultiplier={1.12} numberOfLines={1}>📂 匯入官方 Email 發票 CSV 檔案</Text>
+                <Text
+                  style={styles.heroTitle}
+                  maxFontSizeMultiplier={1.12}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                >
+                  📂 匯入發票 CSV 檔案
+                </Text>
                 <View style={styles.heroBadge}>
                   <Text style={styles.heroBadgeText} maxFontSizeMultiplier={1.05} numberOfLines={1}>最推薦</Text>
                 </View>
@@ -1005,12 +1013,11 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                 每月初財政部寄送的「消費發票彙整通知」CSV 附件，匯入後系統自動解析商品細項，並依卡號分流家庭成員！
               </Text>
 
-              {/* 匯入動作按鈕列 */}
-              <View style={styles.actionBtnRow}>
+              {/* 匯入動作按鈕列（方案 1B：滿版主鈕 + 雙等寬次鈕） */}
+              <View style={styles.actionBtnGroup}>
                 <TouchableOpacity
                   style={[
                     styles.primaryActionBtn,
-                    { flex: 1.1 },
                     isReadingFile && { opacity: 0.7 },
                   ]}
                   onPress={handleFileSelectBtnPress}
@@ -1023,27 +1030,36 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                       <Text style={styles.primaryActionBtnText} maxFontSizeMultiplier={1.08} numberOfLines={1}>讀取中...</Text>
                     </View>
                   ) : (
-                    <Text style={styles.primaryActionBtnText} maxFontSizeMultiplier={1.08} numberOfLines={1}>📂 選擇發票 CSV 檔</Text>
+                    <Text style={styles.primaryActionBtnText} maxFontSizeMultiplier={1.08} numberOfLines={1}>📂 選擇發票 CSV 檔案</Text>
                   )}
                 </TouchableOpacity>
 
-                <TouchableOpacity
-                  style={[styles.secondaryActionBtn, { flex: 1 }]}
-                  onPress={handlePasteClipboard}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.secondaryActionBtnText} maxFontSizeMultiplier={1.08} numberOfLines={1}>📋 讀取剪貼簿貼上</Text>
-                </TouchableOpacity>
+                <View style={styles.secondaryActionRow}>
+                  <TouchableOpacity
+                    style={[styles.secondaryActionBtn, { flex: 1 }]}
+                    onPress={handlePasteClipboard}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.secondaryActionBtnText} maxFontSizeMultiplier={1.08} numberOfLines={1}>📋 讀取剪貼簿</Text>
+                  </TouchableOpacity>
 
-                <TouchableOpacity
-                  style={styles.textInputToggleBtn}
-                  onPress={() => setShowRawTextInput(!showRawTextInput)}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.textInputToggleBtnText} maxFontSizeMultiplier={1.08} numberOfLines={1}>
-                    {showRawTextInput ? '收合文字框' : '✍️ 手動貼上'}
-                  </Text>
-                </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.secondaryActionBtn,
+                      { flex: 1 },
+                      showRawTextInput && {
+                        backgroundColor: colors.background.modal,
+                        borderColor: colors.brand.primary,
+                      },
+                    ]}
+                    onPress={() => setShowRawTextInput(!showRawTextInput)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.secondaryActionBtnText} maxFontSizeMultiplier={1.08} numberOfLines={1}>
+                      {showRawTextInput ? '▲ 收合文字框' : '✍️ 手動貼上'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
 
               {/* 手動文字輸入區塊（可收合） */}
@@ -1418,8 +1434,8 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                         maxFontSizeMultiplier={1.08}
                       >
                         {syncedChangeListState.isSessionMode
-                          ? `📋 本次待核對異動 (共 ${syncedChangeListState.totalCount} 筆)`
-                          : `🔍 待核對雲端發票 (近 ${CLOUD_REVIEW_WINDOW_DAYS} 天 · ${syncedChangeListState.totalCount} 筆)`}
+                          ? `📋 本次待核對 (${syncedChangeListState.totalCount} 筆)`
+                          : `🔍 待核對發票 (${CLOUD_REVIEW_WINDOW_DAYS}天內 · ${syncedChangeListState.totalCount}筆)`}
                       </Text>
                       <Text
                         style={[styles.syncChangesSubtitle, { color: colors.text.secondary }]}
@@ -1430,14 +1446,21 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                     </View>
                   </View>
 
-                  {/* 頂部操作列：成員範圍 + 一鍵全部核對 + 本次/近14天切換 */}
+                  {/* 頂部操作列：雙段切換開關（全家｜只看我） + 一鍵全部核對 + 本次/近14天切換 */}
                   <View style={styles.reviewActionToolbar}>
                     {members.length > 1 && !!currentUser?.id && (
-                      <View style={styles.reviewScopePills}>
+                      <View
+                        style={[
+                          styles.reviewScopeSwitch,
+                          {
+                            backgroundColor: colors.background.modal,
+                            borderColor: colors.border.default,
+                          },
+                        ]}
+                      >
                         <TouchableOpacity
                           style={[
-                            styles.reviewScopePill,
-                            { borderColor: colors.border.default, backgroundColor: colors.background.modal },
+                            styles.reviewScopeOption,
                             reviewOwnerScope === 'all' && {
                               backgroundColor: colors.brand.primarySubtle,
                               borderColor: colors.brand.primaryBorder,
@@ -1448,18 +1471,18 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                         >
                           <Text
                             style={[
-                              styles.reviewScopePillText,
+                              styles.reviewScopeOptionText,
                               { color: reviewOwnerScope === 'all' ? colors.brand.primaryText : colors.text.secondary },
                             ]}
                             maxFontSizeMultiplier={1.08}
+                            numberOfLines={1}
                           >
-                            {`全家 (${syncedChangeListState.globalScopeCount})`}
+                            {`全家 ${syncedChangeListState.globalScopeCount}`}
                           </Text>
                         </TouchableOpacity>
                         <TouchableOpacity
                           style={[
-                            styles.reviewScopePill,
-                            { borderColor: colors.border.default, backgroundColor: colors.background.modal },
+                            styles.reviewScopeOption,
                             reviewOwnerScope === 'mine' && {
                               backgroundColor: colors.brand.primarySubtle,
                               borderColor: colors.brand.primaryBorder,
@@ -1470,18 +1493,19 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                         >
                           <Text
                             style={[
-                              styles.reviewScopePillText,
+                              styles.reviewScopeOptionText,
                               { color: reviewOwnerScope === 'mine' ? colors.brand.primaryText : colors.text.secondary },
                             ]}
                             maxFontSizeMultiplier={1.08}
+                            numberOfLines={1}
                           >
-                            {`只看我 (${syncedChangeListState.myScopeCount})`}
+                            {`只看我 ${syncedChangeListState.myScopeCount}`}
                           </Text>
                         </TouchableOpacity>
                       </View>
                     )}
 
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto', flexWrap: 'wrap' }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto', flexShrink: 0 }}>
                       {syncedChangeListState.sessionHasItems && (
                         <TouchableOpacity
                           style={[
@@ -1522,7 +1546,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                             maxFontSizeMultiplier={1.08}
                             numberOfLines={1}
                           >
-                            {isBatchReviewing ? '核對中...' : `✓ 全部核對 (${syncedChangeListState.reviewableItems.length})`}
+                            {isBatchReviewing ? '核對中...' : `✓ 全部核對 ${syncedChangeListState.reviewableItems.length}`}
                           </Text>
                         </TouchableOpacity>
                       )}
@@ -2407,14 +2431,18 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
     marginBottom: 6,
   },
   heroTitle: {
+    flex: 1,
+    minWidth: 0,
     fontSize: 15,
     fontWeight: '800',
     color: colors.brand.primaryText,
   },
   heroBadge: {
+    flexShrink: 0,
     backgroundColor: colors.brand.primary,
     paddingHorizontal: 8,
     paddingVertical: 2,
@@ -2431,21 +2459,26 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     lineHeight: 18,
     marginBottom: 14,
   },
-  actionBtnRow: {
+  actionBtnGroup: {
+    gap: 8,
+  },
+  secondaryActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
   primaryActionBtn: {
+    width: '100%',
     backgroundColor: colors.brand.primary,
-    borderRadius: 9,
+    borderRadius: 10,
     paddingVertical: 11,
+    paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   primaryActionBtnText: {
     color: colors.brand.onPrimary,
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '700',
   },
   secondaryActionBtn: {
@@ -2453,7 +2486,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.brand.primaryBorder,
     borderRadius: 9,
-    paddingVertical: 11,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2461,15 +2495,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.brand.primaryText,
     fontSize: 13,
     fontWeight: '700',
-  },
-  textInputToggleBtn: {
-    paddingVertical: 11,
-    paddingHorizontal: 8,
-  },
-  textInputToggleBtnText: {
-    color: colors.brand.primaryText,
-    fontSize: 12,
-    fontWeight: '600',
   },
   rawInputBox: {
     marginTop: 12,
@@ -3155,26 +3180,32 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     gap: 6,
     marginBottom: 8,
   },
-  reviewScopePills: {
+  reviewScopeSwitch: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-  },
-  reviewScopePill: {
     borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    borderRadius: 9,
+    padding: 2,
+    gap: 2,
   },
-  reviewScopePillText: {
+  reviewScopeOption: {
+    borderWidth: 1,
+    borderColor: 'transparent',
+    borderRadius: 7,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reviewScopeOptionText: {
     fontSize: 11.5,
     fontWeight: '700',
   },
   batchReviewBtn: {
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: 9,
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 7,
   },
   batchReviewBtnText: {
     fontSize: 11.5,
