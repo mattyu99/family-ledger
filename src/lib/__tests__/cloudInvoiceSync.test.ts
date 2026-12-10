@@ -23,6 +23,7 @@ import {
   shouldRecordMerchantToHistory,
   SyncProcessResult,
 } from '../cloudInvoiceSync';
+import { decodeInvoiceTag, resolveUpdatedTransactionInvoiceState } from '../invoice';
 import { Category, CloudInvoiceItem, PaymentAccount, Profile, Transaction, CarrierRule } from '../../types/database';
 
 describe('cloudInvoiceSync 智慧比對引擎測試', () => {
@@ -2448,6 +2449,145 @@ D|XX99999999|100|測試項目|
       const updates = buildMergeDuplicateCloudInvoiceUpdates(cloudWaterTx, emptyMerchantManual);
       expect(updates.merchant).toBe('台灣自來水');
       expect(updates.note).toBe('水費 $190');
+    });
+  });
+
+  describe('已核對交易修改後再度同步補齊應重置核對狀態並重列待核對清單', () => {
+    it('已核對交易（含超過 14 天的舊同步時間）若被清空店家後再同步補齊，應清除 cloud_reviewed_at 並刷新 cloud_synced_at', () => {
+      const oldSyncedAt = '2026-10-10T08:00:00.000Z';
+      const oldReviewedAt = '2026-10-10T09:00:00.000Z';
+      const invoice: CloudInvoiceItem = {
+        invoiceNumber: 'EF-21608064',
+        invoiceDate: '2026-10-10',
+        invoiceTime: '08:30:00',
+        sellerName: '全家便利商店股份有限公司',
+        sellerTaxId: '23060248',
+        amount: 45,
+        carrierType: '1K0001',
+        carrierNo: '1000419002328227',
+        carrierName: '悠遊卡載具',
+        items: [{ name: '大杯拿鐵', quantity: 1, unit_price: 45, amount: 45 }],
+      };
+
+      // 模擬原本已核對、但使用者進編輯頁刪除店家後的交易
+      const reviewedThenEditedTx: Transaction = {
+        id: 'tx_reviewed_then_edited',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_dining',
+        amount: 45,
+        type: 'expense',
+        paid_by: 'user_dad',
+        account_id: 'acc_easycard_dad',
+        merchant: undefined,
+        note: `發票明細：大杯拿鐵 $45 [🧾 EF-21608064|2026-10||pending|0||matched_cloud|${oldSyncedAt}|智市民卡|${oldReviewedAt}]`,
+        invoice_number: 'EF-21608064',
+        invoice_sync_status: 'matched_cloud',
+        cloud_synced_at: oldSyncedAt,
+        cloud_reviewed_at: oldReviewedAt,
+        cloud_carrier_name: '智市民卡',
+        transacted_at: '2026-10-10T08:30:00.000Z',
+        is_settled: false,
+        created_at: '2026-10-10T08:30:00.000Z',
+      };
+
+      const res = processCloudInvoicesSync(
+        [invoice],
+        [reviewedThenEditedTx],
+        mockAccounts,
+        mockMembers,
+        'user_dad',
+        'ledger_1',
+        'cat_dining',
+        [],
+        []
+      );
+
+      expect(res.stats.updatedCount).toBe(1);
+      expect(res.updatedTransactions[0].isAlreadySynced).toBe(false);
+      const { updates } = res.updatedTransactions[0];
+      expect(updates.merchant).toBe('全家');
+      expect(updates.cloud_reviewed_at).toBe('');
+      expect(updates.cloud_synced_at).toBeTruthy();
+      expect(updates.cloud_synced_at).not.toBe(oldSyncedAt);
+
+      // 套用 resolveUpdatedTransactionInvoiceState（同 LedgerContext.updateTransaction）
+      const resolved = resolveUpdatedTransactionInvoiceState({
+        data: {
+          ...updates,
+          note: updates.note,
+        },
+        existing: reviewedThenEditedTx,
+      });
+
+      expect(resolved.cloud_reviewed_at).toBeUndefined();
+      expect(resolved.cloud_synced_at).toBe(updates.cloud_synced_at);
+      expect(decodeInvoiceTag(resolved.effectiveNote)?.reviewedAt).toBeUndefined();
+
+      const updatedTx: Transaction = {
+        ...reviewedThenEditedTx,
+        ...updates,
+        ...resolved,
+        note: resolved.effectiveNote,
+      };
+      const nowMs = new Date(updates.cloud_synced_at!).getTime() + 1000;
+      expect(isPendingCloudReviewTransaction(updatedTx, nowMs)).toBe(true);
+    });
+
+    it('未修改且無需補齊的已核對交易再次同步應略過，不應誤清 cloud_reviewed_at', () => {
+      const oldSyncedAt = '2026-12-08T08:00:00.000Z';
+      const oldReviewedAt = '2026-12-08T09:00:00.000Z';
+      const invoice: CloudInvoiceItem = {
+        invoiceNumber: 'EF-21608064',
+        invoiceDate: '2026-12-08',
+        invoiceTime: '08:30:00',
+        sellerName: '全家便利商店股份有限公司',
+        sellerTaxId: '23060248',
+        amount: 45,
+        carrierType: '1K0001',
+        carrierNo: '1000419002328227',
+        carrierName: '悠遊卡載具',
+        items: [{ name: '大杯拿鐵', quantity: 1, unit_price: 45, amount: 45 }],
+      };
+
+      const untouchedReviewedTx: Transaction = {
+        id: 'tx_untouched_reviewed',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_dining',
+        amount: 45,
+        type: 'expense',
+        paid_by: 'user_dad',
+        account_id: 'acc_easycard_dad',
+        merchant: '全家',
+        note: `買咖啡\n發票明細：大杯拿鐵 $45 [🧾 EF-21608064|2026-12||pending|0||matched_cloud|${oldSyncedAt}|智市民卡|${oldReviewedAt}]`,
+        invoice_number: 'EF-21608064',
+        invoice_sync_status: 'matched_cloud',
+        cloud_synced_at: oldSyncedAt,
+        cloud_reviewed_at: oldReviewedAt,
+        cloud_carrier_name: '智市民卡',
+        transacted_at: '2026-12-08T08:30:00.000Z',
+        is_settled: false,
+        created_at: '2026-12-08T08:30:00.000Z',
+      };
+
+      const res = processCloudInvoicesSync(
+        [invoice],
+        [untouchedReviewedTx],
+        mockAccounts,
+        mockMembers,
+        'user_dad',
+        'ledger_1',
+        'cat_dining',
+        [],
+        []
+      );
+
+      expect(res.stats.updatedCount).toBe(0);
+      expect(res.stats.alreadySyncedCount).toBe(1);
+      expect(res.updatedTransactions[0].isAlreadySynced).toBe(true);
+      expect(res.updatedTransactions[0].updates.cloud_reviewed_at).toBeUndefined();
+      expect(res.updatedTransactions[0].updates.cloud_synced_at).toBe(oldSyncedAt);
     });
   });
 });

@@ -127,6 +127,8 @@ import {
   PreBroadcastNoteSnapshot,
   extractLegacyBracketMerchant,
   resolveRealtimeUpdatedMerchant,
+  stripNoteDerivedInvoiceFieldsForRealtime,
+  resolvePreservedCloudFieldsOnFetch,
 } from '../lib/ledgerUtils';
 import {
   deduplicateCategories,
@@ -1883,7 +1885,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             const existingTx = prev.find((t) => t.id === updatedRow.id);
             const canonicalPayer = getMemberById(updatedRow.paid_by);
             const nextItem: Transaction = hydrateTransactionWithInvoice({
-              ...(existingTx || {}),
+              ...stripNoteDerivedInvoiceFieldsForRealtime(existingTx, updatedRow),
               ...updatedRow,
               type: resolvedType,
               reminder_date: decodedMemo.isMemo ? decodedMemo.reminderDate : (reminderDate !== undefined ? reminderDate : existingTx?.reminder_date),
@@ -2115,9 +2117,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               const nextReviewedAt = decodedBroadcastInv
                 ? decodedBroadcastInv.reviewedAt
                 : target.cloud_reviewed_at;
+              const nextSyncedAt = decodedBroadcastInv?.syncedAt || target.cloud_synced_at;
               const updated = prev.map((t) =>
                 t.id === data.id
-                  ? { ...t, note: data.note, cloud_reviewed_at: nextReviewedAt }
+                  ? { ...t, note: data.note, cloud_reviewed_at: nextReviewedAt, cloud_synced_at: nextSyncedAt }
                   : t
               );
               transactionsRef.current = updated;
@@ -3839,21 +3842,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         transformedFirst.forEach(t => {
           if (!deletedSet.has(t.id)) {
             const localTx = localTxById.get(t.id);
-            const hasMatchingInvoiceInCloud = !!(
-              localTx &&
-              t.invoice_number &&
-              localTx.invoice_number &&
-              formatInvoiceNumber(t.invoice_number) === formatInvoiceNumber(localTx.invoice_number)
-            );
-            const preservedCloudFields: Partial<Transaction> = hasMatchingInvoiceInCloud && localTx
-              ? {
-                  invoice_items: (t.invoice_items && t.invoice_items.length > 0) ? t.invoice_items : localTx.invoice_items,
-                  invoice_sync_status: t.invoice_sync_status || localTx.invoice_sync_status,
-                  cloud_synced_at: t.cloud_synced_at || localTx.cloud_synced_at,
-                  cloud_reviewed_at: t.cloud_reviewed_at || localTx.cloud_reviewed_at,
-                  cloud_carrier_name: t.cloud_carrier_name || localTx.cloud_carrier_name,
-                }
-              : {};
+            const preservedCloudFields = resolvePreservedCloudFieldsOnFetch(t, localTx);
             const pendingData = pendingUpdateMap.get(t.id);
             if (pendingData) {
               mergedMap.set(t.id, { ...t, ...preservedCloudFields, ...pendingData });

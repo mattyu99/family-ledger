@@ -879,7 +879,8 @@ export const processCloudInvoicesSync = (
         invoice_number: inv.invoiceNumber,
         invoice_random_code: inv.randomCode || matchedTx.invoice_random_code,
         invoice_sync_status: matchedTx.invoice_sync_status === 'cloud_imported' ? 'cloud_imported' : 'matched_cloud',
-        cloud_synced_at: matchedTx.cloud_synced_at || nowIso,
+        cloud_synced_at: !isAlreadySynced ? nowIso : (matchedTx.cloud_synced_at || nowIso),
+        ...(!isAlreadySynced ? { cloud_reviewed_at: '' } : {}),
         cloud_carrier_name: resolveCloudCarrierName(inv, matchedAcc, effectiveAcc, matchedCarrierRule),
         invoice_items: inv.items && inv.items.length > 0 ? inv.items : matchedTx.invoice_items,
       };

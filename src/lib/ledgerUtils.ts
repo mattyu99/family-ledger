@@ -591,4 +591,71 @@ export const resolveRealtimeUpdatedMerchant = (
   return existingMerchant || undefined;
 };
 
+/**
+ * 合併 Realtime UPDATE 前，清除由 note 發票標籤衍生的舊快取屬性：
+ * 當更新資料帶有最新 note 時，重設舊的發票與核對／同步衍生欄位，
+ * 讓後續 hydrateTransactionWithInvoice 以最新 note 標籤為準重新解碼，
+ * 避免已清空的 cloud_reviewed_at 或更新後的 cloud_synced_at 被舊值蓋過。
+ */
+export const stripNoteDerivedInvoiceFieldsForRealtime = (
+  existingTx: Transaction | undefined,
+  updatedRow: Record<string, any> | null | undefined
+): Partial<Transaction> => {
+  if (!existingTx) {
+    return {};
+  }
+  if (updatedRow && Object.prototype.hasOwnProperty.call(updatedRow, 'note')) {
+    return {
+      ...existingTx,
+      invoice_number: undefined,
+      invoice_period: undefined,
+      invoice_random_code: undefined,
+      invoice_status: undefined,
+      invoice_prize_amount: undefined,
+      invoice_prize_name: undefined,
+      invoice_sync_status: undefined,
+      cloud_synced_at: undefined,
+      cloud_reviewed_at: undefined,
+      cloud_carrier_name: undefined,
+    };
+  }
+  return existingTx;
+};
+
+/**
+ * 雲端載入合併本機快取時保留附屬發票欄位：
+ * 當雲端紀錄已明確帶有雲端同步狀態或同步時間時，直接以雲端的 cloud_reviewed_at 為準，
+ * 避免舊本機快取中殘留的已核對時間將雲端已重置的未核對狀態蓋回。
+ */
+export const resolvePreservedCloudFieldsOnFetch = (
+  cloudTx: Transaction,
+  localTx: Transaction | undefined
+): Partial<Transaction> => {
+  const hasMatchingInvoiceInCloud = Boolean(
+    localTx &&
+      cloudTx.invoice_number &&
+      localTx.invoice_number &&
+      formatInvoiceNumber(cloudTx.invoice_number) === formatInvoiceNumber(localTx.invoice_number)
+  );
+  if (!hasMatchingInvoiceInCloud || !localTx) {
+    return {};
+  }
+
+  const cloudHasSyncMetadata = Boolean(cloudTx.cloud_synced_at || cloudTx.invoice_sync_status);
+
+  return {
+    invoice_items:
+      cloudTx.invoice_items && cloudTx.invoice_items.length > 0
+        ? cloudTx.invoice_items
+        : localTx.invoice_items,
+    invoice_sync_status: cloudTx.invoice_sync_status || localTx.invoice_sync_status,
+    cloud_synced_at: cloudTx.cloud_synced_at || localTx.cloud_synced_at,
+    cloud_reviewed_at: cloudHasSyncMetadata
+      ? cloudTx.cloud_reviewed_at
+      : cloudTx.cloud_reviewed_at || localTx.cloud_reviewed_at,
+    cloud_carrier_name: cloudTx.cloud_carrier_name || localTx.cloud_carrier_name,
+  };
+};
+
+
 
