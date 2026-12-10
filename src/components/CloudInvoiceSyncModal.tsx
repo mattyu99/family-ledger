@@ -45,7 +45,10 @@ interface CloudInvoiceSyncModalProps {
   visible: boolean;
   onClose: () => void;
   onSelectTransaction?: (transaction: Transaction) => void;
-  onOpenAllCloudSyncedInLedger?: (initialFilter?: CloudSyncChangeFilter) => void;
+  onOpenAllCloudSyncedInLedger?: (
+    initialFilter?: CloudSyncChangeFilter,
+    options?: { viewMode?: 'all' | 'unreviewed'; memberId?: string }
+  ) => void;
 }
 
 const RECENT_PREVIEW_LIMIT = 10;
@@ -213,11 +216,21 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
         canReviewCloudInvoiceTransaction(item.transaction, currentUser, currentLedger, isAdminMode)
     );
 
+    const pending14dScoped =
+      members.length > 1 && reviewOwnerScope === 'mine' && currentUser?.id
+        ? pending14dAll.filter(i => i.transaction.paid_by === currentUser.id)
+        : pending14dAll;
+    const pending14dMatchingFilterCount =
+      syncHistoryTab === 'all'
+        ? pending14dScoped.length
+        : pending14dScoped.filter(i => i.syncType === syncHistoryTab).length;
+
     return {
       isSessionMode,
       sessionHasItems,
       totalAllCloudCount: allCloudHistory.length,
       totalPending14dCount: pending14dAll.length,
+      pending14dMatchingFilterCount,
       globalScopeCount,
       myScopeCount,
       totalCount: baseItems.length,
@@ -1371,7 +1384,10 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                         ]}
                         onPress={() => {
                           resetPendingDraftState();
-                          onOpenAllCloudSyncedInLedger('all');
+                          onOpenAllCloudSyncedInLedger('all', {
+                            viewMode: 'all',
+                            memberId: 'all',
+                          });
                         }}
                         activeOpacity={0.75}
                       >
@@ -1799,7 +1815,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                     </TouchableOpacity>
                   )}
 
-                  {onOpenAllCloudSyncedInLedger && syncedChangeListState.totalAllCloudCount > 0 && (
+                  {onOpenAllCloudSyncedInLedger && syncedChangeListState.totalPending14dCount > 0 && (
                     <TouchableOpacity
                       style={[
                         styles.viewAllInLedgerBtn,
@@ -1810,7 +1826,21 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                       ]}
                       onPress={() => {
                         resetPendingDraftState();
-                        onOpenAllCloudSyncedInLedger(syncHistoryTab);
+                        if (syncedChangeListState.pending14dMatchingFilterCount > 0) {
+                          const targetMemberId =
+                            members.length > 1 && reviewOwnerScope === 'mine' && currentUser?.id
+                              ? currentUser.id
+                              : 'all';
+                          onOpenAllCloudSyncedInLedger(syncHistoryTab, {
+                            viewMode: 'unreviewed',
+                            memberId: targetMemberId,
+                          });
+                        } else {
+                          onOpenAllCloudSyncedInLedger('all', {
+                            viewMode: 'unreviewed',
+                            memberId: 'all',
+                          });
+                        }
                       }}
                       activeOpacity={0.8}
                     >
@@ -1821,7 +1851,9 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                         minimumFontScale={0.82}
                         maxFontSizeMultiplier={1.08}
                       >
-                        {`🔍 到明細頁查看累計全部 (${syncedChangeListState.totalAllCloudCount} 筆) ➔`}
+                        {syncedChangeListState.pending14dMatchingFilterCount > 0
+                          ? `🔍 到明細頁查看待核對 (${syncedChangeListState.pending14dMatchingFilterCount} 筆) ➔`
+                          : `🔍 到明細頁查看全部待核對 (${syncedChangeListState.totalPending14dCount} 筆) ➔`}
                       </Text>
                     </TouchableOpacity>
                   )}

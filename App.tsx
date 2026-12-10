@@ -1525,7 +1525,7 @@ const AppContent: React.FC = () => {
           setCloudInvoiceModalVisible(false);
           setEditingTransaction(tx);
         }}
-        onOpenAllCloudSyncedInLedger={(initialFilter) => {
+        onOpenAllCloudSyncedInLedger={(initialFilter, options) => {
           returnToCloudInvoiceSyncRef.current = false;
           returnToInvoiceLotteryRef.current = false;
           setCloudInvoiceModalVisible(false);
@@ -1533,9 +1533,9 @@ const AppContent: React.FC = () => {
           setInvoiceLotteryTargetPeriod(undefined);
           setActiveTab('transactions');
           setFilterMonth('all');
-          setFilterMemberId('all');
+          setFilterMemberId(options?.memberId || 'all');
           setCloudSyncTypeFilter(initialFilter || 'all');
-          setCloudSyncViewMode('all');
+          setCloudSyncViewMode(options?.viewMode || 'all');
         }}
       />
 
