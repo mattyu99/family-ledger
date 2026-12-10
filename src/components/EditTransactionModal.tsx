@@ -515,6 +515,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   // 統一發票資訊狀態
   const [invoiceNumber, setInvoiceNumber] = useState<string>(() => transaction?.invoice_number || '');
   const [invoiceRandomCode, setInvoiceRandomCode] = useState<string>(() => transaction?.invoice_random_code || '');
+  const [invoiceCleared, setInvoiceCleared] = useState<boolean>(false);
   const [invoiceSellerTaxId, setInvoiceSellerTaxId] = useState<string>('');
   const [invoiceSectionY, setInvoiceSectionY] = useState<number>(0);
   const [scannerModalVisible, setScannerModalVisible] = useState<boolean>(false);
@@ -678,6 +679,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
 
   const applyParsedInvoice = React.useCallback((parsed: ParsedInvoiceData) => {
     setIsInvoiceExpanded(true);
+    setInvoiceCleared(false);
     if (parsed.invoiceNumber) {
       setInvoiceNumber(parsed.invoiceNumber);
     }
@@ -792,6 +794,9 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     if (parsed && parsed.isQRCode) {
       applyParsedInvoice(parsed);
       return;
+    }
+    if (text.trim()) {
+      setInvoiceCleared(false);
     }
     setInvoiceNumber(formatInvoiceNumber(text));
   };
@@ -1237,6 +1242,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       setMerchant(transaction.merchant || '');
       setInvoiceNumber(transaction.invoice_number || '');
       setInvoiceRandomCode(transaction.invoice_random_code || '');
+      setInvoiceCleared(false);
       setIsInvoiceExpanded(!!transaction.invoice_number);
       if (transaction.type === 'memo') {
         setAmount('');
@@ -1858,8 +1864,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           payment_method: paymentMethod,
           account_id: selectedAccountId || undefined,
           note: finalNote,
-          invoice_number: invoiceNumber.trim() || undefined,
-          invoice_random_code: invoiceRandomCode.trim() || undefined,
+          invoice_number: invoiceNumber.trim(),
+          invoice_random_code: invoiceRandomCode.trim(),
           image_url: finalImageUrl,
           transacted_at: transactedAt || transaction.transacted_at,
         });
@@ -4042,8 +4048,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               </View>
             )}
 
-            {/* 🧾 展開之統一發票輸入與即時對獎區 (展開、有號碼或有雲端發票時顯示) */}
-            {type === 'expense' && (isInvoiceExpanded || !!invoiceNumber || !!transaction?.invoice_number || !!transaction?.cloud_synced_at) && (
+            {/* 🧾 展開之統一發票輸入與即時對獎區 (展開、有號碼或有未清除之雲端發票時顯示) */}
+            {type === 'expense' && (isInvoiceExpanded || !!invoiceNumber || (!invoiceCleared && (!!transaction?.invoice_number || !!transaction?.cloud_synced_at))) && (
               <View onLayout={(e) => setInvoiceSectionY(e.nativeEvent.layout.y)} style={styles.invoiceInputContainer}>
                 <View style={styles.sectionLabelRow}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -4053,9 +4059,14 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   {canEdit && (
                     <TouchableOpacity
                       onPress={() => {
-                        if (invoiceNumber) {
+                        const hasInvoiceToClear = !!(
+                          invoiceNumber ||
+                          (!invoiceCleared && (transaction?.invoice_number || transaction?.cloud_synced_at))
+                        );
+                        if (hasInvoiceToClear) {
                           setInvoiceNumber('');
                           setInvoiceRandomCode('');
+                          setInvoiceCleared(true);
                         }
                         setIsInvoiceExpanded(false);
                       }}
@@ -4063,7 +4074,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                       activeOpacity={0.7}
                     >
                       <Text style={styles.invoiceCloseText} maxFontSizeMultiplier={1.08}>
-                        {invoiceNumber ? '✕ 清除發票' : '收起 ▴'}
+                        {(invoiceNumber || (!invoiceCleared && (transaction?.invoice_number || transaction?.cloud_synced_at))) ? '✕ 清除發票' : '收起 ▴'}
                       </Text>
                     </TouchableOpacity>
                   )}
@@ -4125,7 +4136,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 )}
 
                 {/* 雲端發票自動校正與明細資訊卡 */}
-                {(transaction?.invoice_sync_status === 'matched_cloud' || transaction?.invoice_sync_status === 'cloud_imported') && (
+                {!invoiceCleared && (transaction?.invoice_sync_status === 'matched_cloud' || transaction?.invoice_sync_status === 'cloud_imported') && (
                   <View style={styles.cloudInvoiceCard}>
                     <View style={styles.cloudInvoiceCardHeader}>
                       <Text style={styles.cloudInvoiceCardTitle}>☁️ 財政部雲端發票已自動校正</Text>

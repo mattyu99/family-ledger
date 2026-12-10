@@ -31,7 +31,7 @@ import { mergeCloudPaymentAccountsWithLocal } from '../lib/bankIssuer';
 import { DEFAULT_RECURRING_PRESETS, getCurrentPeriodKey, getBillPeriodLabel, getInstallmentInfo, appendPeriodKey } from '../lib/recurring';
 import { parseMemoNote, encodeMemoMerchantTag, decodeMemoMerchantTag, DEFAULT_MEMO_QUICK_TAGS, extractMemoTag, toggleChecklistItem, stripMemoInternalTag, isValidMerchantName, computeNextRelayReminderDate, isMemoActionTag, isMemoRelayEnabled, getMemoRelayOffsetDays } from '../lib/memo';
 import { CalendarSystem, MemoRepeatFrequency, getNextMemoReminderDate, formatMemoReminderBadge } from '../lib/lunar';
-import { formatInvoiceNumber, getInvoicePeriodKey, encodeInvoiceTag, decodeInvoiceTag, stripInvoiceTag } from '../lib/invoice';
+import { formatInvoiceNumber, getInvoicePeriodKey, encodeInvoiceTag, decodeInvoiceTag, stripInvoiceTag, resolveUpdatedTransactionInvoiceState } from '../lib/invoice';
 import { shouldRecordMerchantToHistory } from '../lib/cloudInvoiceSync';
 import { checkInvoiceWinning, syncLotteryDrawsAsync } from '../lib/lottery';
 import { APP_FULL_VERSION } from '../constants/version';
@@ -3833,7 +3833,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         transformedFirst.forEach(t => {
           if (!deletedSet.has(t.id)) {
             const localTx = localTxById.get(t.id);
-            const preservedCloudFields: Partial<Transaction> = localTx
+            const hasMatchingInvoiceInCloud = !!(
+              localTx &&
+              t.invoice_number &&
+              localTx.invoice_number &&
+              formatInvoiceNumber(t.invoice_number) === formatInvoiceNumber(localTx.invoice_number)
+            );
+            const preservedCloudFields: Partial<Transaction> = hasMatchingInvoiceInCloud && localTx
               ? {
                   invoice_items: (t.invoice_items && t.invoice_items.length > 0) ? t.invoice_items : localTx.invoice_items,
                   invoice_sync_status: t.invoice_sync_status || localTx.invoice_sync_status,
@@ -9347,69 +9353,28 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         recordMerchant(cleanMerchant);
       }
 
-      // 發票資訊處理與自動對獎
-      let formattedInvoiceNumber: string | undefined = undefined;
-      let invoicePeriod = data.invoice_period !== undefined ? data.invoice_period : targetTx?.invoice_period;
-      let invoiceRandomCode = data.invoice_random_code !== undefined ? (data.invoice_random_code?.trim() || undefined) : targetTx?.invoice_random_code;
-      let invoiceStatus = data.invoice_status !== undefined ? data.invoice_status : (targetTx?.invoice_status || 'pending');
-      let invoicePrizeAmount = data.invoice_prize_amount !== undefined ? data.invoice_prize_amount : (targetTx?.invoice_prize_amount || 0);
-      let invoicePrizeName = data.invoice_prize_name !== undefined ? data.invoice_prize_name : targetTx?.invoice_prize_name;
-      const effectiveInvoiceSyncStatus = data.invoice_sync_status !== undefined ? data.invoice_sync_status : targetTx?.invoice_sync_status;
-      const effectiveCloudSyncedAt = data.cloud_synced_at !== undefined ? data.cloud_synced_at : targetTx?.cloud_synced_at;
-      const effectiveCloudCarrierName = data.cloud_carrier_name !== undefined ? data.cloud_carrier_name : targetTx?.cloud_carrier_name;
-
-      const hasExplicitInvoiceNum = data.invoice_number !== undefined;
-      const targetInvoiceNum = hasExplicitInvoiceNum ? data.invoice_number?.trim() : targetTx?.invoice_number;
-
-      if (targetInvoiceNum) {
-        formattedInvoiceNumber = formatInvoiceNumber(targetInvoiceNum);
-        const effectiveDate = data.transacted_at || targetTx?.transacted_at || new Date().toISOString();
-        if (!invoicePeriod) {
-          invoicePeriod = getInvoicePeriodKey(effectiveDate).periodKey;
-        }
-        if (invoiceStatus !== 'claimed' && invoicePeriod) {
-          const check = checkInvoiceWinning(formattedInvoiceNumber, invoicePeriod);
-          if (check.isDrawn) {
-            if (check.isWon) {
-              invoiceStatus = 'won';
-              invoicePrizeAmount = check.prizeAmount;
-              invoicePrizeName = check.prizeName;
-            } else {
-              invoiceStatus = 'missed';
-              invoicePrizeAmount = 0;
-              invoicePrizeName = undefined;
-            }
-          }
-        }
-      }
-
+      // 發票資訊處理與自動對獎（若明確傳入空字串 invoice_number 則徹底清除發票與雲端同步狀態）
       const rawNote = data.note !== undefined ? data.note : (targetTx?.note || '');
       const cleanUserNote = isTargetMemo ? stripMemoInternalTag(stripInvoiceTag(rawNote)) : stripInvoiceTag(rawNote);
-      const effectiveNote = formattedInvoiceNumber
-        ? (cleanUserNote
-            ? `${cleanUserNote} ${encodeInvoiceTag({
-                invoiceNumber: formattedInvoiceNumber,
-                periodKey: invoicePeriod,
-                randomCode: invoiceRandomCode,
-                status: invoiceStatus,
-                prizeAmount: invoicePrizeAmount,
-                prizeName: invoicePrizeName,
-                syncStatus: effectiveInvoiceSyncStatus,
-                syncedAt: effectiveCloudSyncedAt,
-                carrierName: effectiveCloudCarrierName,
-              })}`
-            : encodeInvoiceTag({
-                invoiceNumber: formattedInvoiceNumber,
-                periodKey: invoicePeriod,
-                randomCode: invoiceRandomCode,
-                status: invoiceStatus,
-                prizeAmount: invoicePrizeAmount,
-                prizeName: invoicePrizeName,
-                syncStatus: effectiveInvoiceSyncStatus,
-                syncedAt: effectiveCloudSyncedAt,
-                carrierName: effectiveCloudCarrierName,
-              }))
-        : cleanUserNote;
+      const invoiceState = resolveUpdatedTransactionInvoiceState({
+        data: {
+          note: data.note,
+          transacted_at: data.transacted_at,
+          invoice_number: data.invoice_number,
+          invoice_period: data.invoice_period,
+          invoice_random_code: data.invoice_random_code,
+          invoice_status: data.invoice_status,
+          invoice_prize_amount: data.invoice_prize_amount,
+          invoice_prize_name: data.invoice_prize_name,
+          invoice_sync_status: data.invoice_sync_status,
+          cloud_synced_at: data.cloud_synced_at,
+          cloud_carrier_name: data.cloud_carrier_name,
+          invoice_items: data.invoice_items,
+        },
+        existing: targetTx,
+        cleanUserNote,
+      });
+      const effectiveNote = invoiceState.effectiveNote;
 
       // 儲值卡餘額連動校正
       const oldAmount = targetTx?.amount || 0;
@@ -9478,17 +9443,17 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           return {
             ...t,
             ...data,
-            note: (data.note !== undefined || formattedInvoiceNumber !== undefined) ? effectiveNote : t.note,
-            invoice_number: formattedInvoiceNumber !== undefined ? formattedInvoiceNumber : t.invoice_number,
-            invoice_period: invoicePeriod !== undefined ? invoicePeriod : t.invoice_period,
-            invoice_random_code: invoiceRandomCode !== undefined ? invoiceRandomCode : t.invoice_random_code,
-            invoice_status: formattedInvoiceNumber ? invoiceStatus : (data.invoice_status !== undefined ? data.invoice_status : t.invoice_status),
-            invoice_prize_amount: formattedInvoiceNumber ? invoicePrizeAmount : (data.invoice_prize_amount !== undefined ? data.invoice_prize_amount : t.invoice_prize_amount),
-            invoice_prize_name: formattedInvoiceNumber ? invoicePrizeName : (data.invoice_prize_name !== undefined ? data.invoice_prize_name : t.invoice_prize_name),
-            invoice_sync_status: effectiveInvoiceSyncStatus,
-            cloud_synced_at: effectiveCloudSyncedAt,
-            cloud_carrier_name: effectiveCloudCarrierName,
-            invoice_items: data.invoice_items !== undefined ? data.invoice_items : t.invoice_items,
+            note: (data.note !== undefined || invoiceState.hasFormattedInvoiceNumber || invoiceState.isClearingInvoice) ? effectiveNote : t.note,
+            invoice_number: invoiceState.invoice_number,
+            invoice_period: invoiceState.invoice_period,
+            invoice_random_code: invoiceState.invoice_random_code,
+            invoice_status: invoiceState.invoice_status,
+            invoice_prize_amount: invoiceState.invoice_prize_amount,
+            invoice_prize_name: invoiceState.invoice_prize_name,
+            invoice_sync_status: invoiceState.invoice_sync_status,
+            cloud_synced_at: invoiceState.cloud_synced_at,
+            cloud_carrier_name: invoiceState.cloud_carrier_name,
+            invoice_items: invoiceState.invoice_items,
             amount: isTargetMemo ? 0 : (data.amount !== undefined ? data.amount : t.amount),
             reminder_date: isTargetMemo ? effectiveReminder : (data.reminder_date !== undefined ? (data.reminder_date || undefined) : t.reminder_date),
             reminder_calendar: isTargetMemo ? effectiveCalendar : (data.reminder_calendar !== undefined ? (data.reminder_calendar || undefined) : t.reminder_calendar),
@@ -9680,7 +9645,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updatePayload.updated_at = new Date().toISOString();
 
         if (data.merchant !== undefined || isTargetMemo) updatePayload.merchant = cleanMerchant || null;
-        if (data.note !== undefined || formattedInvoiceNumber !== undefined) updatePayload.note = effectiveNote;
+        if (data.note !== undefined || invoiceState.hasFormattedInvoiceNumber || invoiceState.isClearingInvoice) updatePayload.note = effectiveNote;
 
         // 1. 優先嘗試資料庫安全預存程序 RPC (完全無需 service_role 超管金鑰，安全穿透 RLS)
         let rowsAffected = 0;

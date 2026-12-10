@@ -1,6 +1,8 @@
 /**
  * 台灣統一發票與電子發票解析核心模組
  */
+import type { Transaction } from '../types/database';
+import { checkInvoiceWinning } from './lottery';
 
 export interface InvoiceItem {
   name: string;
@@ -1307,5 +1309,167 @@ export const applyInvoiceDatePreservingTime = (
     effectiveBase.getSeconds(),
     effectiveBase.getMilliseconds()
   );
+};
+
+export interface ResolvedTransactionInvoiceState {
+  isClearingInvoice: boolean;
+  hasFormattedInvoiceNumber: boolean;
+  invoice_number: string | undefined;
+  invoice_period: string | undefined;
+  invoice_random_code: string | undefined;
+  invoice_status: Transaction['invoice_status'] | undefined;
+  invoice_prize_amount: number | undefined;
+  invoice_prize_name: string | undefined;
+  invoice_sync_status: Transaction['invoice_sync_status'] | undefined;
+  cloud_synced_at: string | undefined;
+  cloud_carrier_name: string | undefined;
+  invoice_items: Transaction['invoice_items'] | undefined;
+  effectiveNote: string;
+}
+
+/**
+ * 計算更新交易後的發票欄位、雲端同步狀態與內嵌備註標籤。
+ * 當呼叫端明確傳入空字串 `invoice_number: ''` 時，視為清除發票並徹底移除所有雲端同步與對獎紀錄。
+ */
+export type TransactionInvoiceInput = Pick<
+  Partial<Transaction>,
+  | 'note'
+  | 'transacted_at'
+  | 'invoice_number'
+  | 'invoice_period'
+  | 'invoice_random_code'
+  | 'invoice_status'
+  | 'invoice_prize_amount'
+  | 'invoice_prize_name'
+  | 'invoice_sync_status'
+  | 'cloud_synced_at'
+  | 'cloud_carrier_name'
+  | 'invoice_items'
+>;
+
+export const resolveUpdatedTransactionInvoiceState = (params: {
+  data: TransactionInvoiceInput;
+  existing?: TransactionInvoiceInput;
+  cleanUserNote?: string;
+}): ResolvedTransactionInvoiceState => {
+  const { data, existing } = params;
+  const rawNote = data.note !== undefined ? data.note : (existing?.note || '');
+  const cleanUserNote =
+    params.cleanUserNote !== undefined ? params.cleanUserNote : stripInvoiceTag(rawNote);
+
+  const hasExplicitInvoiceNum = data.invoice_number !== undefined;
+  const targetInvoiceNum = hasExplicitInvoiceNum
+    ? data.invoice_number?.trim()
+    : existing?.invoice_number;
+  const isClearingInvoice = hasExplicitInvoiceNum && !targetInvoiceNum;
+
+  if (isClearingInvoice) {
+    return {
+      isClearingInvoice: true,
+      hasFormattedInvoiceNumber: false,
+      invoice_number: undefined,
+      invoice_period: undefined,
+      invoice_random_code: undefined,
+      invoice_status: undefined,
+      invoice_prize_amount: undefined,
+      invoice_prize_name: undefined,
+      invoice_sync_status: undefined,
+      cloud_synced_at: undefined,
+      cloud_carrier_name: undefined,
+      invoice_items: undefined,
+      effectiveNote: cleanUserNote,
+    };
+  }
+
+  let formattedInvoiceNumber: string | undefined = undefined;
+  let invoicePeriod = data.invoice_period !== undefined ? data.invoice_period : existing?.invoice_period;
+  const invoiceRandomCode =
+    data.invoice_random_code !== undefined
+      ? (data.invoice_random_code?.trim() || undefined)
+      : existing?.invoice_random_code;
+  let invoiceStatus =
+    data.invoice_status !== undefined ? data.invoice_status : (existing?.invoice_status || 'pending');
+  let invoicePrizeAmount =
+    data.invoice_prize_amount !== undefined ? data.invoice_prize_amount : (existing?.invoice_prize_amount || 0);
+  let invoicePrizeName =
+    data.invoice_prize_name !== undefined ? data.invoice_prize_name : existing?.invoice_prize_name;
+  const effectiveInvoiceSyncStatus =
+    data.invoice_sync_status !== undefined ? data.invoice_sync_status : existing?.invoice_sync_status;
+  const effectiveCloudSyncedAt =
+    data.cloud_synced_at !== undefined ? data.cloud_synced_at : existing?.cloud_synced_at;
+  const effectiveCloudCarrierName =
+    data.cloud_carrier_name !== undefined ? data.cloud_carrier_name : existing?.cloud_carrier_name;
+  const effectiveInvoiceItems =
+    data.invoice_items !== undefined ? data.invoice_items : existing?.invoice_items;
+
+  if (targetInvoiceNum) {
+    formattedInvoiceNumber = formatInvoiceNumber(targetInvoiceNum);
+    const effectiveDate = data.transacted_at || existing?.transacted_at || new Date().toISOString();
+    if (!invoicePeriod) {
+      invoicePeriod = getInvoicePeriodKey(effectiveDate).periodKey;
+    }
+    if (invoiceStatus !== 'claimed' && invoicePeriod) {
+      const check = checkInvoiceWinning(formattedInvoiceNumber, invoicePeriod);
+      if (check.isDrawn) {
+        if (check.isWon) {
+          invoiceStatus = 'won';
+          invoicePrizeAmount = check.prizeAmount;
+          invoicePrizeName = check.prizeName;
+        } else {
+          invoiceStatus = 'missed';
+          invoicePrizeAmount = 0;
+          invoicePrizeName = undefined;
+        }
+      }
+    }
+  }
+
+  const effectiveNote = formattedInvoiceNumber
+    ? (cleanUserNote
+        ? `${cleanUserNote} ${encodeInvoiceTag({
+            invoiceNumber: formattedInvoiceNumber,
+            periodKey: invoicePeriod,
+            randomCode: invoiceRandomCode,
+            status: invoiceStatus,
+            prizeAmount: invoicePrizeAmount,
+            prizeName: invoicePrizeName,
+            syncStatus: effectiveInvoiceSyncStatus,
+            syncedAt: effectiveCloudSyncedAt,
+            carrierName: effectiveCloudCarrierName,
+          })}`
+        : encodeInvoiceTag({
+            invoiceNumber: formattedInvoiceNumber,
+            periodKey: invoicePeriod,
+            randomCode: invoiceRandomCode,
+            status: invoiceStatus,
+            prizeAmount: invoicePrizeAmount,
+            prizeName: invoicePrizeName,
+            syncStatus: effectiveInvoiceSyncStatus,
+            syncedAt: effectiveCloudSyncedAt,
+            carrierName: effectiveCloudCarrierName,
+          }))
+    : cleanUserNote;
+
+  return {
+    isClearingInvoice: false,
+    hasFormattedInvoiceNumber: formattedInvoiceNumber !== undefined,
+    invoice_number: formattedInvoiceNumber !== undefined ? formattedInvoiceNumber : existing?.invoice_number,
+    invoice_period: invoicePeriod,
+    invoice_random_code: invoiceRandomCode,
+    invoice_status: formattedInvoiceNumber
+      ? invoiceStatus
+      : (data.invoice_status !== undefined ? data.invoice_status : existing?.invoice_status),
+    invoice_prize_amount: formattedInvoiceNumber
+      ? invoicePrizeAmount
+      : (data.invoice_prize_amount !== undefined ? data.invoice_prize_amount : existing?.invoice_prize_amount),
+    invoice_prize_name: formattedInvoiceNumber
+      ? invoicePrizeName
+      : (data.invoice_prize_name !== undefined ? data.invoice_prize_name : existing?.invoice_prize_name),
+    invoice_sync_status: effectiveInvoiceSyncStatus,
+    cloud_synced_at: effectiveCloudSyncedAt,
+    cloud_carrier_name: effectiveCloudCarrierName,
+    invoice_items: effectiveInvoiceItems,
+    effectiveNote,
+  };
 };
 

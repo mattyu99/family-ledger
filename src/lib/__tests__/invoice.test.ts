@@ -12,9 +12,12 @@ import {
   parseTaiwanInvoiceRightQRCode,
   mergeParsedInvoiceData,
   applyInvoiceDatePreservingTime,
+  resolveUpdatedTransactionInvoiceState,
   ParsedInvoiceData,
 } from '../invoice';
 import { hydrateTransactionWithInvoice } from '../ledgerUtils';
+import { processCloudInvoicesSync } from '../cloudInvoiceSync';
+import type { Transaction } from '../../types/database';
 
 describe('台灣統一發票與條碼解析核心模組測試 (invoice.ts)', () => {
   describe('發票號碼驗證與格式化', () => {
@@ -420,6 +423,131 @@ describe('台灣統一發票與條碼解析核心模組測試 (invoice.ts)', () 
       expect(applyInvoiceDatePreservingTime('')).toBeNull();
       expect(applyInvoiceDatePreservingTime('2026-02-31')).toBeNull();
       expect(applyInvoiceDatePreservingTime('not-a-date')).toBeNull();
+    });
+  });
+
+  describe('交易發票清除與更新狀態解析 (resolveUpdatedTransactionInvoiceState)', () => {
+    const burgerMisMatchedTx: Transaction = {
+      id: 'tx_burger',
+      ledger_id: 'ledger_1',
+      creator_id: 'user_mom',
+      category_id: 'cat_dining',
+      amount: 125,
+      type: 'expense',
+      paid_by: 'user_mom',
+      transacted_at: '2026-11-21T09:09:37.87+00:00',
+      merchant: '鮮堡漢堡',
+      payment_method: 'cash',
+      note: '早餐漢堡\n發票明細：停車費 $125 [🧾 HR-47670660|2026-12||pending|0||matched_cloud|2026-12-10T04:00:00.000Z|手機條碼載具]',
+      invoice_number: 'HR-47670660',
+      invoice_period: '2026-12',
+      invoice_random_code: '1234',
+      invoice_status: 'pending',
+      invoice_prize_amount: 0,
+      invoice_sync_status: 'matched_cloud',
+      cloud_synced_at: '2026-12-10T04:00:00.000Z',
+      cloud_carrier_name: '手機條碼載具',
+      invoice_items: [{ name: '停車費', quantity: 1, unit_price: 125, amount: 125 }],
+      is_settled: false,
+      created_at: '2026-11-21T09:09:38.252Z',
+    };
+
+    it('傳入空字串 invoice_number 清除發票時，應徹底清除所有發票與雲端同步欄位及備註隱藏標籤', () => {
+      const resolved = resolveUpdatedTransactionInvoiceState({
+        data: {
+          invoice_number: '',
+          invoice_random_code: '',
+          note: '早餐漢堡',
+        },
+        existing: burgerMisMatchedTx,
+      });
+
+      expect(resolved.isClearingInvoice).toBe(true);
+      expect(resolved.invoice_number).toBeUndefined();
+      expect(resolved.invoice_period).toBeUndefined();
+      expect(resolved.invoice_random_code).toBeUndefined();
+      expect(resolved.invoice_status).toBeUndefined();
+      expect(resolved.invoice_prize_amount).toBeUndefined();
+      expect(resolved.invoice_prize_name).toBeUndefined();
+      expect(resolved.invoice_sync_status).toBeUndefined();
+      expect(resolved.cloud_synced_at).toBeUndefined();
+      expect(resolved.cloud_carrier_name).toBeUndefined();
+      expect(resolved.invoice_items).toBeUndefined();
+      expect(resolved.effectiveNote).toBe('早餐漢堡');
+    });
+
+    it('僅傳入空字串 invoice_number 而未傳 note 時，亦應從原備註剝除發票隱藏標籤並保留手寫文字', () => {
+      const resolved = resolveUpdatedTransactionInvoiceState({
+        data: { invoice_number: '' },
+        existing: burgerMisMatchedTx,
+      });
+
+      expect(resolved.isClearingInvoice).toBe(true);
+      expect(resolved.effectiveNote).toBe('早餐漢堡\n發票明細：停車費 $125');
+    });
+
+    it('未傳入 invoice_number（undefined）只修改備註時，應完整保留既有發票與雲端同步資訊', () => {
+      const resolved = resolveUpdatedTransactionInvoiceState({
+        data: { note: '早餐漢堡加蛋' },
+        existing: burgerMisMatchedTx,
+      });
+
+      expect(resolved.isClearingInvoice).toBe(false);
+      expect(resolved.invoice_number).toBe('HR-47670660');
+      expect(resolved.invoice_sync_status).toBe('matched_cloud');
+      expect(resolved.cloud_synced_at).toBe('2026-12-10T04:00:00.000Z');
+      expect(resolved.cloud_carrier_name).toBe('手機條碼載具');
+      expect(resolved.invoice_items).toEqual([{ name: '停車費', quantity: 1, unit_price: 125, amount: 125 }]);
+      expect(resolved.effectiveNote).toContain('早餐漢堡加蛋 [🧾 HR-47670660|');
+    });
+
+    it('清除鮮堡漢堡發票後再重新匯入日月亭停車費 CSV，鮮堡漢堡不再被補齊且停車費會獨立新增', () => {
+      const resolved = resolveUpdatedTransactionInvoiceState({
+        data: { invoice_number: '', invoice_random_code: '', note: '' },
+        existing: burgerMisMatchedTx,
+      });
+
+      const clearedBurgerTx: Transaction = {
+        ...burgerMisMatchedTx,
+        note: resolved.effectiveNote,
+        invoice_number: resolved.invoice_number,
+        invoice_period: resolved.invoice_period,
+        invoice_random_code: resolved.invoice_random_code,
+        invoice_status: resolved.invoice_status,
+        invoice_prize_amount: resolved.invoice_prize_amount,
+        invoice_prize_name: resolved.invoice_prize_name,
+        invoice_sync_status: resolved.invoice_sync_status,
+        cloud_synced_at: resolved.cloud_synced_at,
+        cloud_carrier_name: resolved.cloud_carrier_name,
+        invoice_items: resolved.invoice_items,
+      };
+
+      const syncResult = processCloudInvoicesSync(
+        [
+          {
+            invoiceNumber: 'HR-47670660',
+            invoiceDate: '2026-11-21',
+            sellerName: '日月亭股份有限公司三軍總醫院內湖院區營業所',
+            sellerTaxId: '00647638',
+            amount: 125,
+            carrierType: '3J0002',
+            carrierNo: '/R-VNORQ',
+            items: [{ name: '停車費', quantity: 1, unit_price: 125, amount: 125 }],
+          },
+        ],
+        [clearedBurgerTx],
+        [],
+        [{ id: 'user_mom', display_name: '瑩媽' }],
+        'user_dad',
+        'ledger_1',
+        'cat_general'
+      );
+
+      expect(syncResult.stats.updatedCount).toBe(0);
+      expect(syncResult.stats.newCount).toBe(1);
+      expect(syncResult.newTransactions[0].data.invoice_number).toBe('HR-47670660');
+      expect(syncResult.newTransactions[0].data.merchant).toBe('日月亭');
+      expect(syncResult.newTransactions[0].data.note).toBe('停車費 $125');
     });
   });
 });
