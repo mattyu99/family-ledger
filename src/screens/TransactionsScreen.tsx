@@ -2214,35 +2214,44 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               },
             ]}
           >
-            <View style={styles.cloudSyncFocusLeft}>
-              <Text
-                style={[styles.cloudSyncFocusTitle, { color: '#B45309' }, isDark && { color: '#FCD34D' }]}
-                maxFontSizeMultiplier={1.08}
+            <View style={styles.cloudSyncFocusTopRow}>
+              <View style={styles.cloudSyncFocusLeft}>
+                <Text
+                  style={[styles.cloudSyncFocusTitle, { color: '#B45309' }, isDark && { color: '#FCD34D' }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                  maxFontSizeMultiplier={1.08}
+                >
+                  {`🔍 ${memberScopedUnreviewedStats.total} 筆雲端發票待核對`}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.cloudSyncFocusBtn,
+                  { backgroundColor: '#D97706', flexShrink: 0 },
+                  isDark && { backgroundColor: 'rgba(245, 158, 11, 0.28)' },
+                ]}
               >
-                {`🔍 有 ${memberScopedUnreviewedStats.total} 筆雲端發票待核對（近 ${CLOUD_REVIEW_WINDOW_DAYS} 天）`}
-              </Text>
-              <Text
-                style={[styles.cloudSyncFocusSub, { color: '#92400E' }, isDark && { color: colors.text.secondary }]}
-                maxFontSizeMultiplier={1.08}
-              >
-                {`補齊 ${memberScopedUnreviewedStats.matchedCount} 筆 · 新增 ${memberScopedUnreviewedStats.importedCount} 筆 · 點開明細可按「✓ 確認無誤」`}
-              </Text>
+                <Text
+                  style={[styles.cloudSyncFocusBtnText, isDark && { color: '#FEF3C7' }]}
+                  maxFontSizeMultiplier={1.08}
+                  numberOfLines={1}
+                >
+                  開始核對 ➔
+                </Text>
+              </View>
             </View>
-            <View
+            <Text
               style={[
-                styles.cloudSyncFocusBtn,
-                { backgroundColor: '#D97706' },
-                isDark && { backgroundColor: 'rgba(245, 158, 11, 0.28)' },
+                styles.cloudSyncFocusSub,
+                { marginTop: 0, color: '#92400E' },
+                isDark && { color: colors.text.secondary },
               ]}
+              maxFontSizeMultiplier={1.08}
             >
-              <Text
-                style={[styles.cloudSyncFocusBtnText, isDark && { color: '#FEF3C7' }]}
-                maxFontSizeMultiplier={1.08}
-                numberOfLines={1}
-              >
-                開始核對 ➔
-              </Text>
-            </View>
+              {`近${CLOUD_REVIEW_WINDOW_DAYS}天 · 補齊${memberScopedUnreviewedStats.matchedCount} · 新增${memberScopedUnreviewedStats.importedCount} · 點開「✓ 確認無誤」`}
+            </Text>
           </TouchableOpacity>
         ) : (
           <View
@@ -3829,10 +3838,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: '500',
     },
     cloudSyncFocusBanner: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 10,
       backgroundColor: '#F0F9FF',
       borderWidth: 1,
       borderColor: '#BAE6FD',
@@ -3840,6 +3845,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingHorizontal: 12,
       paddingVertical: 9,
       marginBottom: 10,
+      gap: 5,
     },
     cloudSyncFocusCard: {
       backgroundColor: '#E0F2FE',
