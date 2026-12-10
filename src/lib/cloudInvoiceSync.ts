@@ -902,15 +902,6 @@ export const processCloudInvoicesSync = (
         changedFields.push('扣款卡片');
       }
 
-      if (
-        (!wasPreviouslySynced || hasSubstantiveBackfill) &&
-        inv.items &&
-        inv.items.length > 0 &&
-        (!matchedTx.invoice_items || matchedTx.invoice_items.length === 0)
-      ) {
-        changedFields.push('商品明細');
-      }
-
       if (hasNoteFill && appendedNote.nextNote) {
         updates.note = appendedNote.nextNote;
         changedFields.push('品項備註');

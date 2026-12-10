@@ -1173,8 +1173,10 @@ describe('cloudInvoiceSync 智慧比對引擎測試', () => {
         '發票號碼',
         '店家名稱',
         '扣款卡片',
-        '商品明細',
         '品項備註',
+      ]);
+      expect(result.updatedTransactions[0].updates.invoice_items).toEqual([
+        { name: '招牌鍋貼', quantity: 1, unit_price: 120, amount: 120 },
       ]);
     });
   });
@@ -2506,8 +2508,10 @@ D|XX99999999|100|測試項目|
 
       expect(res.stats.updatedCount).toBe(1);
       expect(res.updatedTransactions[0].isAlreadySynced).toBe(false);
+      expect(res.updatedTransactions[0].changedFields).toEqual(['店家名稱']);
       const { updates } = res.updatedTransactions[0];
       expect(updates.merchant).toBe('全家');
+      expect(updates.invoice_items).toEqual(invoice.items);
       expect(updates.cloud_reviewed_at).toBe('');
       expect(updates.cloud_synced_at).toBeTruthy();
       expect(updates.cloud_synced_at).not.toBe(oldSyncedAt);
