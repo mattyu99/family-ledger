@@ -747,6 +747,44 @@ export const inferScannedInvoiceCategoryId = (
 };
 
 /**
+ * 將雲端載具名稱正規化為精簡、統一的顯示標籤
+ * （例：「手機條碼載具」統一顯示為「手機條碼」，「悠遊卡載具」統一顯示為「悠遊卡」）
+ */
+export const formatCloudCarrierDisplayLabel = (carrierName?: string): string => {
+  const trimmed = (carrierName || '').trim();
+  if (!trimmed) return '';
+  if (trimmed === '手機條碼載具') return '手機條碼';
+  if (trimmed === '悠遊卡載具') return '悠遊卡';
+  return trimmed;
+};
+
+/**
+ * 統一解析雲端發票來源載具名稱（「修改補齊」與「雲端新增」共用規則）：
+ * 1. 優先顯示對應卡片／載具規則名稱
+ * 2. 其次採用財政部 CSV 原始載具名稱並正規化（例：「手機條碼」、「跨境電商電子郵件載具」）
+ * 3. 無名稱時依載具類型與條碼格式回退
+ */
+export const resolveCloudCarrierName = (
+  inv: CloudInvoiceItem,
+  matchedAcc?: PaymentAccount,
+  effectiveAcc?: PaymentAccount,
+  matchedCarrierRule?: CarrierRule
+): string => {
+  const mappedName = matchedAcc?.name || effectiveAcc?.name || matchedCarrierRule?.carrier_name;
+  if (mappedName && mappedName.trim()) {
+    return mappedName.trim();
+  }
+  const normalizedCsvName = formatCloudCarrierDisplayLabel(inv.carrierName);
+  if (normalizedCsvName) {
+    return normalizedCsvName;
+  }
+  if (inv.carrierType === '1K0001') return '悠遊卡';
+  if (inv.carrierType === '1H0001') return '一卡通';
+  if (inv.carrierNo?.trim().startsWith('/')) return '手機條碼';
+  return '雲端載具';
+};
+
+/**
  * 執行雲端發票整批智慧同步處理
  */
 export const processCloudInvoicesSync = (
@@ -842,10 +880,7 @@ export const processCloudInvoicesSync = (
         invoice_random_code: inv.randomCode || matchedTx.invoice_random_code,
         invoice_sync_status: matchedTx.invoice_sync_status === 'cloud_imported' ? 'cloud_imported' : 'matched_cloud',
         cloud_synced_at: matchedTx.cloud_synced_at || nowIso,
-        cloud_carrier_name:
-          effectiveAcc?.name ||
-          matchedCarrierRule?.carrier_name ||
-          (inv.carrierType === '1K0001' ? '悠遊卡載具' : '手機條碼載具'),
+        cloud_carrier_name: resolveCloudCarrierName(inv, matchedAcc, effectiveAcc, matchedCarrierRule),
         invoice_items: inv.items && inv.items.length > 0 ? inv.items : matchedTx.invoice_items,
       };
 
@@ -931,15 +966,7 @@ export const processCloudInvoicesSync = (
         invoice_random_code: inv.randomCode,
         invoice_sync_status: 'cloud_imported',
         cloud_synced_at: nowIso,
-        cloud_carrier_name:
-          matchedAcc?.name ||
-          effectiveAcc?.name ||
-          matchedCarrierRule?.carrier_name ||
-          (inv.carrierName
-            ? `${inv.carrierName}`
-            : inv.carrierNo?.startsWith('/')
-            ? '手機條碼載具'
-            : '雲端載具'),
+        cloud_carrier_name: resolveCloudCarrierName(inv, matchedAcc, effectiveAcc, matchedCarrierRule),
         invoice_items: inv.items,
         is_settled: false,
       };

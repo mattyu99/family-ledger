@@ -8,6 +8,7 @@ import {
   findMatchingAccount,
   findMatchingTransaction,
   findPotentialDuplicateManualTransaction,
+  formatCloudCarrierDisplayLabel,
   formatCloudInvoiceItemsToNote,
   getPendingCloudReviewTransactions,
   getPendingSyncPreviewItems,
@@ -2231,6 +2232,119 @@ D|XX99999999|100|測試項目|
       expect(
         findPotentialDuplicateManualTransaction(cloudNewTx, [cloudNewTx, diffInvoiceTx, oldTx10d])
       ).toBeUndefined();
+    });
+  });
+
+  describe('來源載具名稱統一與正規化規則', () => {
+    it('手機條碼發票在「修改補齊」與「雲端新增」應統一紀錄為「手機條碼」', () => {
+      const manualMomTx: Transaction = {
+        id: 'tx_pxmart_mom',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_mom',
+        category_id: 'cat_supermarket',
+        amount: 814,
+        type: 'expense',
+        paid_by: 'user_mom',
+        transacted_at: '2026-11-28T14:20:00+08:00',
+        merchant: '全聯',
+        payment_method: 'cash',
+        is_settled: false,
+        created_at: '2026-11-28',
+      };
+
+      const matchedBarcodeInv: CloudInvoiceItem = {
+        carrierType: '3J0002',
+        carrierName: '手機條碼',
+        carrierNo: '/R-VNORQ',
+        invoiceDate: '2026-11-28',
+        sellerTaxId: '28984380',
+        sellerName: '全聯實業股份有限公司',
+        invoiceNumber: 'GW-46531008',
+        amount: 814,
+        items: [{ name: '蝦味先原味', quantity: 1, unit_price: 50, amount: 50 }],
+      };
+
+      const importedBarcodeInv: CloudInvoiceItem = {
+        carrierType: '3J0002',
+        carrierName: '手機條碼',
+        carrierNo: '/R-VNORQ',
+        invoiceDate: '2026-11-29',
+        sellerTaxId: '28984380',
+        sellerName: '全聯實業股份有限公司',
+        invoiceNumber: 'GW-46532513',
+        amount: 184,
+        items: [{ name: '鮮乳', quantity: 1, unit_price: 184, amount: 184 }],
+      };
+
+      const syncRes = processCloudInvoicesSync(
+        [matchedBarcodeInv, importedBarcodeInv],
+        [manualMomTx],
+        [],
+        mockMembers,
+        'user_dad',
+        'ledger_1',
+        'cat_other',
+        [],
+        []
+      );
+
+      expect(syncRes.updatedTransactions).toHaveLength(1);
+      expect(syncRes.updatedTransactions[0].updates.cloud_carrier_name).toBe('手機條碼');
+      expect(syncRes.newTransactions).toHaveLength(1);
+      expect(syncRes.newTransactions[0].data.cloud_carrier_name).toBe('手機條碼');
+    });
+
+    it('跨境電商等非手機條碼走「修改補齊」時應保留 CSV 原載具名稱而非誤寫手機條碼', () => {
+      const manualNetflixTx: Transaction = {
+        id: 'tx_netflix_manual',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_other',
+        amount: 460,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-11-02T10:00:00+08:00',
+        merchant: 'Netflix',
+        payment_method: 'credit_card',
+        is_settled: false,
+        created_at: '2026-11-02',
+      };
+
+      const emailInv: CloudInvoiceItem = {
+        carrierType: 'EJ0001',
+        carrierName: '跨境電商電子郵件載具',
+        carrierNo: 'dad@example.com',
+        invoiceDate: '2026-11-02',
+        sellerTaxId: '00000000',
+        sellerName: 'Netflix Pte. Ltd.',
+        invoiceNumber: 'GM-27215860',
+        amount: 460,
+        items: [{ name: 'Subscription', quantity: 1, unit_price: 460, amount: 460 }],
+      };
+
+      const syncRes = processCloudInvoicesSync(
+        [emailInv],
+        [manualNetflixTx],
+        [],
+        mockMembers,
+        'user_dad',
+        'ledger_1',
+        'cat_other',
+        [],
+        []
+      );
+
+      expect(syncRes.updatedTransactions).toHaveLength(1);
+      expect(syncRes.updatedTransactions[0].updates.cloud_carrier_name).toBe('跨境電商電子郵件載具');
+    });
+
+    it('formatCloudCarrierDisplayLabel 應將舊版「手機條碼載具／悠遊卡載具」正規化並保留自訂卡片名', () => {
+      expect(formatCloudCarrierDisplayLabel('手機條碼載具')).toBe('手機條碼');
+      expect(formatCloudCarrierDisplayLabel(' 悠遊卡載具 ')).toBe('悠遊卡');
+      expect(formatCloudCarrierDisplayLabel('手機條碼')).toBe('手機條碼');
+      expect(formatCloudCarrierDisplayLabel('智市民卡')).toBe('智市民卡');
+      expect(formatCloudCarrierDisplayLabel('跨境電商電子郵件載具')).toBe('跨境電商電子郵件載具');
+      expect(formatCloudCarrierDisplayLabel(undefined)).toBe('');
     });
   });
 });

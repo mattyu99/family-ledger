@@ -91,6 +91,7 @@ import {
 import {
   canReviewCloudInvoiceTransaction,
   extractLocalYmdFromIso,
+  formatCloudCarrierDisplayLabel,
 } from '../lib/cloudInvoiceSync';
 import { inferScannedInvoiceCategoryId } from '../lib/cloudInvoiceSync';
 import { checkInvoiceWinning } from '../lib/lottery';
@@ -4165,7 +4166,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                       )}
                     </View>
                     <Text style={styles.cloudInvoiceCardSubtext}>
-                      來源載具：{transaction.cloud_carrier_name || '雲端載具'} · {transaction.invoice_sync_status === 'matched_cloud' ? '已自動補齊官方號碼與明細' : '由雲端發票自動匯入'}
+                      來源載具：{formatCloudCarrierDisplayLabel(transaction.cloud_carrier_name) || '雲端載具'} · {transaction.invoice_sync_status === 'matched_cloud' ? '已自動補齊官方號碼與明細' : '由雲端發票自動匯入'}
                     </Text>
                     {/* 若有商品細項，展示商品清單 */}
                     {Array.isArray(transaction.invoice_items) && transaction.invoice_items.length > 0 && (

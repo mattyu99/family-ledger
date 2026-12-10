@@ -23,6 +23,7 @@ import {
   extractLocalYmdFromIso,
   findExistingCarrierAccount,
   findPotentialDuplicateManualTransaction,
+  formatCloudCarrierDisplayLabel,
   formatCloudInvoiceItemsToNote,
   getPendingCloudReviewTransactions,
   getPendingSyncPreviewItems,
@@ -1654,7 +1655,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                         ? (getMemberById(tx.paid_by)?.display_name || tx.payer_profile?.display_name || '成員')
                         : '成員';
                       const dateLabel = extractLocalYmdFromIso(tx.transacted_at);
-                      const carrierLabel = tx.cloud_carrier_name || '';
+                      const carrierLabel = formatCloudCarrierDisplayLabel(tx.cloud_carrier_name);
                       const inferredCat = !isMatched
                         ? (categories.find(c => c.id === tx.category_id) || tx.category)
                         : undefined;
