@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.19';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.19 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 49;
+export const APP_BUILD_REVISION = 50;
 
-// 完整版本字串 (例如 "1.0.19.49")
+// 完整版本字串 (例如 "1.0.19.50")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-04 ~ 2026-12-10',
     title: 'LINE 日報與帳單提醒升級、帳單支付精簡、生活記事與主題強化及自建雲端切換',
     highlights: [
+      '🏪 編輯記帳清除店家即時生效：修復編輯明細按清除鍵刪除店家後儲存仍保留舊店名的問題，並確保跨裝置同步與含發票、折抵標記之紀錄皆能正確留空不誤判。',
       '☁️ 自建雲端切換與安全防呆：可在「系統資訊與維護」或歡迎頁改連自建雲端並隨時切回官方，內建連線健檢與誤填防護，兩端資料完全獨立且自動重整提醒。',
       '✅ 記事清單打勾靜默同步與通知內容修正：修復在生活記事勾選或取消勾選子項目時誤彈舊狀態泡泡的問題，改為即時靜默更新進度，並確保各類記事與帳目通知皆正確顯示最新內容。',
       '🧾 雲端發票智慧補齊與全家待核對工作台：支援同店家七日補齊、異店防誤配與清除發票移除；近 14 天待核對清單跨裝置同步並支援查看或一鍵合併疑似重複帳，整批核對附防誤觸保護。',

@@ -1875,7 +1875,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           type,
           category_id: targetCategory.id,
           paid_by: targetPayer,
-          merchant: merchant.trim() || undefined,
+          merchant: merchant.trim(),
           payment_method: paymentMethod,
           account_id: selectedAccountId || undefined,
           note: finalNote,

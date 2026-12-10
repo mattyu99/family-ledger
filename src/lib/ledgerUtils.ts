@@ -550,3 +550,45 @@ export const shouldSuppressMemoUpdateToast = (params: {
   return isChecklistOnlyChange(effectivePrevNote, nextNote);
 };
 
+/**
+ * 舊格式中括號店家解析（如 `[7-11] 咖啡`）：
+ * 若已填有店家名稱，或備註開頭為系統標籤（發票 `🧾`、點數折抵 `🎁`、轉帳手續費 `🏦`），
+ * 則不進行拆解，避免清空店家後系統標籤被誤認成店家名稱。
+ */
+export const extractLegacyBracketMerchant = (
+  merchant: string | null | undefined,
+  note: string | null | undefined
+): { merchant: string | undefined; note: string | undefined } => {
+  const normalizedMerchant = typeof merchant === 'string' && merchant.length > 0 ? merchant : undefined;
+  const normalizedNote = typeof note === 'string' ? note : undefined;
+  if (!normalizedMerchant && normalizedNote) {
+    const match = normalizedNote.match(/^[\[［【](.*?)[\]］】]\s*(.*)$/);
+    if (match && !/^\s*(?:🧾|🎁|🏦)/.test(match[1])) {
+      return {
+        merchant: match[1] || undefined,
+        note: match[2],
+      };
+    }
+  }
+  return { merchant: normalizedMerchant, note: normalizedNote };
+};
+
+/**
+ * 合併雲端即時更新 (Realtime UPDATE) 時的店家欄位：
+ * 若更新資料明確包含 merchant 欄位（即使已清空為 null 或空字串），直接採用最新結果而不回退舊值。
+ */
+export const resolveRealtimeUpdatedMerchant = (
+  parsedMerchant: string | null | undefined,
+  updatedRow: Record<string, any> | null | undefined,
+  existingMerchant?: string
+): string | undefined => {
+  if (parsedMerchant) {
+    return parsedMerchant;
+  }
+  if (updatedRow && Object.prototype.hasOwnProperty.call(updatedRow, 'merchant')) {
+    return updatedRow.merchant || undefined;
+  }
+  return existingMerchant || undefined;
+};
+
+

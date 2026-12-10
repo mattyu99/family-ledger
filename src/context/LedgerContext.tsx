@@ -125,6 +125,8 @@ import {
   formatCrossDayToastDateTag,
   shouldSuppressMemoUpdateToast,
   PreBroadcastNoteSnapshot,
+  extractLegacyBracketMerchant,
+  resolveRealtimeUpdatedMerchant,
 } from '../lib/ledgerUtils';
 import {
   deduplicateCategories,
@@ -1350,11 +1352,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               let parsedMerchant = t.merchant;
               let parsedNote = t.note;
               if (t.type !== 'memo' && !parsedMerchant && t.note) {
-                const match = t.note.match(/^[\[［【](.*?)[\]］】]\s*(.*)$/);
-                if (match) {
-                  parsedMerchant = match[1];
-                  parsedNote = match[2];
-                }
+                const extracted = extractLegacyBracketMerchant(parsedMerchant, t.note);
+                parsedMerchant = extracted.merchant;
+                parsedNote = extracted.note;
               }
               const decodedLocalMemo = decodeMemoMerchantTag(parsedMerchant);
               const isDemoRelayLegacy = t.id === 'ee400000-0000-4000-8000-000000000036' && !decodedLocalMemo.isMemo;
@@ -1695,15 +1695,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           if (deletedTxIdsRef.current.has(newRow.id)) {
             deletedTxIdsRef.current.delete(newRow.id);
           }
-          let parsedMerchant = newRow.merchant;
-          let parsedNote = newRow.note;
-          if (!parsedMerchant && newRow.note) {
-            const match = newRow.note.match(/^[\[［【](.*?)[\]］】]\s*(.*)$/);
-            if (match) {
-              parsedMerchant = match[1];
-              parsedNote = match[2];
-            }
-          }
+          let { merchant: parsedMerchant, note: parsedNote } = extractLegacyBracketMerchant(
+            newRow.merchant,
+            newRow.note
+          );
 
           let reminderDate: string | undefined = undefined;
           let reminderCalendar: CalendarSystem | undefined = newRow.reminder_calendar;
@@ -1839,15 +1834,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const updatedRow = payload.new as any;
           if (!updatedRow) return;
           if (isDemoLedgerId(ledgerId) && !isDemoPublicVisitorMemo(updatedRow)) return;
-          let parsedMerchant = updatedRow.merchant;
-          let parsedNote = updatedRow.note;
-          if (!parsedMerchant && updatedRow.note) {
-            const match = updatedRow.note.match(/^[\[［【](.*?)[\]］】]\s*(.*)$/);
-            if (match) {
-              parsedMerchant = match[1];
-              parsedNote = match[2];
-            }
-          }
+          let { merchant: parsedMerchant, note: parsedNote } = extractLegacyBracketMerchant(
+            updatedRow.merchant,
+            updatedRow.note
+          );
 
           let reminderDate: string | undefined = undefined;
           let reminderCalendar: CalendarSystem | undefined = updatedRow.reminder_calendar;
@@ -1906,7 +1896,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 : (reminderRelayOffset !== undefined ? (reminderRelay ? reminderRelayOffset : undefined) : existingTx?.reminder_relay_offset),
               completed_by: updatedRow.is_settled ? (completedBy || existingTx?.completed_by) : undefined,
               is_pinned: isPinned !== undefined ? isPinned : Boolean(existingTx?.is_pinned),
-              merchant: parsedMerchant || updatedRow.merchant || existingTx?.merchant || undefined,
+              merchant: resolveRealtimeUpdatedMerchant(parsedMerchant, updatedRow, existingTx?.merchant),
               note: parsedNote || '',
               amount: resolvedType === 'memo' ? 0 : Number(updatedRow.amount),
               paid_by: canonicalPayer?.id || updatedRow.paid_by || existingTx?.paid_by,
@@ -3712,11 +3702,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         parsedNote = stripMemoInternalTag(parsedNote);
       } else if (!parsedMerchant && t.note) {
-        const match = t.note.match(/^[\[［【](.*?)[\]］】]\s*(.*)$/);
-        if (match) {
-          parsedMerchant = match[1];
-          parsedNote = match[2];
-        }
+        const extracted = extractLegacyBracketMerchant(parsedMerchant, t.note);
+        parsedMerchant = extracted.merchant;
+        parsedNote = extracted.note;
       }
       let reminderDate: string | undefined = undefined;
       let reminderCalendar: CalendarSystem | undefined = t.reminder_calendar;
@@ -6796,11 +6784,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               const memoData = parseMemoNote(newRow.note);
               displayMerchant = `[${memoData.title}] ${memoData.cleanContent}`;
             } else {
-              let parsedMerchant = newRow.merchant;
-              if (!parsedMerchant && newRow.note) {
-                const match = newRow.note.match(/^[\[［【](.*?)[\]］】]\s*(.*)$/);
-                if (match) parsedMerchant = match[1];
-              }
+              const { merchant: parsedMerchant } = extractLegacyBracketMerchant(newRow.merchant, newRow.note);
               displayMerchant = parsedMerchant || (newRow.type === 'expense' ? '支出' : '收入');
             }
             const displayAmount = !isCrossMemo && newRow.amount ? ` NT$ ${Number(newRow.amount).toLocaleString('zh-TW')}` : '';
