@@ -1,6 +1,7 @@
 import {
   appendInvoiceItemsToNote,
   buildLocalCloudInvoiceTransactedAtIso,
+  buildMergeDuplicateCloudInvoiceUpdates,
   canReviewCloudInvoiceTransaction,
   CLOUD_REVIEW_WINDOW_DAYS,
   extractLocalYmdFromIso,
@@ -2345,6 +2346,108 @@ D|XX99999999|100|測試項目|
       expect(formatCloudCarrierDisplayLabel('智市民卡')).toBe('智市民卡');
       expect(formatCloudCarrierDisplayLabel('跨境電商電子郵件載具')).toBe('跨境電商電子郵件載具');
       expect(formatCloudCarrierDisplayLabel(undefined)).toBe('');
+    });
+  });
+
+  describe('buildMergeDuplicateCloudInvoiceUpdates 合併疑似重複雲端新增至原手動記帳', () => {
+    it('應補入發票號碼、商品明細、正規化載具與核對時間，並完整保留原手動店名與個人備註', () => {
+      const manualTx: Transaction = {
+        id: 'tx_manual_cht',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_utility',
+        amount: 888,
+        type: 'expense',
+        paid_by: 'user_dad',
+        payment_method: 'credit_card',
+        account_id: 'acc_cc_mom',
+        transacted_at: '2026-10-17T10:00:00+08:00',
+        merchant: '中華電信',
+        note: '10月手機費 [🧾 OLD-00000001|2026-10||pending|0]',
+        is_settled: false,
+        created_at: '2026-10-17',
+      };
+
+      const cloudDupTx: Transaction = {
+        id: 'tx_cloud_cht',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_dining',
+        amount: 888,
+        type: 'expense',
+        paid_by: 'user_dad',
+        payment_method: 'cash',
+        transacted_at: '2026-10-19T12:00:00+08:00',
+        merchant: '中華電信股份有限公司台北營運處',
+        note: '行動寬頻月租費 $888 [🧾 EP-13036684|2026-10||pending|0||cloud_imported|2026-10-20T08:00:00Z|手機條碼載具]',
+        invoice_number: 'EP-13036684',
+        invoice_random_code: '4567',
+        invoice_period: '2026-10',
+        invoice_status: 'pending',
+        invoice_sync_status: 'cloud_imported',
+        cloud_synced_at: '2026-10-20T08:00:00Z',
+        cloud_carrier_name: '手機條碼載具',
+        invoice_items: [{ name: '行動寬頻月租費', quantity: 1, unit_price: 888, amount: 888 }],
+        is_settled: false,
+        created_at: '2026-10-20',
+      };
+
+      const reviewedNow = '2026-12-10T09:00:00.000Z';
+      const updates = buildMergeDuplicateCloudInvoiceUpdates(cloudDupTx, manualTx, reviewedNow);
+
+      expect(updates.invoice_number).toBe('EP-13036684');
+      expect(updates.invoice_random_code).toBe('4567');
+      expect(updates.invoice_period).toBe('2026-10');
+      expect(updates.invoice_sync_status).toBe('matched_cloud');
+      expect(updates.cloud_carrier_name).toBe('手機條碼');
+      expect(updates.cloud_reviewed_at).toBe(reviewedNow);
+      expect(updates.invoice_items).toHaveLength(1);
+      // 不覆蓋原手動店家、分類與付款方式（updates 不包含 merchant/category_id/payment_method）
+      expect(updates.merchant).toBeUndefined();
+      expect(updates.category_id).toBeUndefined();
+      expect(updates.payment_method).toBeUndefined();
+      // 保留手動備註並換行附上明細（不殘留舊發票標籤）
+      expect(updates.note).toBe('10月手機費\n發票明細：行動寬頻月租費 $888');
+    });
+
+    it('僅在原手動記帳沒有店家名稱時，才從雲端新增補齊店家名稱', () => {
+      const emptyMerchantManual: Transaction = {
+        id: 'tx_manual_no_merchant',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_other',
+        amount: 190,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-10-13T10:00:00+08:00',
+        merchant: '',
+        note: '',
+        is_settled: false,
+        created_at: '2026-10-13',
+      };
+
+      const cloudWaterTx: Transaction = {
+        id: 'tx_cloud_water',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_utility',
+        amount: 190,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-10-20T12:00:00+08:00',
+        merchant: '台灣自來水',
+        note: '水費 $190 [🧾 ET-10677320|2026-10||pending|0]',
+        invoice_number: 'ET-10677320',
+        invoice_sync_status: 'cloud_imported',
+        cloud_synced_at: '2026-10-21T08:00:00Z',
+        cloud_carrier_name: '手機條碼',
+        is_settled: false,
+        created_at: '2026-10-21',
+      };
+
+      const updates = buildMergeDuplicateCloudInvoiceUpdates(cloudWaterTx, emptyMerchantManual);
+      expect(updates.merchant).toBe('台灣自來水');
+      expect(updates.note).toBe('水費 $190');
     });
   });
 });

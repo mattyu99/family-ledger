@@ -1286,3 +1286,49 @@ export const getPendingSyncPreviewItems = (
     totalPendingCount: allPending.length,
   };
 };
+
+/**
+ * 將「疑似重複的雲端新增交易」官方發票資訊安全合併回「原本的手動記帳」：
+ * 完整保留手動記帳之分類、付款方式、帳戶、金額、付款人與個人手寫備註（僅在原店名為空時補齊店家）
+ */
+export const buildMergeDuplicateCloudInvoiceUpdates = (
+  cloudTx: Transaction,
+  manualTx: Transaction,
+  nowIso: string = new Date().toISOString()
+): Partial<Transaction> => {
+  const carrierLabel =
+    formatCloudCarrierDisplayLabel(cloudTx.cloud_carrier_name) ||
+    formatCloudCarrierDisplayLabel(manualTx.cloud_carrier_name) ||
+    undefined;
+
+  const updates: Partial<Transaction> = {
+    invoice_number: cloudTx.invoice_number || manualTx.invoice_number,
+    invoice_random_code: cloudTx.invoice_random_code || manualTx.invoice_random_code,
+    invoice_period: cloudTx.invoice_period || manualTx.invoice_period,
+    invoice_status: cloudTx.invoice_status || manualTx.invoice_status,
+    invoice_prize_amount: cloudTx.invoice_prize_amount ?? manualTx.invoice_prize_amount,
+    invoice_prize_name: cloudTx.invoice_prize_name || manualTx.invoice_prize_name,
+    invoice_sync_status: 'matched_cloud',
+    cloud_synced_at: cloudTx.cloud_synced_at || nowIso,
+    cloud_carrier_name: carrierLabel,
+    cloud_reviewed_at: nowIso,
+    invoice_items:
+      cloudTx.invoice_items && cloudTx.invoice_items.length > 0
+        ? cloudTx.invoice_items
+        : manualTx.invoice_items,
+  };
+
+  if (!manualTx.merchant?.trim() && cloudTx.merchant?.trim()) {
+    updates.merchant = cloudTx.merchant.trim();
+  }
+
+  const cloudItemsNote =
+    formatCloudInvoiceItemsToNote(cloudTx.invoice_items) || stripInvoiceTag(cloudTx.note);
+  const cleanManualNote = stripInvoiceTag(manualTx.note);
+  const appended = appendInvoiceItemsToNote(cleanManualNote, cloudItemsNote);
+  if (appended.changed && appended.nextNote !== undefined) {
+    updates.note = appended.nextNote;
+  }
+
+  return updates;
+};

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   Modal,
   View,
@@ -17,6 +17,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
 import { useLedger } from '../context/LedgerContext';
 import {
+  buildMergeDuplicateCloudInvoiceUpdates,
   canReviewCloudInvoiceTransaction,
   CLOUD_REVIEW_WINDOW_DAYS,
   CloudSyncChangeFilter,
@@ -70,6 +71,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
     currentLedger,
     categories,
     updateTransaction,
+    deleteTransaction,
     addTransaction,
     addPaymentAccount,
     updatePaymentAccount,
@@ -120,6 +122,37 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
   const [showAllPendingReviews, setShowAllPendingReviews] = useState(false);
   const [isBatchReviewing, setIsBatchReviewing] = useState(false);
   const [reviewingTxId, setReviewingTxId] = useState<string | null>(null);
+  const [mergingTxId, setMergingTxId] = useState<string | null>(null);
+
+  const bodyScrollRef = useRef<ScrollView>(null);
+  const savedScrollYRef = useRef<number>(0);
+  const shouldRestoreScrollRef = useRef<boolean>(false);
+
+  const restoreSavedScrollIfNeeded = useCallback(() => {
+    if (!visible || !shouldRestoreScrollRef.current) return;
+    const targetY = savedScrollYRef.current;
+    if (targetY <= 0) {
+      shouldRestoreScrollRef.current = false;
+      return;
+    }
+    requestAnimationFrame(() => {
+      bodyScrollRef.current?.scrollTo({ y: targetY, animated: false });
+    });
+  }, [visible]);
+
+  useEffect(() => {
+    if (!visible || !shouldRestoreScrollRef.current) return;
+    const timer = setTimeout(() => {
+      restoreSavedScrollIfNeeded();
+      shouldRestoreScrollRef.current = false;
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [visible, restoreSavedScrollIfNeeded]);
+
+  const handleOpenTransactionFromModal = (tx: Transaction) => {
+    shouldRestoreScrollRef.current = true;
+    onSelectTransaction?.(tx);
+  };
 
   // 載入當前帳本的載具分流字典
   useEffect(() => {
@@ -141,6 +174,8 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
   };
 
   const handleRequestClose = () => {
+    shouldRestoreScrollRef.current = false;
+    savedScrollYRef.current = 0;
     resetPendingDraftState();
     onClose();
   };
@@ -256,7 +291,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
   ]);
 
   const handleMarkSingleReviewed = async (tx: Transaction) => {
-    if (reviewingTxId || isBatchReviewing) return;
+    if (reviewingTxId || isBatchReviewing || mergingTxId) return;
     setReviewingTxId(tx.id);
     try {
       await updateTransaction(tx.id, {
@@ -268,12 +303,47 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
     }
   };
 
-  const handleBatchMarkReviewed = async () => {
-    if (isBatchReviewing || reviewingTxId || syncedChangeListState.reviewableItems.length === 0) return;
+  const executeMergeDuplicateToManual = async (cloudTx: Transaction, manualTx: Transaction) => {
+    if (mergingTxId || isBatchReviewing || reviewingTxId) return;
+    setMergingTxId(cloudTx.id);
+    try {
+      const updates = buildMergeDuplicateCloudInvoiceUpdates(cloudTx, manualTx);
+      await updateTransaction(manualTx.id, {
+        ...updates,
+        silentSync: true,
+      });
+      await deleteTransaction(cloudTx.id);
+      setStatusBanner({
+        type: 'success',
+        message: `✅ 已將發票合併至「${manualTx.merchant || '原手動記帳'}」，並移除重複的雲端新增！`,
+      });
+    } catch (err: any) {
+      showAlert('合併失敗', err?.message || '合併過程中發生未知錯誤');
+    } finally {
+      setMergingTxId(null);
+    }
+  };
+
+  const handleConfirmMergeDuplicateToManual = (cloudTx: Transaction, manualTx: Transaction) => {
+    if (mergingTxId || isBatchReviewing || reviewingTxId) return;
+    const manualDate = extractLocalYmdFromIso(manualTx.transacted_at);
+    showConfirm(
+      '🔗 合併雲端發票至原手動記帳',
+      `確定要將雲端新增的「${cloudTx.merchant || '未命名消費'}（NT$ ${Number(cloudTx.amount).toLocaleString()}）」之發票號碼與商品明細，合併補入 ${manualDate} 的手動記帳「${manualTx.merchant || '未命名消費'}」，並刪除這筆重複的雲端新增嗎？\n\n（會完整保留您原本手動設定的分類、付款方式與個人備註）`,
+      () => {
+        executeMergeDuplicateToManual(cloudTx, manualTx);
+      }
+    );
+  };
+
+  const executeBatchMarkReviewed = async (
+    itemsToReview: typeof syncedChangeListState.reviewableItems
+  ) => {
+    if (isBatchReviewing || reviewingTxId || mergingTxId || itemsToReview.length === 0) return;
     setIsBatchReviewing(true);
     try {
       const nowIso = new Date().toISOString();
-      for (const item of syncedChangeListState.reviewableItems) {
+      for (const item of itemsToReview) {
         await updateTransaction(item.transaction.id, {
           cloud_reviewed_at: nowIso,
           silentSync: true,
@@ -282,6 +352,50 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
     } finally {
       setIsBatchReviewing(false);
     }
+  };
+
+  const handleBatchMarkReviewed = () => {
+    if (isBatchReviewing || reviewingTxId || mergingTxId || syncedChangeListState.reviewableItems.length === 0) return;
+    const safeItems: typeof syncedChangeListState.reviewableItems = [];
+    let duplicateCount = 0;
+
+    for (const item of syncedChangeListState.reviewableItems) {
+      const isDup =
+        item.syncType === 'cloud_imported' &&
+        !!findPotentialDuplicateManualTransaction(item.transaction, transactions);
+      if (isDup) {
+        duplicateCount += 1;
+      } else {
+        safeItems.push(item);
+      }
+    }
+
+    if (safeItems.length === 0) {
+      showAlert(
+        '⚠️ 請先確認疑似重複項目',
+        `目前列表中的 ${duplicateCount} 筆都標記為疑似重複，請逐筆檢視後點「🔗 合併至原記帳」或「✓ 正確」，避免誤將重複帳一次核過。`
+      );
+      return;
+    }
+
+    if (duplicateCount > 0) {
+      showConfirm(
+        '確認整批核對',
+        `確定要將其餘 ${safeItems.length} 筆無重複疑慮的發票標記為「已核對無誤」嗎？\n\n⚠️ 系統將自動略過 ${duplicateCount} 筆疑似重複項目，留給您逐筆決定要合併或保留。（核對不會刪除或修改帳目金額）`,
+        () => {
+          executeBatchMarkReviewed(safeItems);
+        }
+      );
+      return;
+    }
+
+    showConfirm(
+      '確認全部核對',
+      `確定要將目前列表中的 ${safeItems.length} 筆發票全部標記為「已核對無誤」嗎？\n\n（僅移出待核對清單，不會刪除或修改任何帳目）`,
+      () => {
+        executeBatchMarkReviewed(safeItems);
+      }
+    );
   };
 
   // 取得現有各成員登記之實體金融卡片對應（排除網購會員載具 type === 'carrier'）
@@ -938,10 +1052,20 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
           </View>
 
           <ScrollView
+            ref={bodyScrollRef}
             style={styles.bodyScroll}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
+            scrollEventThrottle={16}
+            onScroll={(e) => {
+              if (visible && !shouldRestoreScrollRef.current) {
+                savedScrollYRef.current = e.nativeEvent.contentOffset.y;
+              }
+            }}
+            onContentSizeChange={() => {
+              restoreSavedScrollIfNeeded();
+            }}
           >
             {/* 狀態提示橫幅 */}
             {statusBanner && (
@@ -1400,6 +1524,8 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                           },
                         ]}
                         onPress={() => {
+                          shouldRestoreScrollRef.current = false;
+                          savedScrollYRef.current = 0;
                           resetPendingDraftState();
                           onOpenAllCloudSyncedInLedger('all', {
                             viewMode: 'all',
@@ -1661,6 +1787,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                         : undefined;
                       const canReview = canReviewCloudInvoiceTransaction(tx, currentUser, currentLedger, isAdminMode);
                       const isThisReviewing = reviewingTxId === tx.id;
+                      const isThisMerging = mergingTxId === tx.id;
                       const matchedDetailSummary = isMatched
                         ? (formatCloudInvoiceItemsToNote(tx.invoice_items) || stripInvoiceTag(tx.note))
                         : '';
@@ -1668,6 +1795,11 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                         ? findPotentialDuplicateManualTransaction(tx, transactions)
                         : undefined;
                       const potentialDupDate = potentialDup ? extractLocalYmdFromIso(potentialDup.transacted_at) : '';
+                      const canMergePotentialDup = !!(
+                        potentialDup &&
+                        canReview &&
+                        canReviewCloudInvoiceTransaction(potentialDup, currentUser, currentLedger, isAdminMode)
+                      );
 
                       return (
                         <View
@@ -1681,7 +1813,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                           ]}
                         >
                           <TouchableOpacity
-                            onPress={() => onSelectTransaction?.(tx)}
+                            onPress={() => handleOpenTransactionFromModal(tx)}
                             activeOpacity={0.75}
                           >
                             <View style={styles.syncChangeTopRow}>
@@ -1731,12 +1863,18 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
 
                             <Text
                               style={[styles.syncChangeMetaText, { color: colors.text.secondary }]}
-                              numberOfLines={2}
+                              numberOfLines={1}
                               maxFontSizeMultiplier={1.08}
                             >
                               {dateLabel}
                               {tx.invoice_number ? ` · ☁️ ${tx.invoice_number}` : ''}
-                              {` · ${payerName}`}
+                            </Text>
+                            <Text
+                              style={[styles.syncChangeMetaSubText, { color: colors.text.secondary }]}
+                              numberOfLines={1}
+                              maxFontSizeMultiplier={1.08}
+                            >
+                              {payerName}
                               {carrierLabel ? ` · ${carrierLabel}` : ''}
                             </Text>
 
@@ -1759,26 +1897,71 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                                 自動分類：{inferredCat.icon ? `${inferredCat.icon} ` : ''}{inferredCat.name}
                               </Text>
                             ) : null}
-
-                            {potentialDup && (
-                              <View
-                                style={[
-                                  styles.duplicateWarnPill,
-                                  {
-                                    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.16)' : '#FFFBEB',
-                                    borderColor: isDark ? 'rgba(251, 191, 36, 0.4)' : '#FDE68A',
-                                  },
-                                ]}
-                              >
-                                <Text
-                                  style={[styles.duplicateWarnText, { color: isDark ? '#FCD34D' : '#B45309' }]}
-                                  maxFontSizeMultiplier={1.08}
-                                >
-                                  {`⚠️ ${potentialDupDate} 有同金額手動記帳（${potentialDup.merchant || '未命名消費'}），請確認是否重複`}
-                                </Text>
-                              </View>
-                            )}
                           </TouchableOpacity>
+
+                          {potentialDup && (
+                            <View
+                              style={[
+                                styles.duplicateWarnPill,
+                                {
+                                  backgroundColor: isDark ? 'rgba(245, 158, 11, 0.16)' : '#FFFBEB',
+                                  borderColor: isDark ? 'rgba(251, 191, 36, 0.4)' : '#FDE68A',
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[styles.duplicateWarnText, { color: isDark ? '#FCD34D' : '#B45309' }]}
+                                maxFontSizeMultiplier={1.08}
+                              >
+                                {`⚠️ ${potentialDupDate} 有同金額手動記帳（${potentialDup.merchant || '未命名消費'}），請確認是否重複`}
+                              </Text>
+                              <View style={styles.duplicateActionRow}>
+                                <TouchableOpacity
+                                  style={[
+                                    styles.duplicateActionBtn,
+                                    {
+                                      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#FFFFFF',
+                                      borderColor: isDark ? 'rgba(251, 191, 36, 0.45)' : '#F59E0B',
+                                    },
+                                  ]}
+                                  onPress={() => handleOpenTransactionFromModal(potentialDup)}
+                                  activeOpacity={0.75}
+                                >
+                                  <Text
+                                    style={[styles.duplicateActionBtnText, { color: isDark ? '#FDE68A' : '#B45309' }]}
+                                    numberOfLines={1}
+                                    maxFontSizeMultiplier={1.08}
+                                  >
+                                    👁️ 查看原記帳
+                                  </Text>
+                                </TouchableOpacity>
+
+                                {canMergePotentialDup && (
+                                  <TouchableOpacity
+                                    style={[
+                                      styles.duplicateActionBtn,
+                                      {
+                                        backgroundColor: isDark ? 'rgba(217, 119, 6, 0.34)' : '#FEF3C7',
+                                        borderColor: isDark ? '#FBBF24' : '#D97706',
+                                      },
+                                      (isThisMerging || isThisReviewing || isBatchReviewing) && { opacity: 0.6 },
+                                    ]}
+                                    onPress={() => handleConfirmMergeDuplicateToManual(tx, potentialDup)}
+                                    disabled={isThisMerging || isThisReviewing || isBatchReviewing}
+                                    activeOpacity={0.75}
+                                  >
+                                    <Text
+                                      style={[styles.duplicateActionBtnText, { color: isDark ? '#FEF3C7' : '#92400E' }]}
+                                      numberOfLines={1}
+                                      maxFontSizeMultiplier={1.08}
+                                    >
+                                      {isThisMerging ? '合併中...' : '🔗 合併至原記帳'}
+                                    </Text>
+                                  </TouchableOpacity>
+                                )}
+                              </View>
+                            </View>
+                          )}
 
                           <View style={[styles.reviewCardFooterRow, { borderTopColor: colors.border.default }]}>
                             {canReview ? (
@@ -1789,10 +1972,10 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                                     backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#DCFCE7',
                                     borderColor: isDark ? 'rgba(52, 211, 153, 0.45)' : '#86EFAC',
                                   },
-                                  (isThisReviewing || isBatchReviewing) && { opacity: 0.6 },
+                                  (isThisReviewing || isBatchReviewing || isThisMerging) && { opacity: 0.6 },
                                 ]}
                                 onPress={() => handleMarkSingleReviewed(tx)}
-                                disabled={isThisReviewing || isBatchReviewing}
+                                disabled={isThisReviewing || isBatchReviewing || isThisMerging}
                                 activeOpacity={0.75}
                               >
                                 <Text
@@ -1810,7 +1993,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
 
                             <TouchableOpacity
                               style={styles.reviewEditLinkBtn}
-                              onPress={() => onSelectTransaction?.(tx)}
+                              onPress={() => handleOpenTransactionFromModal(tx)}
                               activeOpacity={0.75}
                             >
                               <Text
@@ -1850,6 +2033,8 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                         },
                       ]}
                       onPress={() => {
+                        shouldRestoreScrollRef.current = false;
+                        savedScrollYRef.current = 0;
                         resetPendingDraftState();
                         if (syncedChangeListState.pending14dMatchingFilterCount > 0) {
                           const targetMemberId =
@@ -3131,6 +3316,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 11.5,
     lineHeight: 16,
   },
+  syncChangeMetaSubText: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    marginTop: 2,
+  },
   syncChangeActionHint: {
     fontSize: 11.5,
     fontWeight: '700',
@@ -3223,6 +3413,25 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     lineHeight: 15,
+  },
+  duplicateActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 7,
+  },
+  duplicateActionBtn: {
+    borderWidth: 1,
+    borderRadius: 7,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  duplicateActionBtnText: {
+    fontSize: 11,
+    fontWeight: '800',
   },
   reviewCardFooterRow: {
     marginTop: 8,
