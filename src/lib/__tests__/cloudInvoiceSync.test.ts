@@ -419,6 +419,136 @@ describe('cloudInvoiceSync 智慧比對引擎測試', () => {
       );
       expect(match?.id).toBe('tx_1130');
     });
+
+    it('雙方皆有明確店家名稱但完全不吻合且無同卡／備註佐證時，絕不誤配（鮮堡漢堡 vs 日月亭停車費）', () => {
+      const txs: Transaction[] = [
+        {
+          id: 'tx_burger',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_mom',
+          category_id: 'cat_dining',
+          amount: 125,
+          type: 'expense',
+          paid_by: 'user_mom',
+          transacted_at: '2026-11-21T09:09:37.87+00:00',
+          merchant: '鮮堡漢堡',
+          note: '',
+          payment_method: 'cash',
+          is_settled: false,
+          created_at: '2026-11-21T09:09:38.252Z',
+        },
+      ];
+
+      const parkingInv: CloudInvoiceItem = {
+        invoiceNumber: 'HR-47670660',
+        invoiceDate: '2026-11-21',
+        sellerName: '日月亭股份有限公司三軍總醫院內湖院區營業所',
+        sellerTaxId: '00647638',
+        amount: 125,
+        carrierType: '3J0002',
+        carrierNo: '/R-VNORQ',
+        items: [{ name: '停車費', quantity: 1, unit_price: 125, amount: 125 }],
+      };
+
+      const match = findMatchingTransaction(parkingInv, txs);
+      expect(match).toBeUndefined();
+    });
+
+    it('手動記帳未填店家名稱時，同日同金額應正常放行媒合補齊', () => {
+      const txs: Transaction[] = [
+        {
+          id: 'tx_no_merchant',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_mom',
+          category_id: 'cat_dining',
+          amount: 125,
+          type: 'expense',
+          paid_by: 'user_mom',
+          transacted_at: '2026-11-21T12:00:00.000Z',
+          merchant: '',
+          note: '',
+          payment_method: 'cash',
+          is_settled: false,
+          created_at: '2026-11-21T12:00:00.000Z',
+        },
+      ];
+
+      const parkingInv: CloudInvoiceItem = {
+        invoiceNumber: 'HR-47670660',
+        invoiceDate: '2026-11-21',
+        sellerName: '日月亭股份有限公司三軍總醫院內湖院區營業所',
+        amount: 125,
+        items: [{ name: '停車費', quantity: 1, unit_price: 125, amount: 125 }],
+      };
+
+      const match = findMatchingTransaction(parkingInv, txs);
+      expect(match?.id).toBe('tx_no_merchant');
+    });
+
+    it('異店同日同金額但有同一張實體信用卡佐證時，應允許媒合補齊', () => {
+      const txs: Transaction[] = [
+        {
+          id: 'tx_same_card',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_mom',
+          category_id: 'cat_dining',
+          amount: 155,
+          type: 'expense',
+          paid_by: 'user_mom',
+          transacted_at: '2026-11-21T12:00:00.000Z',
+          merchant: '三總午餐',
+          payment_method: 'credit_card',
+          account_id: 'acc_cc_mom',
+          is_settled: false,
+          created_at: '2026-11-21T12:00:00.000Z',
+        },
+      ];
+
+      const inv: CloudInvoiceItem = {
+        invoiceNumber: 'HV-91718619',
+        invoiceDate: '2026-11-21',
+        sellerName: '好食城實業社',
+        amount: 155,
+        carrierType: '2G0001',
+        carrierNo: '4147-****-****-8829',
+        items: [{ name: '中式快餐', quantity: 1, unit_price: 155, amount: 155 }],
+      };
+
+      const matchedAcc = mockAccounts.find(a => a.id === 'acc_cc_mom');
+      const match = findMatchingTransaction(inv, txs, matchedAcc);
+      expect(match?.id).toBe('tx_same_card');
+    });
+
+    it('異店同日同金額但原交易備註含有發票品項關鍵字時，應允許媒合補齊', () => {
+      const txs: Transaction[] = [
+        {
+          id: 'tx_note_hint',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_traffic',
+          amount: 125,
+          type: 'expense',
+          paid_by: 'user_dad',
+          transacted_at: '2026-11-21T12:00:00.000Z',
+          merchant: '三總外出',
+          note: '停車',
+          payment_method: 'cash',
+          is_settled: false,
+          created_at: '2026-11-21T12:00:00.000Z',
+        },
+      ];
+
+      const parkingInv: CloudInvoiceItem = {
+        invoiceNumber: 'HR-47670660',
+        invoiceDate: '2026-11-21',
+        sellerName: '日月亭股份有限公司三軍總醫院內湖院區營業所',
+        amount: 125,
+        items: [{ name: '停車費', quantity: 1, unit_price: 125, amount: 125 }],
+      };
+
+      const match = findMatchingTransaction(parkingInv, txs);
+      expect(match?.id).toBe('tx_note_hint');
+    });
   });
 
   describe('processCloudInvoicesSync 整批同步處理', () => {
@@ -555,6 +685,55 @@ describe('cloudInvoiceSync 智慧比對引擎測試', () => {
       expect(updated.updates.paid_by).toBeUndefined();
       expect(updated.updates.category_id).toBeUndefined();
       expect(updated.original.category_id).toBe('cat_utility');
+    });
+
+    it('整批同步遇到同日同金額但異店發票（鮮堡漢堡 vs 日月亭停車費）時，應保留原紀錄並獨立新增停車費交易', () => {
+      const existingTransactions: Transaction[] = [
+        {
+          id: 'tx_burger',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_mom',
+          category_id: 'cat_dining',
+          amount: 125,
+          type: 'expense',
+          paid_by: 'user_mom',
+          transacted_at: '2026-11-21T09:09:37.87+00:00',
+          merchant: '鮮堡漢堡',
+          note: '',
+          payment_method: 'cash',
+          is_settled: false,
+          created_at: '2026-11-21T09:09:38.252Z',
+        },
+      ];
+
+      const cloudInvoices: CloudInvoiceItem[] = [
+        {
+          invoiceNumber: 'HR-47670660',
+          invoiceDate: '2026-11-21',
+          sellerName: '日月亭股份有限公司三軍總醫院內湖院區營業所',
+          sellerTaxId: '00647638',
+          amount: 125,
+          carrierType: '3J0002',
+          carrierNo: '/R-VNORQ',
+          items: [{ name: '停車費', quantity: 1, unit_price: 125, amount: 125 }],
+        },
+      ];
+
+      const result = processCloudInvoicesSync(
+        cloudInvoices,
+        existingTransactions,
+        mockAccounts,
+        mockMembers,
+        'user_dad',
+        'ledger_1',
+        'cat_general'
+      );
+
+      expect(result.stats.updatedCount).toBe(0);
+      expect(result.stats.newCount).toBe(1);
+      expect(result.newTransactions[0].data.invoice_number).toBe('HR-47670660');
+      expect(result.newTransactions[0].data.merchant).toBe('日月亭');
+      expect(result.newTransactions[0].data.note).toBe('停車費 $125');
     });
 
     it('媒合補齊既有交易時若原備註為空應補上品項金額文字，若僅含發票標籤亦應補上且不覆蓋手寫備註', () => {
@@ -1669,7 +1848,7 @@ D|XX99999999|100|測試項目|
       const inv: CloudInvoiceItem = {
         invoiceNumber: 'CD-11223344',
         invoiceDate: '2026-12-06',
-        sellerName: '巷口小店',
+        sellerName: '巷口早餐店',
         amount: 120,
         carrierType: '3J0002',
         carrierNo: '/ABCD123',

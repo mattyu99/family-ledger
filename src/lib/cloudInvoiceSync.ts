@@ -229,6 +229,8 @@ export const findMatchingTransaction = (
   let bestMatch: Transaction | undefined;
   let highestScore = -1;
 
+  const normalizeName = (s: string) => s.toLowerCase().replace(/[\s·-]/g, '');
+
   for (const tx of transactions) {
     // 必須為支出交易且尚未被本輪其他發票媒合
     if (tx.type !== 'expense' || alreadyMatchedTxIds.has(tx.id)) continue;
@@ -253,18 +255,44 @@ export const findMatchingTransaction = (
         : NaN;
     const absDiffDays = isNaN(signedDiffDays) ? 999 : Math.abs(signedDiffDays);
 
+    const hasTxMerchant = !!(tx.merchant && tx.merchant.trim());
+    const hasInvMerchant = !!(invoice.sellerName && invoice.sellerName.trim());
+    const isAccountMatch = !!(matchedAccount && tx.account_id && tx.account_id === matchedAccount.id);
+
     // 店家名稱模糊吻合判斷（同時支援原始與去贅字簡稱比對，例如 台灣電力公司 vs 台電）
     let isMerchantMatch = false;
-    if (tx.merchant && invoice.sellerName) {
-      const normalizeName = (s: string) => s.toLowerCase().replace(/[\s·-]/g, '');
-      const txNames = [normalizeName(tx.merchant), normalizeName(cleanBusinessName(tx.merchant))].filter(Boolean);
+    if (hasTxMerchant && hasInvMerchant) {
+      const txNames = [normalizeName(tx.merchant!), normalizeName(cleanBusinessName(tx.merchant!))].filter(Boolean);
       const invNames = [
-        normalizeName(invoice.sellerName),
-        normalizeName(cleanBusinessName(invoice.sellerName, invoice.sellerTaxId)),
+        normalizeName(invoice.sellerName!),
+        normalizeName(cleanBusinessName(invoice.sellerName!, invoice.sellerTaxId)),
       ].filter(Boolean);
       isMerchantMatch = txNames.some(txM =>
         invNames.some(invM => txM === invM || (txM.length >= 2 && invM.length >= 2 && (invM.includes(txM) || txM.includes(invM))))
       );
+    }
+
+    // 備註關鍵字佐證判斷（例如手寫備註「停車」對應品項「停車費」）
+    let isNoteKeywordMatch = false;
+    const cleanTxNote = stripInvoiceTag(tx.note).trim();
+    if (cleanTxNote) {
+      const normalizedNoteFull = normalizeName(cleanTxNote);
+      const noteTokens = cleanTxNote
+        .split(/[\s,，、。;；:：/／()（）\[\]【】\-_]+/)
+        .map(t => normalizeName(t))
+        .filter(t => t.length >= 2 && !/^\d+$/.test(t));
+
+      const invCandidateTerms = [
+        invoice.sellerName ? normalizeName(invoice.sellerName) : '',
+        invoice.sellerName ? normalizeName(cleanBusinessName(invoice.sellerName, invoice.sellerTaxId)) : '',
+        ...(invoice.items || []).map(item => (item.name ? normalizeName(item.name) : '')),
+      ].filter(t => t.length >= 2 && !/^\d+$/.test(t));
+
+      if (invCandidateTerms.length > 0 && (noteTokens.length > 0 || normalizedNoteFull.length >= 2)) {
+        isNoteKeywordMatch =
+          noteTokens.some(nt => invCandidateTerms.some(term => term.includes(nt))) ||
+          invCandidateTerms.some(term => normalizedNoteFull.includes(term));
+      }
     }
 
     if (!isExactInvoiceNumMatch) {
@@ -279,6 +307,11 @@ export const findMatchingTransaction = (
         if (signedDiffDays < -1 || signedDiffDays > 7) continue;
       } else {
         if (Math.abs(signedDiffDays) > 1) continue;
+      }
+
+      // 硬條件 4：雙方皆有明確店家名稱但完全不吻合時，須具備同卡片或備註關鍵字佐證，避免張冠李戴
+      if (hasTxMerchant && hasInvMerchant && !isMerchantMatch && !isAccountMatch && !isNoteKeywordMatch) {
+        continue;
       }
     }
 
@@ -302,13 +335,18 @@ export const findMatchingTransaction = (
     }
 
     // 扣款卡片帳戶吻合加分
-    if (matchedAccount && tx.account_id === matchedAccount.id) {
+    if (isAccountMatch) {
       score += 40;
     }
 
     // 店家名稱模糊吻合加分
     if (isMerchantMatch) {
       score += 30;
+    }
+
+    // 備註關鍵字佐證加分
+    if (isNoteKeywordMatch) {
+      score += 15;
     }
 
     if (score > highestScore) {
