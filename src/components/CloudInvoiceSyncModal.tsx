@@ -17,6 +17,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
 import { useLedger } from '../context/LedgerContext';
 import {
+  buildMatchedCloudReviewDisplayText,
   buildMergeDuplicateCloudInvoiceUpdates,
   canReviewCloudInvoiceTransaction,
   CLOUD_REVIEW_WINDOW_DAYS,
@@ -25,7 +26,6 @@ import {
   findExistingCarrierAccount,
   findPotentialDuplicateManualTransaction,
   formatCloudCarrierDisplayLabel,
-  formatCloudInvoiceItemsToNote,
   getPendingCloudReviewTransactions,
   getPendingSyncPreviewItems,
   getRecentCloudSyncedTransactions,
@@ -34,7 +34,6 @@ import {
   generateMockCloudInvoices,
   SyncProcessResult,
 } from '../lib/cloudInvoiceSync';
-import { stripInvoiceTag } from '../lib/invoice';
 import { CloudInvoiceItem, CarrierRule, PaymentAccount, Transaction } from '../types/database';
 import {
   loadCarrierRules,
@@ -1788,9 +1787,9 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                       const canReview = canReviewCloudInvoiceTransaction(tx, currentUser, currentLedger, isAdminMode);
                       const isThisReviewing = reviewingTxId === tx.id;
                       const isThisMerging = mergingTxId === tx.id;
-                      const matchedDetailSummary = isMatched
-                        ? (formatCloudInvoiceItemsToNote(tx.invoice_items) || stripInvoiceTag(tx.note))
-                        : '';
+                      const matchedReviewDisplay = isMatched
+                        ? buildMatchedCloudReviewDisplayText(tx, item.changedFields)
+                        : null;
                       const potentialDup = !isMatched
                         ? findPotentialDuplicateManualTransaction(tx, transactions)
                         : undefined;
@@ -1878,16 +1877,25 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                               {carrierLabel ? ` · ${carrierLabel}` : ''}
                             </Text>
 
-                            {isMatched ? (
-                              <Text
-                                style={[styles.syncChangeDiffHint, { color: isDark ? '#FBBF24' : '#B45309' }]}
-                                numberOfLines={2}
-                                maxFontSizeMultiplier={1.08}
-                              >
-                                {matchedDetailSummary
-                                  ? `補入明細：${matchedDetailSummary}`
-                                  : `已補齊：${item.changedFields && item.changedFields.length > 0 ? item.changedFields.join('、') : '官方發票號碼與明細'}`}
-                              </Text>
+                            {isMatched && matchedReviewDisplay ? (
+                              <>
+                                <Text
+                                  style={[styles.syncChangeDiffHint, { color: isDark ? '#FBBF24' : '#B45309' }]}
+                                  numberOfLines={2}
+                                  maxFontSizeMultiplier={1.08}
+                                >
+                                  {matchedReviewDisplay.primaryHint}
+                                </Text>
+                                {!!matchedReviewDisplay.itemSummary && (
+                                  <Text
+                                    style={[styles.syncChangeItemSummary, { color: colors.text.secondary }]}
+                                    numberOfLines={1}
+                                    maxFontSizeMultiplier={1.08}
+                                  >
+                                    🛒 {matchedReviewDisplay.itemSummary}
+                                  </Text>
+                                )}
+                              </>
                             ) : inferredCat ? (
                               <Text
                                 style={[styles.syncChangeDiffHint, { color: isDark ? '#34D399' : '#047857' }]}
@@ -3329,6 +3337,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     marginTop: 4,
+  },
+  syncChangeItemSummary: {
+    fontSize: 11,
+    marginTop: 2,
+    lineHeight: 16,
   },
   viewAllInLedgerBtn: {
     marginTop: 6,

@@ -1333,3 +1333,35 @@ export const buildMergeDuplicateCloudInvoiceUpdates = (
 
   return updates;
 };
+
+/**
+ * 組合待核對工作台「修改補齊」卡片的顯示文案：
+ * - primaryHint：一律優先呈現實際異動／補齊欄位（與匯入前預覽報告對齊），未附當次欄位紀錄時才顯示「官方發票資訊」
+ * - itemSummary：提供商品明細或備註摘要作為次要對照參考，避免覆蓋實際補齊項目提示
+ */
+export const buildMatchedCloudReviewDisplayText = (
+  tx: Pick<Transaction, 'invoice_items' | 'note'>,
+  changedFields?: string[]
+): { primaryHint: string; itemSummary: string } => {
+  const cleanedFields = (changedFields || []).map(f => f.trim()).filter(Boolean);
+  const primaryHint =
+    cleanedFields.length > 0
+      ? `✨ 已補齊：${cleanedFields.join('、')}`
+      : '✨ 已補齊：官方發票資訊';
+
+  const rawSummary =
+    formatCloudInvoiceItemsToNote(tx.invoice_items) ||
+    stripInvoiceTag(tx.note || '').trim();
+  const itemSummary = rawSummary
+    .split(/\r?\n+/)
+    .map(line => line.replace(/^\s*發票明細[：:]\s*/, '').trim())
+    .filter(Boolean)
+    .join(' · ')
+    .trim();
+
+  return {
+    primaryHint,
+    itemSummary,
+  };
+};
+

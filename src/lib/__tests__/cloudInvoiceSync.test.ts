@@ -1,6 +1,7 @@
 import {
   appendInvoiceItemsToNote,
   buildLocalCloudInvoiceTransactedAtIso,
+  buildMatchedCloudReviewDisplayText,
   buildMergeDuplicateCloudInvoiceUpdates,
   canReviewCloudInvoiceTransaction,
   CLOUD_REVIEW_WINDOW_DAYS,
@@ -2588,6 +2589,44 @@ D|XX99999999|100|測試項目|
       expect(res.updatedTransactions[0].isAlreadySynced).toBe(true);
       expect(res.updatedTransactions[0].updates.cloud_reviewed_at).toBeUndefined();
       expect(res.updatedTransactions[0].updates.cloud_synced_at).toBe(oldSyncedAt);
+    });
+  });
+
+  describe('待核對工作台修改補齊文案對齊測試 (buildMatchedCloudReviewDisplayText)', () => {
+    it('僅補齊店家名稱或發票號碼時，應如實顯示實際補齊欄位並獨立呈現品項明細參考', () => {
+      const tx = {
+        invoice_items: [{ name: '曼秀雷敦薄荷修護潤唇膏', quantity: 1, unit_price: 135, amount: 135 }],
+        note: '發票明細：曼秀雷敦薄荷修護潤唇膏 $135 [🧾 FB-47823405|2026-09||pending|0||matched_cloud|2026-12-10T10:00:00Z|手機條碼]',
+      };
+
+      const merchantOnly = buildMatchedCloudReviewDisplayText(tx, ['店家名稱']);
+      expect(merchantOnly.primaryHint).toBe('✨ 已補齊：店家名稱');
+      expect(merchantOnly.itemSummary).toBe('曼秀雷敦薄荷修護潤唇膏 $135');
+
+      const invoiceOnly = buildMatchedCloudReviewDisplayText(tx, ['發票號碼']);
+      expect(invoiceOnly.primaryHint).toBe('✨ 已補齊：發票號碼');
+      expect(invoiceOnly.itemSummary).toBe('曼秀雷敦薄荷修護潤唇膏 $135');
+
+      const multiFields = buildMatchedCloudReviewDisplayText(tx, ['發票號碼', '店家名稱', '品項備註']);
+      expect(multiFields.primaryHint).toBe('✨ 已補齊：發票號碼、店家名稱、品項備註');
+    });
+
+    it('近 14 天待核對清單無當次 changedFields 時，應顯示「官方發票資訊」並妥善清理備註中的發票標籤與重複前綴', () => {
+      const historyTx = {
+        invoice_items: undefined,
+        note: '買咖啡\n發票明細：大杯拿鐵 $45 [🧾 EF-21608064|2026-12||pending|0||matched_cloud|2026-12-10T10:00:00Z|智市民卡]',
+      };
+
+      const res = buildMatchedCloudReviewDisplayText(historyTx);
+      expect(res.primaryHint).toBe('✨ 已補齊：官方發票資訊');
+      expect(res.itemSummary).toBe('買咖啡 · 大杯拿鐵 $45');
+
+      const pureNoteOnly = buildMatchedCloudReviewDisplayText({
+        invoice_items: [],
+        note: '發票明細：三明治 $35 [🧾 EF-21608064|2026-12||pending|0]',
+      });
+      expect(pureNoteOnly.primaryHint).toBe('✨ 已補齊：官方發票資訊');
+      expect(pureNoteOnly.itemSummary).toBe('三明治 $35');
     });
   });
 });
