@@ -21,6 +21,7 @@ import {
   generateMockCloudInvoices,
   parseMofInvoiceCsv,
   findExistingCarrierAccount,
+  getPendingSyncPreviewItems,
   getRecentCloudSyncedTransactions,
   CloudSyncChangeFilter,
   SyncProcessResult,
@@ -1076,105 +1077,127 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                   </View>
                 )}
 
-                {/* 發票前數筆明細預覽 */}
-                <Text style={styles.invoicePreviewListTitle}>
-                  📝 匯入明細預覽（前 4 筆示範）：
-                </Text>
-                {parsedInvoices.slice(0, 4).map(inv => {
-                  const itemsSummary =
-                    inv.items && inv.items.length > 0
-                      ? inv.items.map(i => `${i.name} ($${i.amount})`).join('、')
-                      : '無明細清單';
-                  const matchedNew = syncResult.newTransactions.find(
-                    t => t.invoice.invoiceNumber === inv.invoiceNumber
-                  );
-                  const matchedUpdated = syncResult.updatedTransactions.find(
-                    t => t.invoice.invoiceNumber === inv.invoiceNumber
-                  );
-                  const displayMerchant =
-                    matchedNew?.data.merchant ||
-                    matchedUpdated?.updates.merchant ||
-                    matchedUpdated?.original.merchant ||
-                    inv.sellerName ||
-                    '商店';
-                  const inferredCat = matchedNew
-                    ? categories.find(c => c.id === matchedNew.data.category_id)
-                    : undefined;
+                {/* 本次預計更新明細預覽（僅顯示實際待補齊或待新增項目） */}
+                {(() => {
+                  const { items: pendingPreviewItems, totalPendingCount } = getPendingSyncPreviewItems(syncResult, 4);
+                  if (totalPendingCount === 0) return null;
+
+                  const previewTitle =
+                    totalPendingCount <= 4
+                      ? `📝 本次預計更新明細（共 ${totalPendingCount} 筆）：`
+                      : `📝 本次預計更新明細（前 ${pendingPreviewItems.length} 筆／共 ${totalPendingCount} 筆）：`;
+
                   return (
-                    <View
-                      key={inv.invoiceNumber}
-                      style={[
-                        styles.previewInvoiceItem,
-                        {
-                          backgroundColor: colors.background.card,
-                          borderColor: colors.border.default,
-                        },
-                      ]}
-                    >
-                      <View style={styles.previewInvoiceTopRow}>
-                        <Text style={[styles.previewInvoiceMerchant, { color: colors.text.primary }]} numberOfLines={1}>
-                          {displayMerchant}
-                        </Text>
-                        <Text style={styles.previewInvoiceAmount}>
-                          NT$ {inv.amount.toLocaleString()}
-                        </Text>
-                      </View>
-                      <View style={[styles.previewInvoiceMetaRow, { flexWrap: 'wrap', gap: 6 }]}>
-                        <Text style={styles.previewInvoiceDate}>
-                          📅 {inv.invoiceDate} · 發票 {inv.invoiceNumber}
-                        </Text>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                          {inferredCat ? (
-                            <View
-                              style={[
-                                styles.previewCarrierBadge,
-                                { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5' },
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.previewCarrierBadgeText,
-                                  { color: isDark ? '#6EE7B7' : '#047857' },
-                                ]}
-                                maxFontSizeMultiplier={1.08}
-                              >
-                                🏷️ {inferredCat.icon ? `${inferredCat.icon} ` : ''}{inferredCat.name}
+                    <>
+                      <Text style={styles.invoicePreviewListTitle}>
+                        {previewTitle}
+                      </Text>
+                      {pendingPreviewItems.map(item => {
+                        const inv = item.invoice;
+                        const itemsSummary =
+                          inv.items && inv.items.length > 0
+                            ? inv.items.map(i => `${i.name} ($${i.amount})`).join('、')
+                            : '無明細清單';
+                        const inferredCat =
+                          item.kind === 'new' && item.categoryId
+                            ? categories.find(c => c.id === item.categoryId)
+                            : undefined;
+
+                        return (
+                          <View
+                            key={`${item.kind}_${inv.invoiceNumber}`}
+                            style={[
+                              styles.previewInvoiceItem,
+                              {
+                                backgroundColor: colors.background.card,
+                                borderColor: colors.border.default,
+                              },
+                            ]}
+                          >
+                            <View style={styles.previewInvoiceTopRow}>
+                              <Text style={[styles.previewInvoiceMerchant, { color: colors.text.primary }]} numberOfLines={1}>
+                                {item.displayMerchant}
+                              </Text>
+                              <Text style={styles.previewInvoiceAmount}>
+                                NT$ {inv.amount.toLocaleString()}
                               </Text>
                             </View>
-                          ) : matchedUpdated ? (
-                            <View
-                              style={[
-                                styles.previewCarrierBadge,
-                                { backgroundColor: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7' },
-                              ]}
-                            >
+                            <View style={[styles.previewInvoiceMetaRow, { flexWrap: 'wrap', gap: 6 }]}>
+                              <Text style={styles.previewInvoiceDate}>
+                                📅 {inv.invoiceDate} · 發票 {inv.invoiceNumber}
+                              </Text>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                                {item.kind === 'new' ? (
+                                  <View
+                                    style={[
+                                      styles.previewCarrierBadge,
+                                      { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5' },
+                                    ]}
+                                  >
+                                    <Text
+                                      style={[
+                                        styles.previewCarrierBadgeText,
+                                        { color: isDark ? '#6EE7B7' : '#047857' },
+                                      ]}
+                                      maxFontSizeMultiplier={1.08}
+                                    >
+                                      {inferredCat
+                                        ? `🏷️ ${inferredCat.icon ? `${inferredCat.icon} ` : ''}${inferredCat.name}`
+                                        : '✨ 自動新增'}
+                                    </Text>
+                                  </View>
+                                ) : (
+                                  <View
+                                    style={[
+                                      styles.previewCarrierBadge,
+                                      { backgroundColor: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7' },
+                                    ]}
+                                  >
+                                    <Text
+                                      style={[
+                                        styles.previewCarrierBadgeText,
+                                        { color: isDark ? '#FCD34D' : '#B45309' },
+                                      ]}
+                                      maxFontSizeMultiplier={1.08}
+                                    >
+                                      ✏️ 補齊既有
+                                    </Text>
+                                  </View>
+                                )}
+                                <View style={styles.previewCarrierBadge}>
+                                  <Text style={styles.previewCarrierBadgeText} maxFontSizeMultiplier={1.08}>
+                                    {inv.carrierName || (inv.carrierNo?.startsWith('/') ? '手機條碼' : '載具')}
+                                  </Text>
+                                </View>
+                              </View>
+                            </View>
+                            {item.kind === 'updated' && item.changedFields && item.changedFields.length > 0 && (
                               <Text
                                 style={[
-                                  styles.previewCarrierBadgeText,
-                                  { color: isDark ? '#FCD34D' : '#B45309' },
+                                  styles.previewInvoiceItems,
+                                  {
+                                    color: isDark ? '#FCD34D' : '#B45309',
+                                    fontWeight: '700',
+                                    marginBottom: 2,
+                                  },
                                 ]}
-                                maxFontSizeMultiplier={1.08}
+                                numberOfLines={1}
                               >
-                                ✏️ 補齊既有
+                                ✨ 將補齊：{item.changedFields.join('、')}
                               </Text>
-                            </View>
-                          ) : null}
-                          <View style={styles.previewCarrierBadge}>
-                            <Text style={styles.previewCarrierBadgeText} maxFontSizeMultiplier={1.08}>
-                              {inv.carrierName || (inv.carrierNo?.startsWith('/') ? '手機條碼' : '載具')}
+                            )}
+                            <Text
+                              style={[styles.previewInvoiceItems, { color: colors.text.secondary }]}
+                              numberOfLines={1}
+                            >
+                              🛒 {itemsSummary}
                             </Text>
                           </View>
-                        </View>
-                      </View>
-                      <Text
-                        style={[styles.previewInvoiceItems, { color: colors.text.secondary }]}
-                        numberOfLines={1}
-                      >
-                        🛒 {itemsSummary}
-                      </Text>
-                    </View>
+                        );
+                      })}
+                    </>
                   );
-                })}
+                })()}
 
                 {/* 確認執行匯入按鈕 */}
                 {(() => {

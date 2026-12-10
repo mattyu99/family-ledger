@@ -6,6 +6,7 @@ import {
   findMatchingAccount,
   findMatchingTransaction,
   formatCloudInvoiceItemsToNote,
+  getPendingSyncPreviewItems,
   getRecentCloudSyncedTransactions,
   inferCloudInvoiceCategoryId,
   inferScannedInvoiceCategoryId,
@@ -13,6 +14,7 @@ import {
   parseMofInvoiceCsv,
   processCloudInvoicesSync,
   shouldRecordMerchantToHistory,
+  SyncProcessResult,
 } from '../cloudInvoiceSync';
 import { Category, CloudInvoiceItem, PaymentAccount, Profile, Transaction, CarrierRule } from '../../types/database';
 
@@ -1675,6 +1677,161 @@ D|XX99999999|100|測試項目|
 
       const matched = findMatchingTransaction(inv, txs);
       expect(matched?.id).toBe('tx_same_day_midnight');
+    });
+  });
+
+  describe('getPendingSyncPreviewItems 匯入前待更新預覽清單', () => {
+    const buildTx = (id: string, merchant: string): Transaction => ({
+      id,
+      ledger_id: 'ledger_1',
+      creator_id: 'user_dad',
+      category_id: 'cat_dining',
+      amount: 100,
+      type: 'expense',
+      paid_by: 'user_dad',
+      merchant,
+      transacted_at: '2026-11-28T12:00:00.000Z',
+      is_settled: true,
+      created_at: '2026-11-28T12:00:00.000Z',
+    });
+
+    const buildInv = (invoiceNumber: string, sellerName: string, amount = 100): CloudInvoiceItem => ({
+      invoiceNumber,
+      invoiceDate: '2026-11-28',
+      sellerName,
+      amount,
+      carrierType: '3J0002',
+      carrierNo: '/ABC+123',
+    });
+
+    it('已同步略過 35 筆 + 待補齊 2 筆時，預覽僅回傳實際待補齊的 2 筆並帶出 changedFields', () => {
+      const skipped35 = Array.from({ length: 35 }, (_, idx) => ({
+        transactionId: `tx_skip_${idx}`,
+        original: buildTx(`tx_skip_${idx}`, `舊店_${idx}`),
+        updates: {},
+        invoice: buildInv(`OLD-${1000 + idx}`, `舊店_${idx}`),
+        isAlreadySynced: true,
+        changedFields: [],
+      }));
+
+      const pending2 = [
+        {
+          transactionId: 'tx_pending_1',
+          original: buildTx('tx_pending_1', '台灣電力公司'),
+          updates: { invoice_number: 'HN-19506627', note: '[2-5樓電費]\n發票明細：電費 $1382' },
+          invoice: buildInv('HN-19506627', '台電', 1382),
+          isAlreadySynced: false,
+          changedFields: ['發票號碼', '品項備註'],
+        },
+        {
+          transactionId: 'tx_pending_2',
+          original: buildTx('tx_pending_2', '全家'),
+          updates: { invoice_number: 'GP-89911263' },
+          invoice: buildInv('GP-89911263', '全家便利商店', 187),
+          isAlreadySynced: false,
+          changedFields: ['發票號碼'],
+        },
+      ];
+
+      const mockResult: SyncProcessResult = {
+        updatedTransactions: [...skipped35, ...pending2],
+        newTransactions: [],
+        unregisteredCarriers: [],
+        stats: {
+          totalInvoices: 37,
+          updatedCount: 2,
+          alreadySyncedCount: 35,
+          newCount: 0,
+          totalAmount: 24651,
+        },
+      };
+
+      const preview = getPendingSyncPreviewItems(mockResult, 4);
+      expect(preview.totalPendingCount).toBe(2);
+      expect(preview.items).toHaveLength(2);
+      expect(preview.items.map(i => i.invoice.invoiceNumber)).toEqual(['HN-19506627', 'GP-89911263']);
+      expect(preview.items[0].kind).toBe('updated');
+      expect(preview.items[0].displayMerchant).toBe('台灣電力公司');
+      expect(preview.items[0].changedFields).toEqual(['發票號碼', '品項備註']);
+    });
+
+    it('全部皆已同步、無待更新項目時，應回傳空陣列與 totalPendingCount 為 0', () => {
+      const mockResult: SyncProcessResult = {
+        updatedTransactions: [
+          {
+            transactionId: 'tx_skip',
+            original: buildTx('tx_skip', '萬家福'),
+            updates: {},
+            invoice: buildInv('HG-76094681', '萬家福', 274),
+            isAlreadySynced: true,
+            changedFields: [],
+          },
+        ],
+        newTransactions: [],
+        unregisteredCarriers: [],
+        stats: {
+          totalInvoices: 1,
+          updatedCount: 0,
+          alreadySyncedCount: 1,
+          newCount: 0,
+          totalAmount: 274,
+        },
+      };
+
+      const preview = getPendingSyncPreviewItems(mockResult, 4);
+      expect(preview.totalPendingCount).toBe(0);
+      expect(preview.items).toEqual([]);
+    });
+
+    it('待更新超過 4 筆（3 筆待補齊 + 3 筆待新增）時，totalPendingCount 為 6 且截斷為前 4 筆', () => {
+      const pendingUpdated = [1, 2, 3].map(n => ({
+        transactionId: `tx_u_${n}`,
+        original: buildTx(`tx_u_${n}`, `補齊店_${n}`),
+        updates: { invoice_number: `UP-000${n}` },
+        invoice: buildInv(`UP-000${n}`, `補齊店_${n}`),
+        isAlreadySynced: false,
+        changedFields: ['發票號碼'],
+      }));
+
+      const pendingNew = [1, 2, 3].map(n => ({
+        data: {
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_dining',
+          amount: 200 + n,
+          type: 'expense' as const,
+          paid_by: 'user_dad',
+          transacted_at: '2026-11-30T12:00:00.000Z',
+          merchant: `新增店_${n}`,
+          is_settled: false,
+        },
+        invoice: buildInv(`NW-000${n}`, `新增店_${n}`, 200 + n),
+      }));
+
+      const mockResult: SyncProcessResult = {
+        updatedTransactions: pendingUpdated,
+        newTransactions: pendingNew,
+        unregisteredCarriers: [],
+        stats: {
+          totalInvoices: 6,
+          updatedCount: 3,
+          alreadySyncedCount: 0,
+          newCount: 3,
+          totalAmount: 906,
+        },
+      };
+
+      const preview = getPendingSyncPreviewItems(mockResult, 4);
+      expect(preview.totalPendingCount).toBe(6);
+      expect(preview.items).toHaveLength(4);
+      expect(preview.items.map(i => i.invoice.invoiceNumber)).toEqual([
+        'UP-0001',
+        'UP-0002',
+        'UP-0003',
+        'NW-0001',
+      ]);
+      expect(preview.items[3].kind).toBe('new');
+      expect(preview.items[3].categoryId).toBe('cat_dining');
     });
   });
 });

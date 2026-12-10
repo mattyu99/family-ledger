@@ -1053,3 +1053,52 @@ export const getRecentCloudSyncedTransactions = (
 
   return items;
 };
+
+export interface PendingSyncPreviewItem {
+  kind: 'updated' | 'new';
+  invoice: CloudInvoiceItem;
+  displayMerchant: string;
+  categoryId?: string;
+  changedFields?: string[];
+  payerId?: string;
+}
+
+/**
+ * 篩選匯入前預覽清單：僅列出「本次實際會補齊或新增」的發票項目，排除已同步略過紀錄
+ */
+export const getPendingSyncPreviewItems = (
+  syncResult: SyncProcessResult | null | undefined,
+  limit: number = 4
+): { items: PendingSyncPreviewItem[]; totalPendingCount: number } => {
+  if (!syncResult) {
+    return { items: [], totalPendingCount: 0 };
+  }
+
+  const pendingUpdated: PendingSyncPreviewItem[] = syncResult.updatedTransactions
+    .filter(item => !item.isAlreadySynced)
+    .map(item => ({
+      kind: 'updated',
+      invoice: item.invoice,
+      displayMerchant:
+        item.updates.merchant ||
+        item.original.merchant ||
+        item.invoice.sellerName ||
+        '商店',
+      changedFields: item.changedFields,
+      payerId: item.original.paid_by,
+    }));
+
+  const pendingNew: PendingSyncPreviewItem[] = syncResult.newTransactions.map(item => ({
+    kind: 'new',
+    invoice: item.invoice,
+    displayMerchant: item.data.merchant || item.invoice.sellerName || '商店',
+    categoryId: item.data.category_id,
+    payerId: item.data.paid_by,
+  }));
+
+  const allPending = [...pendingUpdated, ...pendingNew];
+  return {
+    items: limit > 0 ? allPending.slice(0, limit) : allPending,
+    totalPendingCount: allPending.length,
+  };
+};
