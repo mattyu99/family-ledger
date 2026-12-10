@@ -1,11 +1,15 @@
 import {
   appendInvoiceItemsToNote,
   buildLocalCloudInvoiceTransactedAtIso,
+  canReviewCloudInvoiceTransaction,
+  CLOUD_REVIEW_WINDOW_DAYS,
   extractLocalYmdFromIso,
   findExistingCarrierAccount,
   findMatchingAccount,
   findMatchingTransaction,
+  findPotentialDuplicateManualTransaction,
   formatCloudInvoiceItemsToNote,
+  getPendingCloudReviewTransactions,
   getPendingSyncPreviewItems,
   getRecentCloudSyncedTransactions,
   inferCloudInvoiceCategoryId,
@@ -2011,6 +2015,156 @@ D|XX99999999|100|測試項目|
       ]);
       expect(preview.items[3].kind).toBe('new');
       expect(preview.items[3].categoryId).toBe('cat_dining');
+    });
+  });
+
+  describe('跨裝置待核對雲端發票清單與疑似重複偵測', () => {
+    const nowMs = new Date('2026-12-10T12:00:00+08:00').getTime();
+
+    it(`getPendingCloudReviewTransactions 應只保留近 ${CLOUD_REVIEW_WINDOW_DAYS} 天內同步且尚未核對之雲端發票`, () => {
+      const day13Iso = new Date(nowMs - 13 * 24 * 3600 * 1000).toISOString();
+      const day15Iso = new Date(nowMs - 15 * 24 * 3600 * 1000).toISOString();
+
+      const txs: Transaction[] = [
+        {
+          id: 'tx_pending_13d',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_dining',
+          amount: 187,
+          type: 'expense',
+          paid_by: 'user_mom',
+          transacted_at: '2026-12-08T12:00:00+08:00',
+          merchant: '全家',
+          invoice_number: 'GP-89911263',
+          invoice_sync_status: 'cloud_imported',
+          cloud_synced_at: day13Iso,
+          is_settled: false,
+          created_at: day13Iso,
+        },
+        {
+          id: 'tx_reviewed_13d',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_dining',
+          amount: 261,
+          type: 'expense',
+          paid_by: 'user_mom',
+          transacted_at: '2026-12-08T12:00:00+08:00',
+          merchant: '家樂福',
+          invoice_number: 'HG-76102491',
+          invoice_sync_status: 'matched_cloud',
+          cloud_synced_at: day13Iso,
+          cloud_reviewed_at: '2026-12-10T01:00:00.000Z',
+          is_settled: false,
+          created_at: day13Iso,
+        },
+        {
+          id: 'tx_expired_15d',
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_dining',
+          amount: 460,
+          type: 'expense',
+          paid_by: 'user_dad',
+          transacted_at: '2026-11-20T12:00:00+08:00',
+          merchant: 'Netflix',
+          invoice_number: 'GM-27215860',
+          invoice_sync_status: 'cloud_imported',
+          cloud_synced_at: day15Iso,
+          is_settled: false,
+          created_at: day15Iso,
+        },
+      ];
+
+      const pending = getPendingCloudReviewTransactions(txs, { nowMs });
+      expect(pending.map(p => p.transaction.id)).toEqual(['tx_pending_13d']);
+      expect(pending[0].isUnreviewed).toBe(true);
+    });
+
+    it('canReviewCloudInvoiceTransaction 應允許本人與帳本管理員核對，禁止非管理員成員代核他人發票', () => {
+      const momTx = { paid_by: 'user_mom' };
+      const ledger = { created_by: 'user_dad' };
+
+      // 本人可核對
+      expect(canReviewCloudInvoiceTransaction(momTx, { id: 'user_mom', role: 'member' }, ledger, false)).toBe(true);
+      // 帳本建立者 / 管理員 / admin 模式可代核
+      expect(canReviewCloudInvoiceTransaction(momTx, { id: 'user_dad', role: 'owner' }, ledger, false)).toBe(true);
+      expect(canReviewCloudInvoiceTransaction(momTx, { id: 'user_admin', role: 'admin' }, ledger, false)).toBe(true);
+      expect(canReviewCloudInvoiceTransaction(momTx, { id: 'user_helper', role: 'member' }, ledger, true)).toBe(true);
+      expect(canReviewCloudInvoiceTransaction(momTx, { id: 'user_dad', role: 'member' }, ledger, false)).toBe(true);
+      // 其他一般成員不可代核
+      expect(canReviewCloudInvoiceTransaction(momTx, { id: 'user_kid', role: 'member' }, ledger, false)).toBe(false);
+    });
+
+    it('findPotentialDuplicateManualTransaction 應偵測 ±7 天內同金額手動支出，並忽略不同發票或超過 7 天之交易', () => {
+      const cloudNewTx: Transaction = {
+        id: 'tx_cloud_taipower',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_utility',
+        amount: 1382,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-11-30T12:00:00+08:00',
+        merchant: '台電',
+        invoice_number: 'HN-19506627',
+        invoice_sync_status: 'cloud_imported',
+        is_settled: false,
+        created_at: '2026-12-09',
+      };
+
+      const manualSameAmt2d: Transaction = {
+        id: 'tx_manual_taipower',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_utility',
+        amount: 1382,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-11-28T00:32:00+08:00',
+        merchant: '台灣電力公司',
+        is_settled: false,
+        created_at: '2026-11-28',
+      };
+
+      const diffInvoiceTx: Transaction = {
+        id: 'tx_diff_inv',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_utility',
+        amount: 1382,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-11-30T10:00:00+08:00',
+        merchant: '其他消費',
+        invoice_number: 'AA-11112222',
+        is_settled: false,
+        created_at: '2026-11-30',
+      };
+
+      const oldTx10d: Transaction = {
+        id: 'tx_old_10d',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_utility',
+        amount: 1382,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-11-18T12:00:00+08:00',
+        merchant: '早期消費',
+        is_settled: false,
+        created_at: '2026-11-18',
+      };
+
+      expect(
+        findPotentialDuplicateManualTransaction(cloudNewTx, [cloudNewTx, diffInvoiceTx, oldTx10d, manualSameAmt2d])?.id
+      ).toBe('tx_manual_taipower');
+
+      // 若排除手動電費，綁定不同發票或超過 7 天者都不應誤報
+      expect(
+        findPotentialDuplicateManualTransaction(cloudNewTx, [cloudNewTx, diffInvoiceTx, oldTx10d])
+      ).toBeUndefined();
     });
   });
 });

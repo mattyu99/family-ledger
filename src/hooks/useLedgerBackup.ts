@@ -84,6 +84,7 @@ export const ensureInvoiceTagInNote = (tx: Partial<Transaction>): string => {
     (tx.invoice_prize_name && decoded.prizeName !== tx.invoice_prize_name) ||
     (tx.invoice_sync_status && decoded.syncStatus !== tx.invoice_sync_status) ||
     (tx.cloud_synced_at && decoded.syncedAt !== tx.cloud_synced_at) ||
+    (tx.cloud_reviewed_at && decoded.reviewedAt !== tx.cloud_reviewed_at) ||
     (tx.cloud_carrier_name && decoded.carrierName !== tx.cloud_carrier_name);
 
   if (!needsRewrite) {
@@ -101,6 +102,7 @@ export const ensureInvoiceTagInNote = (tx: Partial<Transaction>): string => {
     syncStatus: tx.invoice_sync_status || decoded?.syncStatus,
     syncedAt: tx.cloud_synced_at || decoded?.syncedAt,
     carrierName: tx.cloud_carrier_name || decoded?.carrierName,
+    reviewedAt: tx.cloud_reviewed_at || decoded?.reviewedAt,
   });
 
   return cleanBase ? `${cleanBase} ${tag}` : tag;
@@ -294,6 +296,7 @@ export const buildBackupPayload = ({
       invoice_prize_name: t.invoice_prize_name,
       invoice_sync_status: t.invoice_sync_status,
       cloud_synced_at: t.cloud_synced_at,
+      cloud_reviewed_at: t.cloud_reviewed_at,
       invoice_items: t.invoice_items,
       cloud_carrier_name: t.cloud_carrier_name,
       // 多人分攤明細
@@ -1303,6 +1306,7 @@ export const executeLedgerRestore = async ({
         invoice_prize_name: t.invoice_prize_name || undefined,
         invoice_sync_status: t.invoice_sync_status || undefined,
         cloud_synced_at: t.cloud_synced_at || undefined,
+        cloud_reviewed_at: t.cloud_reviewed_at || undefined,
         invoice_items: t.invoice_items || undefined,
         cloud_carrier_name: t.cloud_carrier_name || undefined,
         splits: restoredSplits,
@@ -1314,6 +1318,7 @@ export const executeLedgerRestore = async ({
         ...hydratedTx,
         invoice_sync_status: hydratedTx.invoice_sync_status || baseTx.invoice_sync_status,
         cloud_synced_at: hydratedTx.cloud_synced_at || baseTx.cloud_synced_at,
+        cloud_reviewed_at: hydratedTx.cloud_reviewed_at || baseTx.cloud_reviewed_at,
         cloud_carrier_name: hydratedTx.cloud_carrier_name || baseTx.cloud_carrier_name,
         invoice_items: baseTx.invoice_items,
         splits: baseTx.splits,

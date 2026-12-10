@@ -29,9 +29,14 @@ import { isGroupOrderMemo } from '../lib/groupOrder';
 import { buildHeaderNoticeInfo } from '../lib/headerNotice';
 import { checkInvoiceWinning, isInvoiceClaimExpired } from '../lib/lottery';
 import { getInvoicePeriodKey } from '../lib/invoice';
-import { getRecentCloudSyncedTransactions, CloudSyncChangeFilter } from '../lib/cloudInvoiceSync';
+import {
+  getRecentCloudSyncedTransactions,
+  getPendingCloudReviewTransactions,
+  CLOUD_REVIEW_WINDOW_DAYS,
+  CloudSyncChangeFilter,
+} from '../lib/cloudInvoiceSync';
 
-export type CloudSyncViewMode = 'off' | 'recent24h' | 'all';
+export type CloudSyncViewMode = 'off' | 'unreviewed' | 'recent24h' | 'all';
 
 const PAGE_SIZE = 40;
 const WEEKDAY_NAMES = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
@@ -493,7 +498,11 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     return { all, financial, memo };
   }, [transactions, filterMonth, filterMemberId, searchQuery, getMemberById, getCategoryById, members, currentUser, paymentAccounts]);
 
-  // 近 24 小時與歷史全部雲端發票自動新增或補齊的交易清單
+  // 近 14 天尚未核對、近 24 小時與歷史全部雲端發票自動新增或補齊的交易清單
+  const unreviewedCloud14d = useMemo(() => {
+    return getPendingCloudReviewTransactions(transactions);
+  }, [transactions]);
+
   const recent24hCloudSynced = useMemo(() => {
     return getRecentCloudSyncedTransactions(transactions, { withinHours: 24 });
   }, [transactions]);
@@ -522,18 +531,18 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     [filterMemberId, getMemberById, members, currentUser, paymentAccounts]
   );
 
-  const memberScopedRecent24hStats = useMemo(() => {
+  const memberScopedUnreviewedStats = useMemo(() => {
     let total = 0;
     let matchedCount = 0;
     let importedCount = 0;
-    for (const item of recent24hCloudSynced) {
+    for (const item of unreviewedCloud14d) {
       if (!matchesCloudMemberFilter(item.transaction)) continue;
       total++;
       if (item.syncType === 'matched_cloud') matchedCount++;
       else if (item.syncType === 'cloud_imported') importedCount++;
     }
     return { total, matchedCount, importedCount };
-  }, [recent24hCloudSynced, matchesCloudMemberFilter]);
+  }, [unreviewedCloud14d, matchesCloudMemberFilter]);
 
   const memberScopedAllCloudCount = useMemo(() => {
     return allCloudSynced.filter(item => matchesCloudMemberFilter(item.transaction)).length;
@@ -590,7 +599,9 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     }
 
     const scopedItems =
-      cloudSyncViewMode === 'recent24h'
+      cloudSyncViewMode === 'unreviewed'
+        ? unreviewedCloud14d.filter(item => matchesCloudScopeFilters(item.transaction))
+        : cloudSyncViewMode === 'recent24h'
         ? recent24hCloudSynced.filter(item => matchesCloudScopeFilters(item.transaction))
         : scopedAllCloudItems;
 
@@ -615,6 +626,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   }, [
     cloudSyncViewMode,
     cloudSyncTypeFilter,
+    unreviewedCloud14d,
     recent24hCloudSynced,
     scopedAllCloudItems,
     matchesCloudScopeFilters,
@@ -1104,7 +1116,9 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
   const summaryCardTitle = useMemo(() => {
     if (cloudSyncViewMode !== 'off') {
-      const baseTitle = cloudSyncViewMode === 'recent24h'
+      const baseTitle = cloudSyncViewMode === 'unreviewed'
+        ? (cloudScopeLabel ? `🔍 ${cloudScopeLabel} 待核對發票` : '🔍 待核對雲端發票')
+        : cloudSyncViewMode === 'recent24h'
         ? (cloudScopeLabel ? `✨ ${cloudScopeLabel} 近 24h 雲端` : '✨ 近 24 小時雲端異動')
         : (cloudScopeLabel ? `☁️ ${cloudScopeLabel} 雲端發票` : '☁️ 全部雲端發票');
       if (cloudSyncTypeFilter === 'matched_cloud') return `${baseTitle} · 僅補齊`;
@@ -2124,6 +2138,49 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           </TouchableOpacity>
         )}
 
+        {/* 並存快切：近 14 天待核對雲端發票（歸零自動隱藏，跨月檢視待本人或管理員核對之項目） */}
+        {(memberScopedUnreviewedStats.total > 0 || cloudSyncViewMode === 'unreviewed') && (
+          <TouchableOpacity
+            activeOpacity={0.7}
+            style={[
+              styles.filterQuickToggleChip,
+              styles.filterPendingReviewChip,
+              isDark && {
+                backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                borderColor: 'rgba(251, 191, 36, 0.4)',
+              },
+              cloudSyncViewMode === 'unreviewed' && styles.filterPendingReviewChipActive,
+              isDark && cloudSyncViewMode === 'unreviewed' && {
+                backgroundColor: 'rgba(245, 158, 11, 0.25)',
+                borderColor: '#FBBF24',
+              },
+            ]}
+            onPress={() => {
+              if (cloudSyncViewMode === 'unreviewed') {
+                setCloudSyncViewMode('off');
+                setCloudSyncTypeFilter('all');
+              } else {
+                setFilterMonth('all');
+                setCloudSyncTypeFilter('all');
+                setCloudSyncViewMode('unreviewed');
+              }
+            }}
+          >
+            <Text
+              style={[
+                styles.filterQuickToggleText,
+                styles.filterPendingReviewText,
+                isDark && { color: '#FCD34D' },
+                cloudSyncViewMode === 'unreviewed' && styles.filterPendingReviewTextActive,
+              ]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.08}
+            >
+              {`🔍 待核對 (${memberScopedUnreviewedStats.total})`}
+            </Text>
+          </TouchableOpacity>
+        )}
+
         {isFiltered && (
           <TouchableOpacity
             activeOpacity={0.7}
@@ -2135,50 +2192,55 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         )}
       </HorizontalScrollView>
 
-      {/* ✨ 近 24 小時雲端異動 / ☁️ 全部雲端發票集中檢視橫幅（依目前成員計算，無近 24 小時異動時完全隱藏） */}
-      {(memberScopedRecent24hStats.total > 0 || cloudSyncViewMode !== 'off') && (
+      {/* 🔍 近 14 天待核對雲端發票 / ☁️ 全部雲端發票集中檢視橫幅（核對歸零自動隱藏） */}
+      {(memberScopedUnreviewedStats.total > 0 || cloudSyncViewMode !== 'off') && (
         cloudSyncViewMode === 'off' ? (
           <TouchableOpacity
             activeOpacity={0.8}
             onPress={() => {
               setFilterMonth('all');
               setCloudSyncTypeFilter('all');
-              setCloudSyncViewMode('recent24h');
+              setCloudSyncViewMode('unreviewed');
             }}
             style={[
               styles.cloudSyncFocusBanner,
+              {
+                backgroundColor: '#FFFBEB',
+                borderColor: '#FCD34D',
+              },
               isDark && {
-                backgroundColor: 'rgba(14, 165, 233, 0.12)',
-                borderColor: 'rgba(56, 189, 248, 0.35)',
+                backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                borderColor: 'rgba(251, 191, 36, 0.38)',
               },
             ]}
           >
             <View style={styles.cloudSyncFocusLeft}>
               <Text
-                style={[styles.cloudSyncFocusTitle, isDark && { color: '#7DD3FC' }]}
+                style={[styles.cloudSyncFocusTitle, { color: '#B45309' }, isDark && { color: '#FCD34D' }]}
                 maxFontSizeMultiplier={1.08}
               >
-                {`✨ 雲端發票剛異動 ${memberScopedRecent24hStats.total} 筆`}
+                {`🔍 有 ${memberScopedUnreviewedStats.total} 筆雲端發票待核對（近 ${CLOUD_REVIEW_WINDOW_DAYS} 天）`}
               </Text>
               <Text
-                style={[styles.cloudSyncFocusSub, isDark && { color: colors.text.secondary }]}
+                style={[styles.cloudSyncFocusSub, { color: '#92400E' }, isDark && { color: colors.text.secondary }]}
                 maxFontSizeMultiplier={1.08}
               >
-                {`補齊 ${memberScopedRecent24hStats.matchedCount} 筆 · 新增 ${memberScopedRecent24hStats.importedCount} 筆${filterMemberId === 'all' ? '（跨月總覽）' : '（目前成員·跨月）'}`}
+                {`補齊 ${memberScopedUnreviewedStats.matchedCount} 筆 · 新增 ${memberScopedUnreviewedStats.importedCount} 筆 · 點開明細可按「✓ 確認無誤」`}
               </Text>
             </View>
             <View
               style={[
                 styles.cloudSyncFocusBtn,
-                isDark && { backgroundColor: 'rgba(14, 165, 233, 0.28)' },
+                { backgroundColor: '#D97706' },
+                isDark && { backgroundColor: 'rgba(245, 158, 11, 0.28)' },
               ]}
             >
               <Text
-                style={[styles.cloudSyncFocusBtnText, isDark && { color: '#E0F2FE' }]}
+                style={[styles.cloudSyncFocusBtnText, isDark && { color: '#FEF3C7' }]}
                 maxFontSizeMultiplier={1.08}
                 numberOfLines={1}
               >
-                集中檢視 ➔
+                開始核對 ➔
               </Text>
             </View>
           </TouchableOpacity>
@@ -2201,7 +2263,11 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                   adjustsFontSizeToFit
                   minimumFontScale={0.8}
                 >
-                  {cloudSyncViewMode === 'recent24h'
+                  {cloudSyncViewMode === 'unreviewed'
+                    ? (cloudScopeLabel
+                        ? `🔍 ${cloudScopeLabel} 待核對雲端 (${activeCloudSyncedScope.total} 筆)`
+                        : `🔍 待核對雲端發票 (${activeCloudSyncedScope.total} 筆)`)
+                    : cloudSyncViewMode === 'recent24h'
                     ? (cloudScopeLabel
                         ? `✨ ${cloudScopeLabel} 近 24h 雲端 (${activeCloudSyncedScope.total} 筆)`
                         : `✨ 近 24 小時雲端異動 (${activeCloudSyncedScope.total} 筆)`)
@@ -2240,8 +2306,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             </View>
 
             {(
-              (cloudSyncViewMode === 'recent24h' && memberScopedAllCloudCount > activeCloudSyncedScope.total) ||
-              (cloudSyncViewMode === 'all' && memberScopedRecent24hStats.total > 0)
+              ((cloudSyncViewMode === 'unreviewed' || cloudSyncViewMode === 'recent24h') && memberScopedAllCloudCount > 0) ||
+              (cloudSyncViewMode === 'all' && memberScopedUnreviewedStats.total > 0)
             ) && (
               <View style={styles.cloudSyncFocusSubRow}>
                 <Text
@@ -2250,7 +2316,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 >
                   {`補齊 ${activeCloudSyncedScope.matchedCount} 筆 · 新增 ${activeCloudSyncedScope.importedCount} 筆`}
                 </Text>
-                {cloudSyncViewMode === 'recent24h' && memberScopedAllCloudCount > activeCloudSyncedScope.total && (
+                {(cloudSyncViewMode === 'unreviewed' || cloudSyncViewMode === 'recent24h') && memberScopedAllCloudCount > 0 && (
                   <TouchableOpacity
                     activeOpacity={0.75}
                     onPress={() => {
@@ -2276,28 +2342,29 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                     </Text>
                   </TouchableOpacity>
                 )}
-                {cloudSyncViewMode === 'all' && memberScopedRecent24hStats.total > 0 && (
+                {cloudSyncViewMode === 'all' && memberScopedUnreviewedStats.total > 0 && (
                   <TouchableOpacity
                     activeOpacity={0.75}
                     onPress={() => {
+                      setFilterMonth('all');
                       setCloudSyncTypeFilter('all');
-                      setCloudSyncViewMode('recent24h');
+                      setCloudSyncViewMode('unreviewed');
                     }}
                     style={[
                       styles.cloudSyncFocusBtn,
                       styles.cloudSyncFocusBtnSwitch,
                       isDark && {
-                        backgroundColor: 'rgba(14, 165, 233, 0.25)',
-                        borderColor: '#38BDF8',
+                        backgroundColor: 'rgba(245, 158, 11, 0.22)',
+                        borderColor: '#FBBF24',
                       },
                     ]}
                   >
                     <Text
-                      style={[styles.cloudSyncFocusBtnText, styles.cloudSyncFocusBtnSwitchText, isDark && { color: '#BAE6FD' }]}
+                      style={[styles.cloudSyncFocusBtnText, styles.cloudSyncFocusBtnSwitchText, isDark && { color: '#FDE68A' }]}
                       maxFontSizeMultiplier={1.08}
                       numberOfLines={1}
                     >
-                      切近 24h ↺
+                      {`切待核對 (${memberScopedUnreviewedStats.total}) ↺`}
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -2504,7 +2571,11 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               : '🔍'}
           </Text>
           <Text style={[styles.emptyText, isDark && { color: colors.text.secondary }]}>
-            {cloudSyncViewMode !== 'off'
+            {cloudSyncViewMode === 'unreviewed'
+              ? (searchQuery.trim()
+                  ? `查無「${searchQuery.trim()}」的待核對發票`
+                  : '目前沒有待核對的雲端發票')
+              : cloudSyncViewMode !== 'off'
               ? (searchQuery.trim()
                   ? `查無「${searchQuery.trim()}」的雲端發票`
                   : '目前篩選範圍內沒有雲端發票')
@@ -3522,6 +3593,21 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     filterCloudToggleTextActive: {
       color: '#0369A1',
       fontWeight: '700',
+    },
+    filterPendingReviewChip: {
+      backgroundColor: '#FFFBEB',
+      borderColor: '#FCD34D',
+    },
+    filterPendingReviewChipActive: {
+      backgroundColor: '#FEF3C7',
+      borderColor: '#D97706',
+    },
+    filterPendingReviewText: {
+      color: '#B45309',
+      fontWeight: '700',
+    },
+    filterPendingReviewTextActive: {
+      fontWeight: '800',
     },
     listSectionHeader: {
       paddingHorizontal: 2,

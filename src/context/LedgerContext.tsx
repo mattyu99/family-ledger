@@ -361,6 +361,7 @@ interface LedgerContextType {
       invoice_prize_name?: string;
       invoice_sync_status?: 'manual' | 'matched_cloud' | 'cloud_imported';
       cloud_synced_at?: string;
+      cloud_reviewed_at?: string;
       invoice_items?: { name: string; quantity: number; unit_price: number; amount: number }[];
       cloud_carrier_name?: string;
       image_url?: string;
@@ -383,6 +384,8 @@ interface LedgerContextType {
         specs?: string;
         price?: number;
       };
+      isChecklistToggle?: boolean;
+      silentSync?: boolean;
       skipRecordMerchant?: boolean;
     }
   ) => Promise<boolean>;
@@ -833,6 +836,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const localMutatedTxIdsRef = useRef<Map<string, number>>(new Map());
   // 記錄最近發生的核取清單打勾微操作（防泡泡轟炸：打勾純屬微進度，雙方畫面秒級劃線跳變，徹底靜默不彈泡泡）
   const recentChecklistToggleTxIdsRef = useRef<Map<string, number>>(new Map());
+  // 記錄最近發生的靜默狀態更新（例如雲端發票標記已核對，跨裝置同步但不打擾家人）
+  const recentSilentSyncTxIdsRef = useRef<Map<string, number>>(new Map());
   // 暫存 TX_UPDATED Broadcast 搶先套用前的原始 note，供隨後到達的 postgres_changes UPDATE 準確比對差異
   const broadcastPreUpdatedNoteRef = useRef<Map<string, PreBroadcastNoteSnapshot>>(new Map());
 
@@ -2039,8 +2044,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               }
             }
           } else {
+            const isSilentSyncFresh = recentSilentSyncTxIdsRef.current.has(updatedRow.id) &&
+              (Date.now() - (recentSilentSyncTxIdsRef.current.get(updatedRow.id) || 0) < 15000);
             const isFromOther = !myId || (effectiveUpdaterId ? effectiveUpdaterId !== myId : (updatedRow.creator_id && updatedRow.creator_id !== myId));
-            if (isFromOther && shouldShowToast(updatedRow.id, 'update')) {
+            if (isFromOther && !isSilentSyncFresh && shouldShowToast(updatedRow.id, 'update')) {
               const actorName = (isFreshUpdater && recentUpdater.updaterName) || getMemberById(updatedRow.paid_by)?.display_name || getMemberById(updatedRow.creator_id)?.display_name || '家人';
               const actorAvatar = (isFreshUpdater && recentUpdater.updaterAvatar) || getMemberById(updatedRow.paid_by)?.avatar_url || '✏️';
               const cat = getCategoryById(updatedRow.category_id);
@@ -2081,6 +2088,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           if (data.isChecklistToggle) {
             recentChecklistToggleTxIdsRef.current.set(data.id, Date.now());
           }
+          if (data.silentSync) {
+            recentSilentSyncTxIdsRef.current.set(data.id, Date.now());
+          }
 
           const myId = currentUserRef.current?.id;
           const isFromOther = !myId || data.updaterId !== myId;
@@ -2111,7 +2121,15 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             setTransactions((prev) => {
               const target = prev.find((t) => t.id === data.id);
               if (!target) return prev;
-              const updated = prev.map((t) => (t.id === data.id ? { ...t, note: data.note } : t));
+              const decodedBroadcastInv = decodeInvoiceTag(data.note);
+              const nextReviewedAt = decodedBroadcastInv
+                ? decodedBroadcastInv.reviewedAt
+                : target.cloud_reviewed_at;
+              const updated = prev.map((t) =>
+                t.id === data.id
+                  ? { ...t, note: data.note, cloud_reviewed_at: nextReviewedAt }
+                  : t
+              );
               transactionsRef.current = updated;
               inMemoryLedgerTxCacheRef.current.set(ledgerId, updated);
               persistTransactionsCache(updated, ledgerId);
@@ -3844,6 +3862,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   invoice_items: (t.invoice_items && t.invoice_items.length > 0) ? t.invoice_items : localTx.invoice_items,
                   invoice_sync_status: t.invoice_sync_status || localTx.invoice_sync_status,
                   cloud_synced_at: t.cloud_synced_at || localTx.cloud_synced_at,
+                  cloud_reviewed_at: t.cloud_reviewed_at || localTx.cloud_reviewed_at,
                   cloud_carrier_name: t.cloud_carrier_name || localTx.cloud_carrier_name,
                 }
               : {};
@@ -9212,6 +9231,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       invoice_prize_name?: string;
       invoice_sync_status?: 'manual' | 'matched_cloud' | 'cloud_imported';
       cloud_synced_at?: string;
+      cloud_reviewed_at?: string;
       invoice_items?: { name: string; quantity: number; unit_price: number; amount: number }[];
       cloud_carrier_name?: string;
       image_url?: string;
@@ -9235,6 +9255,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         price?: number;
       };
       isChecklistToggle?: boolean;
+      silentSync?: boolean;
       skipRecordMerchant?: boolean;
     }
   ): Promise<boolean> => {
@@ -9247,6 +9268,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       localMutatedTxIdsRef.current.set(id, Date.now());
       if (data.isChecklistToggle) {
         recentChecklistToggleTxIdsRef.current.set(id, Date.now());
+      }
+      if (data.silentSync) {
+        recentSilentSyncTxIdsRef.current.set(id, Date.now());
       }
       const currentList = transactionsRef.current && transactionsRef.current.length > 0 ? transactionsRef.current : transactions;
       const targetTx = currentList.find(t => t.id === id);
@@ -9368,6 +9392,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           invoice_prize_name: data.invoice_prize_name,
           invoice_sync_status: data.invoice_sync_status,
           cloud_synced_at: data.cloud_synced_at,
+          cloud_reviewed_at: data.cloud_reviewed_at,
           cloud_carrier_name: data.cloud_carrier_name,
           invoice_items: data.invoice_items,
         },
@@ -9443,7 +9468,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           return {
             ...t,
             ...data,
-            note: (data.note !== undefined || invoiceState.hasFormattedInvoiceNumber || invoiceState.isClearingInvoice) ? effectiveNote : t.note,
+            note: (data.note !== undefined || invoiceState.hasFormattedInvoiceNumber || invoiceState.isClearingInvoice || data.cloud_reviewed_at !== undefined) ? effectiveNote : t.note,
             invoice_number: invoiceState.invoice_number,
             invoice_period: invoiceState.invoice_period,
             invoice_random_code: invoiceState.invoice_random_code,
@@ -9452,6 +9477,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             invoice_prize_name: invoiceState.invoice_prize_name,
             invoice_sync_status: invoiceState.invoice_sync_status,
             cloud_synced_at: invoiceState.cloud_synced_at,
+            cloud_reviewed_at: invoiceState.cloud_reviewed_at,
             cloud_carrier_name: invoiceState.cloud_carrier_name,
             invoice_items: invoiceState.invoice_items,
             amount: isTargetMemo ? 0 : (data.amount !== undefined ? data.amount : t.amount),
@@ -9591,7 +9617,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 isDemoPublic: isDemoPublicTx,
                 orderMutationInfo: data.orderMutationInfo,
                 orderAppendInfo: data.orderAppendInfo,
-                isChecklistToggle: data.isChecklistToggle,
+                isChecklistToggle: Boolean(data.isChecklistToggle || data.silentSync),
+                silentSync: data.silentSync,
                 note: effectiveNote || data.note,
                 txType: isTargetMemo ? 'memo' : (data.type || targetTx?.type),
                 memoTitle: isTargetMemo ? parseMemoNote(data.note || targetTx?.note).title : undefined,
@@ -9645,7 +9672,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updatePayload.updated_at = new Date().toISOString();
 
         if (data.merchant !== undefined || isTargetMemo) updatePayload.merchant = cleanMerchant || null;
-        if (data.note !== undefined || invoiceState.hasFormattedInvoiceNumber || invoiceState.isClearingInvoice) updatePayload.note = effectiveNote;
+        if (data.note !== undefined || invoiceState.hasFormattedInvoiceNumber || invoiceState.isClearingInvoice || data.cloud_reviewed_at !== undefined) updatePayload.note = effectiveNote;
 
         // 1. 優先嘗試資料庫安全預存程序 RPC (完全無需 service_role 超管金鑰，安全穿透 RLS)
         let rowsAffected = 0;

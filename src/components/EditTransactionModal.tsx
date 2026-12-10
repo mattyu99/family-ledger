@@ -88,6 +88,10 @@ import {
   applyInvoiceDatePreservingTime,
   ParsedInvoiceData,
 } from '../lib/invoice';
+import {
+  canReviewCloudInvoiceTransaction,
+  extractLocalYmdFromIso,
+} from '../lib/cloudInvoiceSync';
 import { inferScannedInvoiceCategoryId } from '../lib/cloudInvoiceSync';
 import { checkInvoiceWinning } from '../lib/lottery';
 import { DatePickerModal } from './DatePickerModal';
@@ -516,6 +520,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const [invoiceNumber, setInvoiceNumber] = useState<string>(() => transaction?.invoice_number || '');
   const [invoiceRandomCode, setInvoiceRandomCode] = useState<string>(() => transaction?.invoice_random_code || '');
   const [invoiceCleared, setInvoiceCleared] = useState<boolean>(false);
+  const [localCloudReviewedAt, setLocalCloudReviewedAt] = useState<string | undefined>(() => transaction?.cloud_reviewed_at);
+  const [isMarkingReviewed, setIsMarkingReviewed] = useState<boolean>(false);
   const [invoiceSellerTaxId, setInvoiceSellerTaxId] = useState<string>('');
   const [invoiceSectionY, setInvoiceSectionY] = useState<number>(0);
   const [scannerModalVisible, setScannerModalVisible] = useState<boolean>(false);
@@ -1243,6 +1249,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       setInvoiceNumber(transaction.invoice_number || '');
       setInvoiceRandomCode(transaction.invoice_random_code || '');
       setInvoiceCleared(false);
+      setLocalCloudReviewedAt(transaction.cloud_reviewed_at);
+      setIsMarkingReviewed(false);
       setIsInvoiceExpanded(!!transaction.invoice_number);
       if (transaction.type === 'memo') {
         setAmount('');
@@ -1855,6 +1863,12 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           !finalImageUrl.startsWith('https://') &&
           !isDemoLedgerId(currentLedger?.id);
 
+        const hasKeptCloudInvoice =
+          !invoiceCleared &&
+          !!invoiceNumber.trim() &&
+          (transaction.invoice_sync_status === 'matched_cloud' ||
+            transaction.invoice_sync_status === 'cloud_imported');
+
         const success = await updateTransaction(transaction.id, {
           amount: finalAmount,
           type,
@@ -1866,6 +1880,9 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           note: finalNote,
           invoice_number: invoiceNumber.trim(),
           invoice_random_code: invoiceRandomCode.trim(),
+          ...(hasKeptCloudInvoice
+            ? { cloud_reviewed_at: localCloudReviewedAt || new Date().toISOString() }
+            : {}),
           image_url: finalImageUrl,
           transacted_at: transactedAt || transaction.transacted_at,
         });
@@ -4067,6 +4084,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                           setInvoiceNumber('');
                           setInvoiceRandomCode('');
                           setInvoiceCleared(true);
+                          setLocalCloudReviewedAt(undefined);
                         }
                         setIsInvoiceExpanded(false);
                       }}
@@ -4167,6 +4185,58 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                         🛡️ 系統已自動保留您手動設定之自訂分類、付款人與個人記事備註。
                       </Text>
                     </View>
+                    {!isReadOnly && canReviewCloudInvoiceTransaction(transaction, currentUser, currentLedger, inAdminMode) && (
+                      <View style={styles.cloudReviewStatusRow}>
+                        {localCloudReviewedAt ? (
+                          <View
+                            style={[
+                              styles.cloudReviewedBadge,
+                              {
+                                backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#DCFCE7',
+                                borderColor: isDark ? 'rgba(52, 211, 153, 0.45)' : '#86EFAC',
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.cloudReviewedBadgeText, { color: isDark ? '#6EE7B7' : '#15803D' }]}>
+                              {`✅ 已核對（${extractLocalYmdFromIso(localCloudReviewedAt) || '完成'}）`}
+                            </Text>
+                          </View>
+                        ) : (
+                          <TouchableOpacity
+                            style={[
+                              styles.cloudReviewConfirmBtn,
+                              {
+                                backgroundColor: isDark ? 'rgba(16, 185, 129, 0.24)' : '#16A34A',
+                                borderColor: isDark ? 'rgba(52, 211, 153, 0.5)' : '#15803D',
+                              },
+                              isMarkingReviewed && { opacity: 0.65 },
+                            ]}
+                            disabled={isMarkingReviewed}
+                            activeOpacity={0.8}
+                            onPress={async () => {
+                              if (!transaction || isMarkingReviewed) return;
+                              setIsMarkingReviewed(true);
+                              try {
+                                const nowIso = new Date().toISOString();
+                                const ok = await updateTransaction(transaction.id, {
+                                  cloud_reviewed_at: nowIso,
+                                  silentSync: true,
+                                });
+                                if (ok) {
+                                  setLocalCloudReviewedAt(nowIso);
+                                }
+                              } finally {
+                                setIsMarkingReviewed(false);
+                              }
+                            }}
+                          >
+                            <Text style={styles.cloudReviewConfirmBtnText} maxFontSizeMultiplier={1.08}>
+                              {isMarkingReviewed ? '同步標記中...' : '✓ 確認無誤（標記已核對）'}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    )}
                   </View>
                 )}
 
@@ -6587,6 +6657,36 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 11,
     color: isDark ? '#93C5FD' : '#0284C7',
     lineHeight: 15,
+  },
+  cloudReviewStatusRow: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 0.5,
+    borderTopColor: isDark ? 'rgba(56, 189, 248, 0.25)' : '#BAE6FD',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+  },
+  cloudReviewedBadge: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  cloudReviewedBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  cloudReviewConfirmBtn: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  cloudReviewConfirmBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '800',
   },
   invoiceStatusTextWon: {
     color: isDark ? '#FBBF24' : '#B45309',

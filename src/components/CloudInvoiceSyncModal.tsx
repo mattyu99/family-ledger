@@ -17,15 +17,22 @@ import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
 import { useLedger } from '../context/LedgerContext';
 import {
-  processCloudInvoicesSync,
-  generateMockCloudInvoices,
-  parseMofInvoiceCsv,
+  canReviewCloudInvoiceTransaction,
+  CLOUD_REVIEW_WINDOW_DAYS,
+  CloudSyncChangeFilter,
+  extractLocalYmdFromIso,
   findExistingCarrierAccount,
+  findPotentialDuplicateManualTransaction,
+  formatCloudInvoiceItemsToNote,
+  getPendingCloudReviewTransactions,
   getPendingSyncPreviewItems,
   getRecentCloudSyncedTransactions,
-  CloudSyncChangeFilter,
+  parseMofInvoiceCsv,
+  processCloudInvoicesSync,
+  generateMockCloudInvoices,
   SyncProcessResult,
 } from '../lib/cloudInvoiceSync';
+import { stripInvoiceTag } from '../lib/invoice';
 import { CloudInvoiceItem, CarrierRule, PaymentAccount, Transaction } from '../types/database';
 import {
   loadCarrierRules,
@@ -64,6 +71,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
     updatePaymentAccount,
     deletePaymentAccount,
     getMemberById,
+    isAdminMode,
   } = useLedger();
 
   const [isSyncing, setIsSyncing] = useState(false);
@@ -104,6 +112,10 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
   } | null>(null);
   const [syncHistoryTab, setSyncHistoryTab] = useState<CloudSyncChangeFilter>('all');
   const [showAllRecentHistory, setShowAllRecentHistory] = useState(false);
+  const [reviewOwnerScope, setReviewOwnerScope] = useState<'all' | 'mine'>('all');
+  const [showAllPendingReviews, setShowAllPendingReviews] = useState(false);
+  const [isBatchReviewing, setIsBatchReviewing] = useState(false);
+  const [reviewingTxId, setReviewingTxId] = useState<string | null>(null);
 
   // 載入當前帳本的載具分流字典
   useEffect(() => {
@@ -129,9 +141,10 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
     onClose();
   };
 
-  // 彙整集中檢視之雲端同步異動清單（本次匯入優先，否則顯示帳本近期雲端同步紀錄）
+  // 彙整跨裝置待核對雲端發票清單（近 14 天內同步且尚未標記已核對；剛匯入時優先顯示本次待核對）
   const syncedChangeListState = useMemo(() => {
-    const allRecent = getRecentCloudSyncedTransactions(transactions);
+    const allCloudHistory = getRecentCloudSyncedTransactions(transactions);
+    const pending14dAll = getPendingCloudReviewTransactions(transactions);
     const sessionHasItems =
       !!lastImportSession &&
       (lastImportSession.updatedItems.length > 0 || lastImportSession.createdIds.length > 0);
@@ -145,13 +158,13 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
       syncedAt: string;
     };
 
-    let baseItems: DisplayChangeItem[] = [];
+    let rawScopeItems: DisplayChangeItem[] = [];
     if (isSessionMode && lastImportSession) {
       const txMap = new Map(transactions.map(t => [t.id, t]));
       for (const upd of lastImportSession.updatedItems) {
         const tx = txMap.get(upd.id);
-        if (tx) {
-          baseItems.push({
+        if (tx && !tx.cloud_reviewed_at) {
+          rawScopeItems.push({
             transaction: tx,
             syncType: 'matched_cloud',
             changedFields: upd.changedFields,
@@ -161,8 +174,8 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
       }
       for (const cid of lastImportSession.createdIds) {
         const tx = txMap.get(cid);
-        if (tx) {
-          baseItems.push({
+        if (tx && !tx.cloud_reviewed_at) {
+          rawScopeItems.push({
             transaction: tx,
             syncType: 'cloud_imported',
             syncedAt: tx.cloud_synced_at || lastImportSession.syncedAt,
@@ -170,12 +183,22 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
         }
       }
     } else {
-      baseItems = allRecent.map(item => ({
+      rawScopeItems = pending14dAll.map(item => ({
         transaction: item.transaction,
         syncType: item.syncType,
         syncedAt: item.syncedAt,
       }));
     }
+
+    const globalScopeCount = rawScopeItems.length;
+    const myScopeCount = currentUser?.id
+      ? rawScopeItems.filter(i => i.transaction.paid_by === currentUser.id).length
+      : 0;
+
+    const baseItems =
+      members.length > 1 && reviewOwnerScope === 'mine' && currentUser?.id
+        ? rawScopeItems.filter(i => i.transaction.paid_by === currentUser.id)
+        : rawScopeItems;
 
     const matchedCount = baseItems.filter(i => i.syncType === 'matched_cloud').length;
     const importedCount = baseItems.filter(i => i.syncType === 'cloud_imported').length;
@@ -184,18 +207,68 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
         ? baseItems
         : baseItems.filter(i => i.syncType === syncHistoryTab);
 
+    const reviewableItems = filteredItems.filter(
+      item =>
+        !item.transaction.cloud_reviewed_at &&
+        canReviewCloudInvoiceTransaction(item.transaction, currentUser, currentLedger, isAdminMode)
+    );
+
     return {
       isSessionMode,
       sessionHasItems,
-      totalRecentCount: allRecent.length,
+      totalAllCloudCount: allCloudHistory.length,
+      totalPending14dCount: pending14dAll.length,
+      globalScopeCount,
+      myScopeCount,
       totalCount: baseItems.length,
       matchedCount,
       importedCount,
       filteredTotalCount: filteredItems.length,
       hasMoreItems: filteredItems.length > RECENT_PREVIEW_LIMIT,
-      filteredItems: filteredItems.slice(0, RECENT_PREVIEW_LIMIT),
+      displayedItems: showAllPendingReviews ? filteredItems : filteredItems.slice(0, RECENT_PREVIEW_LIMIT),
+      reviewableItems,
     };
-  }, [transactions, lastImportSession, showAllRecentHistory, syncHistoryTab]);
+  }, [
+    transactions,
+    lastImportSession,
+    showAllRecentHistory,
+    syncHistoryTab,
+    reviewOwnerScope,
+    showAllPendingReviews,
+    currentUser,
+    currentLedger,
+    isAdminMode,
+    members.length,
+  ]);
+
+  const handleMarkSingleReviewed = async (tx: Transaction) => {
+    if (reviewingTxId || isBatchReviewing) return;
+    setReviewingTxId(tx.id);
+    try {
+      await updateTransaction(tx.id, {
+        cloud_reviewed_at: new Date().toISOString(),
+        silentSync: true,
+      });
+    } finally {
+      setReviewingTxId(null);
+    }
+  };
+
+  const handleBatchMarkReviewed = async () => {
+    if (isBatchReviewing || reviewingTxId || syncedChangeListState.reviewableItems.length === 0) return;
+    setIsBatchReviewing(true);
+    try {
+      const nowIso = new Date().toISOString();
+      for (const item of syncedChangeListState.reviewableItems) {
+        await updateTransaction(item.transaction.id, {
+          cloud_reviewed_at: nowIso,
+          silentSync: true,
+        });
+      }
+    } finally {
+      setIsBatchReviewing(false);
+    }
+  };
 
   // 取得現有各成員登記之實體金融卡片對應（排除網購會員載具 type === 'carrier'）
   const cardMappings = useMemo(() => {
@@ -1241,296 +1314,519 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
               </View>
             )}
 
-            {/* 2.5 本次／近期雲端發票同步異動集中清單（跨月彙整，點擊可直達編輯並返回） */}
-            {(syncedChangeListState.totalCount > 0 || syncedChangeListState.sessionHasItems) && (
-              <View
-                style={[
-                  styles.syncChangesCard,
-                  {
-                    backgroundColor: colors.background.cardSubtle,
-                    borderColor: colors.brand.primaryBorder,
-                  },
-                ]}
-              >
-                <View style={styles.syncChangesHeaderRow}>
+            {/* 2.5 跨裝置待核對雲端發票工作台（近 14 天同步；全部核完自動收合為精簡入口） */}
+            {(syncedChangeListState.totalAllCloudCount > 0 || syncedChangeListState.sessionHasItems) && (
+              syncedChangeListState.globalScopeCount === 0 ? (
+                <View
+                  style={[
+                    styles.reviewClearedBanner,
+                    {
+                      backgroundColor: colors.background.cardSubtle,
+                      borderColor: colors.border.default,
+                    },
+                  ]}
+                >
                   <View style={{ flex: 1 }}>
                     <Text
-                      style={[styles.syncChangesTitle, { color: colors.brand.primaryText }]}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.82}
+                      style={[styles.reviewClearedTitle, { color: isDark ? '#34D399' : '#047857' }]}
                       maxFontSizeMultiplier={1.08}
                     >
                       {syncedChangeListState.isSessionMode
-                        ? `📋 本次同步異動清單 (共 ${syncedChangeListState.totalCount} 筆)`
-                        : `🕒 近期雲端同步異動 (共 ${syncedChangeListState.totalCount} 筆)`}
+                        ? '✅ 本次同步異動已全部核對完成'
+                        : `✅ 近 ${CLOUD_REVIEW_WINDOW_DAYS} 天雲端發票皆已核對`}
                     </Text>
                     <Text
-                      style={[styles.syncChangesSubtitle, { color: colors.text.secondary }]}
+                      style={[styles.reviewClearedSub, { color: colors.text.secondary }]}
                       maxFontSizeMultiplier={1.08}
                     >
-                      {syncedChangeListState.hasMoreItems
-                        ? `預覽最新 ${RECENT_PREVIEW_LIMIT} 筆，點擊下方按鈕可至明細頁檢視與搜尋全部紀錄`
-                        : '跨月份集中列出新增與補齊發票的交易，點擊即可查看明細或調整分類'}
+                      {`帳本累計已同步 ${syncedChangeListState.totalAllCloudCount} 筆雲端發票`}
                     </Text>
                   </View>
-                  {syncedChangeListState.sessionHasItems && syncedChangeListState.totalRecentCount > syncedChangeListState.totalCount && (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    {syncedChangeListState.isSessionMode && syncedChangeListState.totalPending14dCount > 0 && (
+                      <TouchableOpacity
+                        style={[
+                          styles.syncModeSwitchBtn,
+                          {
+                            backgroundColor: colors.brand.primarySubtle,
+                            borderColor: colors.brand.primaryBorder,
+                          },
+                        ]}
+                        onPress={() => setShowAllRecentHistory(true)}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={[styles.syncModeSwitchText, { color: colors.brand.primaryText }]} maxFontSizeMultiplier={1.08}>
+                          {`待核對 (${syncedChangeListState.totalPending14dCount})`}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                    {onOpenAllCloudSyncedInLedger && syncedChangeListState.totalAllCloudCount > 0 && (
+                      <TouchableOpacity
+                        style={[
+                          styles.syncModeSwitchBtn,
+                          {
+                            backgroundColor: colors.brand.primarySubtle,
+                            borderColor: colors.brand.primaryBorder,
+                          },
+                        ]}
+                        onPress={() => {
+                          resetPendingDraftState();
+                          onOpenAllCloudSyncedInLedger('all');
+                        }}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={[styles.syncModeSwitchText, { color: colors.brand.primaryText }]} maxFontSizeMultiplier={1.08}>
+                          看全部 ➔
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                </View>
+              ) : (
+                <View
+                  style={[
+                    styles.syncChangesCard,
+                    {
+                      backgroundColor: colors.background.cardSubtle,
+                      borderColor: colors.brand.primaryBorder,
+                    },
+                  ]}
+                >
+                  <View style={styles.syncChangesHeaderRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[styles.syncChangesTitle, { color: colors.brand.primaryText }]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.8}
+                        maxFontSizeMultiplier={1.08}
+                      >
+                        {syncedChangeListState.isSessionMode
+                          ? `📋 本次待核對異動 (共 ${syncedChangeListState.totalCount} 筆)`
+                          : `🔍 待核對雲端發票 (近 ${CLOUD_REVIEW_WINDOW_DAYS} 天 · ${syncedChangeListState.totalCount} 筆)`}
+                      </Text>
+                      <Text
+                        style={[styles.syncChangesSubtitle, { color: colors.text.secondary }]}
+                        maxFontSizeMultiplier={1.08}
+                      >
+                        確認補齊對象與自動新增分類是否正確，核對後將跨裝置同步移出清單
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* 頂部操作列：成員範圍 + 一鍵全部核對 + 本次/近14天切換 */}
+                  <View style={styles.reviewActionToolbar}>
+                    {members.length > 1 && !!currentUser?.id && (
+                      <View style={styles.reviewScopePills}>
+                        <TouchableOpacity
+                          style={[
+                            styles.reviewScopePill,
+                            { borderColor: colors.border.default, backgroundColor: colors.background.modal },
+                            reviewOwnerScope === 'all' && {
+                              backgroundColor: colors.brand.primarySubtle,
+                              borderColor: colors.brand.primaryBorder,
+                            },
+                          ]}
+                          onPress={() => setReviewOwnerScope('all')}
+                          activeOpacity={0.75}
+                        >
+                          <Text
+                            style={[
+                              styles.reviewScopePillText,
+                              { color: reviewOwnerScope === 'all' ? colors.brand.primaryText : colors.text.secondary },
+                            ]}
+                            maxFontSizeMultiplier={1.08}
+                          >
+                            {`全家 (${syncedChangeListState.globalScopeCount})`}
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[
+                            styles.reviewScopePill,
+                            { borderColor: colors.border.default, backgroundColor: colors.background.modal },
+                            reviewOwnerScope === 'mine' && {
+                              backgroundColor: colors.brand.primarySubtle,
+                              borderColor: colors.brand.primaryBorder,
+                            },
+                          ]}
+                          onPress={() => setReviewOwnerScope('mine')}
+                          activeOpacity={0.75}
+                        >
+                          <Text
+                            style={[
+                              styles.reviewScopePillText,
+                              { color: reviewOwnerScope === 'mine' ? colors.brand.primaryText : colors.text.secondary },
+                            ]}
+                            maxFontSizeMultiplier={1.08}
+                          >
+                            {`只看我 (${syncedChangeListState.myScopeCount})`}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto', flexWrap: 'wrap' }}>
+                      {syncedChangeListState.sessionHasItems && (
+                        <TouchableOpacity
+                          style={[
+                            styles.syncModeSwitchBtn,
+                            {
+                              backgroundColor: colors.background.modal,
+                              borderColor: colors.border.default,
+                            },
+                          ]}
+                          onPress={() => setShowAllRecentHistory(!showAllRecentHistory)}
+                          activeOpacity={0.75}
+                        >
+                          <Text
+                            style={[styles.syncModeSwitchText, { color: colors.text.secondary }]}
+                            maxFontSizeMultiplier={1.08}
+                            numberOfLines={1}
+                          >
+                            {showAllRecentHistory ? '只看本次' : `近 ${CLOUD_REVIEW_WINDOW_DAYS} 天`}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                      {syncedChangeListState.reviewableItems.length > 0 && (
+                        <TouchableOpacity
+                          style={[
+                            styles.batchReviewBtn,
+                            {
+                              backgroundColor: isDark ? 'rgba(16, 185, 129, 0.22)' : '#DCFCE7',
+                              borderColor: isDark ? 'rgba(52, 211, 153, 0.45)' : '#86EFAC',
+                            },
+                            isBatchReviewing && { opacity: 0.6 },
+                          ]}
+                          onPress={handleBatchMarkReviewed}
+                          disabled={isBatchReviewing}
+                          activeOpacity={0.75}
+                        >
+                          <Text
+                            style={[styles.batchReviewBtnText, { color: isDark ? '#6EE7B7' : '#15803D' }]}
+                            maxFontSizeMultiplier={1.08}
+                            numberOfLines={1}
+                          >
+                            {isBatchReviewing ? '核對中...' : `✓ 全部核對 (${syncedChangeListState.reviewableItems.length})`}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  </View>
+
+                  {/* 三態分類切換列 */}
+                  <View
+                    style={[
+                      styles.syncTabRow,
+                      { backgroundColor: colors.background.modal, borderWidth: 1, borderColor: colors.border.default },
+                    ]}
+                  >
                     <TouchableOpacity
                       style={[
-                        styles.syncModeSwitchBtn,
+                        styles.syncTabBtn,
+                        syncHistoryTab === 'all' && [
+                          styles.syncTabBtnActive,
+                          { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder, borderWidth: 1 },
+                        ],
+                      ]}
+                      onPress={() => setSyncHistoryTab('all')}
+                      activeOpacity={0.75}
+                    >
+                      <Text
+                        style={[
+                          styles.syncTabBtnText,
+                          { color: colors.text.secondary },
+                          syncHistoryTab === 'all' && { color: colors.brand.primaryText },
+                        ]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.78}
+                        maxFontSizeMultiplier={1.08}
+                      >
+                        全部 ({syncedChangeListState.totalCount})
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.syncTabBtn,
+                        syncHistoryTab === 'matched_cloud' && [
+                          styles.syncTabBtnActive,
+                          isDark && { backgroundColor: colors.background.card },
+                        ],
+                      ]}
+                      onPress={() => setSyncHistoryTab('matched_cloud')}
+                      activeOpacity={0.75}
+                    >
+                      <Text
+                        style={[
+                          styles.syncTabBtnText,
+                          { color: colors.text.secondary },
+                          syncHistoryTab === 'matched_cloud' && { color: isDark ? '#FBBF24' : '#B45309' },
+                        ]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.78}
+                        maxFontSizeMultiplier={1.08}
+                      >
+                        ✏️ 補齊 ({syncedChangeListState.matchedCount})
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.syncTabBtn,
+                        syncHistoryTab === 'cloud_imported' && [
+                          styles.syncTabBtnActive,
+                          isDark && { backgroundColor: colors.background.card },
+                        ],
+                      ]}
+                      onPress={() => setSyncHistoryTab('cloud_imported')}
+                      activeOpacity={0.75}
+                    >
+                      <Text
+                        style={[
+                          styles.syncTabBtnText,
+                          { color: colors.text.secondary },
+                          syncHistoryTab === 'cloud_imported' && { color: isDark ? '#34D399' : '#047857' },
+                        ]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.78}
+                        maxFontSizeMultiplier={1.08}
+                      >
+                        🆕 新增 ({syncedChangeListState.importedCount})
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {syncedChangeListState.displayedItems.length === 0 ? (
+                    <Text
+                      style={[styles.syncEmptyHint, { color: colors.text.secondary }]}
+                      maxFontSizeMultiplier={1.08}
+                    >
+                      此篩選條件目前沒有待核對交易。
+                    </Text>
+                  ) : (
+                    syncedChangeListState.displayedItems.map(item => {
+                      const tx = item.transaction;
+                      const isMatched = item.syncType === 'matched_cloud';
+                      const payerName = tx.paid_by
+                        ? (getMemberById(tx.paid_by)?.display_name || tx.payer_profile?.display_name || '成員')
+                        : '成員';
+                      const dateLabel = extractLocalYmdFromIso(tx.transacted_at);
+                      const carrierLabel = tx.cloud_carrier_name || '';
+                      const inferredCat = !isMatched
+                        ? (categories.find(c => c.id === tx.category_id) || tx.category)
+                        : undefined;
+                      const canReview = canReviewCloudInvoiceTransaction(tx, currentUser, currentLedger, isAdminMode);
+                      const isThisReviewing = reviewingTxId === tx.id;
+                      const matchedDetailSummary = isMatched
+                        ? (formatCloudInvoiceItemsToNote(tx.invoice_items) || stripInvoiceTag(tx.note))
+                        : '';
+                      const potentialDup = !isMatched
+                        ? findPotentialDuplicateManualTransaction(tx, transactions)
+                        : undefined;
+                      const potentialDupDate = potentialDup ? extractLocalYmdFromIso(potentialDup.transacted_at) : '';
+
+                      return (
+                        <View
+                          key={tx.id}
+                          style={[
+                            styles.syncChangeItemCard,
+                            {
+                              backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+                              borderColor: isDark ? colors.border.default : '#E2E8F0',
+                            },
+                          ]}
+                        >
+                          <TouchableOpacity
+                            onPress={() => onSelectTransaction?.(tx)}
+                            activeOpacity={0.75}
+                          >
+                            <View style={styles.syncChangeTopRow}>
+                              <View
+                                style={[
+                                  styles.syncChangeTypeBadge,
+                                  isMatched
+                                    ? {
+                                        backgroundColor: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7',
+                                        borderColor: isDark ? 'rgba(251, 191, 36, 0.45)' : '#FCD34D',
+                                      }
+                                    : {
+                                        backgroundColor: colors.brand.primarySubtle,
+                                        borderColor: colors.brand.primaryBorder,
+                                      },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.syncChangeTypeBadgeText,
+                                    {
+                                      color: isMatched
+                                        ? (isDark ? '#FCD34D' : '#B45309')
+                                        : colors.brand.primaryText,
+                                    },
+                                  ]}
+                                  numberOfLines={1}
+                                  maxFontSizeMultiplier={1.08}
+                                >
+                                  {isMatched ? '✏️ 修改補齊' : '🆕 雲端新增'}
+                                </Text>
+                              </View>
+                              <Text
+                                style={[styles.syncChangeMerchant, { color: colors.text.primary }]}
+                                numberOfLines={1}
+                                maxFontSizeMultiplier={1.12}
+                              >
+                                {tx.merchant || '未命名消費'}
+                              </Text>
+                              <Text
+                                style={[styles.syncChangeAmount, { color: isDark ? '#FCA5A5' : '#DC2626' }]}
+                                maxFontSizeMultiplier={1.12}
+                              >
+                                -NT$ {Number(tx.amount).toLocaleString()}
+                              </Text>
+                            </View>
+
+                            <Text
+                              style={[styles.syncChangeMetaText, { color: colors.text.secondary }]}
+                              numberOfLines={2}
+                              maxFontSizeMultiplier={1.08}
+                            >
+                              {dateLabel}
+                              {tx.invoice_number ? ` · ☁️ ${tx.invoice_number}` : ''}
+                              {` · ${payerName}`}
+                              {carrierLabel ? ` · ${carrierLabel}` : ''}
+                            </Text>
+
+                            {isMatched ? (
+                              <Text
+                                style={[styles.syncChangeDiffHint, { color: isDark ? '#FBBF24' : '#B45309' }]}
+                                numberOfLines={2}
+                                maxFontSizeMultiplier={1.08}
+                              >
+                                {matchedDetailSummary
+                                  ? `補入明細：${matchedDetailSummary}`
+                                  : `已補齊：${item.changedFields && item.changedFields.length > 0 ? item.changedFields.join('、') : '官方發票號碼與明細'}`}
+                              </Text>
+                            ) : inferredCat ? (
+                              <Text
+                                style={[styles.syncChangeDiffHint, { color: isDark ? '#34D399' : '#047857' }]}
+                                numberOfLines={1}
+                                maxFontSizeMultiplier={1.08}
+                              >
+                                自動分類：{inferredCat.icon ? `${inferredCat.icon} ` : ''}{inferredCat.name}
+                              </Text>
+                            ) : null}
+
+                            {potentialDup && (
+                              <View
+                                style={[
+                                  styles.duplicateWarnPill,
+                                  {
+                                    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.16)' : '#FFFBEB',
+                                    borderColor: isDark ? 'rgba(251, 191, 36, 0.4)' : '#FDE68A',
+                                  },
+                                ]}
+                              >
+                                <Text
+                                  style={[styles.duplicateWarnText, { color: isDark ? '#FCD34D' : '#B45309' }]}
+                                  maxFontSizeMultiplier={1.08}
+                                >
+                                  {`⚠️ ${potentialDupDate} 有同金額手動記帳（${potentialDup.merchant || '未命名消費'}），請確認是否重複`}
+                                </Text>
+                              </View>
+                            )}
+                          </TouchableOpacity>
+
+                          <View style={[styles.reviewCardFooterRow, { borderTopColor: colors.border.default }]}>
+                            {canReview ? (
+                              <TouchableOpacity
+                                style={[
+                                  styles.singleReviewBtn,
+                                  {
+                                    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#DCFCE7',
+                                    borderColor: isDark ? 'rgba(52, 211, 153, 0.45)' : '#86EFAC',
+                                  },
+                                  (isThisReviewing || isBatchReviewing) && { opacity: 0.6 },
+                                ]}
+                                onPress={() => handleMarkSingleReviewed(tx)}
+                                disabled={isThisReviewing || isBatchReviewing}
+                                activeOpacity={0.75}
+                              >
+                                <Text
+                                  style={[styles.singleReviewBtnText, { color: isDark ? '#6EE7B7' : '#15803D' }]}
+                                  maxFontSizeMultiplier={1.08}
+                                >
+                                  {isThisReviewing ? '核對中...' : '✓ 正確'}
+                                </Text>
+                              </TouchableOpacity>
+                            ) : (
+                              <Text style={[styles.waitOtherReviewText, { color: colors.text.muted }]} maxFontSizeMultiplier={1.08}>
+                                {`⏳ 待 ${payerName} 核對`}
+                              </Text>
+                            )}
+
+                            <TouchableOpacity
+                              style={styles.reviewEditLinkBtn}
+                              onPress={() => onSelectTransaction?.(tx)}
+                              activeOpacity={0.75}
+                            >
+                              <Text
+                                style={[styles.syncChangeActionHint, { color: colors.brand.primaryText }]}
+                                maxFontSizeMultiplier={1.08}
+                              >
+                                {canReview ? '編輯 / 調整 ›' : '查看明細 ›'}
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      );
+                    })
+                  )}
+
+                  {syncedChangeListState.hasMoreItems && (
+                    <TouchableOpacity
+                      style={[styles.expandReviewBtn, { borderColor: colors.border.default }]}
+                      onPress={() => setShowAllPendingReviews(!showAllPendingReviews)}
+                      activeOpacity={0.75}
+                    >
+                      <Text style={[styles.expandReviewBtnText, { color: colors.brand.primaryText }]} maxFontSizeMultiplier={1.08}>
+                        {showAllPendingReviews
+                          ? '收合預覽 ▴'
+                          : `展開查看全部 (${syncedChangeListState.filteredTotalCount} 筆) ▾`}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {onOpenAllCloudSyncedInLedger && syncedChangeListState.totalAllCloudCount > 0 && (
+                    <TouchableOpacity
+                      style={[
+                        styles.viewAllInLedgerBtn,
                         {
                           backgroundColor: colors.brand.primarySubtle,
                           borderColor: colors.brand.primaryBorder,
                         },
                       ]}
-                      onPress={() => setShowAllRecentHistory(!showAllRecentHistory)}
-                      activeOpacity={0.75}
+                      onPress={() => {
+                        resetPendingDraftState();
+                        onOpenAllCloudSyncedInLedger(syncHistoryTab);
+                      }}
+                      activeOpacity={0.8}
                     >
                       <Text
-                        style={[styles.syncModeSwitchText, { color: colors.brand.primaryText }]}
-                        maxFontSizeMultiplier={1.08}
+                        style={[styles.viewAllInLedgerBtnText, { color: colors.brand.primaryText }]}
                         numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.82}
+                        maxFontSizeMultiplier={1.08}
                       >
-                        {showAllRecentHistory ? '只看本次' : '全部近期'}
+                        {`🔍 到明細頁查看累計全部 (${syncedChangeListState.totalAllCloudCount} 筆) ➔`}
                       </Text>
                     </TouchableOpacity>
                   )}
                 </View>
-
-                {/* 三態分類切換列 */}
-                <View
-                  style={[
-                    styles.syncTabRow,
-                    { backgroundColor: colors.background.modal, borderWidth: 1, borderColor: colors.border.default },
-                  ]}
-                >
-                  <TouchableOpacity
-                    style={[
-                      styles.syncTabBtn,
-                      syncHistoryTab === 'all' && [
-                        styles.syncTabBtnActive,
-                        { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder, borderWidth: 1 },
-                      ],
-                    ]}
-                    onPress={() => setSyncHistoryTab('all')}
-                    activeOpacity={0.75}
-                  >
-                    <Text
-                      style={[
-                        styles.syncTabBtnText,
-                        { color: colors.text.secondary },
-                        syncHistoryTab === 'all' && { color: colors.brand.primaryText },
-                      ]}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.78}
-                      maxFontSizeMultiplier={1.08}
-                    >
-                      全部 ({syncedChangeListState.totalCount})
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[
-                      styles.syncTabBtn,
-                      syncHistoryTab === 'matched_cloud' && [
-                        styles.syncTabBtnActive,
-                        isDark && { backgroundColor: colors.background.card },
-                      ],
-                    ]}
-                    onPress={() => setSyncHistoryTab('matched_cloud')}
-                    activeOpacity={0.75}
-                  >
-                    <Text
-                      style={[
-                        styles.syncTabBtnText,
-                        { color: colors.text.secondary },
-                        syncHistoryTab === 'matched_cloud' && { color: isDark ? '#FBBF24' : '#B45309' },
-                      ]}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.78}
-                      maxFontSizeMultiplier={1.08}
-                    >
-                      ✏️ 補齊 ({syncedChangeListState.matchedCount})
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[
-                      styles.syncTabBtn,
-                      syncHistoryTab === 'cloud_imported' && [
-                        styles.syncTabBtnActive,
-                        isDark && { backgroundColor: colors.background.card },
-                      ],
-                    ]}
-                    onPress={() => setSyncHistoryTab('cloud_imported')}
-                    activeOpacity={0.75}
-                  >
-                    <Text
-                      style={[
-                        styles.syncTabBtnText,
-                        { color: colors.text.secondary },
-                        syncHistoryTab === 'cloud_imported' && { color: isDark ? '#34D399' : '#047857' },
-                      ]}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.78}
-                      maxFontSizeMultiplier={1.08}
-                    >
-                      🆕 新增 ({syncedChangeListState.importedCount})
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                {syncedChangeListState.filteredItems.length === 0 ? (
-                  <Text
-                    style={[styles.syncEmptyHint, { color: colors.text.secondary }]}
-                    maxFontSizeMultiplier={1.08}
-                  >
-                    此分類目前沒有異動交易。
-                  </Text>
-                ) : (
-                  syncedChangeListState.filteredItems.map(item => {
-                    const tx = item.transaction;
-                    const isMatched = item.syncType === 'matched_cloud';
-                    const payerName = tx.paid_by
-                      ? (getMemberById(tx.paid_by)?.display_name || tx.payer_profile?.display_name || '成員')
-                      : '成員';
-                    const dateLabel = tx.transacted_at ? tx.transacted_at.slice(0, 10) : '';
-                    const carrierLabel = tx.cloud_carrier_name || '';
-                    const inferredCat = !isMatched
-                      ? (categories.find(c => c.id === tx.category_id) || tx.category)
-                      : undefined;
-                    return (
-                      <TouchableOpacity
-                        key={tx.id}
-                        style={[
-                          styles.syncChangeItemCard,
-                          {
-                            backgroundColor: isDark ? colors.background.card : '#FFFFFF',
-                            borderColor: isDark ? colors.border.default : '#E2E8F0',
-                          },
-                        ]}
-                        onPress={() => onSelectTransaction?.(tx)}
-                        activeOpacity={0.75}
-                      >
-                        <View style={styles.syncChangeTopRow}>
-                          <View
-                            style={[
-                              styles.syncChangeTypeBadge,
-                              isMatched
-                                ? {
-                                    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7',
-                                    borderColor: isDark ? 'rgba(251, 191, 36, 0.45)' : '#FCD34D',
-                                  }
-                                : {
-                                    backgroundColor: colors.brand.primarySubtle,
-                                    borderColor: colors.brand.primaryBorder,
-                                  },
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.syncChangeTypeBadgeText,
-                                {
-                                  color: isMatched
-                                    ? (isDark ? '#FCD34D' : '#B45309')
-                                    : colors.brand.primaryText,
-                                },
-                              ]}
-                              numberOfLines={1}
-                              maxFontSizeMultiplier={1.08}
-                            >
-                              {isMatched ? '✏️ 修改補齊' : '🆕 雲端新增'}
-                            </Text>
-                          </View>
-                          <Text
-                            style={[styles.syncChangeMerchant, { color: colors.text.primary }]}
-                            numberOfLines={1}
-                            maxFontSizeMultiplier={1.12}
-                          >
-                            {tx.merchant || '未命名消費'}
-                          </Text>
-                          <Text
-                            style={[styles.syncChangeAmount, { color: isDark ? '#FCA5A5' : '#DC2626' }]}
-                            maxFontSizeMultiplier={1.12}
-                          >
-                            -NT$ {Number(tx.amount).toLocaleString()}
-                          </Text>
-                        </View>
-
-                        <View style={styles.syncChangeMetaRow}>
-                          <Text
-                            style={[styles.syncChangeMetaText, { color: colors.text.secondary }]}
-                            numberOfLines={2}
-                            maxFontSizeMultiplier={1.08}
-                          >
-                            {dateLabel}
-                            {tx.invoice_number ? ` · ☁️ ${tx.invoice_number}` : ''}
-                            {` · ${payerName}`}
-                            {carrierLabel ? ` · ${carrierLabel}` : ''}
-                          </Text>
-                          <Text
-                            style={[styles.syncChangeActionHint, { color: colors.brand.primaryText }]}
-                            maxFontSizeMultiplier={1.08}
-                            numberOfLines={1}
-                          >
-                            查看編輯 ›
-                          </Text>
-                        </View>
-
-                        {isMatched ? (
-                          <Text
-                            style={[styles.syncChangeDiffHint, { color: isDark ? '#FBBF24' : '#B45309' }]}
-                            numberOfLines={1}
-                            maxFontSizeMultiplier={1.08}
-                          >
-                            已補齊：{item.changedFields && item.changedFields.length > 0 ? item.changedFields.join('、') : '官方發票號碼與明細'}
-                          </Text>
-                        ) : inferredCat ? (
-                          <Text
-                            style={[styles.syncChangeDiffHint, { color: isDark ? '#34D399' : '#047857' }]}
-                            numberOfLines={1}
-                            maxFontSizeMultiplier={1.08}
-                          >
-                            自動分類：{inferredCat.icon ? `${inferredCat.icon} ` : ''}{inferredCat.name}
-                          </Text>
-                        ) : null}
-                      </TouchableOpacity>
-                    );
-                  })
-                )}
-
-                {onOpenAllCloudSyncedInLedger && syncedChangeListState.totalRecentCount > 0 && (
-                  <TouchableOpacity
-                    style={[
-                      styles.viewAllInLedgerBtn,
-                      {
-                        backgroundColor: colors.brand.primarySubtle,
-                        borderColor: colors.brand.primaryBorder,
-                      },
-                    ]}
-                    onPress={() => {
-                      resetPendingDraftState();
-                      onOpenAllCloudSyncedInLedger(syncHistoryTab);
-                    }}
-                    activeOpacity={0.8}
-                  >
-                    <Text
-                      style={[styles.viewAllInLedgerBtnText, { color: colors.brand.primaryText }]}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.82}
-                      maxFontSizeMultiplier={1.08}
-                    >
-                      {syncedChangeListState.hasMoreItems
-                        ? `🔍 到明細頁查看全部 (${syncedChangeListState.filteredTotalCount > 0 ? syncedChangeListState.filteredTotalCount : syncedChangeListState.totalRecentCount} 筆) ➔`
-                        : `🔍 到明細頁集中管理 (${syncedChangeListState.totalRecentCount} 筆) ➔`}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-              </View>
+              )
             )}
 
             {/* 手機條碼總戶頭區塊 */}
@@ -2798,5 +3094,109 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   viewAllInLedgerBtnText: {
     fontSize: 13,
     fontWeight: '800',
+  },
+  reviewClearedBanner: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  reviewClearedTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  reviewClearedSub: {
+    fontSize: 11.5,
+    marginTop: 2,
+  },
+  reviewActionToolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 8,
+  },
+  reviewScopePills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  reviewScopePill: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  reviewScopePillText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  batchReviewBtn: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  batchReviewBtnText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  duplicateWarnPill: {
+    marginTop: 6,
+    borderWidth: 1,
+    borderRadius: 7,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  duplicateWarnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    lineHeight: 15,
+  },
+  reviewCardFooterRow: {
+    marginTop: 8,
+    paddingTop: 7,
+    borderTopWidth: 0.5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  singleReviewBtn: {
+    borderWidth: 1,
+    borderRadius: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  singleReviewBtnText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  waitOtherReviewText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  reviewEditLinkBtn: {
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+  },
+  expandReviewBtn: {
+    marginTop: 4,
+    marginBottom: 4,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingVertical: 7,
+    alignItems: 'center',
+  },
+  expandReviewBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

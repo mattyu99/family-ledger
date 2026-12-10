@@ -360,12 +360,17 @@ export const findMatchingTransaction = (
 
 export type CloudSyncChangeFilter = 'all' | 'matched_cloud' | 'cloud_imported';
 
+export const CLOUD_REVIEW_WINDOW_DAYS = 14;
+export const CLOUD_REVIEW_WINDOW_HOURS = CLOUD_REVIEW_WINDOW_DAYS * 24;
+
 export interface CloudSyncedTransactionSummary {
   transaction: Transaction;
   syncType: 'matched_cloud' | 'cloud_imported';
   syncedAt: string;
   syncedAtMs: number;
   carrierName?: string;
+  reviewedAt?: string;
+  isUnreviewed: boolean;
 }
 
 export interface SyncProcessResult {
@@ -1045,6 +1050,7 @@ export const getRecentCloudSyncedTransactions = (
   options?: {
     withinHours?: number;
     filterType?: CloudSyncChangeFilter;
+    onlyUnreviewed?: boolean;
     nowMs?: number;
   }
 ): CloudSyncedTransactionSummary[] => {
@@ -1052,6 +1058,7 @@ export const getRecentCloudSyncedTransactions = (
 
   const withinHours = options?.withinHours;
   const filterType = options?.filterType || 'all';
+  const onlyUnreviewed = Boolean(options?.onlyUnreviewed);
   const nowMs = options?.nowMs ?? Date.now();
   const maxAgeMs = withinHours !== undefined && withinHours > 0 ? withinHours * 3600000 : undefined;
 
@@ -1062,6 +1069,7 @@ export const getRecentCloudSyncedTransactions = (
     const syncStatus = tx.invoice_sync_status;
     if (syncStatus !== 'matched_cloud' && syncStatus !== 'cloud_imported') continue;
     if (filterType !== 'all' && syncStatus !== filterType) continue;
+    if (onlyUnreviewed && tx.cloud_reviewed_at) continue;
 
     const syncedAt = tx.cloud_synced_at || tx.updated_at || tx.created_at || '';
     const parsedMs = syncedAt ? new Date(syncedAt).getTime() : NaN;
@@ -1079,6 +1087,8 @@ export const getRecentCloudSyncedTransactions = (
       syncedAt,
       syncedAtMs,
       carrierName: tx.cloud_carrier_name,
+      reviewedAt: tx.cloud_reviewed_at,
+      isUnreviewed: !tx.cloud_reviewed_at,
     });
   }
 
@@ -1090,6 +1100,91 @@ export const getRecentCloudSyncedTransactions = (
   });
 
   return items;
+};
+
+/**
+ * 判斷目前成員是否有權限核對指定的雲端同步交易：
+ * 該筆交易的付款人本人，或帳本管理員（Owner / Admin / 建立者）皆可核對。
+ */
+export const canReviewCloudInvoiceTransaction = (
+  tx: Pick<Transaction, 'paid_by'> | null | undefined,
+  currentUser: { id?: string; role?: string } | null | undefined,
+  currentLedger?: { created_by?: string } | null,
+  isAdminMode?: boolean
+): boolean => {
+  if (!tx || !currentUser?.id) return false;
+  if (tx.paid_by === currentUser.id) return true;
+  if (isAdminMode) return true;
+  if (currentUser.role === 'owner' || currentUser.role === 'admin') return true;
+  if (currentLedger?.created_by && currentLedger.created_by === currentUser.id) return true;
+  return false;
+};
+
+/**
+ * 取得近 14 天內同步且尚未核對的雲端發票清單
+ */
+export const getPendingCloudReviewTransactions = (
+  transactions: Transaction[],
+  options?: {
+    filterType?: CloudSyncChangeFilter;
+    nowMs?: number;
+  }
+): CloudSyncedTransactionSummary[] => {
+  return getRecentCloudSyncedTransactions(transactions, {
+    withinHours: CLOUD_REVIEW_WINDOW_HOURS,
+    onlyUnreviewed: true,
+    filterType: options?.filterType,
+    nowMs: options?.nowMs,
+  });
+};
+
+/**
+ * 針對「雲端新增 (cloud_imported)」交易，偵測前後 ±7 天內是否有同金額且未綁定其他發票的既有手動支出，
+ * 協助核對是否因日期差異或不同簡稱而重複新增。
+ */
+export const findPotentialDuplicateManualTransaction = (
+  cloudTx: Transaction,
+  allTransactions: Transaction[]
+): Transaction | undefined => {
+  if (!cloudTx || cloudTx.invoice_sync_status !== 'cloud_imported') return undefined;
+  const targetAmt = Math.round(Number(cloudTx.amount) || 0);
+  if (targetAmt <= 0) return undefined;
+
+  const cloudYmd = extractLocalYmdFromIso(cloudTx.transacted_at);
+  const cloudMs = parseLocalYmdToNoonMs(cloudYmd);
+  if (isNaN(cloudMs)) return undefined;
+
+  const normCloudInv = normalizeInvoiceNumber(cloudTx.invoice_number);
+  let bestCandidate: Transaction | undefined;
+  let bestScore = Infinity;
+
+  for (const other of allTransactions) {
+    if (!other || other.id === cloudTx.id || other.type !== 'expense') continue;
+    if (other.invoice_sync_status === 'cloud_imported') continue;
+    if (Math.round(Number(other.amount) || 0) !== targetAmt) continue;
+
+    const normOtherInv = normalizeInvoiceNumber(other.invoice_number);
+    if (normOtherInv && (!normCloudInv || normOtherInv !== normCloudInv)) {
+      continue;
+    }
+
+    const otherYmd = extractLocalYmdFromIso(other.transacted_at);
+    const otherMs = parseLocalYmdToNoonMs(otherYmd);
+    if (isNaN(otherMs)) continue;
+
+    const diffDays = Math.abs(Math.round((cloudMs - otherMs) / (1000 * 60 * 60 * 24)));
+    if (diffDays > 7) continue;
+
+    // 距離天數越近越優先；同天數時優先同付款成員
+    const payerPenalty = other.paid_by === cloudTx.paid_by ? 0 : 0.5;
+    const rankScore = diffDays + payerPenalty;
+    if (rankScore < bestScore) {
+      bestScore = rankScore;
+      bestCandidate = other;
+    }
+  }
+
+  return bestCandidate;
 };
 
 export interface PendingSyncPreviewItem {

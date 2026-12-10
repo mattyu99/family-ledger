@@ -1171,6 +1171,7 @@ export const encodeInvoiceTag = (data: {
   syncStatus?: 'manual' | 'matched_cloud' | 'cloud_imported';
   syncedAt?: string;
   carrierName?: string;
+  reviewedAt?: string;
 }): string => {
   const num = formatInvoiceNumber(data.invoiceNumber);
   const period = sanitizeInvoiceTagPart(data.periodKey);
@@ -1181,7 +1182,11 @@ export const encodeInvoiceTag = (data: {
   const syncStatus = sanitizeInvoiceTagPart(data.syncStatus);
   const syncedAt = sanitizeInvoiceTagPart(data.syncedAt);
   const carrierName = sanitizeInvoiceTagPart(data.carrierName);
+  const reviewedAt = sanitizeInvoiceTagPart(data.reviewedAt);
 
+  if (reviewedAt) {
+    return `[🧾 ${num}|${period}|${code}|${status}|${amount}|${name}|${syncStatus}|${syncedAt}|${carrierName}|${reviewedAt}]`;
+  }
   if (syncStatus || syncedAt || carrierName) {
     return `[🧾 ${num}|${period}|${code}|${status}|${amount}|${name}|${syncStatus}|${syncedAt}|${carrierName}]`;
   }
@@ -1201,6 +1206,7 @@ export const decodeInvoiceTag = (note: string | undefined): {
   syncStatus?: 'manual' | 'matched_cloud' | 'cloud_imported';
   syncedAt?: string;
   carrierName?: string;
+  reviewedAt?: string;
 } | null => {
   if (!note) return null;
   const match = note.match(/\[🧾\s*([^\]]+)\]/);
@@ -1223,6 +1229,7 @@ export const decodeInvoiceTag = (note: string | undefined): {
       : undefined;
   const syncedAt = parts[7]?.trim() || undefined;
   const carrierName = parts[8]?.trim() || undefined;
+  const reviewedAt = parts[9]?.trim() || undefined;
 
   return {
     invoiceNumber: formatInvoiceNumber(rawNum),
@@ -1234,6 +1241,7 @@ export const decodeInvoiceTag = (note: string | undefined): {
     syncStatus,
     syncedAt,
     carrierName,
+    reviewedAt,
   };
 };
 
@@ -1322,6 +1330,7 @@ export interface ResolvedTransactionInvoiceState {
   invoice_prize_name: string | undefined;
   invoice_sync_status: Transaction['invoice_sync_status'] | undefined;
   cloud_synced_at: string | undefined;
+  cloud_reviewed_at: string | undefined;
   cloud_carrier_name: string | undefined;
   invoice_items: Transaction['invoice_items'] | undefined;
   effectiveNote: string;
@@ -1343,6 +1352,7 @@ export type TransactionInvoiceInput = Pick<
   | 'invoice_prize_name'
   | 'invoice_sync_status'
   | 'cloud_synced_at'
+  | 'cloud_reviewed_at'
   | 'cloud_carrier_name'
   | 'invoice_items'
 >;
@@ -1375,6 +1385,7 @@ export const resolveUpdatedTransactionInvoiceState = (params: {
       invoice_prize_name: undefined,
       invoice_sync_status: undefined,
       cloud_synced_at: undefined,
+      cloud_reviewed_at: undefined,
       cloud_carrier_name: undefined,
       invoice_items: undefined,
       effectiveNote: cleanUserNote,
@@ -1397,6 +1408,10 @@ export const resolveUpdatedTransactionInvoiceState = (params: {
     data.invoice_sync_status !== undefined ? data.invoice_sync_status : existing?.invoice_sync_status;
   const effectiveCloudSyncedAt =
     data.cloud_synced_at !== undefined ? data.cloud_synced_at : existing?.cloud_synced_at;
+  const effectiveCloudReviewedAt =
+    data.cloud_reviewed_at !== undefined
+      ? (data.cloud_reviewed_at?.trim() || undefined)
+      : existing?.cloud_reviewed_at;
   const effectiveCloudCarrierName =
     data.cloud_carrier_name !== undefined ? data.cloud_carrier_name : existing?.cloud_carrier_name;
   const effectiveInvoiceItems =
@@ -1436,6 +1451,7 @@ export const resolveUpdatedTransactionInvoiceState = (params: {
             syncStatus: effectiveInvoiceSyncStatus,
             syncedAt: effectiveCloudSyncedAt,
             carrierName: effectiveCloudCarrierName,
+            reviewedAt: effectiveCloudReviewedAt,
           })}`
         : encodeInvoiceTag({
             invoiceNumber: formattedInvoiceNumber,
@@ -1447,6 +1463,7 @@ export const resolveUpdatedTransactionInvoiceState = (params: {
             syncStatus: effectiveInvoiceSyncStatus,
             syncedAt: effectiveCloudSyncedAt,
             carrierName: effectiveCloudCarrierName,
+            reviewedAt: effectiveCloudReviewedAt,
           }))
     : cleanUserNote;
 
@@ -1467,6 +1484,7 @@ export const resolveUpdatedTransactionInvoiceState = (params: {
       : (data.invoice_prize_name !== undefined ? data.invoice_prize_name : existing?.invoice_prize_name),
     invoice_sync_status: effectiveInvoiceSyncStatus,
     cloud_synced_at: effectiveCloudSyncedAt,
+    cloud_reviewed_at: effectiveCloudReviewedAt,
     cloud_carrier_name: effectiveCloudCarrierName,
     invoice_items: effectiveInvoiceItems,
     effectiveNote,

@@ -550,4 +550,103 @@ describe('台灣統一發票與條碼解析核心模組測試 (invoice.ts)', () 
       expect(syncResult.newTransactions[0].data.note).toBe('停車費 $125');
     });
   });
+
+  describe('雲端發票已核對標籤 (reviewedAt / cloud_reviewed_at) 編解碼與狀態解析', () => {
+    it('encodeInvoiceTag 傳入 reviewedAt 時應輸出第 10 欄且 decodeInvoiceTag 可正確還原，未傳則保持 9 欄', () => {
+      const reviewedIso = '2026-12-10T05:30:00.000Z';
+      const tag10 = encodeInvoiceTag({
+        invoiceNumber: 'HN-19506627',
+        periodKey: '2026-12',
+        status: 'pending',
+        prizeAmount: 0,
+        syncStatus: 'matched_cloud',
+        syncedAt: '2026-12-09T08:00:00.000Z',
+        carrierName: '手機條碼載具',
+        reviewedAt: reviewedIso,
+      });
+
+      expect(tag10).toBe(
+        `[🧾 HN-19506627|2026-12||pending|0||matched_cloud|2026-12-09T08:00:00.000Z|手機條碼載具|${reviewedIso}]`
+      );
+      const decoded10 = decodeInvoiceTag(tag10);
+      expect(decoded10?.reviewedAt).toBe(reviewedIso);
+      expect(decoded10?.carrierName).toBe('手機條碼載具');
+
+      const tag9 = encodeInvoiceTag({
+        invoiceNumber: 'HN-19506627',
+        periodKey: '2026-12',
+        status: 'pending',
+        prizeAmount: 0,
+        syncStatus: 'matched_cloud',
+        syncedAt: '2026-12-09T08:00:00.000Z',
+        carrierName: '手機條碼載具',
+      });
+      expect(tag9).toBe(
+        '[🧾 HN-19506627|2026-12||pending|0||matched_cloud|2026-12-09T08:00:00.000Z|手機條碼載具]'
+      );
+      expect(decodeInvoiceTag(tag9)?.reviewedAt).toBeUndefined();
+    });
+
+    it('hydrateTransactionWithInvoice 應從 note 第 10 欄還原 cloud_reviewed_at', () => {
+      const reviewedIso = '2026-12-10T06:00:00.000Z';
+      const hydrated = hydrateTransactionWithInvoice({
+        id: 'tx_rev_1',
+        ledger_id: 'ledger_1',
+        amount: 1382,
+        type: 'expense',
+        transacted_at: '2026-11-28T00:32:00+08:00',
+        merchant: '台灣電力公司',
+        invoice_number: 'HN-19506627',
+        note: `電費 [🧾 HN-19506627|2026-12||pending|0||matched_cloud|2026-12-09T08:00:00.000Z|手機條碼載具|${reviewedIso}]`,
+      });
+      expect(hydrated.cloud_reviewed_at).toBe(reviewedIso);
+      expect(hydrated.invoice_sync_status).toBe('matched_cloud');
+    });
+
+    it('resolveUpdatedTransactionInvoiceState 應支援靜默寫入 cloud_reviewed_at、保留既有核對紀錄與清除發票時清空', () => {
+      const syncedTx: Transaction = {
+        id: 'tx_sync_1',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_utility',
+        amount: 1382,
+        type: 'expense',
+        paid_by: 'user_mom',
+        transacted_at: '2026-11-28T00:32:00+08:00',
+        merchant: '台灣電力公司',
+        note: '電費 [🧾 HN-19506627|2026-12||pending|0||matched_cloud|2026-12-09T08:00:00.000Z|手機條碼載具]',
+        invoice_number: 'HN-19506627',
+        invoice_period: '2026-12',
+        invoice_status: 'pending',
+        invoice_prize_amount: 0,
+        invoice_sync_status: 'matched_cloud',
+        cloud_synced_at: '2026-12-09T08:00:00.000Z',
+        cloud_carrier_name: '手機條碼載具',
+        is_settled: false,
+        created_at: '2026-11-28T00:32:00+08:00',
+      };
+
+      const reviewedAt = '2026-12-10T06:15:00.000Z';
+      const marked = resolveUpdatedTransactionInvoiceState({
+        data: { cloud_reviewed_at: reviewedAt },
+        existing: syncedTx,
+      });
+      expect(marked.cloud_reviewed_at).toBe(reviewedAt);
+      expect(decodeInvoiceTag(marked.effectiveNote)?.reviewedAt).toBe(reviewedAt);
+
+      const preserved = resolveUpdatedTransactionInvoiceState({
+        data: { note: '電費已確認' },
+        existing: { ...syncedTx, cloud_reviewed_at: reviewedAt, note: marked.effectiveNote },
+      });
+      expect(preserved.cloud_reviewed_at).toBe(reviewedAt);
+
+      const cleared = resolveUpdatedTransactionInvoiceState({
+        data: { invoice_number: '', note: '電費已確認' },
+        existing: { ...syncedTx, cloud_reviewed_at: reviewedAt, note: marked.effectiveNote },
+      });
+      expect(cleared.isClearingInvoice).toBe(true);
+      expect(cleared.cloud_reviewed_at).toBeUndefined();
+      expect(cleared.effectiveNote).toBe('電費已確認');
+    });
+  });
 });

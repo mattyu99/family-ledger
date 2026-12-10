@@ -44,9 +44,10 @@ export const hydrateTransactionWithInvoice = (t: any): Transaction => {
   let prizeName = t.invoice_prize_name;
   let invoiceSyncStatus = t.invoice_sync_status;
   let cloudSyncedAt = t.cloud_synced_at;
+  let cloudReviewedAt = t.cloud_reviewed_at;
   let cloudCarrierName = t.cloud_carrier_name;
 
-  // 1. 嘗試從 note 中解碼發票標籤（含雲端同步狀態、時間與來源載具）
+  // 1. 嘗試從 note 中解碼發票標籤（含雲端同步狀態、時間、來源載具與核對時間）
   if (t.note) {
     const decoded = decodeInvoiceTag(t.note);
     if (decoded) {
@@ -66,6 +67,9 @@ export const hydrateTransactionWithInvoice = (t: any): Transaction => {
       }
       if (!cloudCarrierName && decoded.carrierName) {
         cloudCarrierName = decoded.carrierName;
+      }
+      if (!cloudReviewedAt && decoded.reviewedAt) {
+        cloudReviewedAt = decoded.reviewedAt;
       }
     }
   }
@@ -114,6 +118,7 @@ export const hydrateTransactionWithInvoice = (t: any): Transaction => {
       invoice_prize_name: prizeName,
       ...(invoiceSyncStatus ? { invoice_sync_status: invoiceSyncStatus } : {}),
       ...(cloudSyncedAt ? { cloud_synced_at: cloudSyncedAt } : {}),
+      ...(cloudReviewedAt ? { cloud_reviewed_at: cloudReviewedAt } : {}),
       ...(cloudCarrierName ? { cloud_carrier_name: cloudCarrierName } : {}),
     };
   }
@@ -124,6 +129,7 @@ export const hydrateTransactionWithInvoice = (t: any): Transaction => {
     is_pinned: isPinned !== undefined ? Boolean(isPinned) : t.is_pinned,
     ...(invoiceSyncStatus ? { invoice_sync_status: invoiceSyncStatus } : {}),
     ...(cloudSyncedAt ? { cloud_synced_at: cloudSyncedAt } : {}),
+    ...(cloudReviewedAt ? { cloud_reviewed_at: cloudReviewedAt } : {}),
     ...(cloudCarrierName ? { cloud_carrier_name: cloudCarrierName } : {}),
   };
 };
