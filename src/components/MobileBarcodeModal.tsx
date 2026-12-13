@@ -8,7 +8,6 @@ import {
   View,
 } from 'react-native';
 import { Text } from './common/Text';
-import { HorizontalScrollView } from './HorizontalScrollView';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
 import { useLedger } from '../context/LedgerContext';
@@ -95,24 +94,46 @@ export const MobileBarcodeModal: React.FC<MobileBarcodeModalProps> = ({
 
   const [selectedBarcode, setSelectedBarcode] = useState<string>('');
 
+  // 出示條碼彈窗僅呈現目前登入者的「個人條碼」與「⭐ 全家共用條碼」，避免顯示其他成員個人條碼
+  const visibleEntries: FamilyMobileBarcodeEntry[] = useMemo(() => {
+    const list: FamilyMobileBarcodeEntry[] = [];
+    if (resolution.currentUserEntry) {
+      list.push(resolution.currentUserEntry);
+    }
+    if (
+      resolution.sharedEntry &&
+      (!resolution.currentUserEntry ||
+        resolution.sharedEntry.barcode !== resolution.currentUserEntry.barcode)
+    ) {
+      list.push(resolution.sharedEntry);
+    }
+    return list;
+  }, [resolution]);
+
   const handleClose = () => {
     setSelectedBarcode('');
     onClose();
   };
 
   const activeEntry: FamilyMobileBarcodeEntry | undefined = useMemo(() => {
-    if (resolution.entries.length === 0) return undefined;
+    if (visibleEntries.length === 0) return undefined;
     if (selectedBarcode) {
-      const picked = resolution.entries.find(e => e.barcode === selectedBarcode);
+      const picked = visibleEntries.find(e => e.barcode === selectedBarcode);
       if (picked) return picked;
     }
     const normalizedInitial = normalizeMobileBarcode(initialBarcode);
     if (normalizedInitial) {
-      const initMatch = resolution.entries.find(e => e.barcode === normalizedInitial);
+      const initMatch = visibleEntries.find(e => e.barcode === normalizedInitial);
       if (initMatch) return initMatch;
     }
-    return resolution.effectiveEntry || resolution.entries[0];
-  }, [resolution, selectedBarcode, initialBarcode]);
+    if (
+      resolution.effectiveEntry &&
+      visibleEntries.some(e => e.barcode === resolution.effectiveEntry?.barcode)
+    ) {
+      return resolution.effectiveEntry;
+    }
+    return visibleEntries[0];
+  }, [visibleEntries, selectedBarcode, initialBarcode, resolution.effectiveEntry]);
 
   const hasBothPersonalAndShared = Boolean(
     resolution.currentUserEntry &&
@@ -235,75 +256,6 @@ export const MobileBarcodeModal: React.FC<MobileBarcodeModalProps> = ({
                       </Text>
                     </TouchableOpacity>
                   </View>
-                )}
-
-                {/* 多成員條碼切換膠囊列 */}
-                {resolution.entries.length > 1 && !hasBothPersonalAndShared && (
-                  <HorizontalScrollView
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.memberTabsRow}
-                  >
-                    {resolution.entries.map(entry => {
-                      const isActive = entry.barcode === activeEntry.barcode;
-                      return (
-                        <TouchableOpacity
-                          key={entry.account.id}
-                          style={[
-                            styles.memberTabPill,
-                            isActive && styles.memberTabPillActive,
-                          ]}
-                          onPress={() => setSelectedBarcode(entry.barcode)}
-                          activeOpacity={0.75}
-                        >
-                          <Text
-                            style={[
-                              styles.memberTabText,
-                              isActive && styles.memberTabTextActive,
-                            ]}
-                            maxFontSizeMultiplier={1.1}
-                            numberOfLines={1}
-                          >
-                            {entry.isShared ? '⭐ ' : '👤 '}
-                            {entry.ownerName}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </HorizontalScrollView>
-                )}
-
-                {resolution.entries.length > 2 && hasBothPersonalAndShared && (
-                  <HorizontalScrollView
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.memberTabsRow}
-                  >
-                    {resolution.entries.map(entry => {
-                      const isActive = entry.barcode === activeEntry.barcode;
-                      return (
-                        <TouchableOpacity
-                          key={entry.account.id}
-                          style={[
-                            styles.memberTabPill,
-                            isActive && styles.memberTabPillActive,
-                          ]}
-                          onPress={() => setSelectedBarcode(entry.barcode)}
-                          activeOpacity={0.75}
-                        >
-                          <Text
-                            style={[
-                              styles.memberTabText,
-                              isActive && styles.memberTabTextActive,
-                            ]}
-                            maxFontSizeMultiplier={1.1}
-                            numberOfLines={1}
-                          >
-                            {entry.isShared ? '⭐ ' : '👤 '}
-                            {entry.ownerName}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </HorizontalScrollView>
                 )}
 
                 {/* 高對比條碼展示卡（深色模式下條碼底色依然維持純白） */}
@@ -530,32 +482,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     quickToggleBtnTextActive: {
       color: colors.brand.onPrimary,
-    },
-    memberTabsRow: {
-      flexDirection: 'row',
-      gap: 8,
-      paddingVertical: 2,
-    },
-    memberTabPill: {
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: 18,
-      backgroundColor: colors.background.cardSubtle,
-      borderWidth: 1,
-      borderColor: colors.border.default,
-    },
-    memberTabPillActive: {
-      backgroundColor: colors.brand.primarySubtle,
-      borderColor: colors.brand.primary,
-    },
-    memberTabText: {
-      fontSize: 13,
-      fontWeight: '600',
-      color: colors.text.secondary,
-    },
-    memberTabTextActive: {
-      color: colors.brand.primaryText,
-      fontWeight: '800',
     },
     barcodeShowcaseCard: {
       backgroundColor: colors.background.card,
