@@ -32,7 +32,6 @@ import { getInvoicePeriodKey } from '../lib/invoice';
 import {
   getRecentCloudSyncedTransactions,
   getPendingCloudReviewTransactions,
-  CLOUD_REVIEW_WINDOW_DAYS,
   CloudSyncChangeFilter,
 } from '../lib/cloudInvoiceSync';
 
@@ -1222,13 +1221,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     <View style={styles.screenContainer}>
       <ScrollView
         ref={activeScrollRef}
+        stickyHeaderIndices={[1]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentContainerStyle={[
-          styles.scrollPadding,
-          keyboardOffset > 0 && { paddingBottom: keyboardOffset + 90 },
-        ]}
+        style={{ backgroundColor: isDark ? colors.background.root : colors.background.cardSubtle }}
+        contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
@@ -1286,6 +1284,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         }}
         scrollEventThrottle={100}
       >
+      {/* 子節點 [0]：上方總覽與篩選控制台區 */}
+      <View style={styles.topControlZone}>
       {/* 定期備份提醒橫幅 */}
       {showBackupBanner && (
         <View style={styles.backupReminderBanner}>
@@ -1736,6 +1736,46 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             </TouchableOpacity>
           )}
         </View>
+      )}
+
+      {/* 🔍 雲端發票待核對單行緊湊提醒條（集中於上方提醒區，避免夾在明細正上方混淆） */}
+      {cloudSyncViewMode === 'off' && memberScopedUnreviewedStats.total > 0 && (
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => {
+            setFilterMonth('all');
+            setCloudSyncTypeFilter('all');
+            setCloudSyncViewMode('unreviewed');
+          }}
+          style={[
+            styles.compactInvoiceNoticeBar,
+            isDark && styles.compactInvoiceNoticeBarDark,
+          ]}
+        >
+          <Text style={styles.compactNoticeChipIcon}>🔍</Text>
+          <Text
+            style={[styles.compactInvoiceNoticeText, isDark && styles.compactInvoiceNoticeTextDark]}
+            numberOfLines={1}
+            ellipsizeMode="tail"
+            maxFontSizeMultiplier={1.08}
+          >
+            {`${memberScopedUnreviewedStats.total} 筆發票待核對 · 補${memberScopedUnreviewedStats.matchedCount} 新${memberScopedUnreviewedStats.importedCount}`}
+          </Text>
+          <View
+            style={[
+              styles.compactInvoiceNoticeActionPill,
+              isDark && styles.compactInvoiceNoticeActionPillDark,
+            ]}
+          >
+            <Text
+              style={[styles.compactInvoiceNoticeActionText, isDark && styles.compactInvoiceNoticeActionTextDark]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.08}
+            >
+              開始核對 ›
+            </Text>
+          </View>
+        </TouchableOpacity>
       )}
 
       {/* 🔍 店家 / 關鍵字即時搜尋列 + 📋 待辦常駐入口 + 🧾 發票對獎 */}
@@ -2192,68 +2232,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         )}
       </HorizontalScrollView>
 
-      {/* 🔍 近 14 天待核對雲端發票 / ☁️ 全部雲端發票集中檢視橫幅（核對歸零自動隱藏） */}
-      {(memberScopedUnreviewedStats.total > 0 || cloudSyncViewMode !== 'off') && (
-        cloudSyncViewMode === 'off' ? (
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => {
-              setFilterMonth('all');
-              setCloudSyncTypeFilter('all');
-              setCloudSyncViewMode('unreviewed');
-            }}
-            style={[
-              styles.cloudSyncFocusBanner,
-              {
-                backgroundColor: '#FFFBEB',
-                borderColor: '#FCD34D',
-              },
-              isDark && {
-                backgroundColor: 'rgba(245, 158, 11, 0.12)',
-                borderColor: 'rgba(251, 191, 36, 0.38)',
-              },
-            ]}
-          >
-            <View style={styles.cloudSyncFocusTopRow}>
-              <View style={styles.cloudSyncFocusLeft}>
-                <Text
-                  style={[styles.cloudSyncFocusTitle, { color: '#B45309' }, isDark && { color: '#FCD34D' }]}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.85}
-                  maxFontSizeMultiplier={1.08}
-                >
-                  {`🔍 ${memberScopedUnreviewedStats.total} 筆雲端發票待核對`}
-                </Text>
-              </View>
-              <View
-                style={[
-                  styles.cloudSyncFocusBtn,
-                  { backgroundColor: '#D97706', flexShrink: 0 },
-                  isDark && { backgroundColor: 'rgba(245, 158, 11, 0.28)' },
-                ]}
-              >
-                <Text
-                  style={[styles.cloudSyncFocusBtnText, isDark && { color: '#FEF3C7' }]}
-                  maxFontSizeMultiplier={1.08}
-                  numberOfLines={1}
-                >
-                  開始核對 ➔
-                </Text>
-              </View>
-            </View>
-            <Text
-              style={[
-                styles.cloudSyncFocusSub,
-                { marginTop: 0, color: '#92400E' },
-                isDark && { color: colors.text.secondary },
-              ]}
-              maxFontSizeMultiplier={1.08}
-            >
-              {`近${CLOUD_REVIEW_WINDOW_DAYS}天 · 補齊${memberScopedUnreviewedStats.matchedCount} · 新增${memberScopedUnreviewedStats.importedCount} · 點開「✓ 確認無誤」`}
-            </Text>
-          </TouchableOpacity>
-        ) : (
+      {/* ☁️ 雲端發票集中檢視模式狀態卡（僅於啟用雲端檢視時顯示） */}
+      {cloudSyncViewMode !== 'off' && (
           <View
             style={[
               styles.cloudSyncFocusCard,
@@ -2380,30 +2360,44 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               </View>
             )}
           </View>
-        )
       )}
+      </View>
 
+      {/* 子節點 [1]：獨立明細帳本面板頂部標題與切換列（捲動時自動吸附於頂部） */}
+      <View style={styles.ledgerSheetHeaderOuter}>
+      <View style={styles.ledgerSheetHeader}>
+      <View style={styles.ledgerSheetHandle} />
       {/* 明細筆數與三態分類切換同列並排（緊貼清單上方，一般模式切換收支/記事，雲端模式取代為全部/補齊/新增） */}
       <View style={styles.sectionHeaderInlineRow}>
         <View style={styles.sectionHeaderTitleWrap}>
+          <View style={styles.ledgerSheetAccentBar} />
           <Text
             style={[styles.sectionInlineTitle, isDark && { color: colors.text.primary }]}
             numberOfLines={1}
             ellipsizeMode="tail"
             adjustsFontSizeToFit
-            minimumFontScale={0.75}
-            maxFontSizeMultiplier={1.12}
+            minimumFontScale={0.72}
+            maxFontSizeMultiplier={1.08}
           >
             {historySyncProgress
-              ? `${Math.max(historySyncProgress.loaded, transactions.length).toLocaleString()}/總${historySyncProgress.total.toLocaleString()}`
+              ? `明細 ${Math.max(historySyncProgress.loaded, transactions.length).toLocaleString()}/${historySyncProgress.total.toLocaleString()}`
               : filteredTransactions.length < transactions.length
-              ? `${filteredTransactions.length.toLocaleString()}/總${transactions.length.toLocaleString()}`
-              : `共${transactions.length.toLocaleString()}筆`}
+              ? `明細 ${filteredTransactions.length.toLocaleString()}/${transactions.length.toLocaleString()}`
+              : `明細 共${transactions.length.toLocaleString()}筆`}
           </Text>
         </View>
 
         {/* 緊湊三態切換膠囊 */}
-        <View style={[styles.typeFilterInlineContainer, { backgroundColor: colors.background.cardSubtle }]}>
+        <View
+          style={[
+            styles.typeFilterInlineContainer,
+            {
+              backgroundColor: isDark ? colors.background.root : colors.background.cardSubtle,
+              borderColor: colors.border.default,
+              borderWidth: 1,
+            },
+          ]}
+        >
           {cloudSyncViewMode === 'off' ? (
             <>
               <TouchableOpacity
@@ -2560,7 +2554,11 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           )}
         </View>
       </View>
+      </View>
+      </View>
 
+      {/* 子節點 [2]：獨立明細帳本面板內容區 */}
+      <View style={[styles.ledgerSheetBody, keyboardOffset > 0 && { paddingBottom: keyboardOffset + 90 }]}>
       {/* 交易清單 */}
       {transactions.length === 0 ? (
         <View style={styles.emptyBox}>
@@ -2741,13 +2739,14 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             </>
           )}
 
-          {/* 按日分組之常規交易與日常生活記事清單 */}
+          {/* 按日分組之常規交易與日常生活記事清單（合併成按日帳頁大卡片） */}
           {groupedNormalTransactions.map((group) => (
-            <View key={group.ymd} style={styles.dayGroupBlock}>
+            <View key={group.ymd} style={styles.dayGroupCard}>
               <View style={[styles.dayGroupHeader, isDark && styles.dayGroupHeaderDark]}>
                 <Text
                   style={[styles.dayGroupTitle, isDark && styles.dayGroupTitleDark]}
-                  maxFontSizeMultiplier={1.12}
+                  maxFontSizeMultiplier={1.1}
+                  numberOfLines={1}
                 >
                   {group.label}
                 </Text>
@@ -2773,13 +2772,15 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 )}
               </View>
 
-              {group.items.map(item => (
+              {group.items.map((item, idx) => (
                 <TransactionItem
                   key={item.id}
                   transaction={item}
                   viewingMemberId={filterMemberId}
                   isLastViewed={item.id === lastViewedTxId}
                   hideDateInCard={item.type !== 'memo'}
+                  grouped
+                  isLastInGroup={idx === group.items.length - 1}
                   precomputedLinkedMemo={item.type !== 'memo' ? (linkedMemoByTxId.get(item.id) ?? null) : undefined}
                   precomputedLinkedTargets={item.type === 'memo' ? (linkedTargetsByMemoId.get(item.id) ?? []) : undefined}
                   onPress={tx => {
@@ -2832,6 +2833,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           )}
         </>
       )}
+      </View>
     </ScrollView>
 
     {/* 浮動捲動進度小藥丸 (滾動時浮現、停留 1.2 秒自動平滑淡出) */}
@@ -2881,9 +2883,58 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: '#FFFFFF',
       letterSpacing: 0.3,
     },
-    scrollPadding: {
-      padding: 16,
-      paddingBottom: 90,
+    scrollContent: {
+      flexGrow: 1,
+    },
+    topControlZone: {
+      paddingHorizontal: 16,
+      paddingTop: 12,
+      paddingBottom: 14,
+      backgroundColor: isDark ? colors.background.root : colors.background.cardSubtle,
+    },
+    ledgerSheetHeaderOuter: {
+      backgroundColor: isDark ? colors.background.root : colors.background.cardSubtle,
+      zIndex: 10,
+    },
+    ledgerSheetHeader: {
+      backgroundColor: colors.background.canvas,
+      borderTopLeftRadius: 22,
+      borderTopRightRadius: 22,
+      borderTopWidth: 1.5,
+      borderTopColor: isDark ? colors.brand.primaryBorder : colors.border.strong,
+      borderBottomWidth: 1,
+      borderBottomColor: isDark ? colors.border.subtle : colors.border.default,
+      paddingTop: 8,
+      paddingBottom: 10,
+      paddingHorizontal: 16,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: -2 },
+      shadowOpacity: isDark ? 0 : 0.04,
+      shadowRadius: 4,
+    },
+    ledgerSheetHandle: {
+      width: 36,
+      height: 3.5,
+      borderRadius: 2,
+      backgroundColor: colors.border.strong,
+      opacity: 0.7,
+      alignSelf: 'center',
+      marginBottom: 8,
+    },
+    ledgerSheetAccentBar: {
+      width: 3.5,
+      height: 15,
+      borderRadius: 2,
+      backgroundColor: colors.brand.primary,
+      marginRight: 6,
+      flexShrink: 0,
+    },
+    ledgerSheetBody: {
+      flexGrow: 1,
+      backgroundColor: colors.background.canvas,
+      paddingHorizontal: 16,
+      paddingTop: 10,
+      paddingBottom: 96,
     },
     backupReminderBanner: {
       backgroundColor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#FEF3C7',
@@ -3298,6 +3349,50 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     compactNoticeUpcomingTextDark: {
       color: '#93C5FD',
     },
+    compactInvoiceNoticeBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: '#FFFBEB',
+      borderColor: '#FCD34D',
+      borderWidth: 1,
+      borderRadius: 12,
+      paddingVertical: 7,
+      paddingHorizontal: 10,
+      marginBottom: 8,
+      gap: 6,
+    },
+    compactInvoiceNoticeBarDark: {
+      backgroundColor: 'rgba(245, 158, 11, 0.14)',
+      borderColor: 'rgba(251, 191, 36, 0.38)',
+    },
+    compactInvoiceNoticeText: {
+      flex: 1,
+      minWidth: 0,
+      fontSize: 12,
+      fontWeight: '700',
+      color: '#B45309',
+    },
+    compactInvoiceNoticeTextDark: {
+      color: '#FCD34D',
+    },
+    compactInvoiceNoticeActionPill: {
+      backgroundColor: '#D97706',
+      borderRadius: 999,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      flexShrink: 0,
+    },
+    compactInvoiceNoticeActionPillDark: {
+      backgroundColor: 'rgba(245, 158, 11, 0.28)',
+    },
+    compactInvoiceNoticeActionText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: '#FFFFFF',
+    },
+    compactInvoiceNoticeActionTextDark: {
+      color: '#FEF3C7',
+    },
     dismissKeyboardText: {
       fontSize: 11,
       color: colors.brand.primaryText,
@@ -3307,8 +3402,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      marginTop: 2,
-      marginBottom: 8,
       gap: 6,
     },
     sectionHeaderTitleWrap: {
@@ -3629,28 +3722,41 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: '#B45309',
       letterSpacing: 0.3,
     },
-    dayGroupBlock: {
-      marginBottom: 4,
+    dayGroupCard: {
+      backgroundColor: colors.background.card,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: colors.border.default,
+      marginBottom: 12,
+      overflow: 'hidden',
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: isDark ? 0 : 0.04,
+      shadowRadius: 3,
+      elevation: isDark ? 0 : 1,
     },
     dayGroupHeader: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingHorizontal: 4,
-      paddingTop: 6,
-      paddingBottom: 6,
+      backgroundColor: colors.background.cardSubtle,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderBottomWidth: 1,
+      borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.06)' : colors.border.default,
       gap: 8,
     },
     dayGroupHeaderDark: {
-      borderColor: 'transparent',
+      borderBottomColor: 'rgba(255, 255, 255, 0.08)',
     },
     dayGroupTitle: {
       fontSize: 12.5,
       fontWeight: '700',
       color: colors.text.secondary,
+      flexShrink: 1,
     },
     dayGroupTitleDark: {
-      color: '#94A3B8',
+      color: colors.text.primary,
     },
     dayGroupSummaryWrap: {
       flexDirection: 'row',

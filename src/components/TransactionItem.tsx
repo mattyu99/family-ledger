@@ -49,6 +49,8 @@ interface TransactionItemProps {
   viewingMemberId?: string;
   isLastViewed?: boolean;
   hideDateInCard?: boolean;
+  grouped?: boolean;
+  isLastInGroup?: boolean;
   precomputedLinkedMemo?: Transaction | null;
   precomputedLinkedTargets?: Transaction[];
   onPress?: (transaction: Transaction) => void;
@@ -62,6 +64,8 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
   viewingMemberId,
   isLastViewed,
   hideDateInCard = false,
+  grouped = false,
+  isLastInGroup = false,
   precomputedLinkedMemo,
   precomputedLinkedTargets,
   onPress,
@@ -244,7 +248,22 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
             borderColor: isPinned ? '#F59E0B' : '#78350F',
             borderLeftColor: '#F59E0B',
           },
-          isLastViewed && [styles.memoCardLastViewed, { borderColor: colors.brand.primary, shadowColor: colors.brand.primary }],
+          !grouped && isLastViewed && [styles.memoCardLastViewed, { borderColor: colors.brand.primary, shadowColor: colors.brand.primary }],
+          grouped && {
+            borderRadius: 0,
+            marginBottom: 0,
+            borderTopWidth: 0,
+            borderRightWidth: 0,
+            borderBottomWidth: isLastInGroup ? 0 : 1,
+            borderBottomColor: isDark ? 'rgba(245, 158, 11, 0.22)' : '#FDE68A',
+            shadowOpacity: 0,
+            elevation: 0,
+          },
+          grouped && isLastViewed && {
+            borderLeftWidth: 4,
+            borderLeftColor: colors.brand.primary,
+            backgroundColor: colors.brand.primarySubtle,
+          },
         ]}
         onPress={() => onPress?.(transaction)}
         onLongPress={() => onTogglePinMemo?.(transaction)}
@@ -1475,15 +1494,30 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
       activeOpacity={0.7}
       style={[
         styles.card,
-        {
+        !grouped && {
           backgroundColor: colors.background.card,
           borderColor: colors.border.default,
           borderWidth: 1,
         },
-        isDark && {
+        !grouped && isDark && {
           shadowOpacity: 0.15,
         },
-        isLastViewed && [styles.cardLastViewed, { borderColor: colors.brand.primary, shadowColor: colors.brand.primary }],
+        !grouped && isLastViewed && [styles.cardLastViewed, { borderColor: colors.brand.primary, shadowColor: colors.brand.primary }],
+        grouped && {
+          backgroundColor: 'transparent',
+          borderRadius: 0,
+          marginBottom: 0,
+          borderWidth: 0,
+          shadowOpacity: 0,
+          elevation: 0,
+          borderBottomWidth: isLastInGroup ? 0 : 1,
+          borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(148, 163, 184, 0.24)',
+        },
+        grouped && isLastViewed && {
+          backgroundColor: colors.brand.primarySubtle,
+          borderLeftWidth: 3.5,
+          borderLeftColor: colors.brand.primary,
+        },
       ]}
       onPress={() => onPress?.(transaction)}
     >
