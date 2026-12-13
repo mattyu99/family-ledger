@@ -1,4 +1,5 @@
 import { CarrierRule, Category, CloudInvoiceItem, PaymentAccount, Profile, Transaction } from '../types/database';
+import { isMobileBarcodeAccount, isMobileBarcodeCode, normalizeMobileBarcode } from './code39';
 import {
   cleanBusinessName,
   decodeInvoiceTag,
@@ -56,6 +57,8 @@ export const findExistingCarrierAccount = (
   carrierNo?: string,
   ledgerId?: string
 ): PaymentAccount | undefined => {
+  const isBarcode = isMobileBarcodeCode(carrierNo);
+  const targetBarcode = isBarcode ? normalizeMobileBarcode(carrierNo) : '';
   const targetNormalized = normalizeCarrierCode(carrierNo);
   const targetClean = normalizeCardNumber(carrierNo).toLowerCase();
   if (!targetNormalized && !targetClean) return undefined;
@@ -70,7 +73,15 @@ export const findExistingCarrierAccount = (
       .map(t => t.trim())
       .filter(Boolean);
 
+    if (isBarcode) {
+      if (rawTokens.some(token => normalizeMobileBarcode(token) === targetBarcode)) {
+        return acc;
+      }
+      continue;
+    }
+
     const matched = rawTokens.some(token => {
+      if (isMobileBarcodeCode(token)) return false;
       const normToken = normalizeCarrierCode(token);
       const cleanToken = normalizeCardNumber(token).toLowerCase();
       return (
@@ -94,6 +105,23 @@ export const findMatchingAccount = (
   accounts: PaymentAccount[] = []
 ): PaymentAccount | undefined => {
   if (!carrierNo || accounts.length === 0) return undefined;
+
+  // 0. 手機條碼（"/" 開頭）採精準全碼比對，保留 + - .，絕不誤觸信用卡末四碼比對
+  if (isMobileBarcodeCode(carrierNo)) {
+    const targetBarcode = normalizeMobileBarcode(carrierNo);
+    if (!targetBarcode) return undefined;
+    for (const acc of accounts) {
+      if (!acc.card_number) continue;
+      const tokens = acc.card_number
+        .split(/[,;\s]+/)
+        .map(t => normalizeMobileBarcode(t))
+        .filter(Boolean);
+      if (tokens.includes(targetBarcode)) {
+        return acc;
+      }
+    }
+    return undefined;
+  }
 
   const cleanCarrierNo = normalizeCardNumber(carrierNo).toLowerCase();
   if (!cleanCarrierNo) return undefined;
@@ -770,6 +798,9 @@ export const resolveCloudCarrierName = (
   effectiveAcc?: PaymentAccount,
   matchedCarrierRule?: CarrierRule
 ): string => {
+  if (matchedAcc && isMobileBarcodeAccount(matchedAcc)) {
+    return '手機條碼';
+  }
   const mappedName = matchedAcc?.name || effectiveAcc?.name || matchedCarrierRule?.carrier_name;
   if (mappedName && mappedName.trim()) {
     return mappedName.trim();
@@ -831,15 +862,18 @@ export const processCloudInvoicesSync = (
       : undefined;
     const effectiveAcc = (matchedAcc && matchedAcc.type !== 'carrier') ? matchedAcc : ruleDefaultAcc;
 
-    // 統計未綁定卡片帳戶且未建立分流規則之載具 (排除手機條碼主號碼 /...)
+    // 統計未綁定卡片帳戶且未建立分流規則之載具（包含尚未登記成員歸屬之手機條碼 /...）
     const trimmedCarrierNo = inv.carrierNo ? inv.carrierNo.trim() : '';
-    if (!matchedAcc && !matchedCarrierRule && trimmedCarrierNo && !trimmedCarrierNo.startsWith('/')) {
-      const unregKey = normalizeCarrierCode(trimmedCarrierNo);
+    if (!matchedAcc && !matchedCarrierRule && trimmedCarrierNo) {
+      const isBarcode = isMobileBarcodeCode(trimmedCarrierNo);
+      const unregKey = isBarcode ? normalizeMobileBarcode(trimmedCarrierNo) : normalizeCarrierCode(trimmedCarrierNo);
       const existing = unregMap.get(unregKey) || {
-        carrierNo: trimmedCarrierNo,
+        carrierNo: isBarcode ? normalizeMobileBarcode(trimmedCarrierNo) : trimmedCarrierNo,
         carrierName:
-          inv.carrierName ||
-          (inv.carrierType === '1K0001'
+          formatCloudCarrierDisplayLabel(inv.carrierName) ||
+          (isBarcode
+            ? '手機條碼'
+            : inv.carrierType === '1K0001'
             ? '悠遊卡載具'
             : inv.carrierType === '1H0001'
             ? '一卡通載具'

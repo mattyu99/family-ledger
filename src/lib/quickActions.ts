@@ -1,7 +1,7 @@
 import * as QuickActions from 'expo-quick-actions';
 import { Platform } from 'react-native';
 
-export type QuickActionKind = 'expense' | 'income' | 'scan' | 'memo' | 'todo';
+export type QuickActionKind = 'expense' | 'income' | 'scan' | 'memo' | 'todo' | 'barcode';
 
 export interface QuickActionItemConfig {
   id: string;
@@ -115,6 +115,7 @@ export function parseQuickAction(action?: QuickActions.Action | null): QuickActi
   if (paramMode === 'scan' || action.id === 'quick_scan') return 'scan';
   if (paramMode === 'memo' || action.id === 'quick_memo') return 'memo';
   if (paramMode === 'todo' || action.id === 'quick_todo') return 'todo';
+  if (paramMode === 'barcode' || action.id === 'quick_barcode') return 'barcode';
   return null;
 }
 
@@ -128,6 +129,7 @@ export function parseQuickActionUrl(url?: string | null): QuickActionKind | null
     if (!lower.includes('quick-action') && !lower.includes('mode=') && !lower.includes('action=')) {
       return null;
     }
+    if (lower.includes('mode=barcode') || lower.includes('action=barcode') || lower.includes('mode=carrier_barcode')) return 'barcode';
     if (lower.includes('mode=todo') || lower.includes('action=todo') || lower.includes('mode=memo_todo') || lower.includes('mode=memo_list')) return 'todo';
     if (lower.includes('mode=scan') || lower.includes('action=scan')) return 'scan';
     if (lower.includes('mode=income') || lower.includes('action=income')) return 'income';

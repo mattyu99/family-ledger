@@ -2633,5 +2633,83 @@ D|XX99999999|100|測試項目|
       expect(pureNoteOnly.itemSummary).toBe('三明治 $35');
     });
   });
+
+  describe('家庭多支手機條碼精準分流與防誤配測試', () => {
+    it('不同成員的手機條碼（含 + - . 與大小寫差異）應精準分流給對應成員且保留「手機條碼」載具名稱，不誤觸末四碼', () => {
+      const accountsWithBarcodes: PaymentAccount[] = [
+        ...mockAccounts,
+        {
+          id: 'acc_barcode_dad',
+          ledger_id: 'ledger_1',
+          name: '智爸的手機條碼',
+          type: 'carrier',
+          user_id: 'user_dad',
+          card_number: '/DAD+829',
+          icon: 'shared_mobile_barcode',
+          balance: 0,
+          sort_order: 3,
+          created_at: '2026-01-01',
+        },
+        {
+          id: 'acc_barcode_mom',
+          ledger_id: 'ledger_1',
+          name: '雅媽的手機條碼',
+          type: 'carrier',
+          user_id: 'user_mom',
+          card_number: '/MOM-456',
+          icon: 'personal_mobile_barcode',
+          balance: 0,
+          sort_order: 4,
+          created_at: '2026-01-01',
+        },
+      ];
+
+      // 即使條碼末四碼與雅媽國泰卡 (8829) 相近，或未登記的 /NEW8829，絕不能誤配給信用卡帳戶
+      expect(findMatchingAccount('/NEW8829', '3J0002', accountsWithBarcodes)).toBeUndefined();
+      expect(findMatchingAccount('/mom-456', '3J0002', accountsWithBarcodes)?.id).toBe('acc_barcode_mom');
+      expect(findMatchingAccount('/MOM456', '3J0002', accountsWithBarcodes)).toBeUndefined();
+
+      const invoices: CloudInvoiceItem[] = [
+        {
+          invoiceNumber: 'AA-11112222',
+          invoiceDate: '2026-12-01',
+          sellerName: '全聯福利中心',
+          amount: 250,
+          carrierType: '3J0002',
+          carrierName: '手機條碼',
+          carrierNo: '/mom-456',
+        },
+        {
+          invoiceNumber: 'BB-33334444',
+          invoiceDate: '2026-12-01',
+          sellerName: '台灣中油',
+          amount: 120,
+          carrierType: '3J0002',
+          carrierName: '手機條碼',
+          carrierNo: '/UNR+999',
+        },
+      ];
+
+      // 即使由智爸操作匯入，/mom-456 應自動分流給雅媽，未登記的 /UNR+999 應列入 unregisteredCarriers
+      const res = processCloudInvoicesSync(
+        invoices,
+        [],
+        accountsWithBarcodes,
+        mockMembers,
+        'user_dad',
+        'ledger_1',
+        'cat_general'
+      );
+
+      const momTx = res.newTransactions.find(t => t.data.invoice_number === 'AA-11112222');
+      expect(momTx?.data.paid_by).toBe('user_mom');
+      expect(momTx?.data.account_id).toBeUndefined();
+      expect(momTx?.data.cloud_carrier_name).toBe('手機條碼');
+
+      expect(res.unregisteredCarriers).toHaveLength(1);
+      expect(res.unregisteredCarriers[0].carrierNo).toBe('/UNR+999');
+      expect(res.unregisteredCarriers[0].carrierName).toBe('手機條碼');
+    });
+  });
 });
 

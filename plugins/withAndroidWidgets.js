@@ -108,6 +108,44 @@ function withAndroidWidgets(config) {
       addActionToReceiver(memoReceiver, 'com.mattyu.familyledger.ACTION_REFRESH_MEMO');
     }
 
+    // 註冊 4x1 手機條碼載具小工具
+    const barcodeReceiverName = `${packageName}.BarcodeWidgetProvider`;
+    let barcodeReceiver = mainApplication.receiver.find(
+      (r) => r.$['android:name'] === barcodeReceiverName || r.$['android:name'] === '.BarcodeWidgetProvider'
+    );
+
+    if (!barcodeReceiver) {
+      barcodeReceiver = {
+        $: {
+          'android:name': '.BarcodeWidgetProvider',
+          'android:exported': 'true',
+          'android:label': '甜心記帳 - 手機條碼載具',
+        },
+        'intent-filter': [
+          {
+            action: [
+              { $: { 'android:name': 'android.appwidget.action.APPWIDGET_UPDATE' } },
+              { $: { 'android:name': 'com.mattyu.familyledger.ACTION_UPDATE_WIDGETS' } },
+              { $: { 'android:name': 'com.mattyu.familyledger.ACTION_REFRESH_BARCODE' } },
+            ],
+          },
+        ],
+        'meta-data': [
+          {
+            $: {
+              'android:name': 'android.appwidget.provider',
+              'android:resource': '@xml/widget_barcode_info',
+            },
+          },
+        ],
+      };
+      mainApplication.receiver.push(barcodeReceiver);
+    } else {
+      addActionToReceiver(barcodeReceiver, 'android.appwidget.action.APPWIDGET_UPDATE');
+      addActionToReceiver(barcodeReceiver, 'com.mattyu.familyledger.ACTION_UPDATE_WIDGETS');
+      addActionToReceiver(barcodeReceiver, 'com.mattyu.familyledger.ACTION_REFRESH_BARCODE');
+    }
+
     return config;
   });
 
@@ -203,6 +241,14 @@ function withAndroidWidgets(config) {
     <stroke android:width="1dp" android:color="#475569" />
 </shape>`;
       fs.writeFileSync(path.join(drawableDir, 'widget_btn_bg.xml'), bgBtnXml, 'utf8');
+
+      const bgBarcodeXml = `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#FFFFFF" />
+    <corners android:radius="16dp" />
+    <stroke android:width="1dp" android:color="#E2E8F0" />
+</shape>`;
+      fs.writeFileSync(path.join(drawableDir, 'widget_barcode_bg.xml'), bgBarcodeXml, 'utf8');
 
       // 2.1.1 複製切除留白之 3D 黏土小工具專屬圖片至 Android 原生 drawable 目錄
       // 注意：使用 widget_icon_* 專屬命名，徹底避免與系統桌面捷徑 (shortcut_*) 發生資源名稱衝突 (Name Shadowing)
@@ -783,6 +829,138 @@ function withAndroidWidgets(config) {
 </LinearLayout>`;
       fs.writeFileSync(path.join(layoutDir, 'widget_memo_today_preview.xml'), memoTodayPreviewLayoutXml, 'utf8');
 
+      // 2.3.1 注入 4x1 手機條碼載具小工具佈局與預覽
+      const barcodeLayoutXml = `<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_barcode_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@drawable/widget_barcode_bg"
+    android:paddingLeft="12dp"
+    android:paddingRight="12dp"
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginBottom="2dp">
+
+        <TextView
+            android:id="@+id/barcode_widget_label"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="📱 手機條碼載具"
+            android:textColor="#475569"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:singleLine="true"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/btn_barcode_refresh"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="🔄"
+            android:textSize="12sp"
+            android:paddingLeft="8dp"
+            android:paddingRight="2dp" />
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/barcode_image"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:scaleType="fitCenter"
+        android:contentDescription="手機條碼載具" />
+
+    <TextView
+        android:id="@+id/barcode_code_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="/ABC+123"
+        android:textColor="#0F172A"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:fontFamily="monospace"
+        android:letterSpacing="0.12"
+        android:gravity="center"
+        android:singleLine="true" />
+
+    <TextView
+        android:id="@+id/barcode_empty_text"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:text="尚未設定手機條碼，點擊前往設定"
+        android:textColor="#64748B"
+        android:textSize="12sp"
+        android:gravity="center"
+        android:visibility="gone" />
+</LinearLayout>`;
+      fs.writeFileSync(path.join(layoutDir, 'widget_barcode.xml'), barcodeLayoutXml, 'utf8');
+
+      const barcodePreviewLayoutXml = `<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@drawable/widget_barcode_bg"
+    android:paddingLeft="12dp"
+    android:paddingRight="12dp"
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="📱 手機條碼載具 · ⭐ 全家共用"
+        android:textColor="#475569"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        android:layout_marginBottom="4dp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp">
+        <View android:layout_width="3dp" android:layout_height="match_parent" android:background="#0F172A" android:layout_marginRight="3dp" />
+        <View android:layout_width="6dp" android:layout_height="match_parent" android:background="#0F172A" android:layout_marginRight="2dp" />
+        <View android:layout_width="2dp" android:layout_height="match_parent" android:background="#0F172A" android:layout_marginRight="5dp" />
+        <View android:layout_width="5dp" android:layout_height="match_parent" android:background="#0F172A" android:layout_marginRight="2dp" />
+        <View android:layout_width="2dp" android:layout_height="match_parent" android:background="#0F172A" android:layout_marginRight="4dp" />
+        <View android:layout_width="6dp" android:layout_height="match_parent" android:background="#0F172A" android:layout_marginRight="3dp" />
+        <View android:layout_width="2dp" android:layout_height="match_parent" android:background="#0F172A" android:layout_marginRight="2dp" />
+        <View android:layout_width="5dp" android:layout_height="match_parent" android:background="#0F172A" android:layout_marginRight="5dp" />
+        <View android:layout_width="3dp" android:layout_height="match_parent" android:background="#0F172A" android:layout_marginRight="2dp" />
+        <View android:layout_width="6dp" android:layout_height="match_parent" android:background="#0F172A" android:layout_marginRight="4dp" />
+        <View android:layout_width="2dp" android:layout_height="match_parent" android:background="#0F172A" android:layout_marginRight="2dp" />
+        <View android:layout_width="5dp" android:layout_height="match_parent" android:background="#0F172A" android:layout_marginRight="3dp" />
+        <View android:layout_width="3dp" android:layout_height="match_parent" android:background="#0F172A" />
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="/DAD+123"
+        android:textColor="#0F172A"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:fontFamily="monospace"
+        android:letterSpacing="0.12"
+        android:gravity="center" />
+</LinearLayout>`;
+      fs.writeFileSync(path.join(layoutDir, 'widget_barcode_preview.xml'), barcodePreviewLayoutXml, 'utf8');
+
       // 2.4 注入 Widget Info 元資料 XML (支援 Android 12+ previewLayout 原生向量預覽與 targetCell 標準格數鎖定)
       const quickActionsInfoXml = `<?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
@@ -820,6 +998,24 @@ function withAndroidWidgets(config) {
     android:description="@string/widget_memo_today_desc" />`;
       fs.writeFileSync(path.join(xmlDir, 'widget_memo_today_info.xml'), memoTodayInfoXml, 'utf8');
 
+      const barcodeInfoXml = `<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:targetCellWidth="4"
+    android:targetCellHeight="1"
+    android:minWidth="250dp"
+    android:minHeight="40dp"
+    android:minResizeWidth="180dp"
+    android:minResizeHeight="40dp"
+    android:maxResizeWidth="500dp"
+    android:maxResizeHeight="220dp"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/widget_barcode"
+    android:previewLayout="@layout/widget_barcode_preview"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:description="@string/widget_barcode_desc" />`;
+      fs.writeFileSync(path.join(xmlDir, 'widget_barcode_info.xml'), barcodeInfoXml, 'utf8');
+
       // 2.5 注入 strings.xml 描述文字
       const stringsPath = path.join(valuesDir, 'strings.xml');
       let stringsXml = fs.existsSync(stringsPath)
@@ -831,8 +1027,14 @@ function withAndroidWidgets(config) {
           '</resources>',
           '    <string name="widget_quick_actions_desc">甜心記帳極速捷徑：桌面 1 鍵啟動記支出、掃發票、記收入與隨手筆記。</string>\n    <string name="widget_memo_today_desc">甜心記帳生活備忘：桌面即時檢視今日與逾期待辦，隨時掌握家庭任務。</string>\n</resources>'
         );
-        fs.writeFileSync(stringsPath, stringsXml, 'utf8');
       }
+      if (!stringsXml.includes('widget_barcode_desc')) {
+        stringsXml = stringsXml.replace(
+          '</resources>',
+          '    <string name="widget_barcode_desc">甜心記帳手機條碼載具：免開 App 在手機桌面直接出示財政部電子發票條碼。</string>\n</resources>'
+        );
+      }
+      fs.writeFileSync(stringsPath, stringsXml, 'utf8');
 
       // 2.6 注入 Java 類別 QuickActionsWidgetProvider.java
       const quickActionsJava = `package ${packageName};
@@ -1181,6 +1383,236 @@ public class MemoTodayWidgetProvider extends AppWidgetProvider {
 }
 `;
       fs.writeFileSync(path.join(androidJavaDir, 'MemoTodayWidgetProvider.java'), memoTodayJava, 'utf8');
+
+      // 2.8 注入 Java 類別 BarcodeWidgetProvider.java
+      const barcodeWidgetJava = `package ${packageName};
+
+import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProvider;
+import android.content.Context;
+import android.content.Intent;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.net.Uri;
+import android.view.View;
+import android.widget.RemoteViews;
+import org.json.JSONObject;
+import java.io.File;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+public class BarcodeWidgetProvider extends AppWidgetProvider {
+
+    private static final Map<Character, String> CODE39_MAP = new HashMap<>();
+    static {
+        CODE39_MAP.put('0', "nnnwwnwnn");
+        CODE39_MAP.put('1', "wnnwnnnnw");
+        CODE39_MAP.put('2', "nnwwnnnnw");
+        CODE39_MAP.put('3', "wnwwnnnnn");
+        CODE39_MAP.put('4', "nnnwwnnnw");
+        CODE39_MAP.put('5', "wnnwwnnnn");
+        CODE39_MAP.put('6', "nnwwwnnnn");
+        CODE39_MAP.put('7', "nnnwnnwnw");
+        CODE39_MAP.put('8', "wnnwnnwnn");
+        CODE39_MAP.put('9', "nnwwnnwnn");
+        CODE39_MAP.put('A', "wnnnnwnnw");
+        CODE39_MAP.put('B', "nnwnnwnnw");
+        CODE39_MAP.put('C', "wnwnnwnnn");
+        CODE39_MAP.put('D', "nnnnwwnnw");
+        CODE39_MAP.put('E', "wnnnwwnnn");
+        CODE39_MAP.put('F', "nnwnwwnnn");
+        CODE39_MAP.put('G', "nnnnnwwnw");
+        CODE39_MAP.put('H', "wnnnnwwnn");
+        CODE39_MAP.put('I', "nnwnnwwnn");
+        CODE39_MAP.put('J', "nnnnwwwnn");
+        CODE39_MAP.put('K', "wnnnnnnww");
+        CODE39_MAP.put('L', "nnwnnnnww");
+        CODE39_MAP.put('M', "wnwnnnnwn");
+        CODE39_MAP.put('N', "nnnnwnnww");
+        CODE39_MAP.put('O', "wnnnwnnwn");
+        CODE39_MAP.put('P', "nnwnwnnwn");
+        CODE39_MAP.put('Q', "nnnnnnwww");
+        CODE39_MAP.put('R', "wnnnnnwwn");
+        CODE39_MAP.put('S', "nnwnnnwwn");
+        CODE39_MAP.put('T', "nnnnwnwwn");
+        CODE39_MAP.put('U', "wwnnnnnnw");
+        CODE39_MAP.put('V', "nwwnnnnnw");
+        CODE39_MAP.put('W', "wwwnnnnnn");
+        CODE39_MAP.put('X', "nwnnwnnnw");
+        CODE39_MAP.put('Y', "wwnnwnnnn");
+        CODE39_MAP.put('Z', "nwwnwnnnn");
+        CODE39_MAP.put('-', "nwnnnnwnw");
+        CODE39_MAP.put('.', "wwnnnnwnn");
+        CODE39_MAP.put(' ', "nwwnnnwnn");
+        CODE39_MAP.put('$', "nwnwnwnnn");
+        CODE39_MAP.put('/', "nwnwnnnwn");
+        CODE39_MAP.put('+', "nwnnnwnwn");
+        CODE39_MAP.put('%', "nnnwnwnwn");
+        CODE39_MAP.put('*', "nwnnwnwnn");
+    }
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        super.onReceive(context, intent);
+        String action = intent != null ? intent.getAction() : null;
+        if ("com.mattyu.familyledger.ACTION_UPDATE_WIDGETS".equals(action) ||
+            "com.mattyu.familyledger.ACTION_REFRESH_BARCODE".equals(action)) {
+            try {
+                AppWidgetManager appWidgetManager = AppWidgetManager.getInstance(context);
+                android.content.ComponentName thisAppWidget = new android.content.ComponentName(context, BarcodeWidgetProvider.class);
+                int[] appWidgetIds = appWidgetManager.getAppWidgetIds(thisAppWidget);
+                if (appWidgetIds != null && appWidgetIds.length > 0) {
+                    for (int appWidgetId : appWidgetIds) {
+                        updateAppWidget(context, appWidgetManager, appWidgetId);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    @Override
+    public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
+        for (int appWidgetId : appWidgetIds) {
+            updateAppWidget(context, appWidgetManager, appWidgetId);
+        }
+    }
+
+    private static Bitmap renderCode39Bitmap(String rawText, int widthPx, int heightPx) {
+        if (rawText == null) return null;
+        String clean = rawText.trim().toUpperCase(Locale.ROOT);
+        if (clean.isEmpty()) return null;
+        if (clean.startsWith("*") && clean.endsWith("*") && clean.length() >= 2) {
+            clean = clean.substring(1, clean.length() - 1);
+        }
+        if (clean.isEmpty() || clean.contains("*")) return null;
+
+        String encoded = "*" + clean + "*";
+        for (int i = 0; i < encoded.length(); i++) {
+            if (!CODE39_MAP.containsKey(encoded.charAt(i))) {
+                return null;
+            }
+        }
+
+        int quietUnits = 10;
+        int totalUnits = quietUnits * 2 + encoded.length() * 15 + (encoded.length() - 1);
+        int modulePx = Math.max(2, widthPx / totalUnits);
+        int drawnWidth = totalUnits * modulePx;
+        int bmpWidth = Math.max(widthPx, drawnWidth);
+
+        Bitmap bitmap = Bitmap.createBitmap(bmpWidth, heightPx, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        canvas.drawColor(Color.WHITE);
+
+        Paint paint = new Paint();
+        paint.setColor(Color.BLACK);
+        paint.setAntiAlias(false);
+        paint.setStyle(Paint.Style.FILL);
+
+        int startX = (bmpWidth - drawnWidth) / 2;
+        int cursorX = startX + quietUnits * modulePx;
+
+        for (int c = 0; c < encoded.length(); c++) {
+            String pattern = CODE39_MAP.get(encoded.charAt(c));
+            if (pattern == null) continue;
+            for (int p = 0; p < pattern.length(); p++) {
+                int units = (pattern.charAt(p) == 'w') ? 3 : 1;
+                int segWidth = units * modulePx;
+                if (p % 2 == 0) {
+                    canvas.drawRect(cursorX, 0, cursorX + segWidth, heightPx, paint);
+                }
+                cursorX += segWidth;
+            }
+            if (c < encoded.length() - 1) {
+                cursorX += modulePx;
+            }
+        }
+
+        return bitmap;
+    }
+
+    private static void updateAppWidget(Context context, AppWidgetManager appWidgetManager, int appWidgetId) {
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_barcode);
+
+        String barcode = "";
+        String label = "📱 手機條碼載具";
+
+        try {
+            File dbFile = context.getDatabasePath("RKStorage");
+            if (dbFile != null && dbFile.exists()) {
+                SQLiteDatabase db = SQLiteDatabase.openDatabase(dbFile.getPath(), null, SQLiteDatabase.OPEN_READONLY);
+                Cursor cursor = db.rawQuery("SELECT value FROM catalystLocalStorage WHERE key = ?", new String[]{"@family_ledger_widget_snapshot"});
+                if (cursor != null) {
+                    if (cursor.moveToFirst()) {
+                        String jsonString = cursor.getString(0);
+                        JSONObject json = new JSONObject(jsonString);
+                        barcode = json.optString("mobileBarcode", "").trim();
+                        String customLabel = json.optString("mobileBarcodeLabel", "").trim();
+                        if (!customLabel.isEmpty()) {
+                            label = "📱 " + customLabel;
+                        }
+                    }
+                    cursor.close();
+                }
+                db.close();
+            }
+        } catch (Exception ignored) {
+        }
+
+        views.setTextViewText(R.id.barcode_widget_label, label);
+
+        Bitmap bmp = barcode.isEmpty() ? null : renderCode39Bitmap(barcode, 900, 160);
+        if (bmp != null) {
+            views.setImageViewBitmap(R.id.barcode_image, bmp);
+            views.setTextViewText(R.id.barcode_code_text, barcode);
+            views.setViewVisibility(R.id.barcode_image, View.VISIBLE);
+            views.setViewVisibility(R.id.barcode_code_text, View.VISIBLE);
+            views.setViewVisibility(R.id.barcode_empty_text, View.GONE);
+        } else {
+            views.setViewVisibility(R.id.barcode_image, View.GONE);
+            views.setViewVisibility(R.id.barcode_code_text, View.GONE);
+            views.setViewVisibility(R.id.barcode_empty_text, View.VISIBLE);
+        }
+
+        Intent refreshIntent = new Intent(context, BarcodeWidgetProvider.class);
+        refreshIntent.setAction("com.mattyu.familyledger.ACTION_REFRESH_BARCODE");
+        PendingIntent refreshPendingIntent = PendingIntent.getBroadcast(
+            context,
+            401,
+            refreshIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        views.setOnClickPendingIntent(R.id.btn_barcode_refresh, refreshPendingIntent);
+
+        setupClick(context, views, R.id.widget_barcode_root, "familyledger://quick-action?mode=barcode", 410);
+        setupClick(context, views, R.id.barcode_image, "familyledger://quick-action?mode=barcode", 411);
+        setupClick(context, views, R.id.barcode_code_text, "familyledger://quick-action?mode=barcode", 412);
+        setupClick(context, views, R.id.barcode_empty_text, "familyledger://quick-action?mode=barcode", 413);
+
+        appWidgetManager.updateAppWidget(appWidgetId, views);
+    }
+
+    private static void setupClick(Context context, RemoteViews views, int viewId, String uriString, int requestCode) {
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(uriString));
+        intent.setPackage(context.getPackageName());
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pendingIntent = PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        views.setOnClickPendingIntent(viewId, pendingIntent);
+    }
+}
+`;
+      fs.writeFileSync(path.join(androidJavaDir, 'BarcodeWidgetProvider.java'), barcodeWidgetJava, 'utf8');
 
       return config;
     },

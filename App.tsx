@@ -69,6 +69,7 @@ import { MemoCompletionModal } from './src/components/MemoCompletionModal';
 import { CategoryManageModal } from './src/components/CategoryManageModal';
 import { InvoiceLotteryModal } from './src/components/InvoiceLotteryModal';
 import { CloudInvoiceSyncModal } from './src/components/CloudInvoiceSyncModal';
+import { MobileBarcodeModal } from './src/components/MobileBarcodeModal';
 import { TransactionFilterModal } from './src/components/TransactionFilterModal';
 import { MonthPickerModal } from './src/components/MonthPickerModal';
 import { CreditCardReconciliationModal } from './src/components/CreditCardReconciliationModal';
@@ -267,6 +268,7 @@ const AppContent: React.FC = () => {
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const returnToInvoiceLotteryRef = useRef<boolean>(false);
   const returnToCloudInvoiceSyncRef = useRef<boolean>(false);
+  const returnToCloudSyncAfterBarcodeRef = useRef<boolean>(false);
 
   // 隱私鎖與桌面快捷動作 (Quick Actions)
   const { isAppLocked } = usePrivacy();
@@ -300,13 +302,26 @@ const AppContent: React.FC = () => {
     setModalLinkedMemoId(undefined);
     setModalLinkedCompletionNote(undefined);
 
+    if (kind === 'barcode') {
+      returnToCloudSyncAfterBarcodeRef.current = false;
+      setModalVisible(false);
+      setModalAutoOpenScanner(false);
+      setMemoTodoModalVisible(false);
+      setCloudInvoiceModalVisible(false);
+      setMobileBarcodeInitialCode(undefined);
+      setMobileBarcodeModalVisible(true);
+      return;
+    }
+
     if (kind === 'todo') {
       setModalVisible(false);
       setModalAutoOpenScanner(false);
+      setMobileBarcodeModalVisible(false);
       setMemoTodoModalVisible(true);
       return;
     }
 
+    setMobileBarcodeModalVisible(false);
     setMemoTodoModalVisible(false);
     const targetMode = kind === 'scan' ? 'expense' : kind;
     const shouldScan = kind === 'scan';
@@ -594,8 +609,10 @@ const AppContent: React.FC = () => {
   const [invoiceLotteryModalVisible, setInvoiceLotteryModalVisible] = useState(false);
   const [invoiceLotteryTargetPeriod, setInvoiceLotteryTargetPeriod] = useState<string | undefined>(undefined);
 
-  // 財政部雲端發票智慧同步
+  // 財政部雲端發票智慧同步與出示手機條碼
   const [cloudInvoiceModalVisible, setCloudInvoiceModalVisible] = useState(false);
+  const [mobileBarcodeModalVisible, setMobileBarcodeModalVisible] = useState(false);
+  const [mobileBarcodeInitialCode, setMobileBarcodeInitialCode] = useState<string | undefined>(undefined);
 
   // 檢查更新狀態
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
@@ -1511,7 +1528,16 @@ const AppContent: React.FC = () => {
           setInvoiceLotteryTargetPeriod(undefined);
           setEditingTransaction(tx);
         }}
-        onOpenCloudInvoiceSync={() => setCloudInvoiceModalVisible(true)}
+        onOpenCloudInvoiceSync={() => {
+          setInvoiceLotteryModalVisible(false);
+          setCloudInvoiceModalVisible(true);
+        }}
+        onOpenMobileBarcode={() => {
+          returnToCloudSyncAfterBarcodeRef.current = false;
+          setInvoiceLotteryModalVisible(false);
+          setMobileBarcodeInitialCode(undefined);
+          setMobileBarcodeModalVisible(true);
+        }}
       />
 
       <CloudInvoiceSyncModal
@@ -1525,6 +1551,12 @@ const AppContent: React.FC = () => {
           setCloudInvoiceModalVisible(false);
           setEditingTransaction(tx);
         }}
+        onOpenMobileBarcode={(code) => {
+          returnToCloudSyncAfterBarcodeRef.current = true;
+          setCloudInvoiceModalVisible(false);
+          setMobileBarcodeInitialCode(code);
+          setMobileBarcodeModalVisible(true);
+        }}
         onOpenAllCloudSyncedInLedger={(initialFilter, options) => {
           returnToCloudInvoiceSyncRef.current = false;
           returnToInvoiceLotteryRef.current = false;
@@ -1536,6 +1568,25 @@ const AppContent: React.FC = () => {
           setFilterMemberId(options?.memberId || 'all');
           setCloudSyncTypeFilter(initialFilter || 'all');
           setCloudSyncViewMode(options?.viewMode || 'all');
+        }}
+      />
+
+      <MobileBarcodeModal
+        visible={mobileBarcodeModalVisible}
+        initialBarcode={mobileBarcodeInitialCode}
+        onClose={() => {
+          setMobileBarcodeModalVisible(false);
+          setMobileBarcodeInitialCode(undefined);
+          if (returnToCloudSyncAfterBarcodeRef.current) {
+            returnToCloudSyncAfterBarcodeRef.current = false;
+            setCloudInvoiceModalVisible(true);
+          }
+        }}
+        onOpenManageBarcodes={() => {
+          returnToCloudSyncAfterBarcodeRef.current = false;
+          setMobileBarcodeModalVisible(false);
+          setMobileBarcodeInitialCode(undefined);
+          setCloudInvoiceModalVisible(true);
         }}
       />
 

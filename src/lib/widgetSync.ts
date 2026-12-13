@@ -1,9 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
-import { Transaction, Ledger } from '../types';
+import { Transaction, Ledger, PaymentAccount } from '../types';
 import { getLocalDateYmd, decodeMemoMerchantTag, parseMemoNote, isMemoPinned, getEffectiveMemoReminderDate } from './memo';
 import { getTransferFeeAmount } from './payment';
 import { QUICK_ACTIONS_CONFIG, QuickActionKind } from './quickActions';
+import { resolveFamilyMobileBarcodes } from './code39';
 
 export const WIDGET_SNAPSHOT_STORAGE_KEY = '@family_ledger_widget_snapshot';
 
@@ -37,6 +38,10 @@ export interface WidgetSnapshotData {
   pendingMemoCount: number;
   monthlyExpense: number;
   quickActions: WidgetQuickActionItem[];
+  mobileBarcode?: string;
+  mobileBarcodeOwnerName?: string;
+  mobileBarcodeLabel?: string;
+  mobileBarcodeIsShared?: boolean;
 }
 
 /**
@@ -61,7 +66,8 @@ export function extractWidgetSnapshot(
   currentLedger?: Ledger | null,
   transactions: Transaction[] = [],
   members: any[] = [],
-  currentUserId?: string
+  currentUserId?: string,
+  paymentAccounts: PaymentAccount[] = []
 ): WidgetSnapshotData {
   const ledgerName = formatWidgetLedgerName(currentLedger?.name);
   const ledgerId = currentLedger?.id || '';
@@ -190,6 +196,22 @@ export function extractWidgetSnapshot(
     deepLink: `familyledger://quick-action?mode=${q.kind}`,
   }));
 
+  // 4. 萃取目前成員優先出示之手機條碼載具（個人優先，未設則沿用全家共用）
+  const barcodeRes = resolveFamilyMobileBarcodes(
+    paymentAccounts,
+    members,
+    currentUserId,
+    currentLedger?.id
+  );
+  const effBarcode = barcodeRes.effectiveEntry;
+  const mobileBarcodeLabel = effBarcode
+    ? barcodeRes.isUsingInheritedShared
+      ? `🏠 共用${effBarcode.ownerName}載具`
+      : effBarcode.isShared
+      ? `⭐ ${effBarcode.ownerName}（全家共用）`
+      : `👤 ${effBarcode.ownerName}的載具`
+    : undefined;
+
   return {
     ledgerName,
     ledgerId,
@@ -199,6 +221,14 @@ export function extractWidgetSnapshot(
     pendingMemoCount: activeMemos.length,
     monthlyExpense,
     quickActions,
+    ...(effBarcode
+      ? {
+          mobileBarcode: effBarcode.barcode,
+          mobileBarcodeOwnerName: effBarcode.ownerName,
+          mobileBarcodeLabel,
+          mobileBarcodeIsShared: effBarcode.isShared,
+        }
+      : {}),
   };
 }
 
@@ -242,9 +272,10 @@ export async function syncWidgetData(
   currentLedger?: Ledger | null,
   transactions: Transaction[] = [],
   members: any[] = [],
-  currentUserId?: string
+  currentUserId?: string,
+  paymentAccounts: PaymentAccount[] = []
 ): Promise<WidgetSnapshotData> {
-  const snapshot = extractWidgetSnapshot(currentLedger, transactions, members, currentUserId);
+  const snapshot = extractWidgetSnapshot(currentLedger, transactions, members, currentUserId, paymentAccounts);
   await saveWidgetSnapshot(snapshot);
   return snapshot;
 }

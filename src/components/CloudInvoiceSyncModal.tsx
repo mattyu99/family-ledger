@@ -36,6 +36,15 @@ import {
 } from '../lib/cloudInvoiceSync';
 import { CloudInvoiceItem, CarrierRule, PaymentAccount, Transaction } from '../types/database';
 import {
+  isMobileBarcodeAccount,
+  isMobileBarcodeCode,
+  isValidMobileBarcode,
+  MOBILE_BARCODE_ICON_PERSONAL,
+  MOBILE_BARCODE_ICON_SHARED,
+  normalizeMobileBarcode,
+  resolveFamilyMobileBarcodes,
+} from '../lib/code39';
+import {
   loadCarrierRules,
   addOrUpdateCarrierRule,
   removeCarrierRule,
@@ -50,6 +59,7 @@ interface CloudInvoiceSyncModalProps {
     initialFilter?: CloudSyncChangeFilter,
     options?: { viewMode?: 'all' | 'unreviewed'; memberId?: string }
   ) => void;
+  onOpenMobileBarcode?: (barcode?: string) => void;
 }
 
 const RECENT_PREVIEW_LIMIT = 10;
@@ -59,6 +69,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
   onClose,
   onSelectTransaction,
   onOpenAllCloudSyncedInLedger,
+  onOpenMobileBarcode,
 }) => {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
@@ -77,7 +88,9 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
     deletePaymentAccount,
     getMemberById,
     isAdminMode,
+    isOwner,
   } = useLedger();
+  const canManageAllBarcodes = Boolean(isOwner || isAdminMode);
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [isExecutingImport, setIsExecutingImport] = useState(false);
@@ -103,11 +116,15 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
     totalAmount: number;
   } | null>(null);
   const [quickBindTab, setQuickBindTab] = useState<'rule' | 'bind_card' | 'new_card'>('rule');
+  const [quickBindSetShared, setQuickBindSetShared] = useState(false);
   const [isBindingCarrier, setIsBindingCarrier] = useState(false);
   const isBindingCarrierRef = useRef(false);
 
-  const [mobileBarcode, setMobileBarcode] = useState('/ABC+123');
-  const [isEditingBarcode, setIsEditingBarcode] = useState(false);
+  // 成員手機條碼管理狀態（雲端儲存於 paymentAccounts type === 'carrier'）
+  const [editingBarcodeMemberId, setEditingBarcodeMemberId] = useState<string | null>(null);
+  const [editingBarcodeInput, setEditingBarcodeInput] = useState('');
+  const [editingBarcodeSetShared, setEditingBarcodeSetShared] = useState(false);
+  const [isSavingMobileBarcode, setIsSavingMobileBarcode] = useState(false);
 
   // 本次匯入異動紀錄與集中檢視分頁
   const [lastImportSession, setLastImportSession] = useState<{
@@ -168,8 +185,11 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
     setStatusBanner(null);
     setShowRawTextInput(false);
     setQuickBindCarrier(null);
+    setQuickBindSetShared(false);
     setChangingRuleTarget(null);
-    setIsEditingBarcode(false);
+    setEditingBarcodeMemberId(null);
+    setEditingBarcodeInput('');
+    setEditingBarcodeSetShared(false);
   };
 
   const handleRequestClose = () => {
@@ -655,10 +675,22 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
     }
   };
 
-  // 彙整網購會員載具清單（優先來自 paymentAccounts 中 type === 'carrier' 的正規帳戶，並相容舊有 carrierRules）
+  // 解析全家成員的手機條碼與共用歸屬
+  const mobileBarcodeResolution = useMemo(
+    () =>
+      resolveFamilyMobileBarcodes(
+        paymentAccounts,
+        members,
+        currentUser?.id,
+        currentLedger?.id
+      ),
+    [paymentAccounts, members, currentUser?.id, currentLedger?.id]
+  );
+
+  // 彙整網購會員載具清單（排除手機條碼，保留網購與會員分流字典）
   const allCarrierRules = useMemo(() => {
     const fromAccounts: CarrierRule[] = paymentAccounts
-      .filter(a => a.type === 'carrier')
+      .filter(a => a.type === 'carrier' && !isMobileBarcodeAccount(a))
       .map(a => ({
         id: a.id,
         ledger_id: a.ledger_id,
@@ -669,9 +701,225 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
         updated_at: a.updated_at,
       }));
     const existingNos = new Set(fromAccounts.map(r => r.carrier_no.trim().toLowerCase()));
-    const legacyOnly = carrierRules.filter(r => !existingNos.has(r.carrier_no.trim().toLowerCase()));
+    const legacyOnly = carrierRules.filter(
+      r => !isMobileBarcodeCode(r.carrier_no) && !existingNos.has(r.carrier_no.trim().toLowerCase())
+    );
     return [...fromAccounts, ...legacyOnly];
   }, [paymentAccounts, carrierRules]);
+
+  // 共用：將指定成員綁定手機條碼至雲端（支援新增／覆寫與切換「⭐ 全家共用」）
+  const persistMemberMobileBarcode = async (
+    targetMemberId: string,
+    rawBarcode: string,
+    makeShared: boolean
+  ): Promise<{ ok: boolean; accounts: PaymentAccount[]; barcode: string; memberName: string }> => {
+    const normalized = normalizeMobileBarcode(rawBarcode);
+    const targetMember = getMemberById(targetMemberId);
+    const memberName = targetMember?.custom_name || targetMember?.display_name || '家庭成員';
+
+    if (!isValidMobileBarcode(normalized)) {
+      showAlert(
+        '手機條碼格式不正確',
+        '財政部手機條碼為「/」開頭共 8 碼（僅允許大寫英數與 + - .），例如：/ABC+123。'
+      );
+      return { ok: false, accounts: paymentAccounts, barcode: normalized, memberName };
+    }
+
+    const conflictEntry = mobileBarcodeResolution.entries.find(
+      e => e.barcode === normalized && e.memberId !== targetMemberId
+    );
+    if (conflictEntry) {
+      showAlert(
+        '手機條碼已被綁定',
+        `條碼 ${normalized} 目前已登記給【${conflictEntry.ownerName}】，同一支條碼不可重複綁定給多位成員。`
+      );
+      return { ok: false, accounts: paymentAccounts, barcode: normalized, memberName };
+    }
+
+    let nextAccounts = [...paymentAccounts];
+    const allowShared = canManageAllBarcodes && makeShared;
+
+    // 若本次啟用「全家共用」，先將其他既有共用手機條碼切換為一般個人標記（避開空字串被忽略）
+    if (allowShared) {
+      for (const entry of mobileBarcodeResolution.entries) {
+        if (entry.isShared && entry.memberId !== targetMemberId) {
+          await updatePaymentAccount(entry.account.id, {
+            icon: MOBILE_BARCODE_ICON_PERSONAL,
+          });
+          nextAccounts = nextAccounts.map(a =>
+            a.id === entry.account.id ? { ...a, icon: MOBILE_BARCODE_ICON_PERSONAL } : a
+          );
+        }
+      }
+    }
+
+    const existingMemberEntry = mobileBarcodeResolution.entries.find(
+      e => e.memberId === targetMemberId
+    );
+    const targetIcon = allowShared
+      ? MOBILE_BARCODE_ICON_SHARED
+      : MOBILE_BARCODE_ICON_PERSONAL;
+    const accountName = `${memberName}的手機條碼`;
+
+    if (existingMemberEntry) {
+      await updatePaymentAccount(existingMemberEntry.account.id, {
+        name: accountName,
+        card_number: normalized,
+        icon: targetIcon,
+      });
+      nextAccounts = nextAccounts.map(a =>
+        a.id === existingMemberEntry.account.id
+          ? { ...a, name: accountName, card_number: normalized, icon: targetIcon }
+          : a
+      );
+    } else {
+      const createdAcc = await addPaymentAccount({
+        name: accountName,
+        type: 'carrier',
+        user_id: targetMemberId,
+        card_number: normalized,
+        balance: 0,
+        icon: targetIcon,
+        sort_order: nextAccounts.length + 1,
+      });
+      const existsInPrev = nextAccounts.some(a => a.id === createdAcc.id);
+      nextAccounts = existsInPrev
+        ? nextAccounts.map(a => (a.id === createdAcc.id ? createdAcc : a))
+        : [...nextAccounts, createdAcc];
+    }
+
+    return { ok: true, accounts: nextAccounts, barcode: normalized, memberName };
+  };
+
+  const handleStartEditMemberBarcode = (memberId: string) => {
+    const existing = mobileBarcodeResolution.entries.find(e => e.memberId === memberId);
+    setEditingBarcodeMemberId(memberId);
+    setEditingBarcodeInput(existing?.barcode || '');
+    setEditingBarcodeSetShared(Boolean(existing?.isShared));
+  };
+
+  const handleCancelEditMemberBarcode = () => {
+    setEditingBarcodeMemberId(null);
+    setEditingBarcodeInput('');
+    setEditingBarcodeSetShared(false);
+  };
+
+  const handleSaveMemberBarcode = async () => {
+    if (!editingBarcodeMemberId || isSavingMobileBarcode) return;
+    setIsSavingMobileBarcode(true);
+    try {
+      const res = await persistMemberMobileBarcode(
+        editingBarcodeMemberId,
+        editingBarcodeInput,
+        editingBarcodeSetShared
+      );
+      if (!res.ok) return;
+
+      handleCancelEditMemberBarcode();
+      if (rawCsvText) {
+        handleProcessCsvText(rawCsvText, '手機條碼已更新', undefined, res.accounts);
+      }
+      showAlert(
+        '✅ 手機條碼已儲存',
+        `已為【${res.memberName}】儲存手機條碼 ${res.barcode}${
+          canManageAllBarcodes && editingBarcodeSetShared ? '，並設為⭐全家共用條碼' : ''
+        }！`
+      );
+    } catch (err: any) {
+      showAlert('儲存失敗', err?.message || '儲存手機條碼時發生錯誤');
+    } finally {
+      setIsSavingMobileBarcode(false);
+    }
+  };
+
+  const handleToggleSharedMemberBarcode = async (entry: typeof mobileBarcodeResolution.entries[number]) => {
+    if (!canManageAllBarcodes || isSavingMobileBarcode) return;
+    setIsSavingMobileBarcode(true);
+    try {
+      let nextAccounts = [...paymentAccounts];
+      if (entry.isShared) {
+        await updatePaymentAccount(entry.account.id, {
+          icon: MOBILE_BARCODE_ICON_PERSONAL,
+        });
+        nextAccounts = nextAccounts.map(a =>
+          a.id === entry.account.id ? { ...a, icon: MOBILE_BARCODE_ICON_PERSONAL } : a
+        );
+      } else {
+        for (const other of mobileBarcodeResolution.entries) {
+          if (other.isShared && other.account.id !== entry.account.id) {
+            await updatePaymentAccount(other.account.id, {
+              icon: MOBILE_BARCODE_ICON_PERSONAL,
+            });
+            nextAccounts = nextAccounts.map(a =>
+              a.id === other.account.id ? { ...a, icon: MOBILE_BARCODE_ICON_PERSONAL } : a
+            );
+          }
+        }
+        await updatePaymentAccount(entry.account.id, {
+          icon: MOBILE_BARCODE_ICON_SHARED,
+        });
+        nextAccounts = nextAccounts.map(a =>
+          a.id === entry.account.id ? { ...a, icon: MOBILE_BARCODE_ICON_SHARED } : a
+        );
+      }
+
+      if (editingBarcodeMemberId === entry.memberId) {
+        setEditingBarcodeSetShared(!entry.isShared);
+      }
+    } catch (err: any) {
+      showAlert('切換失敗', err?.message || '更新共用狀態時發生錯誤');
+    } finally {
+      setIsSavingMobileBarcode(false);
+    }
+  };
+
+  const handleDeleteMemberBarcode = (entry: typeof mobileBarcodeResolution.entries[number]) => {
+    showConfirm(
+      '確認移除手機條碼',
+      `確定要移除【${entry.ownerName}】的手機條碼 ${entry.barcode} 嗎？移除後匯入該條碼的發票將不再自動歸屬給此成員。`,
+      async () => {
+        await deletePaymentAccount(entry.account.id);
+        const nextAccounts = paymentAccounts.filter(a => a.id !== entry.account.id);
+        if (editingBarcodeMemberId === entry.memberId) {
+          handleCancelEditMemberBarcode();
+        }
+        if (rawCsvText) {
+          handleProcessCsvText(rawCsvText, '已移除手機條碼', undefined, nextAccounts);
+        }
+      }
+    );
+  };
+
+  const handleBindMobileBarcodeToMember = async (memberId: string) => {
+    if (!quickBindCarrier || isBindingCarrierRef.current) return;
+    isBindingCarrierRef.current = true;
+    setIsBindingCarrier(true);
+    try {
+      const res = await persistMemberMobileBarcode(
+        memberId,
+        quickBindCarrier.carrierNo,
+        quickBindSetShared
+      );
+      if (!res.ok) return;
+
+      setQuickBindCarrier(null);
+      setQuickBindSetShared(false);
+      if (rawCsvText) {
+        handleProcessCsvText(rawCsvText, '手機條碼已登記', undefined, res.accounts);
+      }
+      showAlert(
+        '🎉 手機條碼已登記',
+        `已將 ${res.barcode} 歸屬給【${res.memberName}】${
+          canManageAllBarcodes && quickBindSetShared ? '，並設為⭐全家共用條碼' : ''
+        }！`
+      );
+    } catch (err: any) {
+      showAlert('登記失敗', err?.message || '發生未知錯誤');
+    } finally {
+      isBindingCarrierRef.current = false;
+      setIsBindingCarrier(false);
+    }
+  };
 
   // 動作 1：登記為「網購與會員載具」（直接收納於 paymentAccounts type === 'carrier'）
   const handleCreateCarrierRule = async (memberId: string) => {
@@ -918,6 +1166,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
     totalAmount: number;
   }) => {
     setQuickBindCarrier(unreg);
+    setQuickBindSetShared(false);
     const name = unreg.carrierName || '';
     if (name.includes('悠遊') || name.includes('信用卡') || name.includes('金融卡')) {
       setQuickBindTab('bind_card'); // 實體卡預設推薦「綁定至現有真卡」
@@ -2079,7 +2328,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
               )
             )}
 
-            {/* 手機條碼總戶頭區塊 */}
+            {/* 共通性載具（手機條碼）雲端管理與共用設定 */}
             <View
               style={[
                 styles.barcodeCard,
@@ -2090,44 +2339,309 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
               ]}
             >
               <View style={styles.cardHeaderRow}>
-                <Text style={styles.cardHeaderTitle}>📱 共通性載具（手機條碼）</Text>
-                <TouchableOpacity
-                  onPress={() => setIsEditingBarcode(!isEditingBarcode)}
-                  activeOpacity={0.7}
+                <Text
+                  style={[styles.cardHeaderTitle, { flex: 1, marginRight: 8 }]}
+                  maxFontSizeMultiplier={1.15}
                 >
-                  <Text style={styles.editBarcodeBtnText}>
-                    {isEditingBarcode ? '完成設定' : '修改條碼'}
-                  </Text>
-                </TouchableOpacity>
+                  📱 共通性載具（手機條碼）
+                </Text>
+                {mobileBarcodeResolution.entries.length > 0 && onOpenMobileBarcode && (
+                  <TouchableOpacity
+                    style={[
+                      styles.showBarcodeActionBtn,
+                      {
+                        backgroundColor: colors.brand.primarySubtle,
+                        borderColor: colors.brand.primaryBorder,
+                      },
+                    ]}
+                    onPress={() =>
+                      onOpenMobileBarcode(mobileBarcodeResolution.effectiveEntry?.barcode)
+                    }
+                    activeOpacity={0.75}
+                  >
+                    <Text
+                      style={styles.showBarcodeActionBtnText}
+                      maxFontSizeMultiplier={1.1}
+                      numberOfLines={1}
+                    >
+                      📱 出示條碼
+                    </Text>
+                  </TouchableOpacity>
+                )}
               </View>
 
-              {isEditingBarcode ? (
-                <TextInput
-                  style={[
-                    styles.barcodeInput,
-                    {
-                      backgroundColor: colors.background.input,
-                      color: colors.text.primary,
-                      borderColor: colors.brand.primary,
-                    },
-                  ]}
-                  value={mobileBarcode}
-                  onChangeText={setMobileBarcode}
-                  placeholder="/ABC+123"
-                  placeholderTextColor="#94A3B8"
-                  autoCapitalize="characters"
-                />
-              ) : (
-                <View style={styles.barcodeDisplayRow}>
-                  <Text style={styles.barcodeText}>{mobileBarcode}</Text>
-                  <View style={styles.verifiedPill}>
-                    <Text style={styles.verifiedPillText}>✅ 已啟用自動比對</Text>
-                  </View>
-                </View>
-              )}
-              <Text style={styles.barcodeHintText}>
-                全家人將悠遊卡與信用卡歸戶至此手機條碼，官方 Email 發票檔將自動依卡號精準分流！
+              <Text style={styles.barcodeHintText} maxFontSizeMultiplier={1.15}>
+                每位成員可登記自己的手機條碼（匯入 CSV 自動分流歸屬）；管理員可指定 1 支為「⭐ 全家共用」，未設定的家人（如小孩）將自動沿用共用條碼。
               </Text>
+
+              <View style={styles.memberBarcodeList}>
+                {members.map(member => {
+                  const entry = mobileBarcodeResolution.entries.find(
+                    e => e.memberId === member.id
+                  );
+                  const isMe = member.id === currentUser?.id;
+                  const canEditThisMember = canManageAllBarcodes || isMe;
+                  const isEditingThis = editingBarcodeMemberId === member.id;
+                  const sharedFallback =
+                    !entry ? mobileBarcodeResolution.sharedEntry : undefined;
+                  const trimmedEditCode = normalizeMobileBarcode(editingBarcodeInput);
+                  const editCodeValid =
+                    !trimmedEditCode || isValidMobileBarcode(trimmedEditCode);
+
+                  return (
+                    <View
+                      key={member.id}
+                      style={[
+                        styles.memberBarcodeItem,
+                        {
+                          backgroundColor: colors.background.card,
+                          borderColor: entry?.isShared
+                            ? colors.brand.primary
+                            : colors.border.default,
+                        },
+                      ]}
+                    >
+                      <View style={styles.memberBarcodeTopRow}>
+                        <View style={styles.memberBarcodeNameWrap}>
+                          <Text
+                            style={[
+                              styles.memberBarcodeName,
+                              { color: colors.text.primary },
+                            ]}
+                            maxFontSizeMultiplier={1.15}
+                          >
+                            {member.custom_name || member.display_name}
+                            {isMe ? '（我）' : ''}
+                          </Text>
+                          {entry ? (
+                            <View
+                              style={[
+                                styles.barcodeRoleBadge,
+                                entry.isShared
+                                  ? styles.barcodeRoleBadgeShared
+                                  : styles.barcodeRoleBadgePersonal,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.barcodeRoleBadgeText,
+                                  entry.isShared
+                                    ? styles.barcodeRoleBadgeTextShared
+                                    : styles.barcodeRoleBadgeTextPersonal,
+                                ]}
+                                maxFontSizeMultiplier={1.08}
+                              >
+                                {entry.isShared ? '⭐ 全家共用' : '👤 個人'}
+                              </Text>
+                            </View>
+                          ) : sharedFallback ? (
+                            <View style={styles.barcodeRoleBadgeInherit}>
+                              <Text
+                                style={styles.barcodeRoleBadgeInheritText}
+                                maxFontSizeMultiplier={1.08}
+                              >
+                                🏠 沿用共用
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+
+                        {canEditThisMember && !isEditingThis && (
+                          <TouchableOpacity
+                            style={[
+                              styles.memberBarcodeEditBtn,
+                              {
+                                backgroundColor: colors.brand.primarySubtle,
+                                borderColor: colors.brand.primaryBorder,
+                              },
+                            ]}
+                            onPress={() => handleStartEditMemberBarcode(member.id)}
+                            activeOpacity={0.75}
+                          >
+                            <Text
+                              style={styles.editBarcodeBtnText}
+                              maxFontSizeMultiplier={1.1}
+                              numberOfLines={1}
+                            >
+                              {entry ? '✏️ 編輯' : '➕ 設定'}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+
+                      {entry ? (
+                        <View style={styles.memberBarcodeDetailRow}>
+                          <TouchableOpacity
+                            style={styles.memberBarcodeCodeTouch}
+                            onPress={() => onOpenMobileBarcode?.(entry.barcode)}
+                            disabled={!onOpenMobileBarcode}
+                            activeOpacity={0.7}
+                          >
+                            <Text
+                              style={styles.barcodeText}
+                              maxFontSizeMultiplier={1.15}
+                            >
+                              {entry.barcode}
+                            </Text>
+                          </TouchableOpacity>
+
+                          <View style={styles.memberBarcodeActionGroup}>
+                            {canManageAllBarcodes && (
+                              <TouchableOpacity
+                                style={[
+                                  styles.toggleSharedChip,
+                                  entry.isShared && styles.toggleSharedChipActive,
+                                ]}
+                                onPress={() => handleToggleSharedMemberBarcode(entry)}
+                                disabled={isSavingMobileBarcode}
+                                activeOpacity={0.75}
+                              >
+                                <Text
+                                  style={[
+                                    styles.toggleSharedChipText,
+                                    entry.isShared && styles.toggleSharedChipTextActive,
+                                  ]}
+                                  maxFontSizeMultiplier={1.08}
+                                  numberOfLines={1}
+                                >
+                                  {entry.isShared ? '取消共用' : '⭐ 設為共用'}
+                                </Text>
+                              </TouchableOpacity>
+                            )}
+                            {canEditThisMember && (
+                              <TouchableOpacity
+                                style={styles.deleteRuleBtn}
+                                onPress={() => handleDeleteMemberBarcode(entry)}
+                                disabled={isSavingMobileBarcode}
+                                activeOpacity={0.7}
+                              >
+                                <Text style={styles.deleteRuleBtnText}>🗑️</Text>
+                              </TouchableOpacity>
+                            )}
+                          </View>
+                        </View>
+                      ) : (
+                        <Text
+                          style={[
+                            styles.memberBarcodeEmptyText,
+                            { color: colors.text.secondary },
+                          ]}
+                          maxFontSizeMultiplier={1.12}
+                        >
+                          {sharedFallback
+                            ? `自動沿用【${sharedFallback.ownerName}】的 ${sharedFallback.barcode}`
+                            : '尚未設定手機條碼'}
+                        </Text>
+                      )}
+
+                      {isEditingThis && (
+                        <View
+                          style={[
+                            styles.barcodeEditBox,
+                            {
+                              backgroundColor: colors.background.cardSubtle,
+                              borderColor: colors.border.default,
+                            },
+                          ]}
+                        >
+                          <TextInput
+                            style={[
+                              styles.barcodeInput,
+                              {
+                                backgroundColor: colors.background.input,
+                                color: colors.text.primary,
+                                borderColor: editCodeValid
+                                  ? colors.brand.primary
+                                  : '#EF4444',
+                              },
+                            ]}
+                            value={editingBarcodeInput}
+                            onChangeText={setEditingBarcodeInput}
+                            placeholder="輸入 8 碼手機條碼，例如 /ABC+123"
+                            placeholderTextColor="#94A3B8"
+                            autoCapitalize="characters"
+                            maxLength={8}
+                          />
+                          {!editCodeValid && (
+                            <Text style={styles.barcodeValidationError}>
+                              須為「/」開頭共 8 碼（僅限大寫英數與 + - .）
+                            </Text>
+                          )}
+
+                          {canManageAllBarcodes && (
+                            <TouchableOpacity
+                              style={[
+                                styles.sharedCheckRow,
+                                editingBarcodeSetShared && {
+                                  borderColor: colors.brand.primary,
+                                  backgroundColor: colors.brand.primarySubtle,
+                                },
+                              ]}
+                              onPress={() =>
+                                setEditingBarcodeSetShared(prev => !prev)
+                              }
+                              activeOpacity={0.75}
+                            >
+                              <Text
+                                style={[
+                                  styles.sharedCheckText,
+                                  { color: colors.text.primary },
+                                ]}
+                                maxFontSizeMultiplier={1.12}
+                              >
+                                {editingBarcodeSetShared ? '☑️ ' : '⬜ '}
+                                設為⭐全家共用條碼（未設條碼家人自動沿用）
+                              </Text>
+                            </TouchableOpacity>
+                          )}
+
+                          <View style={styles.barcodeEditBtnRow}>
+                            <TouchableOpacity
+                              style={[
+                                styles.barcodeEditCancelBtn,
+                                { borderColor: colors.border.default },
+                              ]}
+                              onPress={handleCancelEditMemberBarcode}
+                              disabled={isSavingMobileBarcode}
+                              activeOpacity={0.75}
+                            >
+                              <Text
+                                style={[
+                                  styles.barcodeEditCancelBtnText,
+                                  { color: colors.text.secondary },
+                                ]}
+                                maxFontSizeMultiplier={1.1}
+                              >
+                                取消
+                              </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[
+                                styles.barcodeEditSaveBtn,
+                                { backgroundColor: colors.brand.primary },
+                                isSavingMobileBarcode && { opacity: 0.6 },
+                              ]}
+                              onPress={handleSaveMemberBarcode}
+                              disabled={isSavingMobileBarcode}
+                              activeOpacity={0.8}
+                            >
+                              <Text
+                                style={[
+                                  styles.barcodeEditSaveBtnText,
+                                  { color: colors.brand.onPrimary },
+                                ]}
+                                maxFontSizeMultiplier={1.1}
+                              >
+                                {isSavingMobileBarcode ? '儲存中...' : '儲存條碼'}
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
             </View>
 
             {/* 4. 實體金融卡片載具對照（錢包裡的真卡） */}
@@ -2301,7 +2815,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
             </View>
           </ScrollView>
 
-          {/* 登記新載具彈窗（三大模式：分流規則 / 綁定真卡 / 建立真卡） */}
+          {/* 登記新載具彈窗（手機條碼專屬歸屬 / 網購分流 / 綁定真卡 / 建立真卡） */}
           {quickBindCarrier && (
             <View style={styles.quickBindOverlay}>
               <View
@@ -2311,13 +2825,86 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                 ]}
               >
                 <Text style={[styles.quickBindTitle, { color: colors.text.primary }]}>
-                  💡 登記新載具：{quickBindCarrier.carrierName || '載具代碼'}
+                  {isMobileBarcodeCode(quickBindCarrier.carrierNo)
+                    ? `📱 登記手機條碼：${normalizeMobileBarcode(quickBindCarrier.carrierNo)}`
+                    : `💡 登記新載具：${quickBindCarrier.carrierName || '載具代碼'}`}
                 </Text>
                 <Text style={[styles.quickBindDesc, { color: colors.text.secondary }]}>
                   載具代碼：{quickBindCarrier.carrierNo}（共 {quickBindCarrier.invoiceCount} 筆，NT$ {quickBindCarrier.totalAmount.toLocaleString()}）
                 </Text>
 
-                {/* 模式切換 Tabs */}
+                {isMobileBarcodeCode(quickBindCarrier.carrierNo) ? (
+                  <View style={{ marginVertical: 8 }}>
+                    <Text style={styles.tabGuideHint}>
+                      📌 選擇這支手機條碼屬於哪位家庭成員，往後匯入此條碼的發票將自動歸屬給他：
+                    </Text>
+
+                    {canManageAllBarcodes && (
+                      <TouchableOpacity
+                        style={[
+                          styles.sharedCheckRow,
+                          { marginBottom: 8 },
+                          quickBindSetShared && {
+                            borderColor: colors.brand.primary,
+                            backgroundColor: colors.brand.primarySubtle,
+                          },
+                        ]}
+                        onPress={() => setQuickBindSetShared(prev => !prev)}
+                        activeOpacity={0.75}
+                      >
+                        <Text
+                          style={[styles.sharedCheckText, { color: colors.text.primary }]}
+                          maxFontSizeMultiplier={1.12}
+                        >
+                          {quickBindSetShared ? '☑️ ' : '⬜ '}
+                          同時設為⭐全家共用條碼
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
+                    <ScrollView style={{ maxHeight: 220 }}>
+                      {members
+                        .filter(m => canManageAllBarcodes || m.id === currentUser?.id)
+                        .map(member => {
+                          const existingEntry = mobileBarcodeResolution.entries.find(
+                            e => e.memberId === member.id
+                          );
+                          return (
+                            <TouchableOpacity
+                              key={member.id}
+                              style={[
+                                styles.quickBindMemberItem,
+                                { borderColor: isDark ? colors.border.default : '#E2E8F0' },
+                                isBindingCarrier && { opacity: 0.6 },
+                              ]}
+                              onPress={() => handleBindMobileBarcodeToMember(member.id)}
+                              disabled={isBindingCarrier}
+                              activeOpacity={0.7}
+                            >
+                              <Text style={{ fontSize: 20, marginRight: 10 }}>📱</Text>
+                              <View style={{ flex: 1 }}>
+                                <Text style={[styles.quickBindMemberName, { color: colors.text.primary }]}>
+                                  {member.custom_name || member.display_name}
+                                </Text>
+                                <Text style={{ fontSize: 11, color: colors.text.secondary }}>
+                                  {existingEntry
+                                    ? `目前條碼：${existingEntry.barcode}（將替換）`
+                                    : member.role === 'owner'
+                                    ? '👑 帳本管理員'
+                                    : '家庭成員'}
+                                </Text>
+                              </View>
+                              <Text style={{ color: colors.brand.primaryText, fontWeight: '700', fontSize: 13 }}>
+                                {isBindingCarrier ? '處理中...' : '綁定給此成員 ➔'}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                    </ScrollView>
+                  </View>
+                ) : (
+                  <>
+                    {/* 模式切換 Tabs */}
                 <View style={styles.bindTabRow}>
                   <TouchableOpacity
                     style={[styles.bindTabBtn, quickBindTab === 'rule' && styles.bindTabBtnActive]}
@@ -2494,10 +3081,15 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
                     </ScrollView>
                   </View>
                 )}
+                  </>
+                )}
 
                 <TouchableOpacity
                   style={[styles.quickBindCancelBtn, isBindingCarrier && { opacity: 0.5 }]}
-                  onPress={() => setQuickBindCarrier(null)}
+                  onPress={() => {
+                    setQuickBindCarrier(null);
+                    setQuickBindSetShared(false);
+                  }}
                   disabled={isBindingCarrier}
                   activeOpacity={0.7}
                 >
@@ -2920,11 +3512,176 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginVertical: 4,
   },
   barcodeText: {
-    fontSize: 22,
+    fontSize: 17,
     fontWeight: '800',
-    letterSpacing: 2,
+    letterSpacing: 1.5,
     color: colors.brand.primaryText,
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+  showBarcodeActionBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  showBarcodeActionBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.brand.primaryText,
+  },
+  memberBarcodeList: {
+    marginTop: 10,
+    gap: 8,
+  },
+  memberBarcodeItem: {
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 10,
+    gap: 6,
+  },
+  memberBarcodeTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  memberBarcodeNameWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    flex: 1,
+    minWidth: 0,
+  },
+  memberBarcodeName: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  barcodeRoleBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  barcodeRoleBadgeShared: {
+    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.22)' : '#FEF3C7',
+  },
+  barcodeRoleBadgePersonal: {
+    backgroundColor: colors.brand.primarySubtle,
+  },
+  barcodeRoleBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  barcodeRoleBadgeTextShared: {
+    color: isDark ? '#FCD34D' : '#92400E',
+  },
+  barcodeRoleBadgeTextPersonal: {
+    color: colors.brand.primaryText,
+  },
+  barcodeRoleBadgeInherit: {
+    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.16)' : '#ECFDF5',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  barcodeRoleBadgeInheritText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: isDark ? '#6EE7B7' : '#065F46',
+  },
+  memberBarcodeEditBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  memberBarcodeDetailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  memberBarcodeCodeTouch: {
+    paddingVertical: 2,
+  },
+  memberBarcodeActionGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  toggleSharedChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: isDark ? colors.border.default : '#E2E8F0',
+    backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+  },
+  toggleSharedChipActive: {
+    borderColor: isDark ? 'rgba(245, 158, 11, 0.45)' : '#F59E0B',
+    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.18)' : '#FFFBEB',
+  },
+  toggleSharedChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.text.secondary,
+  },
+  toggleSharedChipTextActive: {
+    color: isDark ? '#FCD34D' : '#B45309',
+  },
+  memberBarcodeEmptyText: {
+    fontSize: 12,
+  },
+  barcodeEditBox: {
+    marginTop: 4,
+    padding: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 8,
+  },
+  barcodeValidationError: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#EF4444',
+  },
+  sharedCheckRow: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: isDark ? colors.border.default : '#CBD5E1',
+  },
+  sharedCheckText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  barcodeEditBtnRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  barcodeEditCancelBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  barcodeEditCancelBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  barcodeEditSaveBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  barcodeEditSaveBtnText: {
+    fontSize: 12.5,
+    fontWeight: '800',
   },
   barcodeInput: {
     borderWidth: 1,

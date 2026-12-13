@@ -249,13 +249,19 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
   }, [currentUser?.id, currentLedger?.id, isDemoLedger]);
 
   useEffect(() => {
-    getWidgetSnapshot().then(setWidgetSnapshot);
-  }, [transactions, currentLedger]);
+    if (activeSheet === 'widget' && currentLedger?.id) {
+      syncWidgetData(currentLedger, transactions, members, currentUser?.id, paymentAccounts)
+        .then(setWidgetSnapshot)
+        .catch(() => {});
+    } else {
+      getWidgetSnapshot().then(setWidgetSnapshot);
+    }
+  }, [transactions, currentLedger, paymentAccounts, currentUser?.id, members, activeSheet]);
 
   const handleManualSyncWidget = async () => {
     setIsSyncingWidget(true);
     try {
-      const fresh = await syncWidgetData(currentLedger, transactions, members, currentUser?.id);
+      const fresh = await syncWidgetData(currentLedger, transactions, members, currentUser?.id, paymentAccounts);
       setWidgetSnapshot(fresh);
       const nowTime = new Date().toLocaleTimeString('zh-TW', {
         hour: '2-digit',

@@ -33,6 +33,7 @@ interface InvoiceLotteryModalProps {
   initialScope?: InvoiceScope;
   onSelectTransaction?: (transaction: Transaction) => void;
   onOpenCloudInvoiceSync?: () => void;
+  onOpenMobileBarcode?: () => void;
 }
 
 // 記住使用者上次選看的發票雙月期別與視角，在來回查看記帳明細時無縫維持
@@ -46,6 +47,7 @@ export const InvoiceLotteryModal: React.FC<InvoiceLotteryModalProps> = ({
   initialScope,
   onSelectTransaction,
   onOpenCloudInvoiceSync,
+  onOpenMobileBarcode,
 }) => {
   const { isDark, colors } = useTheme();
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
@@ -286,16 +288,31 @@ export const InvoiceLotteryModal: React.FC<InvoiceLotteryModalProps> = ({
               </View>
             </View>
 
-            {onOpenCloudInvoiceSync && (
-              <TouchableOpacity
-                style={styles.cloudSyncBar}
-                onPress={onOpenCloudInvoiceSync}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.cloudSyncChipText} maxFontSizeMultiplier={1.08} numberOfLines={1}>
-                  ☁️ 載具同步 · 匯入發票 CSV 與網購自動分流 ›
-                </Text>
-              </TouchableOpacity>
+            {(onOpenCloudInvoiceSync || onOpenMobileBarcode) && (
+              <View style={styles.cloudActionRow}>
+                {onOpenCloudInvoiceSync && (
+                  <TouchableOpacity
+                    style={styles.cloudSyncBar}
+                    onPress={onOpenCloudInvoiceSync}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.cloudSyncChipText} maxFontSizeMultiplier={1.08} numberOfLines={1}>
+                      ☁️ 載具同步 · CSV 匯入 ›
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                {onOpenMobileBarcode && (
+                  <TouchableOpacity
+                    style={styles.cloudSyncBar}
+                    onPress={onOpenMobileBarcode}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.cloudSyncChipText} maxFontSizeMultiplier={1.08} numberOfLines={1}>
+                      📱 出示手機條碼 ›
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
             )}
           </View>
 
@@ -669,10 +686,15 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: isDark ? '#34D399' : '#059669',
     fontWeight: '500',
   },
+  cloudActionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
   cloudSyncBar: {
     alignSelf: 'flex-start',
     paddingHorizontal: 10,
-    paddingVertical: 4.5,
+    paddingVertical: 5,
     borderRadius: 8,
     backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,

@@ -162,6 +162,7 @@ export function usePaymentAccounts({
           user_id: accountData.user_id !== undefined ? accountData.user_id : existingCarrier.user_id,
           name: existingCarrier.name || accountData.name,
           card_number: existingCarrier.card_number || trimmedCardNo,
+          ...(accountData.icon !== undefined ? { icon: accountData.icon } : {}),
           updated_at: nowIso,
         };
         const mergedCarrier: PaymentAccount = {

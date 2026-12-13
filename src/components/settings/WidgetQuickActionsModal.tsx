@@ -1,10 +1,11 @@
 import React from 'react';
-import { View, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import { Text } from '../common/Text';
 import { useTheme } from '../../theme/ThemeContext';
 import { QuickActionKind, QUICK_ACTIONS_CONFIG } from '../../lib/quickActions';
 import { WidgetSnapshotData } from '../../lib/widgetSync';
 import { SettingsSheetModal } from './SettingsSheetModal';
+import { Code39BarcodeView } from '../MobileBarcodeModal';
 
 export interface WidgetQuickActionsModalProps {
   visible: boolean;
@@ -186,6 +187,91 @@ export const WidgetQuickActionsModal: React.FC<WidgetQuickActionsModalProps> = (
               : '剛剛'}
           </Text>
         </View>
+      </View>
+
+      {/* 手機條碼載具 (4x1) 桌面小工具快照預覽 */}
+      <View
+        style={{
+          backgroundColor: colors.background.cardSubtle,
+          borderRadius: 12,
+          padding: 14,
+          marginBottom: 12,
+          borderWidth: 1,
+          borderColor: colors.border.default,
+        }}
+      >
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 10,
+            gap: 8,
+          }}
+        >
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text.primary }} numberOfLines={1}>
+              📱 手機條碼載具 (4x1) 快照
+            </Text>
+            <Text style={{ fontSize: 11, color: colors.text.muted, marginTop: 1 }} numberOfLines={1}>
+              {widgetSnapshot?.mobileBarcodeLabel || '在手機桌面直接刷超商／賣場載具'}
+            </Text>
+          </View>
+          {widgetSnapshot?.mobileBarcode && (
+            <TouchableOpacity
+              style={{
+                backgroundColor: colors.brand.primarySubtle,
+                borderWidth: 1,
+                borderColor: colors.brand.primaryBorder,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderRadius: 6,
+                flexShrink: 0,
+              }}
+              onPress={() => onTriggerQuickAction('barcode')}
+              activeOpacity={0.7}
+            >
+              <Text style={{ color: colors.brand.primaryText, fontSize: 11, fontWeight: '700' }}>
+                ▶ 出示條碼
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {widgetSnapshot?.mobileBarcode ? (
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => onTriggerQuickAction('barcode')}
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: 10,
+              padding: 10,
+              borderWidth: 1,
+              borderColor: '#E2E8F0',
+              alignItems: 'center',
+              gap: 4,
+            }}
+          >
+            <Code39BarcodeView barcode={widgetSnapshot.mobileBarcode} height={46} compact />
+            <Text
+              style={{
+                fontSize: 14,
+                fontWeight: '800',
+                letterSpacing: 2,
+                color: '#0F172A',
+                fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+              }}
+            >
+              {widgetSnapshot.mobileBarcode}
+            </Text>
+          </TouchableOpacity>
+        ) : (
+          <View style={{ paddingVertical: 8, alignItems: 'center' }}>
+            <Text style={{ fontSize: 12, color: colors.text.muted, textAlign: 'center' }}>
+              尚未設定手機條碼。至「財政部雲端發票智慧同步」登記後，小工具即會顯示結帳條碼！
+            </Text>
+          </View>
+        )}
       </View>
 
       {/* 快捷動作說明列表 */}
