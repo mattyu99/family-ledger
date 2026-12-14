@@ -13,6 +13,7 @@ import {
   mergeParsedInvoiceData,
   applyInvoiceDatePreservingTime,
   resolveUpdatedTransactionInvoiceState,
+  buildInvoicePurchaseSummary,
   ParsedInvoiceData,
 } from '../invoice';
 import { hydrateTransactionWithInvoice } from '../ledgerUtils';
@@ -647,6 +648,71 @@ describe('台灣統一發票與條碼解析核心模組測試 (invoice.ts)', () 
       expect(cleared.isClearingInvoice).toBe(true);
       expect(cleared.cloud_reviewed_at).toBeUndefined();
       expect(cleared.effectiveNote).toBe('電費已確認');
+    });
+  });
+
+  describe('發票對獎中心購買品項與備註摘要 (buildInvoicePurchaseSummary)', () => {
+    it('僅有手動備註且含發票標籤、折抵標記、換行與發票明細前綴時，應輸出乾淨單行摘要', () => {
+      const summary = buildInvoicePurchaseSummary({
+        merchant: '全聯',
+        note: '【🎁 點數 折抵 $50】 發票明細：鮮乳 $98\n土司 x2 $70\n[🧾 AB-12345678|2026-12|1234|pending|0]',
+      });
+      expect(summary).toBe('鮮乳 $98 · 土司 x2 $70');
+    });
+
+    it('僅有 invoice_items 時應輸出格式化之品項清單', () => {
+      const summary = buildInvoicePurchaseSummary({
+        merchant: '富秀coco',
+        invoice_items: [
+          { name: '珍珠奶茶', quantity: 2, unit_price: 50, amount: 100 },
+          { name: '購物袋', quantity: 1, unit_price: 2, amount: 2 },
+        ],
+      });
+      expect(summary).toBe('珍珠奶茶 x2 $100、購物袋 $2');
+    });
+
+    it('同時有備註與 invoice_items 時，備註已包含明細則不重複，否則以 · 合併顯示', () => {
+      const deduplicated = buildInvoicePurchaseSummary({
+        merchant: '鞋全家福',
+        note: '發票明細：運動襪 $190、鞋墊 $120 [🧾 GX-67922076|2026-12||pending|0]',
+        invoice_items: [
+          { name: '運動襪', quantity: 1, unit_price: 190, amount: 190 },
+          { name: '鞋墊', quantity: 1, unit_price: 120, amount: 120 },
+        ],
+      });
+      expect(deduplicated).toBe('運動襪 $190、鞋墊 $120');
+
+      const merged = buildInvoicePurchaseSummary({
+        merchant: '鞋全家福',
+        note: '幫爸爸買工作鞋 [🧾 GX-67922076|2026-12||pending|0]',
+        invoice_items: [
+          { name: '男款防水工作鞋', quantity: 1, unit_price: 654, amount: 654 },
+        ],
+      });
+      expect(merged).toBe('幫爸爸買工作鞋 · 男款防水工作鞋 $654');
+
+      const dedupWithX1 = buildInvoicePurchaseSummary({
+        merchant: '富秀coco',
+        note: '百香雙響炮 x1 $55、珍珠鮮奶茶 x1 $53 [🧾 HV-79054331|2026-12||pending|0]',
+        invoice_items: [
+          { name: '百香雙響炮', quantity: 1, unit_price: 55, amount: 55 },
+          { name: '珍珠鮮奶茶', quantity: 1, unit_price: 53, amount: 53 },
+        ],
+      });
+      expect(dedupWithX1).toBe('百香雙響炮 $55、珍珠鮮奶茶 $53');
+    });
+
+    it('備註內容與商家名稱完全相同時應回傳空字串', () => {
+      const summary = buildInvoicePurchaseSummary({
+        merchant: '富秀coco',
+        note: '富秀coco [🧾 HV-79054331|2026-12||pending|0]',
+      });
+      expect(summary).toBe('');
+    });
+
+    it('沒有備註與品項明細時應回傳空字串', () => {
+      expect(buildInvoicePurchaseSummary({ merchant: '鞋全家福' })).toBe('');
+      expect(buildInvoicePurchaseSummary({})).toBe('');
     });
   });
 });

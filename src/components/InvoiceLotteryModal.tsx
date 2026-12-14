@@ -20,7 +20,8 @@ import {
   getInvoiceClaimDeadline,
   isInvoiceClaimExpired,
 } from '../lib/lottery';
-import { getInvoicePeriodKey, formatInvoiceNumber } from '../lib/invoice';
+import { getInvoicePeriodKey, formatInvoiceNumber, buildInvoicePurchaseSummary } from '../lib/invoice';
+import { getCategoryIcon } from '../lib/icons';
 import { Transaction } from '../types/database';
 import { HorizontalScrollView } from './HorizontalScrollView';
 
@@ -51,7 +52,7 @@ export const InvoiceLotteryModal: React.FC<InvoiceLotteryModalProps> = ({
 }) => {
   const { isDark, colors } = useTheme();
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
-  const { transactions, claimInvoicePrize, getMemberById, currentUser } = useLedger();
+  const { transactions, claimInvoicePrize, getMemberById, getCategoryById, currentUser } = useLedger();
 
   // 本地快取與全自動聯網同步的官方中獎號碼庫
   const [drawsMap, setDrawsMap] = useState<Record<string, LotteryPeriodData>>(() => getOfficialLotteryDraws());
@@ -296,8 +297,14 @@ export const InvoiceLotteryModal: React.FC<InvoiceLotteryModalProps> = ({
                     onPress={onOpenCloudInvoiceSync}
                     activeOpacity={0.7}
                   >
-                    <Text style={styles.cloudSyncChipText} maxFontSizeMultiplier={1.08} numberOfLines={1}>
-                      ☁️ 載具同步 · CSV 匯入 ›
+                    <Text
+                      style={styles.cloudSyncChipText}
+                      maxFontSizeMultiplier={1.08}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.85}
+                    >
+                      ☁️ 載具同步 · CSV 匯入
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -307,8 +314,14 @@ export const InvoiceLotteryModal: React.FC<InvoiceLotteryModalProps> = ({
                     onPress={onOpenMobileBarcode}
                     activeOpacity={0.7}
                   >
-                    <Text style={styles.cloudSyncChipText} maxFontSizeMultiplier={1.08} numberOfLines={1}>
-                      📱 出示手機條碼 ›
+                    <Text
+                      style={styles.cloudSyncChipText}
+                      maxFontSizeMultiplier={1.08}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.85}
+                    >
+                      📱 出示手機條碼
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -381,7 +394,7 @@ export const InvoiceLotteryModal: React.FC<InvoiceLotteryModalProps> = ({
             {drawData ? (
               <View style={styles.drawCard}>
                 <View style={styles.drawCardHeader}>
-                  <Text style={styles.drawCardTitle} maxFontSizeMultiplier={1.12} numberOfLines={1}>🎯 本期中獎號碼 ({drawData.periodLabel})</Text>
+                  <Text style={styles.drawCardTitle} maxFontSizeMultiplier={1.12}>🎯 本期中獎號碼 ({drawData.periodLabel})</Text>
                   <Text style={styles.drawDateText} maxFontSizeMultiplier={1.08} numberOfLines={1}>開獎日：{drawData.drawDate}</Text>
                 </View>
 
@@ -444,7 +457,7 @@ export const InvoiceLotteryModal: React.FC<InvoiceLotteryModalProps> = ({
               <Text style={styles.listSectionTitle} maxFontSizeMultiplier={1.15}>
                 {scopeFilter === 'mine' ? '📋 我的發票' : '📋 本期發票'} ({evaluatedTransactions.length})
               </Text>
-              <Text style={styles.listSectionHint} maxFontSizeMultiplier={1.08}>點擊發票可查看或編輯 ›</Text>
+              <Text style={styles.listSectionHint} maxFontSizeMultiplier={1.08}>點擊發票可查看或編輯</Text>
             </View>
 
             {evaluatedTransactions.length === 0 ? (
@@ -466,6 +479,17 @@ export const InvoiceLotteryModal: React.FC<InvoiceLotteryModalProps> = ({
                 const payerName = payer
                   ? `${payer.display_name}${isMe && !payer.display_name.includes('我') ? ' (我)' : ''}`
                   : '成員';
+                const category = getCategoryById(tx.category_id, tx.category);
+                const categoryIcon = category ? getCategoryIcon(category.icon) : '';
+                const categoryName = category?.name?.trim() || '';
+                const categoryLabel = [categoryIcon, categoryName].filter(Boolean).join(' ');
+                const hasMerchant = Boolean(tx.merchant?.trim());
+                const primaryTitle = hasMerchant ? tx.merchant!.trim() : (categoryLabel || '一般消費');
+                const purchaseSummary = buildInvoicePurchaseSummary({
+                  note: tx.note,
+                  invoice_items: tx.invoice_items,
+                  merchant: tx.merchant,
+                });
                 const isWon = tx.isWon;
                 const isExpired = tx.isExpired;
                 const isClaimed = tx.isClaimed;
@@ -531,9 +555,23 @@ export const InvoiceLotteryModal: React.FC<InvoiceLotteryModalProps> = ({
 
                     <View style={styles.invoiceCardBody}>
                       <View style={{ flex: 1, paddingRight: 8 }}>
-                        <Text style={styles.invoiceMerchantText} numberOfLines={1} maxFontSizeMultiplier={1.1}>
-                          {tx.merchant || tx.category?.name || '一般消費'}
-                        </Text>
+                        <View style={styles.invoiceTitleRow}>
+                          <Text style={styles.invoiceMerchantText} numberOfLines={1} maxFontSizeMultiplier={1.1}>
+                            {primaryTitle}
+                          </Text>
+                          {hasMerchant && !!categoryLabel && (
+                            <View style={styles.invoiceCategoryBadge}>
+                              <Text style={styles.invoiceCategoryBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.05}>
+                                {categoryLabel}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+                        {!!purchaseSummary && (
+                          <Text style={styles.invoiceSummaryText} numberOfLines={2} maxFontSizeMultiplier={1.08}>
+                            {purchaseSummary}
+                          </Text>
+                        )}
                         <Text style={styles.invoiceMetaText} maxFontSizeMultiplier={1.08}>
                           {payer?.avatar_url || '👤'} {payerName} • 消費 NT$ {tx.amount.toLocaleString()}
                         </Text>
@@ -688,14 +726,17 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   cloudActionRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+    alignItems: 'stretch',
+    gap: 6,
   },
   cloudSyncBar: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
+    flexGrow: 1,
+    flexShrink: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+    borderRadius: 10,
     backgroundColor: colors.brand.primarySubtle,
     borderWidth: 1,
     borderColor: colors.brand.primaryBorder,
@@ -704,6 +745,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: colors.brand.primaryText,
+    textAlign: 'center',
   },
   closeBtn: {
     width: 32,
@@ -828,8 +870,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   drawCardHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    columnGap: 8,
+    rowGap: 4,
     marginBottom: 10,
     borderBottomWidth: 1,
     borderBottomColor: isDark ? colors.border.default : '#F1F5F9',
@@ -839,10 +884,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: colors.text.primary,
+    flexShrink: 1,
   },
   drawDateText: {
     fontSize: 11,
     color: colors.text.muted,
+    flexShrink: 0,
   },
   prizeGrid: {
     gap: 8,
@@ -961,6 +1008,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     borderBottomWidth: 1,
     borderBottomColor: isDark ? colors.border.default : '#F8FAFC',
     paddingBottom: 6,
@@ -1019,21 +1067,48 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   invoiceDateText: {
     fontSize: 11,
     color: colors.text.muted,
+    flexShrink: 0,
   },
   invoiceCardBody: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
+  invoiceTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   invoiceMerchantText: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 13.5,
+    fontWeight: '700',
     color: colors.text.primary,
+    flexShrink: 1,
+  },
+  invoiceCategoryBadge: {
+    backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
+    borderWidth: 1,
+    borderColor: isDark ? colors.border.default : '#E2E8F0',
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 6,
+    flexShrink: 0,
+  },
+  invoiceCategoryBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: colors.text.secondary,
+  },
+  invoiceSummaryText: {
+    fontSize: 12,
+    color: colors.text.secondary,
+    lineHeight: 17,
+    marginTop: 3,
   },
   invoiceMetaText: {
     fontSize: 11,
-    color: colors.text.secondary,
-    marginTop: 2,
+    color: colors.text.muted,
+    marginTop: 4,
   },
   claimBtn: {
     backgroundColor: '#F59E0B',

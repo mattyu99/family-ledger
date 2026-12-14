@@ -3,6 +3,7 @@
  */
 import type { Transaction } from '../types/database';
 import { checkInvoiceWinning } from './lottery';
+import { parseExpenseDiscount, parseTransferFee } from './payment';
 
 export interface InvoiceItem {
   name: string;
@@ -1489,5 +1490,75 @@ export const resolveUpdatedTransactionInvoiceState = (params: {
     invoice_items: effectiveInvoiceItems,
     effectiveNote,
   };
+};
+
+const normalizeSummaryForDedup = (s: string): string =>
+  s
+    .replace(/[xX×]\s*1(?=\s|\$|、|,|，|·|$)/g, '')
+    .replace(/[\s、,，·•。:：()（）]+/g, '')
+    .toLowerCase();
+
+/**
+ * 整理發票對獎中心清單顯示用之「購買品項／備註」摘要：
+ * - 自動剝離折抵標記、轉帳手續費標記與 [🧾 ...] / [📄 ...] 系統發票中繼標籤
+ * - 整合 invoice_items 與文字備註並自動去重，避免與商家名稱重複
+ */
+export const buildInvoicePurchaseSummary = (params: {
+  note?: string;
+  invoice_items?: { name: string; quantity: number; unit_price: number; amount: number }[];
+  merchant?: string;
+}): string => {
+  const parsedDiscount = parseExpenseDiscount(params.note);
+  const afterDiscount = parsedDiscount.hasDiscount ? parsedDiscount.cleanNote : (params.note || '');
+  const parsedFee = parseTransferFee(afterDiscount);
+  const afterFee = parsedFee.hasFee ? parsedFee.cleanNote : afterDiscount;
+  const strippedNote = stripInvoiceTag(afterFee);
+
+  const cleanedNote = strippedNote
+    .split(/\r?\n+/)
+    .map(line => line.replace(/^\s*發票明細[：:]\s*/, '').trim())
+    .filter(Boolean)
+    .join(' · ')
+    .trim();
+
+  const itemsSummary =
+    Array.isArray(params.invoice_items) && params.invoice_items.length > 0
+      ? formatInvoiceItemsToNote(
+          params.invoice_items.map(item => ({
+            name: item.name,
+            quantity: item.quantity,
+            unitPrice: item.unit_price,
+            amount: item.amount,
+          }))
+        ).trim()
+      : '';
+
+  let combined = '';
+  if (!cleanedNote && !itemsSummary) {
+    return '';
+  } else if (!cleanedNote) {
+    combined = itemsSummary;
+  } else if (!itemsSummary) {
+    combined = cleanedNote;
+  } else {
+    const normNote = normalizeSummaryForDedup(cleanedNote);
+    const normItems = normalizeSummaryForDedup(itemsSummary);
+    if (normNote === normItems) {
+      combined = itemsSummary;
+    } else if (normNote.includes(normItems)) {
+      combined = cleanedNote;
+    } else if (normItems.includes(normNote)) {
+      combined = itemsSummary;
+    } else {
+      combined = `${cleanedNote} · ${itemsSummary}`;
+    }
+  }
+
+  const merchantTrimmed = (params.merchant || '').trim();
+  if (merchantTrimmed && combined.replace(/\s+/g, '') === merchantTrimmed.replace(/\s+/g, '')) {
+    return '';
+  }
+
+  return combined;
 };
 

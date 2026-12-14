@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.19';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.19 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 60;
+export const APP_BUILD_REVISION = 61;
 
-// 完整版本字串 (例如 "1.0.19.60")
+// 完整版本字串 (例如 "1.0.19.61")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-04 ~ 2026-12-14',
     title: 'LINE 日報與帳單提醒升級、帳單支付精簡、生活記事與主題強化及自建雲端切換',
     highlights: [
+      '🧾 統一發票對獎中心介面與品項顯示優化：發票清單補上分類標籤與購買品項摘要，同步修正開獎日超出畫面及頂部按鈕對齊，對獎與回顧消費更一目了然。',
       '🚪 切換帳本筆數與資料隔離修復：修復從海量歷史帳本切回其他帳本時，帳本清單誤顯舊帳本交易筆數的問題，並強化快速切換帳本時的資料隔離與同步穩定性。',
       '📒 明細頁清晰分層與捲動置頂優化：上方總覽與單行發票提醒集中整合，下方採按日帳頁合併與雙行滿版分類切換，修正手機置頂後切換收支／記事失效與版面跳動問題，切換至記事時總覽收支維持穩定不歸零。',
       '📱 家庭手機條碼雲端同步與結帳出示：手機條碼卡片置頂並僅呈現個人與全家共用條碼，匯入發票自動分流歸屬；結帳時可直接於 App 或手機桌面條碼小工具快速出示給店員掃描。',
