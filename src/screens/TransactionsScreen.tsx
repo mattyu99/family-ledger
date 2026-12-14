@@ -255,7 +255,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         headerOuterMeasuredRef.current &&
         tabsOffsetMeasuredRef.current
       ) {
-        const targetY = getStickyThresholdY();
+        const targetY = Math.ceil(getStickyThresholdY()) + 1;
         scrollYRef.current = targetY;
         activeScrollRef.current?.scrollTo({ y: targetY, animated: false });
       }
@@ -272,7 +272,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         headerOuterMeasuredRef.current &&
         tabsOffsetMeasuredRef.current
       ) {
-        const targetY = getStickyThresholdY();
+        const targetY = Math.ceil(getStickyThresholdY()) + 1;
         scrollYRef.current = targetY;
         activeScrollRef.current?.scrollTo({ y: targetY, animated: false });
       }
@@ -1112,6 +1112,55 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   }, [availableMonths, currentMonthYm]);
   const canGoNextMonth = isSingleMonthFilter && filterMonth < maxSelectableMonthYm;
 
+  // 上方收支總覽來源（一般模式下依月份／成員／搜尋計算，不受底下「全部／收支／記事」切換而歸零或跳動高度）
+  const summarySourceTransactions = useMemo(() => {
+    if (cloudSyncViewMode !== 'off') {
+      return activeCloudSyncedScope.filteredTransactions;
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    const targetMember = filterMemberId !== 'all'
+      ? (members.find(m => m.id === filterMemberId) || (currentUser?.id === filterMemberId ? currentUser : undefined))
+      : undefined;
+
+    return transactions.filter(t => {
+      if (t.type === 'memo') return false;
+
+      if (filterMonth !== 'all') {
+        if (!t.transacted_at) return false;
+        const d = new Date(t.transacted_at);
+        if (isNaN(d.getTime())) return false;
+        if (/^\d{4}$/.test(filterMonth)) {
+          if (d.getFullYear() !== parseInt(filterMonth, 10)) return false;
+        } else {
+          const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+          if (ym !== filterMonth) return false;
+        }
+      }
+
+      if (filterMemberId !== 'all') {
+        const payer = getMemberById(t.paid_by) || t.payer_profile;
+        const isTransferIn = isTransferToMember(t, filterMemberId, targetMember?.display_name, paymentAccounts);
+        const isMatch =
+          (payer && payer.id === filterMemberId) ||
+          t.paid_by === filterMemberId ||
+          (targetMember && (payer?.display_name === targetMember.display_name || (t as any).payer_name === targetMember.display_name)) ||
+          isTransferIn;
+        if (!isMatch) return false;
+      }
+
+      if (q) {
+        const mMatch = t.merchant && t.merchant.toLowerCase().includes(q);
+        const nMatch = t.note && t.note.toLowerCase().includes(q);
+        const cat = getCategoryById(t.category_id, t.category);
+        const cMatch = cat && cat.name.toLowerCase().includes(q);
+        if (!mMatch && !nMatch && !cMatch) return false;
+      }
+
+      return true;
+    });
+  }, [cloudSyncViewMode, activeCloudSyncedScope, transactions, filterMonth, filterMemberId, searchQuery, members, currentUser, getMemberById, getCategoryById, paymentAccounts]);
+
   // 收支總計
   const displaySummary = useMemo(() => {
     let totalExpense = 0;
@@ -1123,7 +1172,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       ? (members.find(m => m.id === filterMemberId) || (currentUser?.id === filterMemberId ? currentUser : undefined))
       : undefined;
 
-    filteredTransactions.forEach(t => {
+    summarySourceTransactions.forEach(t => {
       if (t.type === 'expense') {
         totalExpense += Number(t.amount);
       } else if (t.type === 'income') {
@@ -1162,7 +1211,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       netBalance,
       isMemberFilter,
     };
-  }, [filteredTransactions, filterMemberId, members, currentUser, paymentAccounts, isMatchedToTargetMember]);
+  }, [summarySourceTransactions, filterMemberId, members, currentUser, paymentAccounts, isMatchedToTargetMember]);
 
   const selectedMember = members.find(m => m.id === filterMemberId);
   const selectedMonthObj = availableMonths.find(m => m.ym === filterMonth);
@@ -2251,7 +2300,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             numberOfLines={2}
             maxFontSizeMultiplier={1.1}
           >
-            🔍「{searchQuery.trim()}」共 {filteredTransactions.length} 筆
+            🔍「{searchQuery.trim()}」共 {scopedTotalCount} 筆
             {displaySummary.effectiveExpense > 0
               ? ` · 支 -NT$ ${displaySummary.effectiveExpense.toLocaleString()}`
               : ''}
