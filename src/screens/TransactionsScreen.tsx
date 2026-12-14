@@ -1097,7 +1097,14 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   }, [transactions, pendingMemos, currentFilterPendingBills, filterMemberId, currentUser, members, isPrivacyMaskActive]);
 
   const defaultMemberId = currentUser?.id || 'all';
-  const isFiltered = filterMonth !== currentMonthYm || filterMemberId !== defaultMemberId || !!searchQuery.trim() || transactionTypeFilter !== 'all' || cloudSyncViewMode !== 'off';
+  const isScopeFiltered =
+    filterMonth !== currentMonthYm ||
+    filterMemberId !== defaultMemberId ||
+    !!searchQuery.trim() ||
+    cloudSyncViewMode !== 'off';
+  const isFiltered = isScopeFiltered || transactionTypeFilter !== 'all';
+  const scopedTotalCount =
+    cloudSyncViewMode === 'off' ? typeCountStats.all : activeCloudSyncedScope.total;
   const isSingleMonthFilter = /^\d{4}-\d{2}$/.test(filterMonth);
   const maxSelectableMonthYm = useMemo(() => {
     const firstYm = availableMonths[0]?.ym;
@@ -2676,8 +2683,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         >
           {historySyncProgress
             ? `明細 · 載入中 ${Math.max(historySyncProgress.loaded, transactions.length).toLocaleString()} / ${historySyncProgress.total.toLocaleString()} 筆`
-            : filteredTransactions.length < transactions.length
-            ? `明細 · 顯示 ${filteredTransactions.length.toLocaleString()} / 帳本共 ${transactions.length.toLocaleString()} 筆`
+            : scopedTotalCount < transactions.length
+            ? `明細 · ${isScopeFiltered ? '篩選' : '本月'} ${scopedTotalCount.toLocaleString()} / 帳本共 ${transactions.length.toLocaleString()} 筆`
             : `明細 · 共 ${transactions.length.toLocaleString()} 筆`}
         </Text>
       </View>
