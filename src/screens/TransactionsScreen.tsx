@@ -986,7 +986,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const currentYearNum = new Date().getFullYear();
 
   const dailySummaryMap = useMemo(() => {
-    const map = new Map<string, { expense: number; income: number }>();
+    const map = new Map<string, { expense: number; income: number; memoCount: number }>();
     const isMemberFilter = filterMemberId !== 'all';
     const targetMember = isMemberFilter
       ? (members.find(m => m.id === filterMemberId) || (currentUser?.id === filterMemberId ? currentUser : undefined))
@@ -996,13 +996,15 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       const ymd = getLocalDateKeyFromIso(t.transacted_at);
       let entry = map.get(ymd);
       if (!entry) {
-        entry = { expense: 0, income: 0 };
+        entry = { expense: 0, income: 0, memoCount: 0 };
         map.set(ymd, entry);
       }
       if (t.type === 'expense') {
         entry.expense += Number(t.amount);
       } else if (t.type === 'income') {
         entry.income += Number(t.amount);
+      } else if (t.type === 'memo') {
+        entry.memoCount += 1;
       } else if (t.type === 'transfer') {
         const fee = getTransferFeeAmount(t);
         if (isMemberFilter) {
@@ -1032,19 +1034,21 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       items: Transaction[];
       expense: number;
       income: number;
+      memoCount: number;
     }>();
 
     displayedNormalTransactions.forEach(item => {
       const ymd = getLocalDateKeyFromIso(item.transacted_at);
       let group = groupsMap.get(ymd);
       if (!group) {
-        const summary = dailySummaryMap.get(ymd) || { expense: 0, income: 0 };
+        const summary = dailySummaryMap.get(ymd) || { expense: 0, income: 0, memoCount: 0 };
         group = {
           ymd,
           label: formatDayGroupLabel(ymd, todayYmd, yesterdayYmd, currentYearNum),
           items: [],
           expense: summary.expense,
           income: summary.income,
+          memoCount: summary.memoCount,
         };
         groupsMap.set(ymd, group);
       }
@@ -2946,26 +2950,37 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 >
                   {group.label}
                 </Text>
-                {(group.expense > 0 || group.income > 0) && (
-                  <View style={styles.dayGroupSummaryWrap}>
-                    {group.expense > 0 && (
-                      <Text
-                        style={[styles.dayGroupExpenseText, isDark && styles.dayGroupExpenseTextDark]}
-                        maxFontSizeMultiplier={1.08}
-                      >
-                        支 -NT$ {group.expense.toLocaleString()}
-                      </Text>
-                    )}
-                    {group.income > 0 && (
-                      <Text
-                        style={[styles.dayGroupIncomeText, isDark && styles.dayGroupIncomeTextDark]}
-                        maxFontSizeMultiplier={1.08}
-                      >
-                        收 +NT$ {group.income.toLocaleString()}
-                      </Text>
-                    )}
-                  </View>
-                )}
+                {(group.expense > 0 || group.income > 0 || group.memoCount > 0) && (() => {
+                  const hasFinancialSummary = group.expense > 0 || group.income > 0;
+                  return (
+                    <View style={styles.dayGroupSummaryWrap}>
+                      {group.expense > 0 && (
+                        <Text
+                          style={[styles.dayGroupExpenseText, isDark && styles.dayGroupExpenseTextDark]}
+                          maxFontSizeMultiplier={1.08}
+                        >
+                          支 -NT$ {group.expense.toLocaleString()}
+                        </Text>
+                      )}
+                      {group.income > 0 && (
+                        <Text
+                          style={[styles.dayGroupIncomeText, isDark && styles.dayGroupIncomeTextDark]}
+                          maxFontSizeMultiplier={1.08}
+                        >
+                          收 +NT$ {group.income.toLocaleString()}
+                        </Text>
+                      )}
+                      {group.memoCount > 0 && (
+                        <Text
+                          style={[styles.dayGroupMemoText, isDark && styles.dayGroupMemoTextDark]}
+                          maxFontSizeMultiplier={1.08}
+                        >
+                          {hasFinancialSummary ? `📝 ${group.memoCount}則` : `📝 ${group.memoCount} 則記事`}
+                        </Text>
+                      )}
+                    </View>
+                  );
+                })()}
               </View>
 
               {group.items.map((item, idx) => (
@@ -2977,6 +2992,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                   hideDateInCard={item.type !== 'memo'}
                   grouped
                   isLastInGroup={idx === group.items.length - 1}
+                  prevItemIsMemo={idx > 0 && group.items[idx - 1].type === 'memo'}
+                  nextItemIsMemo={idx < group.items.length - 1 && group.items[idx + 1].type === 'memo'}
                   precomputedLinkedMemo={item.type !== 'memo' ? (linkedMemoByTxId.get(item.id) ?? null) : undefined}
                   precomputedLinkedTargets={item.type === 'memo' ? (linkedTargetsByMemoId.get(item.id) ?? []) : undefined}
                   onPress={tx => {
@@ -3979,6 +3996,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     dayGroupSummaryWrap: {
       flexDirection: 'row',
       alignItems: 'center',
+      justifyContent: 'flex-end',
+      flexWrap: 'wrap',
       gap: 8,
       flexShrink: 1,
     },
@@ -3997,6 +4016,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     dayGroupIncomeTextDark: {
       color: '#6EE7B7',
+    },
+    dayGroupMemoText: {
+      fontSize: 11.5,
+      fontWeight: '700',
+      color: '#D97706',
+    },
+    dayGroupMemoTextDark: {
+      color: '#FCD34D',
     },
     filterChip: {
       flexDirection: 'row',

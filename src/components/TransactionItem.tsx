@@ -51,6 +51,8 @@ interface TransactionItemProps {
   hideDateInCard?: boolean;
   grouped?: boolean;
   isLastInGroup?: boolean;
+  prevItemIsMemo?: boolean;
+  nextItemIsMemo?: boolean;
   precomputedLinkedMemo?: Transaction | null;
   precomputedLinkedTargets?: Transaction[];
   onPress?: (transaction: Transaction) => void;
@@ -66,6 +68,8 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
   hideDateInCard = false,
   grouped = false,
   isLastInGroup = false,
+  prevItemIsMemo = false,
+  nextItemIsMemo = false,
   precomputedLinkedMemo,
   precomputedLinkedTargets,
   onPress,
@@ -236,33 +240,36 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
           activeOpacity={0.7}
           style={[
           styles.memoCard,
+          !isCompleted && !isPinned && !isDark && {
+            borderColor: '#FCD34D',
+          },
           isCompleted && {
-            backgroundColor: colors.background.card,
-            borderColor: colors.border.default,
+            backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+            borderColor: isDark ? colors.border.strong : '#CBD5E1',
             borderLeftColor: colors.status.income,
-            opacity: 0.72,
           },
           isPinned && !isCompleted && styles.memoCardPinned,
           isDark && !isCompleted && {
-            backgroundColor: isPinned ? 'rgba(245, 158, 11, 0.12)' : '#272218',
-            borderColor: isPinned ? '#F59E0B' : '#78350F',
+            backgroundColor: isPinned ? 'rgba(245, 158, 11, 0.14)' : '#2B2316',
+            borderColor: isPinned ? '#F59E0B' : 'rgba(245, 158, 11, 0.45)',
             borderLeftColor: '#F59E0B',
           },
           !grouped && isLastViewed && [styles.memoCardLastViewed, { borderColor: colors.brand.primary, shadowColor: colors.brand.primary }],
           grouped && {
-            borderRadius: 0,
-            marginBottom: 0,
-            borderTopWidth: 0,
-            borderRightWidth: 0,
-            borderBottomWidth: isLastInGroup ? 0 : 1,
-            borderBottomColor: isDark ? 'rgba(245, 158, 11, 0.22)' : '#FDE68A',
+            borderRadius: 12,
+            marginHorizontal: 8,
+            marginTop: prevItemIsMemo ? 0 : 8,
+            marginBottom: 8,
+            borderWidth: 1,
+            borderLeftWidth: 4,
             shadowOpacity: 0,
             elevation: 0,
           },
           grouped && isLastViewed && {
+            borderColor: colors.brand.primary,
+            borderWidth: 1.5,
             borderLeftWidth: 4,
             borderLeftColor: colors.brand.primary,
-            backgroundColor: colors.brand.primarySubtle,
           },
         ]}
         onPress={() => onPress?.(transaction)}
@@ -934,7 +941,18 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
           );
         })}
 
-        <View style={styles.memoFooterRow}>
+        <View
+          style={[
+            styles.memoFooterRow,
+            {
+              borderTopColor: isDark
+                ? 'rgba(255, 255, 255, 0.08)'
+                : isCompleted
+                ? 'rgba(148, 163, 184, 0.22)'
+                : 'rgba(217, 119, 6, 0.16)',
+            },
+          ]}
+        >
           <View style={styles.memoFooterLeft}>
             <Text style={[styles.memoAuthorText, isCompleted && styles.memoAuthorTextCompleted, isDark && { color: colors.text.muted }]} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
               {payer?.avatar_url || '👤'} {payer?.display_name || '成員'} 記錄
@@ -1510,7 +1528,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
           borderWidth: 0,
           shadowOpacity: 0,
           elevation: 0,
-          borderBottomWidth: isLastInGroup ? 0 : 1,
+          borderBottomWidth: (isLastInGroup || nextItemIsMemo) ? 0 : 1,
           borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(148, 163, 184, 0.24)',
         },
         grouped && isLastViewed && {
@@ -2142,7 +2160,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: 7,
     borderTopWidth: 1,
-    borderTopColor: '#FEF3C7',
+    borderTopColor: 'rgba(217, 119, 6, 0.16)',
   },
   memoFooterLeft: {
     flexDirection: 'row',
