@@ -1,6 +1,9 @@
 import {
   accountTypeSupportsBalance,
   buildPaymentAccountPayloads,
+  isFinancialPaymentAccount,
+  isShoppingCarrierAccount,
+  normalizeCreditCardCarrierCodes,
   parseAccountBalanceInput,
   PaymentAccountFormValues,
 } from '../paymentAccountForm';
@@ -236,6 +239,62 @@ describe('paymentAccountForm 卡片與帳戶表單組裝測試', () => {
       );
       expect(shopeeCarrier.createPayload.icon).toBe('🛍️');
       expect(shopeeCarrier.createPayload.card_number).toBe('16729177');
+    });
+
+    it('credit_card 與 stored_value 載具代碼清理、更新清空與 bank/cash 隔離', () => {
+      expect(normalizeCreditCardCarrierCodes(' 35655801 ，35655802 ; 35655801 \n 35655803 ')).toBe(
+        '35655801, 35655802, 35655803'
+      );
+      expect(normalizeCreditCardCarrierCodes('   ')).toBe('');
+
+      const cardWithCarrier = buildPaymentAccountPayloads(
+        createBaseForm({
+          type: 'credit_card',
+          name: '台新街口卡',
+          cardNumber: ' 35655801，35655802 ; 35655801 ',
+        }),
+        1
+      );
+      expect(cardWithCarrier.createPayload.card_number).toBe('35655801, 35655802');
+      expect(cardWithCarrier.updatePayload.card_number).toBe('35655801, 35655802');
+
+      const cardCleared = buildPaymentAccountPayloads(
+        createBaseForm({
+          type: 'credit_card',
+          name: '台新街口卡',
+          cardNumber: '   ',
+        }),
+        1
+      );
+      expect(cardCleared.createPayload.card_number).toBeUndefined();
+      expect(cardCleared.updatePayload.card_number).toBeNull();
+
+      const bankWithLeftoverCardNo = buildPaymentAccountPayloads(
+        createBaseForm({
+          type: 'bank',
+          name: '玉山銀行',
+          cardNumber: 'SHOULD_NOT_KEEP',
+        }),
+        2
+      );
+      expect(bankWithLeftoverCardNo.createPayload.card_number).toBeUndefined();
+      expect(bankWithLeftoverCardNo.updatePayload.card_number).toBeNull();
+    });
+  });
+
+  describe('isFinancialPaymentAccount 與 isShoppingCarrierAccount 分類過濾', () => {
+    it('應精準區分金融帳戶、手機條碼與網購載具', () => {
+      expect(isFinancialPaymentAccount({ type: 'credit_card' })).toBe(true);
+      expect(isFinancialPaymentAccount({ type: 'stored_value' })).toBe(true);
+      expect(isFinancialPaymentAccount({ type: 'bank' })).toBe(true);
+      expect(isFinancialPaymentAccount({ type: 'cash' })).toBe(true);
+      expect(isFinancialPaymentAccount({ type: 'carrier' })).toBe(false);
+      expect(isFinancialPaymentAccount(null)).toBe(false);
+
+      expect(isShoppingCarrierAccount({ type: 'carrier', card_number: '16729177' })).toBe(true);
+      expect(isShoppingCarrierAccount({ type: 'carrier', card_number: 'user@example.com' })).toBe(true);
+      expect(isShoppingCarrierAccount({ type: 'carrier', card_number: '/ABC+123' })).toBe(false);
+      expect(isShoppingCarrierAccount({ type: 'credit_card', card_number: '16729177' })).toBe(false);
     });
   });
 });

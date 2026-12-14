@@ -269,6 +269,8 @@ const AppContent: React.FC = () => {
   const returnToInvoiceLotteryRef = useRef<boolean>(false);
   const returnToCloudInvoiceSyncRef = useRef<boolean>(false);
   const returnToCloudSyncAfterBarcodeRef = useRef<boolean>(false);
+  const returnToCloudSyncAfterAccountsRef = useRef<boolean>(false);
+  const returnToAccountsAfterBarcodeRef = useRef<boolean>(false);
 
   // 隱私鎖與桌面快捷動作 (Quick Actions)
   const { isAppLocked } = usePrivacy();
@@ -304,6 +306,7 @@ const AppContent: React.FC = () => {
 
     if (kind === 'barcode') {
       returnToCloudSyncAfterBarcodeRef.current = false;
+      returnToAccountsAfterBarcodeRef.current = false;
       setModalVisible(false);
       setModalAutoOpenScanner(false);
       setMemoTodoModalVisible(false);
@@ -734,6 +737,7 @@ const AppContent: React.FC = () => {
     if (modalSwitchTimerRef.current) {
       clearTimeout(modalSwitchTimerRef.current);
     }
+    returnToCloudSyncAfterAccountsRef.current = false;
     setAccountsManageModalVisible(false);
     setAccountsManageModalInitialTab(undefined);
     const delay = Platform.OS === 'ios' ? 220 : 60;
@@ -1534,6 +1538,7 @@ const AppContent: React.FC = () => {
         }}
         onOpenMobileBarcode={() => {
           returnToCloudSyncAfterBarcodeRef.current = false;
+          returnToAccountsAfterBarcodeRef.current = false;
           setInvoiceLotteryModalVisible(false);
           setMobileBarcodeInitialCode(undefined);
           setMobileBarcodeModalVisible(true);
@@ -1544,6 +1549,7 @@ const AppContent: React.FC = () => {
         visible={cloudInvoiceModalVisible}
         onClose={() => {
           returnToCloudInvoiceSyncRef.current = false;
+          returnToCloudSyncAfterAccountsRef.current = false;
           setCloudInvoiceModalVisible(false);
         }}
         onSelectTransaction={(tx) => {
@@ -1553,12 +1559,21 @@ const AppContent: React.FC = () => {
         }}
         onOpenMobileBarcode={(code) => {
           returnToCloudSyncAfterBarcodeRef.current = true;
+          returnToAccountsAfterBarcodeRef.current = false;
           setCloudInvoiceModalVisible(false);
           setMobileBarcodeInitialCode(code);
           setMobileBarcodeModalVisible(true);
         }}
+        onOpenManageAccounts={(initialTab = 'carrier') => {
+          returnToCloudSyncAfterAccountsRef.current = true;
+          setCloudInvoiceModalVisible(false);
+          setAccountsManageModalScope((isOwner || isAdminMode) ? 'all' : 'my');
+          setAccountsManageModalInitialTab(initialTab);
+          setAccountsManageModalVisible(true);
+        }}
         onOpenAllCloudSyncedInLedger={(initialFilter, options) => {
           returnToCloudInvoiceSyncRef.current = false;
+          returnToCloudSyncAfterAccountsRef.current = false;
           returnToInvoiceLotteryRef.current = false;
           setCloudInvoiceModalVisible(false);
           setInvoiceLotteryModalVisible(false);
@@ -1577,16 +1592,22 @@ const AppContent: React.FC = () => {
         onClose={() => {
           setMobileBarcodeModalVisible(false);
           setMobileBarcodeInitialCode(undefined);
-          if (returnToCloudSyncAfterBarcodeRef.current) {
+          if (returnToAccountsAfterBarcodeRef.current) {
+            returnToAccountsAfterBarcodeRef.current = false;
+            setAccountsManageModalVisible(true);
+          } else if (returnToCloudSyncAfterBarcodeRef.current) {
             returnToCloudSyncAfterBarcodeRef.current = false;
             setCloudInvoiceModalVisible(true);
           }
         }}
         onOpenManageBarcodes={() => {
           returnToCloudSyncAfterBarcodeRef.current = false;
+          returnToAccountsAfterBarcodeRef.current = false;
           setMobileBarcodeModalVisible(false);
           setMobileBarcodeInitialCode(undefined);
-          setCloudInvoiceModalVisible(true);
+          setAccountsManageModalScope((isOwner || isAdminMode) ? 'all' : 'my');
+          setAccountsManageModalInitialTab('carrier');
+          setAccountsManageModalVisible(true);
         }}
       />
 
@@ -1637,10 +1658,20 @@ const AppContent: React.FC = () => {
         onClose={() => {
           setAccountsManageModalVisible(false);
           setAccountsManageModalInitialTab(undefined);
+          if (returnToCloudSyncAfterAccountsRef.current) {
+            returnToCloudSyncAfterAccountsRef.current = false;
+            setCloudInvoiceModalVisible(true);
+          }
         }}
         initialTab={accountsManageModalInitialTab}
         scope={accountsManageModalScope}
         onOpenReconcile={handleSwitchManageAccountsToReconcile}
+        onOpenMobileBarcode={(code) => {
+          returnToAccountsAfterBarcodeRef.current = true;
+          setAccountsManageModalVisible(false);
+          setMobileBarcodeInitialCode(code);
+          setMobileBarcodeModalVisible(true);
+        }}
       />
 
       <PaymentMethodsManageModal

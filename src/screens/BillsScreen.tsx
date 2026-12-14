@@ -12,6 +12,8 @@ import { ThemeColors } from '../theme/colors';
 import { getCategoryIcon } from '../lib/icons';
 import { getRollingPendingBills, getRollingBillDueInfo, RollingBillDueInfo } from '../lib/recurring';
 import { resolveCardAccentColor } from '../lib/payment';
+import { isFinancialPaymentAccount, isShoppingCarrierAccount } from '../lib/paymentAccountForm';
+import { resolveFamilyMobileBarcodes } from '../lib/code39';
 import { SettingsGroupCard, SettingsRowItem } from '../components/settings';
 
 const COLLAPSED_RECURRING_LIMIT = 5;
@@ -45,6 +47,7 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
     recurringRules,
     paymentMethods,
     categories,
+    members,
     getMemberById,
     getCategoryById,
     currentLedger,
@@ -89,10 +92,63 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
     );
   }, [paymentAccounts, currentLedger?.id]);
 
-  // 僅綁定本機使用者之支付卡片與帳戶
-  const myPaymentAccounts = useMemo(() => {
-    return scopedPaymentAccounts.filter(acc => isMatchedToCurrentUser(acc.user_id));
-  }, [scopedPaymentAccounts, isMatchedToCurrentUser]);
+  // 帳單支付專屬：當前帳本有效之真實金融卡片與帳戶（排除手機條碼與網購會員載具）
+  const scopedFinancialAccounts = useMemo(() => {
+    return scopedPaymentAccounts.filter(isFinancialPaymentAccount);
+  }, [scopedPaymentAccounts]);
+
+  // 僅綁定本機使用者之真實金融卡片與帳戶
+  const myFinancialAccounts = useMemo(() => {
+    return scopedFinancialAccounts.filter(acc => isMatchedToCurrentUser(acc.user_id));
+  }, [scopedFinancialAccounts, isMatchedToCurrentUser]);
+
+  // 發票載具統計（手機條碼 + 網購會員載具）
+  const mobileBarcodeResolution = useMemo(() => {
+    return resolveFamilyMobileBarcodes(
+      scopedPaymentAccounts,
+      members,
+      currentUser?.id,
+      currentLedger?.id
+    );
+  }, [scopedPaymentAccounts, members, currentUser?.id, currentLedger?.id]);
+
+  const scopedShoppingCarriers = useMemo(() => {
+    return scopedPaymentAccounts.filter(isShoppingCarrierAccount);
+  }, [scopedPaymentAccounts]);
+
+  const myShoppingCarriers = useMemo(() => {
+    return scopedShoppingCarriers.filter(acc => isMatchedToCurrentUser(acc.user_id));
+  }, [scopedShoppingCarriers, isMatchedToCurrentUser]);
+
+  const displayedMobileBarcodeCount =
+    billsScope === 'my'
+      ? (mobileBarcodeResolution.currentUserEntry ? 1 : 0)
+      : mobileBarcodeResolution.entries.length;
+  const displayedShoppingCarrierCount =
+    billsScope === 'my' ? myShoppingCarriers.length : scopedShoppingCarriers.length;
+
+  const carrierSummarySubtitle = useMemo(() => {
+    if (billsScope === 'my') {
+      const barcodePart = mobileBarcodeResolution.currentUserEntry
+        ? '手機條碼 1'
+        : mobileBarcodeResolution.sharedEntry
+        ? '沿用共用條碼'
+        : '';
+      const shoppingPart = displayedShoppingCarrierCount > 0 ? `網購載具 ${displayedShoppingCarrierCount}` : '';
+      const parts = [barcodePart, shoppingPart].filter(Boolean);
+      return parts.length > 0 ? parts.join(' · ') : '尚未設定手機條碼或網購載具';
+    }
+    if (displayedMobileBarcodeCount === 0 && displayedShoppingCarrierCount === 0) {
+      return '尚未設定手機條碼或網購載具';
+    }
+    return `手機條碼 ${displayedMobileBarcodeCount} · 網購載具 ${displayedShoppingCarrierCount}`;
+  }, [
+    billsScope,
+    mobileBarcodeResolution.currentUserEntry,
+    mobileBarcodeResolution.sharedEntry,
+    displayedMobileBarcodeCount,
+    displayedShoppingCarrierCount,
+  ]);
 
   // 全家滾動待繳帳單 (包含已逾期與未來 7 天內即將扣款之平鋪時間軸)
   const rollingPendingBills = useMemo(() => {
@@ -105,7 +161,7 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
   }, [myRecurringRules]);
 
   const displayedRecurringRules = billsScope === 'my' ? myRecurringRules : scopedRecurringRules;
-  const displayedPaymentAccounts = billsScope === 'my' ? myPaymentAccounts : scopedPaymentAccounts;
+  const displayedFinancialAccounts = billsScope === 'my' ? myFinancialAccounts : scopedFinancialAccounts;
   const activePendingBills = billsScope === 'my' ? myRollingPendingBills : rollingPendingBills;
   const activePendingBillsCount = activePendingBills.length;
 
@@ -157,9 +213,9 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
   const hiddenRecurringCount = Math.max(0, sortedRecurringRules.length - COLLAPSED_RECURRING_LIMIT);
 
   const visiblePaymentAccounts = isAccountsExpanded
-    ? displayedPaymentAccounts
-    : displayedPaymentAccounts.slice(0, COLLAPSED_ACCOUNTS_LIMIT);
-  const hiddenAccountsCount = Math.max(0, displayedPaymentAccounts.length - COLLAPSED_ACCOUNTS_LIMIT);
+    ? displayedFinancialAccounts
+    : displayedFinancialAccounts.slice(0, COLLAPSED_ACCOUNTS_LIMIT);
+  const hiddenAccountsCount = Math.max(0, displayedFinancialAccounts.length - COLLAPSED_ACCOUNTS_LIMIT);
 
   const enabledPaymentMethods = useMemo(
     () => (paymentMethods || []).filter(m => m.is_enabled !== false),
@@ -190,7 +246,7 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
           </Text>
           <View style={styles.billsHeroSummaryChip}>
             <Text style={styles.billsHeroSummaryText} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
-              {displayedPaymentAccounts.length} 帳戶 · {displayedRecurringRules.length} 項定期
+              {displayedFinancialAccounts.length} 帳戶 · {displayedRecurringRules.length} 項定期
             </Text>
           </View>
         </View>
@@ -202,7 +258,7 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
             activeOpacity={0.7}
           >
             <Text style={[styles.billsScopeTabText, billsScope === 'my' && styles.billsScopeTabTextActive]} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
-              👤 我的 ({myPaymentAccounts.length + myRecurringRules.length})
+              👤 我的 ({myFinancialAccounts.length + myRecurringRules.length})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -211,7 +267,7 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
             activeOpacity={0.7}
           >
             <Text style={[styles.billsScopeTabText, billsScope === 'all' && styles.billsScopeTabTextActive]} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
-              👨‍👩‍👧‍👦 全家 ({scopedPaymentAccounts.length + scopedRecurringRules.length})
+              👨‍👩‍👧‍👦 全家 ({scopedFinancialAccounts.length + scopedRecurringRules.length})
             </Text>
           </TouchableOpacity>
         </View>
@@ -359,7 +415,7 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
       <View style={styles.cardSection}>
         <View style={styles.sectionHeaderWrapRow}>
           <Text style={styles.cardSectionTitle}>
-            💳 支付卡片與帳戶 ({displayedPaymentAccounts.length})
+            💳 支付卡片與帳戶 ({displayedFinancialAccounts.length})
           </Text>
           <View style={styles.sectionActionGroup}>
             <TouchableOpacity
@@ -379,11 +435,11 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
           {billsScope === 'my'
             ? `僅列出「${currentUser?.display_name || '我'}」專屬之卡片與帳戶，點卡片可對帳`
             : isOwner
-            ? '管理信用卡結帳週期、悠遊卡／銀行帳戶與發票載具設定'
+            ? '管理信用卡結帳週期、悠遊卡、銀行與現金帳戶'
             : '查看全家信用卡結帳日與悠遊卡即時餘額（全家純瀏覽模式）'}
         </Text>
 
-        {displayedPaymentAccounts.length > 0 ? (
+        {displayedFinancialAccounts.length > 0 ? (
           <View style={styles.listContainer}>
             {visiblePaymentAccounts.map((acc, index) => {
               const isCard = acc.type === 'credit_card';
@@ -474,7 +530,7 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
                 <Text style={styles.expandToggleBtnText} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
                   {isAccountsExpanded
                     ? '收合卡片與帳戶清單 ▴'
-                    : `展開其餘 ${hiddenAccountsCount} 個帳戶（共 ${displayedPaymentAccounts.length} 個）▾`}
+                    : `展開其餘 ${hiddenAccountsCount} 個帳戶（共 ${displayedFinancialAccounts.length} 個）▾`}
                 </Text>
               </TouchableOpacity>
             )}
@@ -496,19 +552,37 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
                 <Text style={styles.emptyDashedBtnText}>尚無支付卡片或帳戶</Text>
               </View>
             )}
-            {billsScope === 'my' && scopedPaymentAccounts.length > 0 && (
+            {billsScope === 'my' && scopedFinancialAccounts.length > 0 && (
               <TouchableOpacity
                 style={styles.switchToAllBtn}
                 onPress={() => handleScopeChange('all')}
                 activeOpacity={0.7}
               >
                 <Text style={styles.switchToAllBtnText}>
-                  👥 切換查看全家卡片與帳戶 ({scopedPaymentAccounts.length})
+                  👥 切換查看全家卡片與帳戶 ({scopedFinancialAccounts.length})
                 </Text>
               </TouchableOpacity>
             )}
           </View>
         )}
+
+        {/* ☁️ 發票載具集中管理入口 */}
+        <TouchableOpacity
+          testID="bills-invoice-carriers-entry"
+          style={styles.carrierEntryRow}
+          onPress={() => onOpenAccountsManageModal(billsScope, 'carrier')}
+          activeOpacity={0.75}
+        >
+          <View style={styles.carrierEntryContent}>
+            <Text style={styles.carrierEntryTitle} maxFontSizeMultiplier={1.15}>
+              ☁️ 發票載具
+            </Text>
+            <Text style={styles.carrierEntrySubtitle} maxFontSizeMultiplier={1.12}>
+              {carrierSummarySubtitle}
+            </Text>
+          </View>
+          <Text style={styles.listRowChevron}>›</Text>
+        </TouchableOpacity>
       </View>
 
       {/* ⚙️ 帳務工具與分類（精簡目錄入口） */}
@@ -782,5 +856,33 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: '700',
       color: colors.brand.primaryText,
       textAlign: 'center',
+    },
+    carrierEntryRow: {
+      marginTop: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.border.default,
+      backgroundColor: colors.background.cardSubtle,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+    },
+    carrierEntryContent: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    carrierEntryTitle: {
+      fontSize: 13.5,
+      fontWeight: '700',
+      color: colors.text.primary,
+    },
+    carrierEntrySubtitle: {
+      fontSize: 12,
+      color: colors.text.secondary,
+      lineHeight: 17,
     },
   });

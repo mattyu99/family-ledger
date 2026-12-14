@@ -336,7 +336,7 @@ export const MobileBarcodeModal: React.FC<MobileBarcodeModalProps> = ({
                   尚未設定家庭手機條碼
                 </Text>
                 <Text style={styles.emptyDesc} maxFontSizeMultiplier={1.15}>
-                  只要在「雲端發票智慧同步」登記成員的財政部手機條碼（可指定一支為 ⭐ 全家共用），結帳時就能直接開啟條碼供店員掃描，匯入發票也會自動分流歸屬！
+                  只要在「支付卡片與帳戶管理 ➔ 發票載具」登記成員的財政部手機條碼（可指定一支為 ⭐ 全家共用），結帳時就能直接開啟條碼供店員掃描，匯入發票也會自動分流歸屬！
                 </Text>
                 {onOpenManageBarcodes && (
                   <TouchableOpacity

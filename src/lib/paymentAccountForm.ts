@@ -1,10 +1,46 @@
 import { AccountType, PaymentAccount } from '../types/database';
+import { isMobileBarcodeAccount } from './code39';
 
 export const BALANCE_ENABLED_ACCOUNT_TYPES: readonly AccountType[] = [
   'stored_value',
   'bank',
   'cash',
 ];
+
+/**
+ * 判斷是否為真實金融支付卡片或帳戶（排除手機條碼與網購會員載具）。
+ */
+export const isFinancialPaymentAccount = (
+  acc?: Pick<PaymentAccount, 'type'> | null
+): boolean => Boolean(acc && acc.type !== 'carrier');
+
+/**
+ * 判斷是否為網購與會員分流載具（排除手機條碼）。
+ */
+export const isShoppingCarrierAccount = (
+  acc?: Pick<PaymentAccount, 'type' | 'card_number'> | null
+): boolean => Boolean(acc && acc.type === 'carrier' && !isMobileBarcodeAccount(acc));
+
+/**
+ * 清理並標準化信用卡發票載具代碼（支援逗號、全形逗號、分號、換行分隔並去重）。
+ */
+export const normalizeCreditCardCarrierCodes = (raw?: string | null): string => {
+  if (!raw || typeof raw !== 'string') return '';
+  const tokens = raw
+    .split(/[,，;\n\r]+/)
+    .map(t => t.trim())
+    .filter(Boolean);
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const token of tokens) {
+    const key = token.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(token);
+    }
+  }
+  return unique.join(', ');
+};
 
 /**
  * 判斷指定帳戶類型是否支援維護與儲存餘額。
@@ -69,12 +105,22 @@ export const buildPaymentAccountPayloads = (
 ): BuildPaymentAccountPayloadsResult => {
   const cleanName = values.name.trim();
   const cleanCardNumber = values.cardNumber.replace(/\D/g, '').slice(0, 16);
+  const cleanCreditCarrierCodes = normalizeCreditCardCarrierCodes(values.cardNumber);
   const cleanLastFour = values.lastFour.trim();
 
   const finalCardNumber =
     values.type === 'stored_value'
       ? (cleanCardNumber || undefined)
+      : values.type === 'credit_card'
+      ? (cleanCreditCarrierCodes || undefined)
+      : values.type === 'bank' || values.type === 'cash'
+      ? undefined
       : (values.cardNumber.trim() || undefined);
+
+  const finalCardNumberForUpdate =
+    finalCardNumber !== undefined
+      ? finalCardNumber
+      : (null as unknown as string | undefined);
 
   const finalLastFour =
     values.type === 'stored_value'
@@ -124,6 +170,7 @@ export const buildPaymentAccountPayloads = (
 
   const updatePayload: Partial<PaymentAccount> = {
     ...sharedFields,
+    card_number: finalCardNumberForUpdate,
     issuer_bank: finalIssuerBankForUpdate,
   };
 

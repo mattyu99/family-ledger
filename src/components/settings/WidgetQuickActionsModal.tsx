@@ -268,7 +268,7 @@ export const WidgetQuickActionsModal: React.FC<WidgetQuickActionsModalProps> = (
         ) : (
           <View style={{ paddingVertical: 8, alignItems: 'center' }}>
             <Text style={{ fontSize: 12, color: colors.text.muted, textAlign: 'center' }}>
-              尚未設定手機條碼。至「財政部雲端發票智慧同步」登記後，小工具即會顯示結帳條碼！
+              尚未設定手機條碼。至「帳單支付 ➔ 支付卡片與帳戶管理 ➔ 發票載具」登記後，小工具即會顯示結帳條碼！
             </Text>
           </View>
         )}
