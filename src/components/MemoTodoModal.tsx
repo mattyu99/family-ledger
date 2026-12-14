@@ -608,6 +608,10 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                   }
                 });
                 const isPinned = isMemoPinned(item);
+                const isVisitorGuestbook = Boolean(
+                  item.note?.includes('#訪客留言') || (item.merchant && item.merchant.startsWith('💌'))
+                );
+                const hasSubBadges = (isPinned && !isCompleted) || isVisitorGuestbook;
 
                 return (
                   <TouchableOpacity
@@ -698,29 +702,16 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                         </View>
                         <Text
                           style={[styles.itemTitle, isCompleted && styles.itemTitleCompleted]}
-                          numberOfLines={1}
+                          numberOfLines={2}
+                          ellipsizeMode="tail"
                           maxFontSizeMultiplier={1.08}
                         >
                           {memoData.title}
                         </Text>
                       </View>
 
-                      {/* 右側：剛才查看高光標籤 + 置頂標籤 + 已辦妥徽章 或 提醒對象膠囊 (全家 / 個人·某某) */}
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        {isLastViewed && (
-                          <View style={[styles.lastViewedBadge, isDark && styles.lastViewedBadgeDark]}>
-                            <Text style={[styles.lastViewedBadgeText, isDark && styles.lastViewedBadgeTextDark]} maxFontSizeMultiplier={1.08}>
-                              👁️ 剛才查看
-                            </Text>
-                          </View>
-                        )}
-                        {isPinned && !isCompleted && (
-                          <View style={styles.pinnedBadge}>
-                            <Text style={styles.pinnedBadgeText} maxFontSizeMultiplier={1.08}>
-                              📌 置頂
-                            </Text>
-                          </View>
-                        )}
+                      {/* 右側：已辦妥徽章 或 提醒對象膠囊 (全家 / 個人·某某) */}
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                         {isCompleted ? (
                           <View style={styles.completedBadge}>
                             <Text style={styles.completedBadgeText} maxFontSizeMultiplier={1.08}>
@@ -736,6 +727,25 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                         )}
                       </View>
                     </View>
+
+                    {hasSubBadges && (
+                      <View style={styles.itemSubBadgesRow}>
+                        {isPinned && !isCompleted && (
+                          <View style={styles.pinnedBadge}>
+                            <Text style={styles.pinnedBadgeText} maxFontSizeMultiplier={1.08}>
+                              📌 置頂
+                            </Text>
+                          </View>
+                        )}
+                        {isVisitorGuestbook && (
+                          <View style={[styles.pinnedBadge, { backgroundColor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#EFF6FF', borderColor: isDark ? 'rgba(59, 130, 246, 0.4)' : '#BFDBFE' }]}>
+                            <Text style={[styles.pinnedBadgeText, { color: isDark ? '#93C5FD' : '#2563EB', fontWeight: '600' }]} maxFontSizeMultiplier={1.08}>
+                              🌐 全台看板
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                    )}
 
                     {groupOrderSummary.isGroupOrder && !isCompleted && (
                       <View style={[styles.groupOrderBar, isDark && { backgroundColor: 'rgba(245, 158, 11, 0.12)', borderColor: '#B45309' }]}>
@@ -1204,7 +1214,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                         )}
                       </Text>
                       <Text style={[styles.itemHint, isCompleted && styles.itemHintCompleted]} maxFontSizeMultiplier={1.08}>
-                        查看 / 編輯 ›
+                        ›
                       </Text>
                     </View>
                   </TouchableOpacity>
@@ -1741,6 +1751,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: isDark ? '#FDE68A' : '#B45309',
   },
   itemCardLastViewed: {
+    backgroundColor: colors.brand.primarySubtle,
     borderColor: colors.brand.primary,
     borderWidth: 2,
     shadowColor: colors.brand.primary,
@@ -1748,26 +1759,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     shadowOpacity: 0.35,
     shadowRadius: 6,
     elevation: 5,
-  },
-  lastViewedBadge: {
-    backgroundColor: colors.brand.primarySubtle,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: colors.brand.primaryBorder,
-  },
-  lastViewedBadgeDark: {
-    backgroundColor: colors.brand.primarySubtle,
-    borderColor: colors.brand.primaryBorder,
-  },
-  lastViewedBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: colors.brand.primaryText,
-  },
-  lastViewedBadgeTextDark: {
-    color: colors.brand.primaryText,
   },
   itemHeaderRow: {
     flexDirection: 'row',
@@ -1780,6 +1771,16 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     flex: 1,
+    minWidth: 0,
+    marginRight: 6,
+  },
+  itemSubBadgesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: -2,
+    marginBottom: 6,
   },
   checkbox: {
     width: 20,
@@ -1822,6 +1823,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '700',
     color: isDark ? '#FBBF24' : '#92400E',
     flex: 1,
+    minWidth: 0,
   },
   itemTitleCompleted: {
     color: colors.text.muted,
@@ -1892,11 +1894,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '700',
     color: isDark ? '#34D399' : '#059669',
   },
-  itemDateText: {
-    fontSize: 11.5,
-    color: isDark ? '#FCD34D' : '#B45309',
-    fontWeight: '600',
-  },
   itemContent: {
     fontSize: 13.5,
     color: colors.text.primary,
@@ -1948,6 +1945,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     paddingTop: 6,
     borderTopWidth: 1,
     borderTopColor: isDark ? 'rgba(245, 158, 11, 0.25)' : '#FEF3C7',
@@ -1956,14 +1954,20 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 10.5,
     color: isDark ? '#FCD34D' : '#78350F',
     fontWeight: '500',
+    flex: 1,
+    minWidth: 0,
+    flexShrink: 1,
   },
   itemAuthorCompleted: {
     color: colors.text.muted,
   },
   itemHint: {
-    fontSize: 10.5,
+    fontSize: 16,
+    lineHeight: 18,
     color: isDark ? '#FBBF24' : '#D97706',
     fontWeight: '600',
+    flexShrink: 0,
+    paddingLeft: 2,
   },
   itemHintCompleted: {
     color: colors.text.muted,

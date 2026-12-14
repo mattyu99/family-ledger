@@ -161,6 +161,10 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
   if (transaction.type === 'memo') {
     const isCompleted = !!transaction.is_settled;
     const isPinned = isMemoPinned(transaction);
+    const isVisitorGuestbook = Boolean(
+      transaction.note?.includes('#訪客留言') || (transaction.merchant && transaction.merchant.startsWith('💌'))
+    );
+    const hasSubBadges = (isPinned && !isCompleted) || isVisitorGuestbook;
     const decodedMerchant = decodeMemoMerchantTag(transaction.merchant);
     const reminderDate = getEffectiveMemoReminderDate(transaction);
     const isRelay = isMemoRelayEnabled(transaction);
@@ -254,7 +258,14 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
             borderColor: isPinned ? '#F59E0B' : 'rgba(245, 158, 11, 0.45)',
             borderLeftColor: '#F59E0B',
           },
-          !grouped && isLastViewed && [styles.memoCardLastViewed, { borderColor: colors.brand.primary, shadowColor: colors.brand.primary }],
+          !grouped && isLastViewed && [
+            styles.memoCardLastViewed,
+            {
+              backgroundColor: colors.brand.primarySubtle,
+              borderColor: colors.brand.primary,
+              shadowColor: colors.brand.primary,
+            },
+          ],
           grouped && {
             borderRadius: 12,
             marginHorizontal: 8,
@@ -266,6 +277,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
             elevation: 0,
           },
           grouped && isLastViewed && {
+            backgroundColor: colors.brand.primarySubtle,
             borderColor: colors.brand.primary,
             borderWidth: 1.5,
             borderLeftWidth: 4,
@@ -324,35 +336,16 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                 { color: isCompleted ? colors.text.muted : colors.text.primary },
                 isCompleted && styles.memoTitleTextCompleted,
               ]}
+              numberOfLines={2}
+              ellipsizeMode="tail"
               allowFontScaling={false}
               maxFontSizeMultiplier={1.08}
             >
               {memoData.title}
             </Text>
-            {isLastViewed && (
-              <View style={[styles.lastViewedBadge, { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder }]}>
-                <Text style={[styles.lastViewedBadgeText, { color: colors.brand.primaryText }]} maxFontSizeMultiplier={1.08}>
-                  👁️ 剛才查看
-                </Text>
-              </View>
-            )}
-            {isPinned && !isCompleted && (
-              <View style={[styles.memoPinnedBadge, isDark && styles.memoPinnedBadgeDark]}>
-                <Text style={[styles.memoPinnedBadgeText, isDark && styles.memoPinnedBadgeTextDark]} maxFontSizeMultiplier={1.08}>
-                  📌 置頂
-                </Text>
-              </View>
-            )}
-            {(transaction.note?.includes('#訪客留言') || (transaction.merchant && transaction.merchant.startsWith('💌'))) && (
-              <View style={[styles.memoPinnedBadge, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }, isDark && { backgroundColor: 'rgba(59, 130, 246, 0.2)', borderColor: 'rgba(59, 130, 246, 0.4)' }]}>
-                <Text style={[styles.memoPinnedBadgeText, { color: '#2563EB', fontWeight: '600' }, isDark && { color: '#93C5FD' }]} maxFontSizeMultiplier={1.08}>
-                  🌐 全台看板
-                </Text>
-              </View>
-            )}
           </View>
 
-          {/* 右側：辦妥徽章 或 全家/個人標籤 + 建立日期 */}
+          {/* 右側：辦妥徽章 或 全家/個人標籤 */}
           <View style={styles.memoHeaderRight}>
             {isCompleted ? (
               <View style={styles.memoCompletedBadge}>
@@ -392,13 +385,27 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                 </Text>
               </View>
             )}
-            {!hideDateInCard && (
-              <Text style={[styles.memoDateText, isCompleted && styles.memoDateTextCompleted, isDark && { color: colors.text.muted }]} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
-                {formattedDate}
-              </Text>
-            )}
           </View>
         </View>
+
+        {hasSubBadges && (
+          <View style={styles.memoSubBadgesRow}>
+            {isPinned && !isCompleted && (
+              <View style={[styles.memoPinnedBadge, isDark && styles.memoPinnedBadgeDark]}>
+                <Text style={[styles.memoPinnedBadgeText, isDark && styles.memoPinnedBadgeTextDark]} maxFontSizeMultiplier={1.08}>
+                  📌 置頂
+                </Text>
+              </View>
+            )}
+            {isVisitorGuestbook && (
+              <View style={[styles.memoPinnedBadge, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }, isDark && { backgroundColor: 'rgba(59, 130, 246, 0.2)', borderColor: 'rgba(59, 130, 246, 0.4)' }]}>
+                <Text style={[styles.memoPinnedBadgeText, { color: '#2563EB', fontWeight: '600' }, isDark && { color: '#93C5FD' }]} maxFontSizeMultiplier={1.08}>
+                  🌐 全台看板
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
 
         {groupOrderSummary.isGroupOrder && !isCompleted && (
           <View style={[styles.groupOrderBar, isDark && { backgroundColor: 'rgba(245, 158, 11, 0.12)', borderColor: '#B45309' }]}>
@@ -956,6 +963,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
           <View style={styles.memoFooterLeft}>
             <Text style={[styles.memoAuthorText, isCompleted && styles.memoAuthorTextCompleted, isDark && { color: colors.text.muted }]} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
               {payer?.avatar_url || '👤'} {payer?.display_name || '成員'} 記錄
+              {!hideDateInCard ? ` · ${formattedDate}` : ''}
               {isCompleted && (
                 completer
                   ? ` · 由 ${completer.avatar_url || '👤'} ${completer.display_name}${formatMemoCompletedDate(transaction.completed_at, transaction.updated_at) ? ` 於 ${formatMemoCompletedDate(transaction.completed_at, transaction.updated_at)}` : ''} 辦妥 ✓`
@@ -1001,7 +1009,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
             )}
           </View>
           <Text style={[styles.memoActionHint, isCompleted && styles.memoActionHintCompleted, isDark && { color: isCompleted ? colors.text.muted : '#FBBF24' }]} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
-            {isCompleted ? '查看詳情 ›' : '點擊查看 / 編輯 ›'}
+            ›
           </Text>
         </View>
       </TouchableOpacity>
@@ -2038,6 +2046,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     flex: 1,
+    minWidth: 0,
     marginRight: 6,
   },
   memoHeaderRight: {
@@ -2045,6 +2054,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     flexShrink: 0,
+  },
+  memoSubBadgesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: -2,
+    marginBottom: 8,
   },
   memoCheckbox: {
     width: 20,
@@ -2087,7 +2104,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#92400E',
-    flexShrink: 1,
+    flex: 1,
+    minWidth: 0,
   },
   memoTitleTextCompleted: {
     color: '#64748B',
@@ -2136,14 +2154,6 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: '700',
   },
-  memoDateText: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: '#B45309',
-  },
-  memoDateTextCompleted: {
-    color: '#94A3B8',
-  },
   memoContentText: {
     fontSize: 14,
     color: '#1E293B',
@@ -2167,6 +2177,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     flex: 1,
+    minWidth: 0,
     marginRight: 6,
     flexWrap: 'wrap',
   },
@@ -2174,14 +2185,18 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#78350F',
     fontWeight: '500',
+    flexShrink: 1,
   },
   memoAuthorTextCompleted: {
     color: '#94A3B8',
   },
   memoActionHint: {
-    fontSize: 11,
+    fontSize: 16,
+    lineHeight: 18,
     color: '#D97706',
     fontWeight: '600',
+    flexShrink: 0,
+    paddingLeft: 4,
   },
   memoActionHintCompleted: {
     color: '#64748B',
@@ -2491,28 +2506,6 @@ const styles = StyleSheet.create({
   invoiceBadgeTextClaimed: {
     color: '#047857',
     fontWeight: '700',
-  },
-  lastViewedBadge: {
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: '#93C5FD',
-    alignSelf: 'center',
-    marginLeft: 6,
-  },
-  lastViewedBadgeDark: {
-    backgroundColor: 'rgba(14, 165, 233, 0.2)',
-    borderColor: 'rgba(56, 189, 248, 0.5)',
-  },
-  lastViewedBadgeText: {
-    fontSize: 10.5,
-    fontWeight: '700',
-    color: '#0284C7',
-  },
-  lastViewedBadgeTextDark: {
-    color: '#38BDF8',
   },
   cardLastViewed: {
     borderColor: '#0284C7',

@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.19';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.19 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 63;
+export const APP_BUILD_REVISION = 64;
 
-// 完整版本字串 (例如 "1.0.19.63")
+// 完整版本字串 (例如 "1.0.19.64")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-04 ~ 2026-12-14',
     title: 'LINE 日報與帳單提醒升級、帳單支付精簡、生活記事與主題強化及自建雲端切換',
     highlights: [
+      '📝 生活記事卡片排版統一與防擠壓：改以亮框底色標示「剛才查看」、置頂等標籤獨立於標題下方，並統一將記錄日期移至底部且精簡右箭頭，徹底解決標題折行與底部超框。',
       '💳 卡片與發票載具整合管理與帳單頁精簡：信用卡載具代碼、手機條碼與網購載具統一收斂至「支付卡片與帳戶管理」，帳單主畫面專注顯示真實金融卡片與帳戶，雲端發票同步頁改採精簡捷徑更清爽好滑。',
       '📝 同日多則記事清晰分卡與則數統計：同一天內的多筆生活記事改為獨立圓角便條卡並拉開間距、強化深淺色邊框層次，日期標題右側同步顯示當日記事則數，連看多筆不再混淆。',
       '🧾 統一發票對獎中心介面與品項顯示優化：發票清單補上分類標籤與購買品項摘要，同步修正開獎日超出畫面及頂部按鈕對齊，對獎與回顧消費更一目了然。',
