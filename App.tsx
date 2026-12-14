@@ -15,10 +15,14 @@ import {
   AppState,
   AppStateStatus,
   useWindowDimensions,
+  Animated,
+  Easing,
+  Image,
 } from 'react-native';
 import * as Updates from 'expo-updates';
 import * as QuickActions from 'expo-quick-actions';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { APP_BASE_VERSION } from './src/constants/version';
 
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { getDemoUiColors } from './src/theme/colors';
@@ -1931,17 +1935,59 @@ const AppBootGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isLocalHydrated } = useLedger();
   const { isLoaded: isPrivacyLoaded } = usePrivacy();
 
+  const isQuickLaunch = useMemo(() => {
+    try {
+      return Boolean(QuickActions?.initial);
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const bootStartedAtRef = useRef<number>(Date.now());
   const hasHiddenSplashRef = useRef<boolean>(false);
+  const hasStartedFadeRef = useRef<boolean>(false);
   const nativeSplashActive = useMemo(() => isNativeSplashAvailable(), []);
+
+  const [overlayVisible, setOverlayVisible] = useState<boolean>(true);
+  const [isFadingOut, setIsFadingOut] = useState<boolean>(false);
+  const overlayOpacity = useRef(new Animated.Value(1)).current;
+  const cardScale = useRef(new Animated.Value(0.95)).current;
+
   const isBootReady = isThemeLoaded && isFontLoaded && isLocalHydrated && isPrivacyLoaded;
 
+  // 品牌卡片輕微浮現進場
   useEffect(() => {
-    if (isBootReady && !hasHiddenSplashRef.current) {
+    Animated.timing(cardScale, {
+      toValue: 1,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [cardScale]);
+
+  // 主題就緒且品牌過場第一幀繪製後，立即隱藏系統小圓原生啟動圖，無縫交棒全螢幕品牌過場
+  useEffect(() => {
+    if (!nativeSplashActive || !isThemeLoaded || hasHiddenSplashRef.current) return;
+    let rafId: number | null = null;
+    if (typeof requestAnimationFrame === 'function') {
+      rafId = requestAnimationFrame(() => {
+        if (!hasHiddenSplashRef.current) {
+          hasHiddenSplashRef.current = true;
+          hideNativeSplash();
+        }
+      });
+    } else {
       hasHiddenSplashRef.current = true;
       hideNativeSplash();
     }
-  }, [isBootReady]);
+    return () => {
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+      }
+    };
+  }, [nativeSplashActive, isThemeLoaded]);
 
+  // 原生啟動圖 4 秒保底防呆
   useEffect(() => {
     if (!nativeSplashActive) return;
     const fallbackTimer = setTimeout(() => {
@@ -1953,41 +1999,118 @@ const AppBootGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     return () => clearTimeout(fallbackTimer);
   }, [nativeSplashActive]);
 
-  if (!isBootReady) {
-    if (nativeSplashActive) {
-      return <View style={[styles.container, { backgroundColor: colors.background.canvas }]} />;
-    }
-    return (
-      <SafeAreaView style={[styles.bootContainer, { backgroundColor: colors.background.canvas }]}>
-        <StatusBar
-          barStyle={isDark ? 'light-content' : 'dark-content'}
-          backgroundColor={colors.background.canvas}
-          translucent={true}
-        />
-        <View style={styles.bootContent}>
+  // 全資料就緒後維持極短品牌識別停留（桌面快捷進入則秒速略過），再平滑縮放淡出進主畫面
+  useEffect(() => {
+    if (!isBootReady || hasStartedFadeRef.current) return;
+    const minHoldMs = isQuickLaunch ? 0 : 500;
+    const fadeMs = isQuickLaunch ? 160 : 280;
+    const elapsed = Date.now() - bootStartedAtRef.current;
+    const remainingMs = Math.max(0, minHoldMs - elapsed);
+
+    let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+    const holdTimer = setTimeout(() => {
+      if (hasStartedFadeRef.current) return;
+      hasStartedFadeRef.current = true;
+      setIsFadingOut(true);
+
+      safetyTimer = setTimeout(() => {
+        setOverlayVisible(false);
+      }, fadeMs + 150);
+
+      Animated.parallel([
+        Animated.timing(overlayOpacity, {
+          toValue: 0,
+          duration: fadeMs,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(cardScale, {
+          toValue: 1.05,
+          duration: fadeMs,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start(() => {
+        if (safetyTimer) clearTimeout(safetyTimer);
+        setOverlayVisible(false);
+      });
+    }, remainingMs);
+
+    return () => {
+      clearTimeout(holdTimer);
+      if (safetyTimer) clearTimeout(safetyTimer);
+    };
+  }, [isBootReady, isQuickLaunch, overlayOpacity, cardScale]);
+
+  return (
+    <View style={styles.container}>
+      {isBootReady ? children : null}
+      {overlayVisible && (
+        <Animated.View
+          pointerEvents={isFadingOut ? 'none' : 'auto'}
+          style={[
+            styles.bootOverlay,
+            {
+              backgroundColor: colors.background.canvas,
+              opacity: overlayOpacity,
+            },
+          ]}
+        >
+          <StatusBar
+            barStyle={isDark ? 'light-content' : 'dark-content'}
+            backgroundColor={colors.background.canvas}
+            translucent={true}
+          />
           <View
             style={[
-              styles.bootBadge,
+              styles.bootGlowCircle,
               {
-                backgroundColor: colors.brand.primarySubtle,
-                borderColor: colors.brand.primaryBorder,
+                backgroundColor: colors.brand.primary,
+                opacity: isDark ? 0.14 : 0.1,
               },
             ]}
-          >
-            <RNText style={styles.bootLogoEmoji}>💖</RNText>
-          </View>
-          <RNText style={[styles.bootTitle, { color: colors.text.primary }]}>
-            甜心記帳本
+          />
+          <Animated.View style={[styles.bootContent, { transform: [{ scale: cardScale }] }]}>
+            <View
+              style={[
+                styles.bootIconFrame,
+                {
+                  backgroundColor: isDark ? '#1E293B' : '#FFF0F5',
+                  borderColor: colors.brand.primaryBorder,
+                  shadowColor: colors.brand.primary,
+                },
+              ]}
+            >
+              <Image
+                source={require('./assets/android-icon-foreground.png')}
+                style={styles.bootIconImage}
+                resizeMode="cover"
+              />
+            </View>
+            <RNText style={[styles.bootTitle, { color: colors.text.primary }]}>
+              甜心記帳本
+            </RNText>
+            <View
+              style={[
+                styles.bootSubtitlePill,
+                {
+                  backgroundColor: colors.brand.primarySubtle,
+                  borderColor: colors.brand.primaryBorder,
+                },
+              ]}
+            >
+              <RNText style={[styles.bootSubtitleText, { color: colors.brand.primaryText }]}>
+                💖 一起記錄生活點滴
+              </RNText>
+            </View>
+          </Animated.View>
+          <RNText style={[styles.bootFooterText, { color: colors.text.muted }]}>
+            守護家的每一份日常溫度 · v{APP_BASE_VERSION}
           </RNText>
-          <RNText style={[styles.bootSubtitle, { color: colors.text.secondary }]}>
-            正在準備您的家庭帳本...
-          </RNText>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  return <>{children}</>;
+        </Animated.View>
+      )}
+    </View>
+  );
 };
 
 export default function App() {
@@ -2441,34 +2564,67 @@ const styles = StyleSheet.create({
     color: '#6366F1',
     fontWeight: '700',
   },
-  bootContainer: {
-    flex: 1,
+  bootOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 9999,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  bootGlowCircle: {
+    position: 'absolute',
+    width: 280,
+    height: 280,
+    borderRadius: 140,
   },
   bootContent: {
     alignItems: 'center',
     paddingHorizontal: 32,
   },
-  bootBadge: {
-    width: 72,
-    height: 72,
-    borderRadius: 22,
-    borderWidth: 1,
+  bootIconFrame: {
+    width: 124,
+    height: 124,
+    borderRadius: 32,
+    borderWidth: 1.5,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 16,
+    marginBottom: 20,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.22,
+    shadowRadius: 20,
+    elevation: 10,
   },
-  bootLogoEmoji: {
-    fontSize: 34,
+  bootIconImage: {
+    width: 124,
+    height: 124,
+    transform: [{ scale: 1.24 }],
   },
   bootTitle: {
-    fontSize: 22,
+    fontSize: 26,
     fontWeight: '800',
-    marginBottom: 6,
+    letterSpacing: 1.5,
+    marginBottom: 12,
   },
-  bootSubtitle: {
+  bootSubtitlePill: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
+  bootSubtitleText: {
     fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  bootFooterText: {
+    position: 'absolute',
+    bottom: 36,
+    fontSize: 12,
     fontWeight: '500',
+    letterSpacing: 0.4,
   },
 });
