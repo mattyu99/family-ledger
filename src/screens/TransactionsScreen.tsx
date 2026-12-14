@@ -2951,29 +2951,37 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                   {group.label}
                 </Text>
                 {(group.expense > 0 || group.income > 0 || group.memoCount > 0) && (() => {
-                  const hasFinancialSummary = group.expense > 0 || group.income > 0;
+                  const hasExpense = group.expense > 0;
+                  const hasIncome = group.income > 0;
+                  const hasMemo = group.memoCount > 0;
+                  const hasFinancialSummary = hasExpense || hasIncome;
+                  const summaryItemCount = (hasExpense ? 1 : 0) + (hasIncome ? 1 : 0) + (hasMemo ? 1 : 0);
+                  const currencyPrefix = summaryItemCount >= 2 ? '$' : 'NT$ ';
                   return (
                     <View style={styles.dayGroupSummaryWrap}>
-                      {group.expense > 0 && (
+                      {hasExpense && (
                         <Text
                           style={[styles.dayGroupExpenseText, isDark && styles.dayGroupExpenseTextDark]}
                           maxFontSizeMultiplier={1.08}
+                          numberOfLines={1}
                         >
-                          支 -NT$ {group.expense.toLocaleString()}
+                          支 -{currencyPrefix}{group.expense.toLocaleString()}
                         </Text>
                       )}
-                      {group.income > 0 && (
+                      {hasIncome && (
                         <Text
                           style={[styles.dayGroupIncomeText, isDark && styles.dayGroupIncomeTextDark]}
                           maxFontSizeMultiplier={1.08}
+                          numberOfLines={1}
                         >
-                          收 +NT$ {group.income.toLocaleString()}
+                          收 +{currencyPrefix}{group.income.toLocaleString()}
                         </Text>
                       )}
-                      {group.memoCount > 0 && (
+                      {hasMemo && (
                         <Text
                           style={[styles.dayGroupMemoText, isDark && styles.dayGroupMemoTextDark]}
                           maxFontSizeMultiplier={1.08}
+                          numberOfLines={1}
                         >
                           {hasFinancialSummary ? `📝 ${group.memoCount}則` : `📝 ${group.memoCount} 則記事`}
                         </Text>
@@ -3988,7 +3996,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontSize: 12.5,
       fontWeight: '700',
       color: colors.text.secondary,
-      flexShrink: 1,
+      flexShrink: 0,
     },
     dayGroupTitleDark: {
       color: colors.text.primary,
@@ -3998,8 +4006,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       alignItems: 'center',
       justifyContent: 'flex-end',
       flexWrap: 'wrap',
-      gap: 8,
-      flexShrink: 1,
+      rowGap: 2,
+      columnGap: 8,
+      flex: 1,
+      minWidth: 0,
     },
     dayGroupExpenseText: {
       fontSize: 11.5,
