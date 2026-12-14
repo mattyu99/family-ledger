@@ -28,6 +28,14 @@ import { ThemedAlertHost } from './src/components/common/ThemedAlertHost';
 import { LedgerProvider, useLedger } from './src/context/LedgerContext';
 import { PrivacyProvider, usePrivacy } from './src/context/PrivacyContext';
 import { setupQuickActions, parseQuickAction, parseQuickActionUrl, QuickActionKind } from './src/lib/quickActions';
+import {
+  preventNativeSplashAutoHide,
+  hideNativeSplash,
+  isNativeSplashAvailable,
+} from './src/lib/splashScreen';
+
+// 新版原生 APK 於模組載入期即暫留原生開機圖，待本機快取就緒後再平滑淡出
+preventNativeSplashAutoHide();
 import { showAlert, showConfirm } from './src/lib/alert';
 import { parseMemoNote } from './src/lib/memo';
 import { getRollingPendingBills } from './src/lib/recurring';
@@ -1875,6 +1883,7 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, E
 
   componentDidCatch(error: Error, info: any) {
     console.error('[RootErrorBoundary] 補捉到未處理之錯誤:', error, info);
+    hideNativeSplash();
   }
 
   handleRestart = () => {
@@ -1922,9 +1931,32 @@ const AppBootGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isLocalHydrated } = useLedger();
   const { isLoaded: isPrivacyLoaded } = usePrivacy();
 
+  const hasHiddenSplashRef = useRef<boolean>(false);
+  const nativeSplashActive = useMemo(() => isNativeSplashAvailable(), []);
   const isBootReady = isThemeLoaded && isFontLoaded && isLocalHydrated && isPrivacyLoaded;
 
+  useEffect(() => {
+    if (isBootReady && !hasHiddenSplashRef.current) {
+      hasHiddenSplashRef.current = true;
+      hideNativeSplash();
+    }
+  }, [isBootReady]);
+
+  useEffect(() => {
+    if (!nativeSplashActive) return;
+    const fallbackTimer = setTimeout(() => {
+      if (!hasHiddenSplashRef.current) {
+        hasHiddenSplashRef.current = true;
+        hideNativeSplash();
+      }
+    }, 4000);
+    return () => clearTimeout(fallbackTimer);
+  }, [nativeSplashActive]);
+
   if (!isBootReady) {
+    if (nativeSplashActive) {
+      return <View style={[styles.container, { backgroundColor: colors.background.canvas }]} />;
+    }
     return (
       <SafeAreaView style={[styles.bootContainer, { backgroundColor: colors.background.canvas }]}>
         <StatusBar
