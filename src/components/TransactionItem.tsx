@@ -9,7 +9,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useFontSize } from '../theme/FontSizeContext';
 import { getCategoryIcon } from '../lib/icons';
 import { formatPaymentLabel, parseExpenseDiscount, parseTransferFee, isTransferToMember, stripTransferMerchantWrapper } from '../lib/payment';
-import { parseMemoNote, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, isMemoPinned, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, formatLinkedTransactionSummary, updateChecklistItemReply, buildReopenMemoConfirmPrompt, MemoChecklistItem } from '../lib/memo';
+import { parseMemoNote, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, formatMemoFooterAuthorText, isMemoPinned, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, formatLinkedTransactionSummary, updateChecklistItemReply, buildReopenMemoConfirmPrompt, MemoChecklistItem } from '../lib/memo';
 import { MemoItemReplyModal } from './MemoItemReplyModal';
 import { formatMemoReminderBadge } from '../lib/lunar';
 import { stripInvoiceTag, getInvoicePeriodKey } from '../lib/invoice';
@@ -348,8 +348,20 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
           {/* 右側：辦妥徽章 或 全家/個人標籤 */}
           <View style={styles.memoHeaderRight}>
             {isCompleted ? (
-              <View style={styles.memoCompletedBadge}>
-                <Text style={styles.memoCompletedBadgeText} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
+              <View
+                style={[
+                  styles.memoCompletedBadge,
+                  isDark && {
+                    backgroundColor: 'rgba(16, 185, 129, 0.2)',
+                    borderColor: 'rgba(16, 185, 129, 0.4)',
+                  },
+                ]}
+              >
+                <Text
+                  style={[styles.memoCompletedBadgeText, isDark && { color: '#34D399' }]}
+                  allowFontScaling={false}
+                  maxFontSizeMultiplier={1.08}
+                >
                   ✓ {completer?.display_name ? `${completer.display_name} 辦妥` : '已辦妥'}
                 </Text>
               </View>
@@ -961,14 +973,18 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
           ]}
         >
           <View style={styles.memoFooterLeft}>
-            <Text style={[styles.memoAuthorText, isCompleted && styles.memoAuthorTextCompleted, isDark && { color: colors.text.muted }]} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
-              {payer?.avatar_url || '👤'} {payer?.display_name || '成員'} 記錄
-              {!hideDateInCard ? ` · ${formattedDate}` : ''}
-              {isCompleted && (
-                completer
-                  ? ` · 由 ${completer.avatar_url || '👤'} ${completer.display_name}${formatMemoCompletedDate(transaction.completed_at, transaction.updated_at) ? ` 於 ${formatMemoCompletedDate(transaction.completed_at, transaction.updated_at)}` : ''} 辦妥 ✓`
-                  : (formatMemoCompletedDate(transaction.completed_at, transaction.updated_at) ? ` · 於 ${formatMemoCompletedDate(transaction.completed_at, transaction.updated_at)} 辦妥 ✓` : ' · 已辦妥 ✓')
-              )}
+            <Text style={[styles.memoAuthorText, isCompleted && styles.memoAuthorTextCompleted, isDark && { color: colors.text.muted }]} maxFontSizeMultiplier={1.08}>
+              {formatMemoFooterAuthorText({
+                payerAvatar: payer?.avatar_url,
+                payerName: payer?.display_name,
+                payerId: transaction.paid_by || payer?.id,
+                recordDate: !hideDateInCard ? formattedDate : undefined,
+                isCompleted,
+                completerAvatar: completer?.avatar_url,
+                completerName: completer?.display_name,
+                completerId: transaction.completed_by || completer?.id,
+                completedDate: formatMemoCompletedDate(transaction.completed_at, transaction.updated_at),
+              })}
             </Text>
             {/* 提醒日期標籤 (移至智爸記錄右方，享有充裕空間) */}
             {!isCompleted && !!reminderDate && (
@@ -2178,11 +2194,11 @@ const styles = StyleSheet.create({
     gap: 6,
     flex: 1,
     minWidth: 0,
-    marginRight: 6,
+    marginRight: 4,
     flexWrap: 'wrap',
   },
   memoAuthorText: {
-    fontSize: 11,
+    fontSize: 10.5,
     color: '#78350F',
     fontWeight: '500',
     flexShrink: 1,
@@ -2196,7 +2212,7 @@ const styles = StyleSheet.create({
     color: '#D97706',
     fontWeight: '600',
     flexShrink: 0,
-    paddingLeft: 4,
+    paddingLeft: 2,
   },
   memoActionHintCompleted: {
     color: '#64748B',

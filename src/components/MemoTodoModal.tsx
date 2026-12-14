@@ -16,7 +16,7 @@ import { Transaction } from '../types/database';
 import { useLedger } from '../context/LedgerContext';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
-import { parseMemoNote, getLocalDateYmd, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, isMemoPinned, checkMemoPinQuota, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, formatLinkedTransactionSummary, updateChecklistItemReply, buildReopenMemoConfirmPrompt, MemoChecklistItem } from '../lib/memo';
+import { parseMemoNote, getLocalDateYmd, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, formatMemoFooterAuthorText, isMemoPinned, checkMemoPinQuota, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, formatLinkedTransactionSummary, updateChecklistItemReply, buildReopenMemoConfirmPrompt, MemoChecklistItem } from '../lib/memo';
 import { formatMemoReminderBadge } from '../lib/lunar';
 import { HorizontalScrollView } from './HorizontalScrollView';
 import {
@@ -1206,12 +1206,17 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                     {/* 底部資訊 */}
                     <View style={styles.itemFooterRow}>
                       <Text style={[styles.itemAuthor, isCompleted && styles.itemAuthorCompleted]} maxFontSizeMultiplier={1.08}>
-                        {payer?.avatar_url || '👤'} {payer?.display_name || '成員'} 記錄 · {dateFormatted}
-                        {isCompleted && (
-                          completer
-                            ? ` · 由 ${completer.avatar_url || '👤'} ${completer.display_name}${formatMemoCompletedDate(item.completed_at, item.updated_at) ? ` 於 ${formatMemoCompletedDate(item.completed_at, item.updated_at)}` : ''} 辦妥 ✓`
-                            : (formatMemoCompletedDate(item.completed_at, item.updated_at) ? ` · 於 ${formatMemoCompletedDate(item.completed_at, item.updated_at)} 辦妥 ✓` : ' · 已辦妥 ✓')
-                        )}
+                        {formatMemoFooterAuthorText({
+                          payerAvatar: payer?.avatar_url,
+                          payerName: payer?.display_name,
+                          payerId: item.paid_by || payer?.id,
+                          recordDate: dateFormatted,
+                          isCompleted,
+                          completerAvatar: completer?.avatar_url,
+                          completerName: completer?.display_name,
+                          completerId: item.completed_by || completer?.id,
+                          completedDate: formatMemoCompletedDate(item.completed_at, item.updated_at),
+                        })}
                       </Text>
                       <Text style={[styles.itemHint, isCompleted && styles.itemHintCompleted]} maxFontSizeMultiplier={1.08}>
                         ›

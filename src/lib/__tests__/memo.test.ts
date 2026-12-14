@@ -28,6 +28,7 @@ import {
   findMemoTopicTagMatch,
   isSchoolMemoMode,
   appendSchoolChecklistItem,
+  formatMemoFooterAuthorText,
   detectMemoQuickBuilderConfig,
   removeMemoTag,
   getMemoTagDisplayLabel,
@@ -940,6 +941,66 @@ describe('生活備忘與待辦清單核心模組測試 (memo.ts)', () => {
         const linkedPrompt = buildReopenMemoConfirmPrompt(true);
         expect(linkedPrompt.title).toBe('恢復為待辦中？');
         expect(linkedPrompt.message).toContain('收支明細不會被刪除');
+      });
+
+      it('formatMemoFooterAuthorText 應統一格式化記錄與辦妥文字、同人不重複且不附帶末尾勾勾', () => {
+        expect(
+          formatMemoFooterAuthorText({
+            payerAvatar: '🦊',
+            payerName: '洋洋',
+            payerId: 'u1',
+            recordDate: '12/12',
+            isCompleted: false,
+          })
+        ).toBe('🦊 洋洋 12/12 記錄');
+
+        expect(
+          formatMemoFooterAuthorText({
+            payerAvatar: '🦊',
+            payerName: '洋洋',
+            payerId: 'u1',
+            isCompleted: false,
+          })
+        ).toBe('🦊 洋洋 記錄');
+
+        expect(
+          formatMemoFooterAuthorText({
+            payerAvatar: '🦕',
+            payerName: '豆豆',
+            payerId: 'u2',
+            recordDate: '12/12',
+            isCompleted: true,
+            completerAvatar: '🦕',
+            completerName: '豆豆',
+            completerId: 'u2',
+            completedDate: '12/13',
+          })
+        ).toBe('🦕 豆豆 12/12 記錄 · 12/13 辦妥');
+
+        expect(
+          formatMemoFooterAuthorText({
+            payerAvatar: '🐹',
+            payerName: '智爸',
+            payerId: 'u1',
+            recordDate: '12/12',
+            isCompleted: true,
+            completerAvatar: '🐰',
+            completerName: '瑩媽',
+            completerId: 'u3',
+            completedDate: '12/13',
+          })
+        ).toBe('🐹 智爸 12/12 記錄 · 🐰 瑩媽 12/13 辦妥');
+
+        expect(
+          formatMemoFooterAuthorText({
+            payerAvatar: '🐹',
+            payerName: '智爸',
+            payerId: 'u1',
+            recordDate: '12/12',
+            isCompleted: true,
+            completedDate: '',
+          })
+        ).toBe('🐹 智爸 12/12 記錄 · 已辦妥');
       });
     });
   });

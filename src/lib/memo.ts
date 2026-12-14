@@ -699,6 +699,55 @@ export function formatMemoCompletedDate(completedAt?: string, fallbackTimestamp?
   return `${d.getFullYear()}/${month}/${day}`;
 }
 
+export interface MemoFooterAuthorParams {
+  payerAvatar?: string | null;
+  payerName?: string | null;
+  payerId?: string | null;
+  recordDate?: string;
+  isCompleted?: boolean;
+  completerAvatar?: string | null;
+  completerName?: string | null;
+  completerId?: string | null;
+  completedDate?: string;
+}
+
+/**
+ * 統一格式化生活記事卡片底部的「記錄人／日期與辦妥狀態」簡潔文字（不附加末尾勾勾）
+ * - 未完成：🦊 洋洋 12/12 記錄
+ * - 同人辦妥：🦕 豆豆 12/12 記錄 · 12/13 辦妥
+ * - 他人辦妥：🐹 智爸 12/12 記錄 · 🐰 瑩媽 12/13 辦妥
+ */
+export function formatMemoFooterAuthorText(params: MemoFooterAuthorParams): string {
+  const payerAvatar = params.payerAvatar || '👤';
+  const payerName = params.payerName || '成員';
+  const recordPart = params.recordDate
+    ? `${payerAvatar} ${payerName} ${params.recordDate} 記錄`
+    : `${payerAvatar} ${payerName} 記錄`;
+
+  if (!params.isCompleted) {
+    return recordPart;
+  }
+
+  const completedDate = params.completedDate?.trim() || '';
+  const hasCompleter = Boolean(params.completerName);
+  const isSameCompleter = Boolean(
+    hasCompleter &&
+    ((params.payerId && params.completerId && params.payerId === params.completerId) ||
+      (!params.payerId && !params.completerId && params.payerName === params.completerName))
+  );
+
+  if (hasCompleter && !isSameCompleter) {
+    const completerAvatar = params.completerAvatar || '👤';
+    return completedDate
+      ? `${recordPart} · ${completerAvatar} ${params.completerName} ${completedDate} 辦妥`
+      : `${recordPart} · ${completerAvatar} ${params.completerName} 辦妥`;
+  }
+
+  return completedDate
+    ? `${recordPart} · ${completedDate} 辦妥`
+    : `${recordPart} · 已辦妥`;
+}
+
 /**
  * 格式化待辦事項辦妥時間字串 (完整版，包含時與分，適合詳細彈窗與展開回報區塊)
  * 範例：今天 16:30、10/29 16:30、2025/10/29 16:30
