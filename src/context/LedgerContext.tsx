@@ -2783,6 +2783,24 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const loadLedgerData = async (targetLedger: Ledger, authUserId: string) => {
     setCurrentLedger(targetLedger);
     activeLoadingLedgerIdRef.current = targetLedger.id;
+    setHistorySyncProgress(null);
+
+    // 同步隔離交易明細與 Ref，徹底消除「新帳本＋舊帳本交易」的切換空窗期
+    const instantMemCached = inMemoryLedgerTxCacheRef.current.get(targetLedger.id);
+    const instantMatchingMem = instantMemCached
+      ? instantMemCached.filter((t: any) => t && t.ledger_id === targetLedger.id)
+      : [];
+    if (instantMatchingMem.length > 0) {
+      const hydratedInstant = instantMatchingMem.map(hydrateTransactionWithInvoice);
+      transactionsRef.current = hydratedInstant;
+      setTransactions(hydratedInstant);
+    } else {
+      setTransactions((prev) => {
+        const sameLedgerOnly = prev.filter((t) => t && t.ledger_id === targetLedger.id);
+        transactionsRef.current = sameLedgerOnly;
+        return sameLedgerOnly;
+      });
+    }
 
     // 🚀 極速並發管線：於函式啟動瞬間一次性並發向 Supabase 發送 9 大核心查詢，將 15 次循序 RTT 壓縮至單一網路週期 (<300ms)
     const safeQuery = async <T,>(p: PromiseLike<T>): Promise<T | { error: any; data: null; count?: null }> => {
@@ -2892,6 +2910,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     } catch {}
 
+    if (activeLoadingLedgerIdRef.current !== targetLedger.id) return;
+
     // 本地快取秒開搶先渲染 (Local-First Optimistic Preload)
     // 優先檢查記憶體快取 (RAM cache)：若本會話已載入過海量明細，0 秒即刻完整展示；否則讀取 AsyncStorage 於 0.05 秒內搶先渲染最新明細
     let hasLocalCache = false;
@@ -2989,6 +3009,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     }
 
+    if (activeLoadingLedgerIdRef.current !== targetLedger.id) return;
+
     // 僅清除非當前目標帳本之規則與卡片；若為同帳本重整則保留現有快取，避免雲端載入期間橫條短暫消失閃爍
     setRecurringRules(prev => prev.filter(r => r.ledger_id === targetLedger.id));
     setPaymentAccounts(prev => prev.filter(a => a.ledger_id === targetLedger.id));
@@ -3063,6 +3085,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       methodRes,
       ruleRes,
     ] = cloudQueriesPromise ? await cloudQueriesPromise : [null, null, null, null, null, null, null, null, null];
+
+    if (activeLoadingLedgerIdRef.current !== targetLedger.id) return;
 
     // (A-0) 載入帳本最新雲端資訊 (created_by, is_read_only, allow_new_members 等，並同步安全碼狀態)
     refreshPinStatus(targetLedger.id).catch(() => {});
@@ -3988,6 +4012,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           .filter(t => t && t.ledger_id === targetLedger.id)
           .map(transformSingleTx);
       }
+      if (activeLoadingLedgerIdRef.current !== targetLedger.id) return;
+
       if (targetLedger.id === SWEETHOME_LEDGER_ID) {
         const freshDemoTxs = getSweethomeInitialTransactions();
         const fresh0026 = freshDemoTxs.find(t => t.id === 'ee400000-0000-4000-8000-000000000026');
@@ -4173,7 +4199,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     }
 
+    if (activeLoadingLedgerIdRef.current !== targetLedger.id) return;
+
     finalTx.sort((a, b) => (b.transacted_at > a.transacted_at ? 1 : b.transacted_at < a.transacted_at ? -1 : 0));
+    transactionsRef.current = finalTx;
     setTransactions(finalTx);
     inMemoryLedgerTxCacheRef.current.set(targetLedger.id, finalTx);
     await persistTransactionsCache(finalTx, targetLedger.id);
@@ -4327,6 +4356,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       })();
     }
 
+    if (activeLoadingLedgerIdRef.current !== targetLedger.id) return;
+
     // (E) 載入付款帳戶與卡片
     try {
       const ledgerSpecificKey = `${STORAGE_KEYS.PAYMENT_ACCOUNTS}_${targetLedger.id}`;
@@ -4360,6 +4391,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           console.warn('服務權杖穿透拉取卡片備援失敗:', accFallbackErr);
         }
       }
+
+      if (activeLoadingLedgerIdRef.current !== targetLedger.id) return;
 
       if (targetLedger.id === SWEETHOME_LEDGER_ID) {
         const savedDemo = await AsyncStorage.getItem(ledgerSpecificKey);
@@ -4668,6 +4701,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
       }
 
+      if (activeLoadingLedgerIdRef.current !== targetLedger.id) return;
+
       const merged = mergePaymentMethods(allDefs, localSaved);
       setPaymentMethods(merged);
       await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.PAYMENT_METHODS), JSON.stringify(merged));
@@ -4733,6 +4768,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         loadedRules = DEMO_RECURRING_RULES;
       }
 
+      if (activeLoadingLedgerIdRef.current !== targetLedger.id) return;
+
       setRecurringRules(loadedRules);
       // 僅存入目標帳本專屬快取，絕不寫入全域無前綴 key，避免污染其他帳本
       await AsyncStorage.setItem(recurringLedgerKey, JSON.stringify(loadedRules));
@@ -4749,6 +4786,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch (devErr) {
       console.warn('背景登記成員裝置失敗:', devErr);
     }
+
+    if (activeLoadingLedgerIdRef.current !== targetLedger.id) return;
 
     // (F) Realtime 訂閱
     setupRealtimeSubscription(targetLedger.id);

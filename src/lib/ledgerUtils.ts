@@ -657,5 +657,65 @@ export const resolvePreservedCloudFieldsOnFetch = (
   };
 };
 
+/**
+ * 嚴格計算隸屬於指定帳本的交易明細筆數，隔絕切換過渡期或跨帳本殘留資料的誤算。
+ */
+export const countTransactionsForLedger = (
+  transactions: Array<{ ledger_id?: string | null } | null | undefined> | null | undefined,
+  ledgerId?: string | null
+): number => {
+  if (!ledgerId || !Array.isArray(transactions)) {
+    return 0;
+  }
+  return transactions.filter((t) => Boolean(t && t.ledger_id === ledgerId)).length;
+};
 
+/**
+ * 合併帳本列表的交易筆數統計：
+ * - 'cache'（本機快取受 1,000 筆上限裁切）不可覆寫已知的較大雲端筆數。
+ * - 'cloud'（雲端精確統計）為權威準則，可直接校正誤值或反映刪減後的真實筆數；
+ *   針對當前使用中帳本，同時與同帳本記憶體筆數取較大值以兼顧分頁載入與離線新增。
+ */
+export const mergeLedgerTxCounts = (params: {
+  prevCounts: Record<string, number>;
+  nextCounts: Record<string, number>;
+  source: 'cache' | 'cloud';
+  currentLedgerId?: string;
+  currentLedgerMemoryCount?: number;
+}): Record<string, number> => {
+  const { prevCounts, nextCounts, source, currentLedgerId, currentLedgerMemoryCount } = params;
+  const merged: Record<string, number> = { ...prevCounts };
+
+  if (source === 'cache') {
+    for (const [lid, cnt] of Object.entries(nextCounts)) {
+      if (typeof merged[lid] === 'number' && merged[lid] > cnt) {
+        continue;
+      }
+      if (cnt > 0 || merged[lid] === undefined) {
+        merged[lid] = cnt;
+      }
+    }
+    return merged;
+  }
+
+  for (const [lid, cnt] of Object.entries(nextCounts)) {
+    if (lid === currentLedgerId && typeof currentLedgerMemoryCount === 'number') {
+      merged[lid] = Math.max(cnt, currentLedgerMemoryCount);
+    } else {
+      merged[lid] = cnt;
+    }
+  }
+
+  if (
+    currentLedgerId &&
+    !Object.prototype.hasOwnProperty.call(nextCounts, currentLedgerId) &&
+    typeof currentLedgerMemoryCount === 'number'
+  ) {
+    if (merged[currentLedgerId] === undefined || currentLedgerMemoryCount > merged[currentLedgerId]) {
+      merged[currentLedgerId] = currentLedgerMemoryCount;
+    }
+  }
+
+  return merged;
+};
 

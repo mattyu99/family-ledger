@@ -17,6 +17,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { ThemeColors } from '../../theme/colors';
 import { supabase, getSupabaseUrl, getSupabaseAnonKey, isSupabaseConfigured } from '../../lib/supabase';
 import { isDemoLedgerId } from '../../constants/sweethomeDemo';
+import { countTransactionsForLedger, mergeLedgerTxCounts } from '../../lib/ledgerUtils';
 import { showAlert, showConfirm as showConfirmBase } from '../../lib/alert';
 // statementStorage helper removed
 
@@ -127,8 +128,7 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
       const initialMap: Record<string, number> = {};
       for (const l of ledgers) {
         if (l.id === currentLedger.id) {
-          const validCurTxs = (transactions || []).filter(t => t && t.ledger_id === currentLedger.id);
-          initialMap[l.id] = validCurTxs.length;
+          initialMap[l.id] = countTransactionsForLedger(transactions, currentLedger.id);
         } else {
           try {
             const cachedStr = await AsyncStorage.getItem(`@family_ledger_transactions_${l.id}`);
@@ -136,27 +136,20 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
               const parsed = JSON.parse(cachedStr);
               if (Array.isArray(parsed)) {
                 // 嚴格僅採計真正隸屬於該帳本之交易，隔絕舊帳本污染
-                const matched = parsed.filter((t: any) => t && t.ledger_id === l.id);
-                initialMap[l.id] = matched.length;
+                initialMap[l.id] = countTransactionsForLedger(parsed, l.id);
               }
             }
           } catch {}
         }
       }
       if (!isCancelled) {
-        setLedgerTxCountMap(prev => {
-          const next = { ...prev };
-          for (const [lid, cnt] of Object.entries(initialMap)) {
-            // 防呆核心原則：若現有狀態已持有筆數（如雲端計數 25980 或 49），本地快取絕不可將其覆寫為較小筆數或 0！
-            if (typeof next[lid] === 'number' && next[lid] > cnt) {
-              continue;
-            }
-            if (cnt > 0 || next[lid] === undefined) {
-              next[lid] = cnt;
-            }
-          }
-          return next;
-        });
+        setLedgerTxCountMap((prev) =>
+          mergeLedgerTxCounts({
+            prevCounts: prev,
+            nextCounts: initialMap,
+            source: 'cache',
+          })
+        );
       }
     };
     loadCacheCounts();
@@ -165,6 +158,7 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
     const fetchCloudCounts = async () => {
       if (!isSupabaseConfigured()) return;
       const cloudMap: Record<string, number> = {};
+      const validCurCount = countTransactionsForLedger(transactions, currentLedger?.id);
 
       // A. 優先嘗試全體雲端帳本統計 RPC (SECURITY DEFINER，繞過 RLS 精確統計)
       try {
@@ -188,12 +182,7 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
 
       await Promise.all(
         ledgers.map(async (l) => {
-          if (l.id === currentLedger.id) {
-            // 當前帳本：如果雲端 RPC 已經統計出真實筆數 (例如 25980)，且大於記憶體中正在背景分批載入的筆數 (例如 1500)，以較大者為準！
-            cloudMap[l.id] = Math.max(cloudMap[l.id] || 0, transactions.length);
-            return;
-          }
-          if (typeof cloudMap[l.id] === 'number' && cloudMap[l.id] > 0) return;
+          if (typeof cloudMap[l.id] === 'number') return;
           if (!l.id || l.id.startsWith('demo-')) return;
           try {
             const res = await fetch(
@@ -218,25 +207,17 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
         })
       );
 
-      // C. 防禦性狀態合併：雲端 0 筆絕不覆寫本地已存在的正整數真實筆數
-      if (!isCancelled && Object.keys(cloudMap).length > 0) {
-        setLedgerTxCountMap(prev => {
-          const merged = { ...prev };
-          for (const [lid, cnt] of Object.entries(cloudMap)) {
-            // 防呆：若雲端回傳 0，但本地快取已持有真實大於 0 之筆數，保留本地快取
-            if (cnt === 0 && (prev[lid] || 0) > 0) {
-              continue;
-            }
-            // 絕不被較小筆數覆寫（防呆防跳動）
-            merged[lid] = Math.max(merged[lid] || 0, cnt);
-          }
-          // 當前帳本始終以記憶體中屬於該帳本的真實筆數為權威準則（取最大值）
-          if (currentLedger?.id && Array.isArray(transactions)) {
-            const validCurCount = transactions.filter(t => t && t.ledger_id === currentLedger.id).length;
-            merged[currentLedger.id] = Math.max(merged[currentLedger.id] || 0, validCurCount);
-          }
-          return merged;
-        });
+      // C. 以雲端權威計數更新狀態，同時針對當前帳本保留離線新增或大於雲端之同帳本明細數
+      if (!isCancelled && (Object.keys(cloudMap).length > 0 || Boolean(currentLedger?.id))) {
+        setLedgerTxCountMap((prev) =>
+          mergeLedgerTxCounts({
+            prevCounts: prev,
+            nextCounts: cloudMap,
+            source: 'cloud',
+            currentLedgerId: currentLedger?.id,
+            currentLedgerMemoryCount: validCurCount,
+          })
+        );
       }
     };
     fetchCloudCounts();
@@ -457,8 +438,8 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
                             '切換家庭公帳',
                             `確定要切換至「${l.name}」嗎？\n\n${targetUserMsg}`,
                             async () => {
-                              await switchLedgerById(l.id);
                               onClose();
+                              await switchLedgerById(l.id);
                               showAlert('切換成功', `已切換至「${l.name}」！`);
                             }
                           );

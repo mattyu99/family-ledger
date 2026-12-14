@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.19';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.19 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 56;
+export const APP_BUILD_REVISION = 57;
 
-// 完整版本字串 (例如 "1.0.19.56")
+// 完整版本字串 (例如 "1.0.19.57")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -20,9 +20,10 @@ export interface ChangelogItem {
 export const CHANGELOG_HISTORY: ChangelogItem[] = [
   {
     version: '1.0.19',
-    date: '2026-12-04 ~ 2026-12-13',
+    date: '2026-12-04 ~ 2026-12-14',
     title: 'LINE 日報與帳單提醒升級、帳單支付精簡、生活記事與主題強化及自建雲端切換',
     highlights: [
+      '🚪 切換帳本筆數與資料隔離修復：修復從海量歷史帳本切回其他帳本時，帳本清單誤顯舊帳本交易筆數的問題，並強化快速切換帳本時的資料隔離與同步穩定性。',
       '📒 明細頁清晰分層與按日帳頁改版：上方總覽與提醒集中整合（雲端發票待核對改為單行緊湊提醒），下方以獨立圓角面板搭配按日合併清單呈現明細，往下捲動時切換列自動置頂，帳目一目了然。',
       '📱 家庭手機條碼雲端同步與結帳出示：手機條碼卡片置頂並僅呈現個人與全家共用條碼，匯入發票自動分流歸屬；結帳時可直接於 App 或手機桌面條碼小工具快速出示給店員掃描。',
       '🏪 編輯記帳清除店家即時生效：修復編輯明細按清除鍵刪除店家後儲存仍保留舊店名的問題，並確保跨裝置同步與含發票、折抵標記之紀錄皆能正確留空不誤判。',
