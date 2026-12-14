@@ -11,6 +11,7 @@ export interface StorageLike {
   setItem: (key: string, value: string) => Promise<void>;
   removeItem: (key: string) => Promise<void>;
   getAllKeys?: () => Promise<readonly string[]>;
+  multiGet?: (keys: readonly string[]) => Promise<readonly (readonly [string, string | null])[]>;
   multiRemove?: (keys: string[]) => Promise<void>;
 }
 
@@ -284,4 +285,52 @@ export const readCachedTransactionsRaw = async (
   } catch {
     return null;
   }
+};
+
+/**
+ * 並行批次讀取多個本機儲存鍵為字典；支援 multiGet 優先、不支援或拋錯時自動降級並行 getItem
+ */
+export const multiGetAsMap = async (
+  keys: readonly string[],
+  storage: StorageLike = AsyncStorage
+): Promise<Record<string, string | null>> => {
+  const uniqueKeys = Array.from(new Set(keys.filter((k) => typeof k === 'string' && k.length > 0)));
+  const result: Record<string, string | null> = {};
+  if (uniqueKeys.length === 0) return result;
+
+  for (const key of uniqueKeys) {
+    result[key] = null;
+  }
+
+  if (typeof storage.multiGet === 'function') {
+    try {
+      const pairs = await storage.multiGet(uniqueKeys);
+      if (Array.isArray(pairs)) {
+        for (const [key, val] of pairs) {
+          if (typeof key === 'string') {
+            result[key] = val ?? null;
+          }
+        }
+        return result;
+      }
+    } catch {
+      // multiGet 失敗時自動降級並行逐鍵讀取，避免單一底層異常中斷啟動
+    }
+  }
+
+  const entries = await Promise.all(
+    uniqueKeys.map(async (key) => {
+      try {
+        const val = await storage.getItem(key);
+        return [key, val ?? null] as const;
+      } catch {
+        return [key, null] as const;
+      }
+    })
+  );
+
+  for (const [key, val] of entries) {
+    result[key] = val;
+  }
+  return result;
 };

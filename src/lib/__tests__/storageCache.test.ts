@@ -11,6 +11,7 @@ import {
   formatStorageBytes,
   persistTransactionsSafely,
   readCachedTransactionsRaw,
+  multiGetAsMap,
   StorageLike,
 } from '../storageCache';
 import { createSafeAuthStorage } from '../supabase';
@@ -311,5 +312,66 @@ describe('本機快取瘦身與 SQLITE_FULL 滿載防禦 (storageCache)', () => 
     expect(storage.store.has(`${LEGACY_GLOBAL_TRANSACTIONS_KEY}_${dirtyOtherId}`)).toBe(true);
     expect(storage.store.has(`${LEGACY_GLOBAL_TRANSACTIONS_KEY}_${cleanOtherId}`)).toBe(false);
     expect(storage.store.has(LEGACY_GLOBAL_TRANSACTIONS_KEY)).toBe(false);
+  });
+
+  test('multiGetAsMap 可透過 multiGet 批次讀取並自動去重與過濾空鍵', async () => {
+    const storage = createMemoryStorage({
+      k1: 'v1',
+      k2: 'v2',
+    });
+    const multiGetMock = jest.fn(async (keys: readonly string[]) =>
+      keys.map((k) => [k, storage.store.get(k) ?? null] as const)
+    );
+    storage.multiGet = multiGetMock;
+
+    const map = await multiGetAsMap(['k1', '', 'k2', 'k1', 'missing'], storage);
+
+    expect(multiGetMock).toHaveBeenCalledTimes(1);
+    expect(multiGetMock).toHaveBeenCalledWith(['k1', 'k2', 'missing']);
+    expect(storage.getItem).not.toHaveBeenCalled();
+    expect(map).toEqual({
+      k1: 'v1',
+      k2: 'v2',
+      missing: null,
+    });
+    expect(await multiGetAsMap([''], storage)).toEqual({});
+  });
+
+  test('multiGetAsMap 在未實作 multiGet 時可降級為並行 getItem', async () => {
+    const storage = createMemoryStorage({
+      a: 'alpha',
+      b: 'beta',
+    });
+
+    const map = await multiGetAsMap(['a', 'b', 'c'], storage);
+
+    expect(storage.getItem).toHaveBeenCalledTimes(3);
+    expect(map).toEqual({
+      a: 'alpha',
+      b: 'beta',
+      c: null,
+    });
+  });
+
+  test('multiGetAsMap 在 multiGet 拋錯與單鍵 getItem 失敗時仍可容錯回傳其餘鍵值', async () => {
+    const storage = createMemoryStorage({
+      ok: 'good',
+      broken: 'value',
+    });
+    storage.multiGet = jest.fn(async () => {
+      throw new Error('multiGet failed');
+    });
+    storage.getItem = jest.fn(async (key: string) => {
+      if (key === 'broken') throw new Error('corrupted row');
+      return storage.store.get(key) ?? null;
+    });
+
+    const map = await multiGetAsMap(['ok', 'broken', 'absent'], storage);
+
+    expect(map).toEqual({
+      ok: 'good',
+      broken: null,
+      absent: null,
+    });
   });
 });

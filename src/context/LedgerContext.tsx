@@ -43,10 +43,12 @@ import {
   cancelMemoScheduledNotifications,
 } from '../lib/billingNotifications';
 import {
+  LEGACY_GLOBAL_TRANSACTIONS_KEY,
   persistTransactionsSafely,
   readCachedTransactionsRaw,
   measureTransactionCacheBytes,
   reclaimTransactionStorageSpaceWithStats,
+  multiGetAsMap,
 } from '../lib/storageCache';
 import {
   OfflineMutation,
@@ -1125,11 +1127,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // 自動將最新待辦、收支、手機條碼載具與帳本資訊同步至桌面小工具快照 (Widget Snapshot)
   useEffect(() => {
-    if (!currentLedger?.id) return;
+    if (!isLocalHydrated || !currentLedger?.id) return;
     syncWidgetData(currentLedger, transactions, members, currentUser?.id, paymentAccounts).catch(err => {
       console.warn('[WidgetSync] 背景同步快照失敗:', err);
     });
-  }, [transactions, currentLedger, members, currentUser?.id, paymentAccounts]);
+  }, [isLocalHydrated, transactions, currentLedger, members, currentUser?.id, paymentAccounts]);
 
   // 跨裝置靜默推播喚醒監聽：當收到其他成員發布的待辦同步通知時，在背景自動更新小工具快照
   useEffect(() => {
@@ -1183,6 +1185,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     currentBudget,
     setCurrentBudget,
     isBudgetWidgetVisibleOnDevice,
+    hydrateBudgetCacheFromRaw,
     loadBudget,
     setBudgetWidgetVisibleOnDevice,
     updateBudget,
@@ -1200,6 +1203,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     getMemberById,
     isConfigured,
     supabase,
+    isLocalHydrated,
   });
   loadBudgetRef.current = loadBudget;
 
@@ -1253,429 +1257,558 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     let hasCachedJoined = false;
     try {
       await initSupabaseEndpoint();
-      setActiveEndpoint(getActiveEndpointInfo());
-      // 優先載入本地分類快取
-        const savedCategories = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.CATEGORIES));
-        let activeCategories = DEFAULT_CATEGORIES;
-        if (savedCategories) {
-          try {
-            const parsed = JSON.parse(savedCategories);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              if (!parsed.some((c: any) => c.type === 'expense' && (c.name === '金融稅保' || c.name.includes('金融') || c.name.includes('稅保') || c.name.includes('保險') || c.name.includes('手續')))) {
-                const financeCat = DEFAULT_CATEGORIES.find(c => c.name === '金融稅保');
-                if (financeCat) parsed.push(financeCat);
-              }
-              if (!parsed.some((c: any) => c.type === 'expense' && (c.name === '人情其他' || c.name.includes('人情') || c.name.includes('其他')))) {
-                const socialCat = DEFAULT_CATEGORIES.find(c => c.name === '人情其他');
-                if (socialCat) parsed.push(socialCat);
-              }
-              if (!parsed.some((c: any) => c.type === 'income' && (c.name.includes('零用') || c.name === '零用錢'))) {
-                const allowanceCat = DEFAULT_CATEGORIES.find(c => c.name === '零用錢');
-                if (allowanceCat) parsed.push(allowanceCat);
-              }
-              if (!parsed.some((c: any) => c.type === 'income' && (c.name === '獎金回饋' || c.name.includes('獎金') || c.name.includes('回饋')))) {
-                const bonusCat = DEFAULT_CATEGORIES.find(c => c.name === '獎金回饋');
-                if (bonusCat) parsed.push(bonusCat);
-              }
-              const { categories: cleanParsed, aliasMap: parsedAliasMap } = deduplicateCategories(parsed);
-              activeCategories = cleanParsed;
-              setCategories(cleanParsed);
-              setCategoryAliasMap(parsedAliasMap);
-            }
-          } catch {}
-        }
+      const nextActiveEndpoint = getActiveEndpointInfo();
 
-        const savedLedgerStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.LEDGER));
-        let parsedSavedLedger: Ledger | null = null;
-        let parsedLedgerId: string | null = null;
-        if (savedLedgerStr) {
-          try {
-            const parsed = JSON.parse(savedLedgerStr);
-            if (parsed && typeof parsed === 'object') {
-              parsedSavedLedger = parsed as Ledger;
-              parsedLedgerId = parsed.id || null;
-              if (isValidUUID(parsed.id) && !isDemoLedgerId(parsed.id)) {
-                setLedgers(prev => {
-                  if (prev.some(l => l.id === parsed.id)) return prev;
-                  return [parsed, ...prev];
-                });
-                setCurrentLedger(parsed);
-                setHasJoinedLedger(true);
-              }
-            }
-          } catch {}
-        }
+      // 階段 1：並行批次讀取全域本機快取鍵與裝置指紋
+      const keyCategories = scopedKey(STORAGE_KEYS.CATEGORIES);
+      const keyLedger = scopedKey(STORAGE_KEYS.LEDGER);
+      const keyDeletedIds = scopedKey(STORAGE_KEYS.DELETED_TX_IDS);
+      const keyCurrentUser = scopedKey(STORAGE_KEYS.CURRENT_USER);
+      const keyMembers = scopedKey(STORAGE_KEYS.MEMBERS);
+      const keyAliasMap = scopedKey(STORAGE_KEYS.ALIAS_MAP);
+      const keyHasJoined = scopedKey(STORAGE_KEYS.HAS_JOINED);
+      const keyInviteCode = scopedKey(STORAGE_KEYS.INVITE_CODE);
+      const keyLedgers = scopedKey(STORAGE_KEYS.LEDGERS);
+      const keyDeviceBound = scopedKey(STORAGE_KEYS.DEVICE_BOUND);
+      const keyUserRole = scopedKey(STORAGE_KEYS.USER_ROLE);
+      const keyLastBackup = scopedKey(STORAGE_KEYS.LAST_BACKUP_AT);
+      const keyAutoBackup = scopedKey(STORAGE_KEYS.AUTO_BACKUP_CONFIG);
+      const keyRecentMerchants = scopedKey(STORAGE_KEYS.RECENT_MERCHANTS);
+      const keyRecentMemoTags = scopedKey(STORAGE_KEYS.RECENT_MEMO_TAGS);
+      const keyDismissedMemoTags = scopedKey(STORAGE_KEYS.DISMISSED_MEMO_TAGS);
+      const keyTaxIdMerchants = scopedKey(STORAGE_KEYS.TAX_ID_MERCHANTS);
+      const keyPaymentAccounts = scopedKey(STORAGE_KEYS.PAYMENT_ACCOUNTS);
+      const keyPaymentMethods = scopedKey(STORAGE_KEYS.PAYMENT_METHODS);
 
-        const deletedSet = new Set<string>();
+      const stage1Keys = [
+        keyCategories,
+        keyLedger,
+        keyDeletedIds,
+        keyCurrentUser,
+        keyMembers,
+        keyAliasMap,
+        keyHasJoined,
+        keyInviteCode,
+        keyLedgers,
+        keyDeviceBound,
+        keyUserRole,
+        keyLastBackup,
+        keyAutoBackup,
+        keyRecentMerchants,
+        keyRecentMemoTags,
+        keyDismissedMemoTags,
+        keyTaxIdMerchants,
+        keyPaymentAccounts,
+        keyPaymentMethods,
+      ];
+
+      const [stage1Map, devId] = await Promise.all([
+        multiGetAsMap(stage1Keys),
+        getDeviceId(),
+      ]);
+
+      const savedLedgerStr = stage1Map[keyLedger];
+      let parsedSavedLedger: Ledger | null = null;
+      let parsedLedgerId: string | null = null;
+      if (savedLedgerStr) {
         try {
-          const deletedKeys = [
-            scopedKey(STORAGE_KEYS.DELETED_TX_IDS),
-            parsedLedgerId ? `${STORAGE_KEYS.DELETED_TX_IDS}_${parsedLedgerId}` : null,
-          ].filter(Boolean) as string[];
+          const parsed = JSON.parse(savedLedgerStr);
+          if (parsed && typeof parsed === 'object') {
+            parsedSavedLedger = parsed as Ledger;
+            parsedLedgerId = parsed.id || null;
+          }
+        } catch {}
+      }
 
-          for (const key of deletedKeys) {
-            const savedDeleted = await AsyncStorage.getItem(key);
-            if (savedDeleted) {
-              const arr = JSON.parse(savedDeleted);
-              if (Array.isArray(arr)) {
-                arr.forEach((id: string) => {
-                  deletedSet.add(id);
-                  deletedTxIdsRef.current.add(id);
-                });
-              }
+      // 階段 2：依帳本 ID 並行讀取帳本專屬交易、成員、帳戶、週期規則與預算快取
+      const keyScopedDeletedIds = parsedLedgerId ? `${STORAGE_KEYS.DELETED_TX_IDS}_${parsedLedgerId}` : '';
+      const keyScopedTx = parsedLedgerId ? `${LEGACY_GLOBAL_TRANSACTIONS_KEY}_${parsedLedgerId}` : '';
+      const keyScopedUser = parsedLedgerId ? `${STORAGE_KEYS.CURRENT_USER}_${parsedLedgerId}` : '';
+      const keyScopedMembers = parsedLedgerId ? `${STORAGE_KEYS.MEMBERS}_${parsedLedgerId}` : '';
+      const keyScopedAccounts = parsedLedgerId ? `${STORAGE_KEYS.PAYMENT_ACCOUNTS}_${parsedLedgerId}` : '';
+      const keyScopedMethods = parsedLedgerId ? `${STORAGE_KEYS.PAYMENT_METHODS}_${parsedLedgerId}` : '';
+      const keyScopedRecurring = parsedLedgerId ? `${STORAGE_KEYS.RECURRING_RULES}_${parsedLedgerId}` : '';
+      const keyScopedDevices = parsedLedgerId ? `${STORAGE_KEYS.MEMBER_DEVICES}_${parsedLedgerId}` : '';
+      const keyScopedBudget = parsedLedgerId ? `${STORAGE_KEYS.BUDGET}_${parsedLedgerId}` : '';
+      const keyScopedBudgetVisible = parsedLedgerId ? `@family_ledger_budget_visible_${parsedLedgerId}` : '';
+
+      const stage2Keys = [
+        LEGACY_GLOBAL_TRANSACTIONS_KEY,
+        keyScopedDeletedIds,
+        keyScopedTx,
+        keyScopedUser,
+        keyScopedMembers,
+        keyScopedAccounts,
+        keyScopedMethods,
+        keyScopedRecurring,
+        keyScopedDevices,
+        keyScopedBudget,
+        keyScopedBudgetVisible,
+      ].filter(Boolean);
+
+      const stage2Map = await multiGetAsMap(stage2Keys);
+
+      // 純記憶體整理所有狀態，避免分段觸發 React 重繪造成閃跳
+      const bgWrites: Promise<unknown>[] = [];
+      let nextCategories: Category[] | null = null;
+      let nextCategoryAliasMap: Record<string, string> | null = null;
+      let nextLedgersList: Ledger[] | null = null;
+      let prependSavedLedgerToList: Ledger | null = null;
+      let nextCurrentLedger: Ledger | null = null;
+      let nextTransactions: Transaction[] | null = null;
+      let nextCurrentUser: Profile | null = null;
+      let nextMembers: Profile[] | null = null;
+      let nextRawMembers: Profile[] | null = null;
+      let nextAliasMap: Record<string, Profile> | null = null;
+      let nextInviteCode: string | null = null;
+      let nextHasJoinedLedger: boolean | null = null;
+      let nextDeviceBound = false;
+      let nextUserRole: 'owner' | 'member' | null = null;
+      let nextLastBackupAt: string | null = null;
+      let nextAutoBackupEnabled: boolean | null = null;
+      let nextAutoBackupInterval: 7 | 14 | 30 | null = null;
+      let nextRecentMerchants: string[] | null = null;
+      let nextRecentMemoTags: string[] | null = null;
+      let nextDismissedMemoTags: string[] | null = null;
+      let nextTaxIdMerchantMap: Record<string, string> | null = null;
+      let nextPaymentAccounts: PaymentAccount[] | null = null;
+      let nextPaymentMethods: CustomPaymentMethod[] | null = null;
+      let nextRecurringRules: RecurringRule[] | null = null;
+      let nextMemberDevices: MemberDevice[] | null = null;
+
+      // 1. 分類快取
+      const savedCategories = stage1Map[keyCategories];
+      let activeCategories = DEFAULT_CATEGORIES;
+      if (savedCategories) {
+        try {
+          const parsed = JSON.parse(savedCategories);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            if (!parsed.some((c: any) => c.type === 'expense' && (c.name === '金融稅保' || c.name.includes('金融') || c.name.includes('稅保') || c.name.includes('保險') || c.name.includes('手續')))) {
+              const financeCat = DEFAULT_CATEGORIES.find(c => c.name === '金融稅保');
+              if (financeCat) parsed.push(financeCat);
+            }
+            if (!parsed.some((c: any) => c.type === 'expense' && (c.name === '人情其他' || c.name.includes('人情') || c.name.includes('其他')))) {
+              const socialCat = DEFAULT_CATEGORIES.find(c => c.name === '人情其他');
+              if (socialCat) parsed.push(socialCat);
+            }
+            if (!parsed.some((c: any) => c.type === 'income' && (c.name.includes('零用') || c.name === '零用錢'))) {
+              const allowanceCat = DEFAULT_CATEGORIES.find(c => c.name === '零用錢');
+              if (allowanceCat) parsed.push(allowanceCat);
+            }
+            if (!parsed.some((c: any) => c.type === 'income' && (c.name === '獎金回饋' || c.name.includes('獎金') || c.name.includes('回饋')))) {
+              const bonusCat = DEFAULT_CATEGORIES.find(c => c.name === '獎金回饋');
+              if (bonusCat) parsed.push(bonusCat);
+            }
+            const { categories: cleanParsed, aliasMap: parsedAliasMap } = deduplicateCategories(parsed);
+            activeCategories = cleanParsed;
+            nextCategories = cleanParsed;
+            nextCategoryAliasMap = parsedAliasMap;
+          }
+        } catch {}
+      }
+
+      // 2. 已刪除交易黑名單
+      const deletedRawList = [
+        stage1Map[keyDeletedIds],
+        keyScopedDeletedIds ? stage2Map[keyScopedDeletedIds] : null,
+      ];
+      for (const savedDeleted of deletedRawList) {
+        if (!savedDeleted) continue;
+        try {
+          const arr = JSON.parse(savedDeleted);
+          if (Array.isArray(arr)) {
+            arr.forEach((id: string) => {
+              deletedTxIdsRef.current.add(id);
+            });
+          }
+        } catch {}
+      }
+
+      // 3. 交易明細快取（帳本專屬鍵優先，否則回退全域舊鍵）
+      const scopedTxStr = keyScopedTx ? stage2Map[keyScopedTx] : null;
+      const savedTx = scopedTxStr || stage2Map[LEGACY_GLOBAL_TRANSACTIONS_KEY];
+      if (parsedLedgerId && scopedTxStr) {
+        bgWrites.push(AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.TRANSACTIONS)).catch(() => {}));
+      }
+      if (savedTx) {
+        const parsedRaw = JSON.parse(savedTx);
+        const parsed =
+          Array.isArray(parsedRaw) &&
+          (parsedLedgerId === SWEETHOME_LEDGER_ID || parsedRaw.some((t: any) => t?.ledger_id === SWEETHOME_LEDGER_ID))
+            ? upgradeLegacyDemoVoteMemo(upgradeLegacyDemoRelayMemo(parsedRaw))
+            : parsedRaw;
+        const validTx = parsed
+          .filter((t: any) => isValidUUID(t.id) && isValidUUID(t.ledger_id))
+          .map((t: any) => {
+            const matchedCat =
+              activeCategories.find((c: any) => c.id === t.category_id) ||
+              DEFAULT_CATEGORIES.find(c => c.id === t.category_id) ||
+              (t.category_id && KNOWN_CATEGORY_UUIDS[t.category_id]
+                ? {
+                    id: t.category_id,
+                    name: KNOWN_CATEGORY_UUIDS[t.category_id].name || '其他',
+                    icon: KNOWN_CATEGORY_UUIDS[t.category_id].icon || '📝',
+                    color: KNOWN_CATEGORY_UUIDS[t.category_id].color || '#6B7280',
+                    type: KNOWN_CATEGORY_UUIDS[t.category_id].type || 'expense',
+                    sort_order: 99,
+                  }
+                : null) ||
+              t.category;
+            let parsedMerchant = t.merchant;
+            let parsedNote = t.note;
+            if (t.type !== 'memo' && !parsedMerchant && t.note) {
+              const extracted = extractLegacyBracketMerchant(parsedMerchant, t.note);
+              parsedMerchant = extracted.merchant;
+              parsedNote = extracted.note;
+            }
+            const decodedLocalMemo = decodeMemoMerchantTag(parsedMerchant);
+            const isDemoRelayLegacy = t.id === 'ee400000-0000-4000-8000-000000000036' && !decodedLocalMemo.isMemo;
+            const restoredRelay = decodedLocalMemo.isMemo
+              ? Boolean(decodedLocalMemo.isRelay)
+              : (t.reminder_relay !== undefined ? Boolean(t.reminder_relay) : isDemoRelayLegacy);
+            const restoredRelayOffset = decodedLocalMemo.isMemo
+              ? decodedLocalMemo.relayOffsetDays
+              : (t.reminder_relay_offset !== undefined && t.reminder_relay_offset !== null && Number.isFinite(t.reminder_relay_offset)
+                  ? Math.trunc(t.reminder_relay_offset)
+                  : undefined);
+            return {
+              ...t,
+              type: decodedLocalMemo.isMemo ? 'memo' : t.type,
+              reminder_date: decodedLocalMemo.reminderDate || t.reminder_date,
+              reminder_calendar: decodedLocalMemo.reminderCalendar || t.reminder_calendar,
+              reminder_repeat: decodedLocalMemo.reminderRepeat || t.reminder_repeat,
+              reminder_relay: restoredRelay,
+              reminder_relay_offset: restoredRelay ? restoredRelayOffset : undefined,
+              completed_by: decodedLocalMemo.completedBy || t.completed_by,
+              is_pinned: t.is_pinned !== undefined ? Boolean(t.is_pinned) : Boolean(decodedLocalMemo.isPinned),
+              merchant: parsedMerchant || t.merchant || undefined,
+              note: parsedNote || '',
+              category: matchedCat || t.category,
+            };
+          });
+        if (validTx.length > 0) nextTransactions = validTx;
+      }
+
+      // 4. 當前使用者與家庭成員快取
+      const perLedgerUser = keyScopedUser ? stage2Map[keyScopedUser] : null;
+      const savedUserStr = stage1Map[keyCurrentUser];
+      const savedUser = perLedgerUser || savedUserStr;
+      if (savedUser) {
+        const parsed = JSON.parse(savedUser);
+        if (isValidUUID(parsed.id)) {
+          nextCurrentUser = parsed;
+        } else {
+          bgWrites.push(AsyncStorage.removeItem(keyCurrentUser).catch(() => {}));
+        }
+      }
+
+      if (isDemoLedgerId(parsedLedgerId)) {
+        const perLedgerMembersStr = keyScopedMembers ? stage2Map[keyScopedMembers] : null;
+        const globalMembersStr = stage1Map[keyMembers];
+        let rawParsed: any[] = [];
+        try {
+          if (perLedgerMembersStr) {
+            const p = JSON.parse(perLedgerMembersStr);
+            if (Array.isArray(p)) rawParsed = p;
+          } else if (globalMembersStr) {
+            const p = JSON.parse(globalMembersStr);
+            if (Array.isArray(p)) rawParsed = p;
+          }
+        } catch {}
+        const sanitizedDemoMembers = sanitizeSweethomeMembers(rawParsed);
+        nextMembers = sanitizedDemoMembers;
+        if (
+          rawParsed.length !== SWEETHOME_MEMBERS.length ||
+          rawParsed.some((m: any) => !m || !SWEETHOME_MEMBERS.some(sm => sm.id === m.id))
+        ) {
+          if (parsedLedgerId) {
+            bgWrites.push(AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${parsedLedgerId}`, JSON.stringify(sanitizedDemoMembers)).catch(() => {}));
+          }
+          bgWrites.push(AsyncStorage.setItem(keyMembers, JSON.stringify(sanitizedDemoMembers)).catch(() => {}));
+        }
+      } else {
+        const savedMembers = stage1Map[keyMembers];
+        if (savedMembers) {
+          const parsed = JSON.parse(savedMembers);
+          const validMembers = parsed.filter((m: any) => isValidUUID(m.id));
+          if (validMembers.length > 0) {
+            nextMembers = validMembers;
+          } else {
+            bgWrites.push(AsyncStorage.removeItem(keyMembers).catch(() => {}));
+          }
+        }
+      }
+
+      const savedAlias = stage1Map[keyAliasMap];
+      if (savedAlias) {
+        try {
+          nextAliasMap = JSON.parse(savedAlias);
+        } catch {}
+      }
+
+      const savedHasJoined = stage1Map[keyHasJoined];
+      const savedCode = stage1Map[keyInviteCode];
+      if (savedCode) nextInviteCode = savedCode;
+
+      const savedLedgersStr = stage1Map[keyLedgers];
+      if (savedLedgersStr) {
+        try {
+          const parsedList = JSON.parse(savedLedgersStr);
+          if (Array.isArray(parsedList) && parsedList.length > 0) {
+            nextLedgersList = parsedList;
+          }
+        } catch {}
+      }
+
+      if (parsedSavedLedger && isValidUUID(parsedSavedLedger.id) && !isDemoLedgerId(parsedSavedLedger.id)) {
+        if (nextLedgersList) {
+          if (!nextLedgersList.some(l => l.id === parsedSavedLedger!.id)) {
+            nextLedgersList = [parsedSavedLedger, ...nextLedgersList];
+          }
+        } else {
+          prependSavedLedgerToList = parsedSavedLedger;
+        }
+        nextCurrentLedger = parsedSavedLedger;
+        nextHasJoinedLedger = true;
+        if (savedHasJoined !== 'true') {
+          bgWrites.push(AsyncStorage.setItem(keyHasJoined, 'true').catch(() => {}));
+        }
+      }
+
+      // 本機快取黃金絕對鎖定 (Local-First Absolute Lock)：
+      // 只要本機存有真實帳本、已加入標記、邀請碼或使用者身分紀錄，100% 鎖死為已加入狀態
+      if (savedLedgerStr || savedHasJoined === 'true' || savedCode || savedUserStr) {
+        hasCachedJoined = true;
+        nextHasJoinedLedger = true;
+      } else {
+        // 僅在「完全無任何帳本快取、身分紀錄與邀請碼」的全新冷啟動時，才顯示初始歡迎畫面
+        hasCachedJoined = false;
+        nextHasJoinedLedger = false;
+        if (isCustomSupabaseBackend()) {
+          nextTransactions = [];
+          nextMembers = [];
+          nextRawMembers = [];
+          nextAliasMap = {};
+          nextLedgersList = [];
+          prependSavedLedgerToList = null;
+          nextInviteCode = '';
+          nextCurrentLedger = {
+            id: '',
+            name: '尚未建立帳本',
+            currency: 'TWD',
+            created_by: '',
+            created_at: '',
+          };
+          nextCurrentUser = {
+            id: '',
+            display_name: '新成員',
+            avatar_url: '👤',
+            role: 'member',
+          } as Profile;
+        }
+      }
+
+      // 5. 裝置綁定、角色、備份與自學習快取
+      if (stage1Map[keyDeviceBound] === 'true') nextDeviceBound = true;
+
+      const savedRole = stage1Map[keyUserRole];
+      if (savedRole === 'owner' || savedRole === 'member') {
+        nextUserRole = savedRole as 'owner' | 'member';
+      }
+
+      bgWrites.push(AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.ADMIN_PIN)).catch(() => {}));
+
+      const savedLastBackup = stage1Map[keyLastBackup];
+      if (savedLastBackup) nextLastBackupAt = savedLastBackup;
+
+      const savedAutoBackup = stage1Map[keyAutoBackup];
+      if (savedAutoBackup) {
+        try {
+          const parsed = JSON.parse(savedAutoBackup);
+          if (typeof parsed.enabled === 'boolean') nextAutoBackupEnabled = parsed.enabled;
+          if ([7, 14, 30].includes(parsed.intervalDays)) nextAutoBackupInterval = parsed.intervalDays;
+        } catch {}
+      }
+
+      const savedRecentMerchants = stage1Map[keyRecentMerchants];
+      if (savedRecentMerchants) {
+        try {
+          const parsed = JSON.parse(savedRecentMerchants);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const cleaned = parsed.filter(isValidMerchantName);
+            nextRecentMerchants = cleaned;
+            if (cleaned.length !== parsed.length) {
+              bgWrites.push(AsyncStorage.setItem(keyRecentMerchants, JSON.stringify(cleaned)).catch(() => {}));
             }
           }
         } catch {}
-
-        const savedTx = await readCachedTransactionsRaw(parsedLedgerId);
-        if (parsedLedgerId && savedTx) {
-          AsyncStorage.getItem(`${STORAGE_KEYS.TRANSACTIONS}_${parsedLedgerId}`)
-            .then((scopedExists) => {
-              if (scopedExists) {
-                AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.TRANSACTIONS)).catch(() => {});
-              }
-            })
-            .catch(() => {});
-        }
-        if (savedTx) {
-          const parsedRaw = JSON.parse(savedTx);
-          const parsed =
-            Array.isArray(parsedRaw) &&
-            (parsedLedgerId === SWEETHOME_LEDGER_ID || parsedRaw.some((t: any) => t?.ledger_id === SWEETHOME_LEDGER_ID))
-              ? upgradeLegacyDemoVoteMemo(upgradeLegacyDemoRelayMemo(parsedRaw))
-              : parsedRaw;
-          const validTx = parsed
-            .filter((t: any) => isValidUUID(t.id) && isValidUUID(t.ledger_id))
-            .map((t: any) => {
-              const matchedCat =
-                activeCategories.find((c: any) => c.id === t.category_id) ||
-                DEFAULT_CATEGORIES.find(c => c.id === t.category_id) ||
-                (t.category_id && KNOWN_CATEGORY_UUIDS[t.category_id]
-                  ? {
-                      id: t.category_id,
-                      name: KNOWN_CATEGORY_UUIDS[t.category_id].name || '其他',
-                      icon: KNOWN_CATEGORY_UUIDS[t.category_id].icon || '📝',
-                      color: KNOWN_CATEGORY_UUIDS[t.category_id].color || '#6B7280',
-                      type: KNOWN_CATEGORY_UUIDS[t.category_id].type || 'expense',
-                      sort_order: 99,
-                    }
-                  : null) ||
-                t.category;
-              let parsedMerchant = t.merchant;
-              let parsedNote = t.note;
-              if (t.type !== 'memo' && !parsedMerchant && t.note) {
-                const extracted = extractLegacyBracketMerchant(parsedMerchant, t.note);
-                parsedMerchant = extracted.merchant;
-                parsedNote = extracted.note;
-              }
-              const decodedLocalMemo = decodeMemoMerchantTag(parsedMerchant);
-              const isDemoRelayLegacy = t.id === 'ee400000-0000-4000-8000-000000000036' && !decodedLocalMemo.isMemo;
-              const restoredRelay = decodedLocalMemo.isMemo
-                ? Boolean(decodedLocalMemo.isRelay)
-                : (t.reminder_relay !== undefined ? Boolean(t.reminder_relay) : isDemoRelayLegacy);
-              const restoredRelayOffset = decodedLocalMemo.isMemo
-                ? decodedLocalMemo.relayOffsetDays
-                : (t.reminder_relay_offset !== undefined && t.reminder_relay_offset !== null && Number.isFinite(t.reminder_relay_offset)
-                    ? Math.trunc(t.reminder_relay_offset)
-                    : undefined);
-              return {
-                ...t,
-                type: decodedLocalMemo.isMemo ? 'memo' : t.type,
-                reminder_date: decodedLocalMemo.reminderDate || t.reminder_date,
-                reminder_calendar: decodedLocalMemo.reminderCalendar || t.reminder_calendar,
-                reminder_repeat: decodedLocalMemo.reminderRepeat || t.reminder_repeat,
-                reminder_relay: restoredRelay,
-                reminder_relay_offset: restoredRelay ? restoredRelayOffset : undefined,
-                completed_by: decodedLocalMemo.completedBy || t.completed_by,
-                is_pinned: t.is_pinned !== undefined ? Boolean(t.is_pinned) : Boolean(decodedLocalMemo.isPinned),
-                merchant: parsedMerchant || t.merchant || undefined,
-                note: parsedNote || '',
-                category: matchedCat || t.category,
-              };
-            });
-          if (validTx.length > 0) setTransactions(validTx);
-        }
-
-        const perLedgerUser = parsedLedgerId ? await AsyncStorage.getItem(`${STORAGE_KEYS.CURRENT_USER}_${parsedLedgerId}`) : null;
-        const savedUser = perLedgerUser || await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.CURRENT_USER));
-        if (savedUser) {
-          const parsed = JSON.parse(savedUser);
-          if (isValidUUID(parsed.id)) {
-            setCurrentUser(parsed);
-          } else {
-            await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.CURRENT_USER));
-          }
-        }
-
-        if (isDemoLedgerId(parsedLedgerId)) {
-          const perLedgerMembersStr = parsedLedgerId ? await AsyncStorage.getItem(`${STORAGE_KEYS.MEMBERS}_${parsedLedgerId}`) : null;
-          const globalMembersStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.MEMBERS));
-          let rawParsed: any[] = [];
-          try {
-            if (perLedgerMembersStr) {
-              const p = JSON.parse(perLedgerMembersStr);
-              if (Array.isArray(p)) rawParsed = p;
-            } else if (globalMembersStr) {
-              const p = JSON.parse(globalMembersStr);
-              if (Array.isArray(p)) rawParsed = p;
-            }
-          } catch {}
-          const sanitizedDemoMembers = sanitizeSweethomeMembers(rawParsed);
-          setMembers(sanitizedDemoMembers);
-          if (
-            rawParsed.length !== SWEETHOME_MEMBERS.length ||
-            rawParsed.some((m: any) => !m || !SWEETHOME_MEMBERS.some(sm => sm.id === m.id))
-          ) {
-            if (parsedLedgerId) {
-              await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${parsedLedgerId}`, JSON.stringify(sanitizedDemoMembers));
-            }
-            await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.MEMBERS), JSON.stringify(sanitizedDemoMembers));
-          }
-        } else {
-          const savedMembers = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.MEMBERS));
-          if (savedMembers) {
-            const parsed = JSON.parse(savedMembers);
-            const validMembers = parsed.filter((m: any) => isValidUUID(m.id));
-            if (validMembers.length > 0) {
-              setMembers(validMembers);
-            } else {
-              await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.MEMBERS));
-            }
-          }
-        }
-
-        const savedAlias = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.ALIAS_MAP));
-        if (savedAlias) {
-          try {
-            setMemberAliasMap(JSON.parse(savedAlias));
-          } catch {}
-        }
-
-        const savedHasJoined = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.HAS_JOINED));
-        const savedCode = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.INVITE_CODE));
-        if (savedCode) setInviteCode(savedCode);
-
-        const savedLedger = savedLedgerStr;
-        const savedUserStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.CURRENT_USER));
-
-        const savedLedgersStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.LEDGERS));
-        if (savedLedgersStr) {
-          try {
-            const parsedList = JSON.parse(savedLedgersStr);
-            if (Array.isArray(parsedList) && parsedList.length > 0) {
-              setLedgers(parsedList);
-            }
-          } catch {}
-        }
-
-        if (parsedSavedLedger && isValidUUID(parsedSavedLedger.id) && !isDemoLedgerId(parsedSavedLedger.id)) {
-          setLedgers(prev => {
-            if (prev.some(l => l.id === parsedSavedLedger!.id)) return prev;
-            return [parsedSavedLedger!, ...prev];
-          });
-          setCurrentLedger(parsedSavedLedger);
-          // 只要本機存有真實帳本快取，自動修復任何舊版殘留的 'false' 標記，100% 保持已加入狀態
-          setHasJoinedLedger(true);
-          if (savedHasJoined !== 'true') {
-            await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.HAS_JOINED), 'true');
-          }
-        }
-
-        // 本機快取黃金絕對鎖定 (Local-First Absolute Lock)：
-        // 只要本機存有真實帳本、已加入標記、邀請碼或使用者身分紀錄，100% 鎖死為已加入狀態
-        if (savedLedger || savedHasJoined === 'true' || savedCode || savedUserStr) {
-          hasCachedJoined = true;
-          setHasJoinedLedger(true);
-        } else {
-          // 僅在「完全無任何帳本快取、身分紀錄與邀請碼」的全新冷啟動時，才顯示初始歡迎畫面
-          hasCachedJoined = false;
-          setHasJoinedLedger(false);
-          if (isCustomSupabaseBackend()) {
-            setTransactions([]);
-            setMembers([]);
-            setRawMembers([]);
-            setMemberAliasMap({});
-            setLedgers([]);
-            setInviteCode('');
-            setCurrentLedger({
-              id: '',
-              name: '尚未建立帳本',
-              currency: 'TWD',
-              created_by: '',
-              created_at: '',
-            });
-            setCurrentUser({
-              id: '',
-              display_name: '新成員',
-              avatar_url: '👤',
-              role: 'member',
-            } as Profile);
-          }
-        }
-        setIsLocalHydrated(true);
-
-        const savedBound = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.DEVICE_BOUND));
-        if (savedBound === 'true') setIsDeviceBound(true);
-
-        const savedRole = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.USER_ROLE));
-        if (savedRole === 'owner' || savedRole === 'member') {
-          setUserRole(savedRole as any);
-        }
-
-        await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.ADMIN_PIN)).catch(() => {});
-
-        const savedLastBackup = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.LAST_BACKUP_AT));
-        if (savedLastBackup) setLastBackupAt(savedLastBackup);
-
-        const savedAutoBackup = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.AUTO_BACKUP_CONFIG));
-        if (savedAutoBackup) {
-          try {
-            const parsed = JSON.parse(savedAutoBackup);
-            if (typeof parsed.enabled === 'boolean') setAutoBackupEnabled(parsed.enabled);
-            if ([7, 14, 30].includes(parsed.intervalDays)) setAutoBackupInterval(parsed.intervalDays);
-          } catch {}
-        }
-
-        const savedRecentMerchants = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.RECENT_MERCHANTS));
-        if (savedRecentMerchants) {
-          try {
-            const parsed = JSON.parse(savedRecentMerchants);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              const cleaned = parsed.filter(isValidMerchantName);
-              setRecentMerchants(cleaned);
-              if (cleaned.length !== parsed.length) {
-                AsyncStorage.setItem(scopedKey(STORAGE_KEYS.RECENT_MERCHANTS), JSON.stringify(cleaned)).catch(() => {});
-              }
-            }
-          } catch {}
-        }
-
-        const savedRecentMemoTags = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.RECENT_MEMO_TAGS));
-        if (savedRecentMemoTags) {
-          try {
-            const parsed = JSON.parse(savedRecentMemoTags);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              const cleaned = parsed.filter(t => typeof t === 'string' && !isMemoActionTag(t));
-              setRecentMemoTags(cleaned);
-              if (cleaned.length !== parsed.length) {
-                AsyncStorage.setItem(scopedKey(STORAGE_KEYS.RECENT_MEMO_TAGS), JSON.stringify(cleaned)).catch(() => {});
-              }
-            }
-          } catch {}
-        }
-
-        const savedDismissedMemoTags = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.DISMISSED_MEMO_TAGS));
-        if (savedDismissedMemoTags) {
-          try {
-            const parsed = JSON.parse(savedDismissedMemoTags);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              setDismissedMemoTags(parsed);
-              dismissedMemoTagsRef.current = new Set(parsed.map((t: string) => (t || '').trim().toLowerCase()));
-            }
-          } catch {}
-        }
-
-        const savedTaxIdMerchants = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.TAX_ID_MERCHANTS));
-        if (savedTaxIdMerchants) {
-          try {
-            const parsed = JSON.parse(savedTaxIdMerchants);
-            if (parsed && typeof parsed === 'object') {
-              setTaxIdMerchantMap(parsed);
-            }
-          } catch {}
-        }
-
-        const ledgerId = parsedLedgerId;
-        const savedAccounts =
-          (ledgerId && await AsyncStorage.getItem(`${STORAGE_KEYS.PAYMENT_ACCOUNTS}_${ledgerId}`)) ||
-          (!isDemoLedgerId(ledgerId) ? await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.PAYMENT_ACCOUNTS)) : null);
-        if (savedAccounts) {
-          try {
-            const parsed = JSON.parse(savedAccounts);
-            const matchingAccs = Array.isArray(parsed)
-              ? (ledgerId ? parsed.filter((a: any) => a && a.ledger_id === ledgerId) : parsed)
-              : [];
-            if (matchingAccs.length > 0) {
-              setPaymentAccounts(matchingAccs);
-            } else if (!ledgerId || ledgerId === SWEETHOME_LEDGER_ID) {
-              setPaymentAccounts(SWEETHOME_ACCOUNTS);
-            }
-          } catch {}
-        } else if ((!ledgerId && !isCustomSupabaseBackend()) || ledgerId === SWEETHOME_LEDGER_ID) {
-          setPaymentAccounts(SWEETHOME_ACCOUNTS);
-        } else {
-          setPaymentAccounts([]);
-        }
-
-        const savedMethods = (ledgerId && await AsyncStorage.getItem(`${STORAGE_KEYS.PAYMENT_METHODS}_${ledgerId}`)) || await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.PAYMENT_METHODS));
-        if (savedMethods) {
-          try {
-            const parsed = JSON.parse(savedMethods);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              const merged = [...parsed];
-              DEFAULT_PAYMENT_METHODS.forEach(defM => {
-                if (!merged.some(m => m.id === defM.id)) {
-                  merged.push(defM);
-                }
-              });
-              const sanitized = merged.map(m => m.id === 'cash' ? { ...m, is_enabled: true } : m);
-              setPaymentMethods(sanitized);
-            }
-          } catch {}
-        } else {
-          setPaymentMethods(DEFAULT_PAYMENT_METHODS);
-        }
-
-        // 週期扣款規則：嚴格依帳本 ID 獨立載入，絕不讀取全域未隔離快取
-        const savedRecurringStr = ledgerId ? await AsyncStorage.getItem(`${STORAGE_KEYS.RECURRING_RULES}_${ledgerId}`) : null;
-        if (savedRecurringStr) {
-          try {
-            const parsed = JSON.parse(savedRecurringStr);
-            if (Array.isArray(parsed)) {
-              // 雙重保證：過濾掉非此帳本之規則
-              let validRules = parsed.filter((r: any) => r.ledger_id === ledgerId);
-              if (ledgerId === SWEETHOME_LEDGER_ID && !validRules.some((r: any) => r.is_installment)) {
-                validRules = getSweethomeRecurringRules();
-                await AsyncStorage.setItem(`${STORAGE_KEYS.RECURRING_RULES}_${SWEETHOME_LEDGER_ID}`, JSON.stringify(validRules));
-              }
-              setRecurringRules(validRules);
-            }
-          } catch {}
-        } else if ((ledgerId === DEMO_LEDGER_ID || !ledgerId) && !isCustomSupabaseBackend()) {
-          setRecurringRules(DEMO_RECURRING_RULES);
-        } else if (ledgerId === SWEETHOME_LEDGER_ID && !isCustomSupabaseBackend()) {
-          const freshDemoRules = getSweethomeRecurringRules();
-          setRecurringRules(freshDemoRules);
-          await AsyncStorage.setItem(`${STORAGE_KEYS.RECURRING_RULES}_${SWEETHOME_LEDGER_ID}`, JSON.stringify(freshDemoRules));
-        } else {
-          setRecurringRules([]);
-        }
-        // 清理歷史版本殘留之全域無前綴 key，防止跨帳本洩漏
-        AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.RECURRING_RULES)).catch(() => {});
-
-        // 載入本機裝置指紋與成員裝置快取
-        const devId = await getDeviceId();
-        setCurrentDeviceId(devId);
-        const savedDevicesStr = ledgerId ? await AsyncStorage.getItem(`${STORAGE_KEYS.MEMBER_DEVICES}_${ledgerId}`) : null;
-        if (savedDevicesStr) {
-          try {
-            const parsed = JSON.parse(savedDevicesStr);
-            if (Array.isArray(parsed)) setMemberDevices(parsed);
-          } catch {}
-        }
-
-        // 全自動背景連線同步財政部最新統一發票開獎號碼庫並即時重新對獎
-        syncLotteryDrawsAsync()
-          .then(() => {
-            setTransactions(prev => prev.map(hydrateTransactionWithInvoice));
-          })
-          .catch(() => {});
-      } catch (err) {
-        console.warn('載入本地記帳快取失敗:', err);
-      } finally {
-        setIsLocalHydrated(true);
       }
-      return hasCachedJoined;
+
+      const savedRecentMemoTags = stage1Map[keyRecentMemoTags];
+      if (savedRecentMemoTags) {
+        try {
+          const parsed = JSON.parse(savedRecentMemoTags);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const cleaned = parsed.filter(t => typeof t === 'string' && !isMemoActionTag(t));
+            nextRecentMemoTags = cleaned;
+            if (cleaned.length !== parsed.length) {
+              bgWrites.push(AsyncStorage.setItem(keyRecentMemoTags, JSON.stringify(cleaned)).catch(() => {}));
+            }
+          }
+        } catch {}
+      }
+
+      const savedDismissedMemoTags = stage1Map[keyDismissedMemoTags];
+      if (savedDismissedMemoTags) {
+        try {
+          const parsed = JSON.parse(savedDismissedMemoTags);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            nextDismissedMemoTags = parsed;
+            dismissedMemoTagsRef.current = new Set(parsed.map((t: string) => (t || '').trim().toLowerCase()));
+          }
+        } catch {}
+      }
+
+      const savedTaxIdMerchants = stage1Map[keyTaxIdMerchants];
+      if (savedTaxIdMerchants) {
+        try {
+          const parsed = JSON.parse(savedTaxIdMerchants);
+          if (parsed && typeof parsed === 'object') {
+            nextTaxIdMerchantMap = parsed;
+          }
+        } catch {}
+      }
+
+      // 6. 付款帳戶、付款方式、週期規則與成員裝置（嚴格依帳本隔離）
+      const ledgerId = parsedLedgerId;
+      const savedAccounts =
+        (keyScopedAccounts ? stage2Map[keyScopedAccounts] : null) ||
+        (!isDemoLedgerId(ledgerId) ? stage1Map[keyPaymentAccounts] : null);
+      if (savedAccounts) {
+        try {
+          const parsed = JSON.parse(savedAccounts);
+          const matchingAccs = Array.isArray(parsed)
+            ? (ledgerId ? parsed.filter((a: any) => a && a.ledger_id === ledgerId) : parsed)
+            : [];
+          if (matchingAccs.length > 0) {
+            nextPaymentAccounts = matchingAccs;
+          } else if (!ledgerId || ledgerId === SWEETHOME_LEDGER_ID) {
+            nextPaymentAccounts = SWEETHOME_ACCOUNTS;
+          }
+        } catch {}
+      } else if ((!ledgerId && !isCustomSupabaseBackend()) || ledgerId === SWEETHOME_LEDGER_ID) {
+        nextPaymentAccounts = SWEETHOME_ACCOUNTS;
+      } else {
+        nextPaymentAccounts = [];
+      }
+
+      const savedMethods = (keyScopedMethods ? stage2Map[keyScopedMethods] : null) || stage1Map[keyPaymentMethods];
+      if (savedMethods) {
+        try {
+          const parsed = JSON.parse(savedMethods);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const merged = [...parsed];
+            DEFAULT_PAYMENT_METHODS.forEach(defM => {
+              if (!merged.some(m => m.id === defM.id)) {
+                merged.push(defM);
+              }
+            });
+            nextPaymentMethods = merged.map(m => m.id === 'cash' ? { ...m, is_enabled: true } : m);
+          }
+        } catch {}
+      } else {
+        nextPaymentMethods = DEFAULT_PAYMENT_METHODS;
+      }
+
+      const savedRecurringStr = keyScopedRecurring ? stage2Map[keyScopedRecurring] : null;
+      if (savedRecurringStr) {
+        try {
+          const parsed = JSON.parse(savedRecurringStr);
+          if (Array.isArray(parsed)) {
+            let validRules = parsed.filter((r: any) => r.ledger_id === ledgerId);
+            if (ledgerId === SWEETHOME_LEDGER_ID && !validRules.some((r: any) => r.is_installment)) {
+              validRules = getSweethomeRecurringRules();
+              bgWrites.push(AsyncStorage.setItem(`${STORAGE_KEYS.RECURRING_RULES}_${SWEETHOME_LEDGER_ID}`, JSON.stringify(validRules)).catch(() => {}));
+            }
+            nextRecurringRules = validRules;
+          }
+        } catch {}
+      } else if ((ledgerId === DEMO_LEDGER_ID || !ledgerId) && !isCustomSupabaseBackend()) {
+        nextRecurringRules = DEMO_RECURRING_RULES;
+      } else if (ledgerId === SWEETHOME_LEDGER_ID && !isCustomSupabaseBackend()) {
+        const freshDemoRules = getSweethomeRecurringRules();
+        nextRecurringRules = freshDemoRules;
+        bgWrites.push(AsyncStorage.setItem(`${STORAGE_KEYS.RECURRING_RULES}_${SWEETHOME_LEDGER_ID}`, JSON.stringify(freshDemoRules)).catch(() => {}));
+      } else {
+        nextRecurringRules = [];
+      }
+      bgWrites.push(AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.RECURRING_RULES)).catch(() => {}));
+
+      const savedDevicesStr = keyScopedDevices ? stage2Map[keyScopedDevices] : null;
+      if (savedDevicesStr) {
+        try {
+          const parsed = JSON.parse(savedDevicesStr);
+          if (Array.isArray(parsed)) nextMemberDevices = parsed;
+        } catch {}
+      }
+
+      // 7. 單一同步區塊集中提交所有本機快取狀態，最後再開啟 isLocalHydrated 閘門
+      setActiveEndpoint(nextActiveEndpoint);
+      if (nextCategories) setCategories(nextCategories);
+      if (nextCategoryAliasMap) setCategoryAliasMap(nextCategoryAliasMap);
+      if (nextLedgersList !== null) {
+        setLedgers(nextLedgersList);
+      } else if (prependSavedLedgerToList) {
+        const targetLedger = prependSavedLedgerToList;
+        setLedgers(prev => (prev.some(l => l.id === targetLedger.id) ? prev : [targetLedger, ...prev]));
+      }
+      if (nextCurrentLedger !== null) setCurrentLedger(nextCurrentLedger);
+      if (nextTransactions !== null) setTransactions(nextTransactions);
+      if (nextCurrentUser !== null) setCurrentUser(nextCurrentUser);
+      if (nextMembers !== null) setMembers(nextMembers);
+      if (nextRawMembers !== null) setRawMembers(nextRawMembers);
+      if (nextAliasMap !== null) setMemberAliasMap(nextAliasMap);
+      if (nextInviteCode !== null) setInviteCode(nextInviteCode);
+      if (nextHasJoinedLedger !== null) setHasJoinedLedger(nextHasJoinedLedger);
+      if (nextDeviceBound) setIsDeviceBound(true);
+      if (nextUserRole !== null) setUserRole(nextUserRole);
+      if (nextLastBackupAt !== null) setLastBackupAt(nextLastBackupAt);
+      if (nextAutoBackupEnabled !== null) setAutoBackupEnabled(nextAutoBackupEnabled);
+      if (nextAutoBackupInterval !== null) setAutoBackupInterval(nextAutoBackupInterval);
+      if (nextRecentMerchants !== null) setRecentMerchants(nextRecentMerchants);
+      if (nextRecentMemoTags !== null) setRecentMemoTags(nextRecentMemoTags);
+      if (nextDismissedMemoTags !== null) setDismissedMemoTags(nextDismissedMemoTags);
+      if (nextTaxIdMerchantMap !== null) setTaxIdMerchantMap(nextTaxIdMerchantMap);
+      if (nextPaymentAccounts !== null) setPaymentAccounts(nextPaymentAccounts);
+      if (nextPaymentMethods !== null) setPaymentMethods(nextPaymentMethods);
+      if (nextRecurringRules !== null) setRecurringRules(nextRecurringRules);
+      setCurrentDeviceId(devId);
+      if (nextMemberDevices !== null) setMemberDevices(nextMemberDevices);
+      if (parsedLedgerId) {
+        hydrateBudgetCacheFromRaw(
+          parsedLedgerId,
+          keyScopedBudget ? (stage2Map[keyScopedBudget] ?? null) : null,
+          keyScopedBudgetVisible ? (stage2Map[keyScopedBudgetVisible] ?? null) : null
+        );
+      }
+      setIsLocalHydrated(true);
+
+      if (bgWrites.length > 0) {
+        Promise.all(bgWrites).catch(() => {});
+      }
+
+      // 全自動背景連線同步財政部最新統一發票開獎號碼庫並即時重新對獎
+      syncLotteryDrawsAsync()
+        .then(() => {
+          setTransactions(prev => prev.map(hydrateTransactionWithInvoice));
+        })
+        .catch(() => {});
+    } catch (err) {
+      console.warn('載入本地記帳快取失敗:', err);
+    } finally {
+      setIsLocalHydrated(true);
+    }
+    return hasCachedJoined;
   };
 
   useEffect(() => {

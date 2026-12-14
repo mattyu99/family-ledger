@@ -1916,6 +1916,48 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, E
   }
 }
 
+const AppBootGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { isLoaded: isThemeLoaded, isDark, colors } = useTheme();
+  const { isLoaded: isFontLoaded } = useFontSize();
+  const { isLocalHydrated } = useLedger();
+  const { isLoaded: isPrivacyLoaded } = usePrivacy();
+
+  const isBootReady = isThemeLoaded && isFontLoaded && isLocalHydrated && isPrivacyLoaded;
+
+  if (!isBootReady) {
+    return (
+      <SafeAreaView style={[styles.bootContainer, { backgroundColor: colors.background.canvas }]}>
+        <StatusBar
+          barStyle={isDark ? 'light-content' : 'dark-content'}
+          backgroundColor={colors.background.canvas}
+          translucent={true}
+        />
+        <View style={styles.bootContent}>
+          <View
+            style={[
+              styles.bootBadge,
+              {
+                backgroundColor: colors.brand.primarySubtle,
+                borderColor: colors.brand.primaryBorder,
+              },
+            ]}
+          >
+            <RNText style={styles.bootLogoEmoji}>💖</RNText>
+          </View>
+          <RNText style={[styles.bootTitle, { color: colors.text.primary }]}>
+            甜心記帳本
+          </RNText>
+          <RNText style={[styles.bootSubtitle, { color: colors.text.secondary }]}>
+            正在準備您的家庭帳本...
+          </RNText>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  return <>{children}</>;
+};
+
 export default function App() {
   return (
     <RootErrorBoundary>
@@ -1923,7 +1965,9 @@ export default function App() {
         <FontSizeProvider>
           <LedgerProvider>
             <PrivacyProvider>
-              <AppContent />
+              <AppBootGate>
+                <AppContent />
+              </AppBootGate>
             </PrivacyProvider>
           </LedgerProvider>
           <ThemedAlertHost />
@@ -2364,5 +2408,35 @@ const styles = StyleSheet.create({
   navTextActive: {
     color: '#6366F1',
     fontWeight: '700',
+  },
+  bootContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  bootContent: {
+    alignItems: 'center',
+    paddingHorizontal: 32,
+  },
+  bootBadge: {
+    width: 72,
+    height: 72,
+    borderRadius: 22,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+  },
+  bootLogoEmoji: {
+    fontSize: 34,
+  },
+  bootTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    marginBottom: 6,
+  },
+  bootSubtitle: {
+    fontSize: 13,
+    fontWeight: '500',
   },
 });

@@ -20,6 +20,7 @@ interface PrivacyContextType {
   // 全域 App 啟動防護鎖
   isAppLocked: boolean;
   appLockEnabled: boolean;
+  isLoaded: boolean;
   unlockApp: () => Promise<boolean>;
   forceUnlockApp: () => void;
   updateAppLockEnabled: (enabled: boolean) => Promise<void>;
@@ -44,6 +45,7 @@ export const PrivacyProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const [appLockEnabled, setAppLockEnabledState] = useState<boolean>(false);
   const [isAppLocked, setIsAppLocked] = useState<boolean>(false);
+  const [isLoaded, setIsLoaded] = useState<boolean>(false);
 
   // 1. 初始化檢測硬體與讀取設定
   const refreshCapability = useCallback(async () => {
@@ -52,19 +54,35 @@ export const PrivacyProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, []);
 
   useEffect(() => {
-    refreshCapability();
+    let active = true;
+    refreshCapability().catch(() => {});
 
-    getPrivacyMaskEnabled().then(enabled => {
-      setPrivacyMaskEnabledState(enabled);
-      setIsPrivacyMaskActive(enabled); // 預設依偏好設定啟動遮罩
-    });
-
-    getAppLockEnabled().then(enabled => {
-      setAppLockEnabledState(enabled);
-      if (enabled) {
-        setIsAppLocked(true); // 若開啟了 App 啟動鎖，冷啟動時直接鎖定
+    const loadPrivacyPreferences = async () => {
+      try {
+        const [maskEnabled, lockEnabled] = await Promise.all([
+          getPrivacyMaskEnabled(),
+          getAppLockEnabled(),
+        ]);
+        if (!active) return;
+        setPrivacyMaskEnabledState(maskEnabled);
+        setIsPrivacyMaskActive(maskEnabled); // 預設依偏好設定啟動遮罩
+        setAppLockEnabledState(lockEnabled);
+        if (lockEnabled) {
+          setIsAppLocked(true); // 若開啟了 App 啟動鎖，冷啟動時直接鎖定
+        }
+      } catch (err) {
+        console.warn('[Privacy] 讀取隱私與安全鎖偏好失敗:', err);
+      } finally {
+        if (active) {
+          setIsLoaded(true);
+        }
       }
-    });
+    };
+
+    loadPrivacyPreferences();
+    return () => {
+      active = false;
+    };
   }, [refreshCapability]);
 
   // 2. 監聽 AppState 背景到前景（若啟用 AppLock 則重新鎖定）
@@ -156,6 +174,7 @@ export const PrivacyProvider: React.FC<{ children: React.ReactNode }> = ({ child
         updatePrivacyMaskEnabled,
         isAppLocked,
         appLockEnabled,
+        isLoaded,
         unlockApp,
         forceUnlockApp,
         updateAppLockEnabled,

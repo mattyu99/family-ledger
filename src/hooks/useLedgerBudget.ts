@@ -9,6 +9,7 @@ import {
   resolveTransferFeeCategory,
   VIRTUAL_TRANSFER_FEE_CATEGORY,
 } from '../lib/payment';
+import { multiGetAsMap } from '../lib/storageCache';
 // supabaseAdmin removed for zero-token security
 
 export interface UseLedgerBudgetProps {
@@ -22,6 +23,7 @@ export interface UseLedgerBudgetProps {
   getMemberById: (id?: string) => Profile | undefined;
   isConfigured: boolean;
   supabase: any;
+  isLocalHydrated?: boolean;
 }
 
 export function useLedgerBudget({
@@ -35,44 +37,47 @@ export function useLedgerBudget({
   getMemberById,
   isConfigured,
   supabase,
+  isLocalHydrated = true,
 }: UseLedgerBudgetProps) {
   const [currentBudget, setCurrentBudget] = useState<LedgerBudget | null>(null);
   const [isBudgetWidgetVisibleOnDevice, setIsBudgetWidgetVisibleOnDeviceState] = useState<boolean>(true);
   const loadBudgetRef = useRef<((id: string) => Promise<void>) | null>(null);
 
+  const hydrateBudgetCacheFromRaw = useCallback((
+    targetLedgerId: string,
+    cachedBudgetRaw: string | null,
+    cachedVisibleRaw: string | null
+  ) => {
+    if (!targetLedgerId) return;
+    setIsBudgetWidgetVisibleOnDeviceState(cachedVisibleRaw !== null ? cachedVisibleRaw === 'true' : true);
+
+    if (cachedBudgetRaw) {
+      try {
+        setCurrentBudget(JSON.parse(cachedBudgetRaw));
+        return;
+      } catch {
+        // ignore parse error and fall back to default budget state
+      }
+    }
+
+    setCurrentBudget({
+      ledger_id: targetLedgerId,
+      is_enabled: false,
+      monthly_total: 40000,
+      alert_threshold: 80,
+      category_budgets: {},
+      member_budgets: {},
+    });
+  }, []);
+
   const loadBudget = useCallback(async (targetLedgerId: string) => {
     if (!targetLedgerId) return;
     try {
-      // 1. 載入本機顯隱偏好
-      try {
-        const visKey = `@family_ledger_budget_visible_${targetLedgerId}`;
-        const savedVis = await AsyncStorage.getItem(visKey);
-        if (savedVis !== null) {
-          setIsBudgetWidgetVisibleOnDeviceState(savedVis === 'true');
-        } else {
-          setIsBudgetWidgetVisibleOnDeviceState(true);
-        }
-      } catch {}
-
-      // 2. 載入預算資料
+      // 1 & 2. 並行載入本機顯隱偏好與預算快取
+      const visKey = `@family_ledger_budget_visible_${targetLedgerId}`;
       const key = `${STORAGE_KEYS.BUDGET}_${targetLedgerId}`;
-      const cached = await AsyncStorage.getItem(key);
-      if (cached) {
-        try {
-          setCurrentBudget(JSON.parse(cached));
-        } catch {
-          // ignore parse error
-        }
-      } else {
-        setCurrentBudget({
-          ledger_id: targetLedgerId,
-          is_enabled: false,
-          monthly_total: 40000,
-          alert_threshold: 80,
-          category_budgets: {},
-          member_budgets: {},
-        });
-      }
+      const localMap = await multiGetAsMap([visKey, key]);
+      hydrateBudgetCacheFromRaw(targetLedgerId, localMap[key] ?? null, localMap[visKey] ?? null);
 
       // 嘗試同步雲端 (若 Supabase 有 ledger_budgets 表，具備雙軌 anon 穿透備援)
       if (isConfigured && supabase && !isDemoLedgerId(targetLedgerId)) {
@@ -128,15 +133,15 @@ export function useLedgerBudget({
     } catch (err) {
       console.warn('載入預算快取失敗:', err);
     }
-  }, [isConfigured, supabase]);
+  }, [isConfigured, supabase, hydrateBudgetCacheFromRaw]);
 
   loadBudgetRef.current = loadBudget;
 
   useEffect(() => {
-    if (ledgerId) {
+    if (ledgerId && isLocalHydrated) {
       loadBudget(ledgerId);
     }
-  }, [ledgerId, loadBudget]);
+  }, [ledgerId, isLocalHydrated, loadBudget]);
 
   const setBudgetWidgetVisibleOnDevice = useCallback(async (visible: boolean) => {
     setIsBudgetWidgetVisibleOnDeviceState(visible);
@@ -453,6 +458,7 @@ export function useLedgerBudget({
     currentBudget,
     setCurrentBudget,
     isBudgetWidgetVisibleOnDevice,
+    hydrateBudgetCacheFromRaw,
     loadBudget,
     setBudgetWidgetVisibleOnDevice,
     updateBudget,
