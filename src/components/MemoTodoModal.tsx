@@ -71,6 +71,43 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
   const [activeTab, setActiveTab] = useState<TodoTab>('all');
   const [scopeFilter, setScopeFilter] = useState<TodoScope>('all');
   const scrollRef = useRef<ScrollView>(null);
+  const tabScrollRef = useRef<ScrollView>(null);
+  const tabScrollViewportWidthRef = useRef<number>(0);
+  const tabScrollContentWidthRef = useRef<number>(0);
+  const tabChipLayoutsRef = useRef<Partial<Record<TodoTab, { x: number; width: number }>>>({});
+
+  const scrollActiveTabIntoView = useCallback((targetTab: TodoTab, animated: boolean = true) => {
+    const scrollNode = tabScrollRef.current;
+    if (!scrollNode) return;
+    if (targetTab === 'all') {
+      scrollNode.scrollTo({ x: 0, y: 0, animated });
+      return;
+    }
+    const viewportW = tabScrollViewportWidthRef.current;
+    const contentW = tabScrollContentWidthRef.current;
+    const maxScrollX = Math.max(0, contentW - viewportW);
+    if (targetTab === 'completed') {
+      if (maxScrollX > 0) {
+        scrollNode.scrollTo({ x: maxScrollX, y: 0, animated });
+      } else {
+        scrollNode.scrollToEnd({ animated });
+      }
+      return;
+    }
+    const layout = tabChipLayoutsRef.current[targetTab];
+    if (!layout || !viewportW) return;
+    const centeredX = layout.x - (viewportW - layout.width) / 2;
+    const clampedX = maxScrollX > 0 ? Math.min(maxScrollX, Math.max(0, centeredX)) : Math.max(0, centeredX);
+    scrollNode.scrollTo({ x: clampedX, y: 0, animated });
+  }, []);
+
+  useEffect(() => {
+    if (!visible) return;
+    const timer = setTimeout(() => {
+      scrollActiveTabIntoView(activeTab, true);
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [visible, activeTab, scopeFilter, scrollActiveTabIntoView]);
 
   const [activeGroupOrderTx, setActiveGroupOrderTx] = useState<Transaction | null>(null);
   const liveActiveGroupOrderTx = useMemo(
@@ -153,6 +190,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
     setScopeFilter('all');
     setLastViewedMemoId(null);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
+    tabScrollRef.current?.scrollTo({ x: 0, y: 0, animated: false });
     onClose();
   }, [onClose]);
 
@@ -478,7 +516,17 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
 
           {/* 分頁標籤切換列 */}
           <View style={styles.tabScrollWrapper}>
-            <HorizontalScrollView showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabScrollContent}>
+            <HorizontalScrollView
+              ref={tabScrollRef}
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.tabScrollContent}
+              onLayout={(e) => {
+                tabScrollViewportWidthRef.current = e.nativeEvent.layout.width;
+              }}
+              onContentSizeChange={(w) => {
+                tabScrollContentWidthRef.current = w;
+              }}
+            >
               {[
                 { key: 'all', label: `全部待辦 (${activeMemos.length})` },
                 { key: 'today', label: `今日與逾期 (${todayAndOverdueMemos.length})` },
@@ -492,6 +540,10 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                     key={t.key}
                     style={[styles.tabChip, isSelected && styles.tabChipActive]}
                     onPress={() => handleTabChange(t.key as TodoTab)}
+                    onLayout={(e) => {
+                      const { x, width } = e.nativeEvent.layout;
+                      tabChipLayoutsRef.current[t.key as TodoTab] = { x, width };
+                    }}
                     activeOpacity={0.7}
                   >
                     <Text
