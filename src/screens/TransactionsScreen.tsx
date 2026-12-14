@@ -197,6 +197,36 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const [isSearchFocused, setIsSearchFocused] = useState<boolean>(false);
   const searchBarYRef = useRef<number>(260);
 
+  // 外部獨立固定浮層（Sticky Overlay）狀態與位置量測 Refs，避免原生 stickyHeaderIndices 在 Android Fabric 下平移後觸控失效
+  const [isHeaderPinned, setIsHeaderPinned] = useState(false);
+  const isHeaderPinnedRef = useRef(false);
+  const headerOuterYRef = useRef(0);
+  const headerOuterMeasuredRef = useRef(false);
+  const tabsOffsetInHeaderRef = useRef(0);
+  const tabsOffsetMeasuredRef = useRef(false);
+  const scrollYRef = useRef(0);
+  const scrollViewHeightRef = useRef(0);
+  const lastScrollPillUpdateRef = useRef(0);
+  const lastScrollPillTextRef = useRef('');
+
+  const getStickyThresholdY = useCallback(
+    () => Math.max(0, headerOuterYRef.current + tabsOffsetInHeaderRef.current - 8),
+    []
+  );
+
+  const syncHeaderPinned = useCallback((nextPinned: boolean) => {
+    if (isHeaderPinnedRef.current !== nextPinned) {
+      isHeaderPinnedRef.current = nextPinned;
+      setIsHeaderPinned(nextPinned);
+    }
+  }, []);
+
+  const recomputeHeaderPinned = useCallback(() => {
+    if (!headerOuterMeasuredRef.current || !tabsOffsetMeasuredRef.current) return;
+    const threshold = getStickyThresholdY();
+    syncHeaderPinned(scrollYRef.current >= Math.max(0, threshold - 1));
+  }, [getStickyThresholdY, syncHeaderPinned]);
+
   // 剛才查看之高光錨點紀錄（自動維持 6 秒讓使用者退回列表時瞬間鎖定焦點）
   const [lastViewedTxId, setLastViewedTxId] = useState<string | null>(null);
   const lastViewedTxTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -205,6 +235,50 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const [scrollPillText, setScrollPillText] = useState<string>('');
   const [scrollPillOpacity] = useState(() => new Animated.Value(0));
   const scrollPillTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearScrollPill = useCallback(() => {
+    if (scrollPillTimer.current) {
+      clearTimeout(scrollPillTimer.current);
+      scrollPillTimer.current = null;
+    }
+    lastScrollPillTextRef.current = '';
+    setScrollPillText('');
+    scrollPillOpacity.setValue(0);
+  }, [scrollPillOpacity]);
+
+  const handleSelectTransactionType = useCallback(
+    (nextType: 'all' | 'financial' | 'memo') => {
+      clearScrollPill();
+      setTransactionTypeFilter(nextType);
+      if (
+        isHeaderPinnedRef.current &&
+        headerOuterMeasuredRef.current &&
+        tabsOffsetMeasuredRef.current
+      ) {
+        const targetY = getStickyThresholdY();
+        scrollYRef.current = targetY;
+        activeScrollRef.current?.scrollTo({ y: targetY, animated: false });
+      }
+    },
+    [activeScrollRef, clearScrollPill, getStickyThresholdY]
+  );
+
+  const handleSelectCloudSyncType = useCallback(
+    (nextType: CloudSyncChangeFilter) => {
+      clearScrollPill();
+      setCloudSyncTypeFilter(nextType);
+      if (
+        isHeaderPinnedRef.current &&
+        headerOuterMeasuredRef.current &&
+        tabsOffsetMeasuredRef.current
+      ) {
+        const targetY = getStickyThresholdY();
+        scrollYRef.current = targetY;
+        activeScrollRef.current?.scrollTo({ y: targetY, animated: false });
+      }
+    },
+    [activeScrollRef, clearScrollPill, getStickyThresholdY, setCloudSyncTypeFilter]
+  );
 
   useEffect(() => {
     if (lastViewedTxId) {
@@ -1217,16 +1291,213 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     }
   };
 
+  const renderTypeFilterTabs = () => (
+    <View
+      style={[
+        styles.typeFilterInlineContainer,
+        {
+          backgroundColor: isDark ? colors.background.root : colors.background.cardSubtle,
+          borderColor: colors.border.default,
+          borderWidth: 1,
+        },
+      ]}
+    >
+      {cloudSyncViewMode === 'off' ? (
+        <>
+          <TouchableOpacity
+            style={[
+              styles.typeFilterInlineTab,
+              transactionTypeFilter === 'all' && styles.typeFilterInlineTabActiveAll,
+            ]}
+            onPress={() => handleSelectTransactionType('all')}
+            activeOpacity={0.7}
+          >
+            <Text
+              style={[
+                styles.typeFilterInlineTabText,
+                transactionTypeFilter === 'all' && styles.typeFilterInlineTabTextActiveAll,
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              maxFontSizeMultiplier={1.1}
+            >
+              全部 {typeCountStats.all.toLocaleString()}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.typeFilterInlineTab,
+              transactionTypeFilter === 'financial' && styles.typeFilterInlineTabActiveFinancial,
+              isDark && transactionTypeFilter === 'financial' && {
+                backgroundColor: 'rgba(59, 130, 246, 0.2)',
+                borderColor: 'rgba(59, 130, 246, 0.45)',
+              },
+            ]}
+            onPress={() => handleSelectTransactionType('financial')}
+            activeOpacity={0.7}
+          >
+            <Text
+              style={[
+                styles.typeFilterInlineTabText,
+                transactionTypeFilter === 'financial' && styles.typeFilterInlineTabTextActiveFinancial,
+                isDark && { color: colors.text.secondary },
+                isDark && transactionTypeFilter === 'financial' && { color: '#93C5FD' },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              maxFontSizeMultiplier={1.1}
+            >
+              💳 收支 {typeCountStats.financial.toLocaleString()}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.typeFilterInlineTab,
+              transactionTypeFilter === 'memo' && styles.typeFilterInlineTabActiveMemo,
+              isDark && transactionTypeFilter === 'memo' && {
+                backgroundColor: 'rgba(245, 158, 11, 0.2)',
+                borderColor: 'rgba(245, 158, 11, 0.45)',
+              },
+            ]}
+            onPress={() => handleSelectTransactionType('memo')}
+            activeOpacity={0.7}
+          >
+            <Text
+              style={[
+                styles.typeFilterInlineTabText,
+                transactionTypeFilter === 'memo' && styles.typeFilterInlineTabTextActiveMemo,
+                isDark && { color: colors.text.secondary },
+                isDark && transactionTypeFilter === 'memo' && { color: '#FCD34D' },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              maxFontSizeMultiplier={1.1}
+            >
+              📝 記事 {typeCountStats.memo.toLocaleString()}
+            </Text>
+          </TouchableOpacity>
+        </>
+      ) : (
+        <>
+          <TouchableOpacity
+            style={[
+              styles.typeFilterInlineTab,
+              cloudSyncTypeFilter === 'all' && styles.typeFilterInlineTabActiveAll,
+              isDark && cloudSyncTypeFilter === 'all' && {
+                backgroundColor: colors.background.card,
+                borderColor: colors.border.strong,
+              },
+            ]}
+            onPress={() => handleSelectCloudSyncType('all')}
+            activeOpacity={0.7}
+          >
+            <Text
+              style={[
+                styles.typeFilterInlineTabText,
+                cloudSyncTypeFilter === 'all' && { color: isDark ? '#7DD3FC' : '#0369A1', fontWeight: '800' },
+                isDark && cloudSyncTypeFilter !== 'all' && { color: colors.text.secondary },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              maxFontSizeMultiplier={1.1}
+            >
+              全部 {activeCloudSyncedScope.total.toLocaleString()}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.typeFilterInlineTab,
+              cloudSyncTypeFilter === 'matched_cloud' && styles.typeFilterInlineTabActiveMemo,
+              isDark && cloudSyncTypeFilter === 'matched_cloud' && {
+                backgroundColor: 'rgba(245, 158, 11, 0.2)',
+                borderColor: 'rgba(245, 158, 11, 0.45)',
+              },
+            ]}
+            onPress={() => handleSelectCloudSyncType('matched_cloud')}
+            activeOpacity={0.7}
+          >
+            <Text
+              style={[
+                styles.typeFilterInlineTabText,
+                cloudSyncTypeFilter === 'matched_cloud' && styles.typeFilterInlineTabTextActiveMemo,
+                isDark && cloudSyncTypeFilter !== 'matched_cloud' && { color: colors.text.secondary },
+                isDark && cloudSyncTypeFilter === 'matched_cloud' && { color: '#FCD34D' },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              maxFontSizeMultiplier={1.1}
+            >
+              ✏️ 補齊 {activeCloudSyncedScope.matchedCount.toLocaleString()}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.typeFilterInlineTab,
+              cloudSyncTypeFilter === 'cloud_imported' && styles.typeFilterInlineTabActiveFinancial,
+              isDark && cloudSyncTypeFilter === 'cloud_imported' && {
+                backgroundColor: 'rgba(59, 130, 246, 0.2)',
+                borderColor: 'rgba(59, 130, 246, 0.45)',
+              },
+            ]}
+            onPress={() => handleSelectCloudSyncType('cloud_imported')}
+            activeOpacity={0.7}
+          >
+            <Text
+              style={[
+                styles.typeFilterInlineTabText,
+                cloudSyncTypeFilter === 'cloud_imported' && styles.typeFilterInlineTabTextActiveFinancial,
+                isDark && cloudSyncTypeFilter !== 'cloud_imported' && { color: colors.text.secondary },
+                isDark && cloudSyncTypeFilter === 'cloud_imported' && { color: '#93C5FD' },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              maxFontSizeMultiplier={1.1}
+            >
+              🆕 新增 {activeCloudSyncedScope.importedCount.toLocaleString()}
+            </Text>
+          </TouchableOpacity>
+        </>
+      )}
+    </View>
+  );
+
   return (
     <View style={styles.screenContainer}>
       <ScrollView
         ref={activeScrollRef}
-        stickyHeaderIndices={[1]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         style={{ backgroundColor: isDark ? colors.background.root : colors.background.cardSubtle }}
         contentContainerStyle={styles.scrollContent}
+        onLayout={(e) => {
+          scrollViewHeightRef.current = e.nativeEvent.layout.height;
+        }}
+        onContentSizeChange={(_, contentHeight) => {
+          const maxScrollY = Math.max(0, contentHeight - scrollViewHeightRef.current);
+          if (scrollYRef.current > maxScrollY) {
+            scrollYRef.current = maxScrollY;
+          }
+          if (
+            headerOuterMeasuredRef.current &&
+            tabsOffsetMeasuredRef.current &&
+            maxScrollY < getStickyThresholdY() - 1
+          ) {
+            syncHeaderPinned(false);
+          } else {
+            recomputeHeaderPinned();
+          }
+        }}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
@@ -1237,6 +1508,16 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         }
         onScroll={({ nativeEvent }) => {
           const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
+          scrollViewHeightRef.current = layoutMeasurement.height;
+          scrollYRef.current = contentOffset.y;
+          recomputeHeaderPinned();
+
+          const now = Date.now();
+          if (now - lastScrollPillUpdateRef.current < 100) {
+            return;
+          }
+          lastScrollPillUpdateRef.current = now;
+
           const paddingToBottom = 160;
           if (
             layoutMeasurement.height + contentOffset.y >=
@@ -1261,7 +1542,10 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 ? `第 ${currentIndex} / ${total} 筆 · ${dateStr}`
                 : `第 ${currentIndex} / ${total} 筆 (${Math.round(ratio * 100)}%)`;
 
-              setScrollPillText(pillText);
+              if (pillText !== lastScrollPillTextRef.current) {
+                lastScrollPillTextRef.current = pillText;
+                setScrollPillText(pillText);
+              }
 
               Animated.timing(scrollPillOpacity, {
                 toValue: 1,
@@ -1282,10 +1566,17 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             }
           }
         }}
-        scrollEventThrottle={100}
+        scrollEventThrottle={16}
       >
-      {/* 子節點 [0]：上方總覽與篩選控制台區 */}
-      <View style={styles.topControlZone}>
+      {/* 子節點 [0]：上方總覽與篩選控制台區（以自身高度即時回報下方切換列起點，確保 Web ResizeObserver 與原生皆準確） */}
+      <View
+        style={styles.topControlZone}
+        onLayout={(e) => {
+          headerOuterYRef.current = e.nativeEvent.layout.height;
+          headerOuterMeasuredRef.current = true;
+          recomputeHeaderPinned();
+        }}
+      >
       {/* 定期備份提醒橫幅 */}
       {showBackupBanner && (
         <View style={styles.backupReminderBanner}>
@@ -2363,196 +2654,45 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       )}
       </View>
 
-      {/* 子節點 [1]：獨立明細帳本面板頂部標題與切換列（捲動時自動吸附於頂部） */}
-      <View style={styles.ledgerSheetHeaderOuter}>
+      {/* 子節點 [1]：獨立明細帳本面板頂部標題與雙行滿版切換列（捲動時由外部固定浮層接手置頂） */}
+      <View
+        style={styles.ledgerSheetHeaderOuter}
+        onLayout={(e) => {
+          headerOuterYRef.current = e.nativeEvent.layout.y;
+          headerOuterMeasuredRef.current = true;
+          recomputeHeaderPinned();
+        }}
+      >
       <View style={styles.ledgerSheetHeader}>
       <View style={styles.ledgerSheetHandle} />
-      {/* 明細筆數與三態分類切換同列並排（緊貼清單上方，一般模式切換收支/記事，雲端模式取代為全部/補齊/新增） */}
-      <View style={styles.sectionHeaderInlineRow}>
-        <View style={styles.sectionHeaderTitleWrap}>
-          <View style={styles.ledgerSheetAccentBar} />
-          <Text
-            style={[styles.sectionInlineTitle, isDark && { color: colors.text.primary }]}
-            numberOfLines={1}
-            ellipsizeMode="tail"
-            adjustsFontSizeToFit
-            minimumFontScale={0.72}
-            maxFontSizeMultiplier={1.08}
-          >
-            {historySyncProgress
-              ? `明細 ${Math.max(historySyncProgress.loaded, transactions.length).toLocaleString()}/${historySyncProgress.total.toLocaleString()}`
-              : filteredTransactions.length < transactions.length
-              ? `明細 ${filteredTransactions.length.toLocaleString()}/${transactions.length.toLocaleString()}`
-              : `明細 共${transactions.length.toLocaleString()}筆`}
-          </Text>
-        </View>
-
-        {/* 緊湊三態切換膠囊 */}
-        <View
-          style={[
-            styles.typeFilterInlineContainer,
-            {
-              backgroundColor: isDark ? colors.background.root : colors.background.cardSubtle,
-              borderColor: colors.border.default,
-              borderWidth: 1,
-            },
-          ]}
+      {/* 第一行：明細總筆數完整標題（全寬展示，不因右側按鈕而縮字） */}
+      <View style={styles.sectionHeaderTitleRow}>
+        <View style={styles.ledgerSheetAccentBar} />
+        <Text
+          style={[styles.sectionInlineTitle, isDark && { color: colors.text.primary }]}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          maxFontSizeMultiplier={1.15}
         >
-          {cloudSyncViewMode === 'off' ? (
-            <>
-              <TouchableOpacity
-                style={[
-                  styles.typeFilterInlineTab,
-                  transactionTypeFilter === 'all' && styles.typeFilterInlineTabActiveAll,
-                ]}
-                onPress={() => setTransactionTypeFilter('all')}
-                activeOpacity={0.7}
-              >
-                <Text
-                  style={[
-                    styles.typeFilterInlineTabText,
-                    transactionTypeFilter === 'all' && styles.typeFilterInlineTabTextActiveAll,
-                  ]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.06}
-                >
-                  全部 {typeCountStats.all}
-                </Text>
-              </TouchableOpacity>
+          {historySyncProgress
+            ? `明細 · 載入中 ${Math.max(historySyncProgress.loaded, transactions.length).toLocaleString()} / ${historySyncProgress.total.toLocaleString()} 筆`
+            : filteredTransactions.length < transactions.length
+            ? `明細 · 顯示 ${filteredTransactions.length.toLocaleString()} / 帳本共 ${transactions.length.toLocaleString()} 筆`
+            : `明細 · 共 ${transactions.length.toLocaleString()} 筆`}
+        </Text>
+      </View>
 
-              <TouchableOpacity
-                style={[
-                  styles.typeFilterInlineTab,
-                  transactionTypeFilter === 'financial' && styles.typeFilterInlineTabActiveFinancial,
-                  isDark && transactionTypeFilter === 'financial' && {
-                    backgroundColor: 'rgba(59, 130, 246, 0.2)',
-                    borderColor: 'rgba(59, 130, 246, 0.45)',
-                  },
-                ]}
-                onPress={() => setTransactionTypeFilter('financial')}
-                activeOpacity={0.7}
-              >
-                <Text
-                  style={[
-                    styles.typeFilterInlineTabText,
-                    transactionTypeFilter === 'financial' && styles.typeFilterInlineTabTextActiveFinancial,
-                    isDark && { color: colors.text.secondary },
-                    isDark && transactionTypeFilter === 'financial' && { color: '#93C5FD' },
-                  ]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.06}
-                >
-                  💳 收支 {typeCountStats.financial}
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.typeFilterInlineTab,
-                  transactionTypeFilter === 'memo' && styles.typeFilterInlineTabActiveMemo,
-                  isDark && transactionTypeFilter === 'memo' && {
-                    backgroundColor: 'rgba(245, 158, 11, 0.2)',
-                    borderColor: 'rgba(245, 158, 11, 0.45)',
-                  },
-                ]}
-                onPress={() => setTransactionTypeFilter('memo')}
-                activeOpacity={0.7}
-              >
-                <Text
-                  style={[
-                    styles.typeFilterInlineTabText,
-                    transactionTypeFilter === 'memo' && styles.typeFilterInlineTabTextActiveMemo,
-                    isDark && { color: colors.text.secondary },
-                    isDark && transactionTypeFilter === 'memo' && { color: '#FCD34D' },
-                  ]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.06}
-                >
-                  📝 記事 {typeCountStats.memo}
-                </Text>
-              </TouchableOpacity>
-            </>
-          ) : (
-            <>
-              <TouchableOpacity
-                style={[
-                  styles.typeFilterInlineTab,
-                  cloudSyncTypeFilter === 'all' && styles.typeFilterInlineTabActiveAll,
-                  isDark && cloudSyncTypeFilter === 'all' && {
-                    backgroundColor: colors.background.card,
-                    borderColor: colors.border.strong,
-                  },
-                ]}
-                onPress={() => setCloudSyncTypeFilter('all')}
-                activeOpacity={0.7}
-              >
-                <Text
-                  style={[
-                    styles.typeFilterInlineTabText,
-                    cloudSyncTypeFilter === 'all' && { color: isDark ? '#7DD3FC' : '#0369A1', fontWeight: '800' },
-                    isDark && cloudSyncTypeFilter !== 'all' && { color: colors.text.secondary },
-                  ]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.06}
-                >
-                  全部 {activeCloudSyncedScope.total}
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.typeFilterInlineTab,
-                  cloudSyncTypeFilter === 'matched_cloud' && styles.typeFilterInlineTabActiveMemo,
-                  isDark && cloudSyncTypeFilter === 'matched_cloud' && {
-                    backgroundColor: 'rgba(245, 158, 11, 0.2)',
-                    borderColor: 'rgba(245, 158, 11, 0.45)',
-                  },
-                ]}
-                onPress={() => setCloudSyncTypeFilter('matched_cloud')}
-                activeOpacity={0.7}
-              >
-                <Text
-                  style={[
-                    styles.typeFilterInlineTabText,
-                    cloudSyncTypeFilter === 'matched_cloud' && styles.typeFilterInlineTabTextActiveMemo,
-                    isDark && cloudSyncTypeFilter !== 'matched_cloud' && { color: colors.text.secondary },
-                    isDark && cloudSyncTypeFilter === 'matched_cloud' && { color: '#FCD34D' },
-                  ]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.06}
-                >
-                  ✏️ 補齊 {activeCloudSyncedScope.matchedCount}
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.typeFilterInlineTab,
-                  cloudSyncTypeFilter === 'cloud_imported' && styles.typeFilterInlineTabActiveFinancial,
-                  isDark && cloudSyncTypeFilter === 'cloud_imported' && {
-                    backgroundColor: 'rgba(59, 130, 246, 0.2)',
-                    borderColor: 'rgba(59, 130, 246, 0.45)',
-                  },
-                ]}
-                onPress={() => setCloudSyncTypeFilter('cloud_imported')}
-                activeOpacity={0.7}
-              >
-                <Text
-                  style={[
-                    styles.typeFilterInlineTabText,
-                    cloudSyncTypeFilter === 'cloud_imported' && styles.typeFilterInlineTabTextActiveFinancial,
-                    isDark && cloudSyncTypeFilter !== 'cloud_imported' && { color: colors.text.secondary },
-                    isDark && cloudSyncTypeFilter === 'cloud_imported' && { color: '#93C5FD' },
-                  ]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.06}
-                >
-                  🆕 新增 {activeCloudSyncedScope.importedCount}
-                </Text>
-              </TouchableOpacity>
-            </>
-          )}
-        </View>
+      {/* 第二行：滿版三等分切換膠囊（置頂時隱藏防雙影，並維持原高度佔位不跳動） */}
+      <View
+        onLayout={(e) => {
+          tabsOffsetInHeaderRef.current = e.nativeEvent.layout.y;
+          tabsOffsetMeasuredRef.current = true;
+          recomputeHeaderPinned();
+        }}
+        pointerEvents={isHeaderPinned ? 'none' : 'auto'}
+        style={isHeaderPinned ? { opacity: 0 } : undefined}
+      >
+        {renderTypeFilterTabs()}
       </View>
       </View>
       </View>
@@ -2835,6 +2975,13 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       )}
       </View>
     </ScrollView>
+
+    {/* 外部固定置頂三態切換浮層（獨立於 ScrollView 外層，確保 Android/iOS/Web 觸控 100% 精準命中） */}
+    {isHeaderPinned && (
+      <View style={styles.stickyPinnedOverlay}>
+        {renderTypeFilterTabs()}
+      </View>
+    )}
 
     {/* 浮動捲動進度小藥丸 (滾動時浮現、停留 1.2 秒自動平滑淡出) */}
     {!!scrollPillText && (
@@ -3398,35 +3545,50 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.brand.primaryText,
       fontWeight: '700',
     },
-    sectionHeaderInlineRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 6,
+    stickyPinnedOverlay: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      zIndex: 30,
+      elevation: 8,
+      backgroundColor: colors.background.canvas,
+      paddingHorizontal: 16,
+      paddingTop: 8,
+      paddingBottom: 8,
+      borderBottomWidth: 1,
+      borderBottomColor: isDark ? colors.border.subtle : colors.border.default,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: isDark ? 0.25 : 0.08,
+      shadowRadius: 4,
     },
-    sectionHeaderTitleWrap: {
-      flex: 1,
-      minWidth: 0,
+    sectionHeaderTitleRow: {
       flexDirection: 'row',
       alignItems: 'center',
+      marginBottom: 8,
     },
     sectionInlineTitle: {
-      fontSize: 15.5,
+      flex: 1,
+      minWidth: 0,
+      fontSize: 14,
       fontWeight: '700',
       color: colors.text.primary,
     },
     typeFilterInlineContainer: {
+      width: '100%',
       flexDirection: 'row',
       alignItems: 'center',
-      flexShrink: 0,
       backgroundColor: colors.background.cardSubtle,
       borderRadius: 10,
-      padding: 2,
-      gap: 2,
+      padding: 2.5,
+      gap: 3,
     },
     typeFilterInlineTab: {
-      paddingVertical: 5,
-      paddingHorizontal: 7,
+      flex: 1,
+      minWidth: 0,
+      paddingVertical: 6,
+      paddingHorizontal: 4,
       borderRadius: 8,
       alignItems: 'center',
       justifyContent: 'center',
@@ -3462,7 +3624,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       elevation: 2,
     },
     typeFilterInlineTabText: {
-      fontSize: 11.5,
+      fontSize: 12,
       fontWeight: '600',
       color: colors.text.muted,
     },
