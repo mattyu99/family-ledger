@@ -45,6 +45,8 @@ import { MemoItemReplyModal } from './MemoItemReplyModal';
 type TodoTab = 'all' | 'today' | 'upcoming' | 'undated' | 'completed';
 type TodoScope = 'all' | 'mine';
 
+const MEMO_PAGE_SIZE = 25;
+
 interface MemoTodoModalProps {
   visible: boolean;
   isCovered?: boolean;
@@ -70,7 +72,13 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
   const knownMemberNames = useMemo(() => members.map((m) => m.display_name).filter(Boolean), [members]);
   const [activeTab, setActiveTab] = useState<TodoTab>('all');
   const [scopeFilter, setScopeFilter] = useState<TodoScope>('all');
+  const [visibleCount, setVisibleCount] = useState<number>(MEMO_PAGE_SIZE);
+  const activeTabRef = useRef<TodoTab>(activeTab);
   const scrollRef = useRef<ScrollView>(null);
+
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
   const tabScrollRef = useRef<ScrollView>(null);
   const tabScrollViewportWidthRef = useRef<number>(0);
   const tabScrollContentWidthRef = useRef<number>(0);
@@ -104,10 +112,10 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
   useEffect(() => {
     if (!visible) return;
     const timer = setTimeout(() => {
-      scrollActiveTabIntoView(activeTab, true);
-    }, 60);
+      scrollActiveTabIntoView(activeTabRef.current, false);
+    }, 40);
     return () => clearTimeout(timer);
-  }, [visible, activeTab, scopeFilter, scrollActiveTabIntoView]);
+  }, [visible, scopeFilter, scrollActiveTabIntoView]);
 
   const [activeGroupOrderTx, setActiveGroupOrderTx] = useState<Transaction | null>(null);
   const liveActiveGroupOrderTx = useMemo(
@@ -141,6 +149,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
     } else {
       setActiveTab('all');
       setScopeFilter('all');
+      setVisibleCount(MEMO_PAGE_SIZE);
       setLastViewedMemoId(null);
       setScrollPillText('');
     }
@@ -172,15 +181,18 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
     };
   }, []);
 
-  // 切換分頁時捲動位置即時歸零置頂
+  // 切換分頁時立即捲動橫向標籤條對準並歸零清單位置
   const handleTabChange = (newTab: TodoTab) => {
+    scrollActiveTabIntoView(newTab, true);
+    setVisibleCount(MEMO_PAGE_SIZE);
     setActiveTab(newTab);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
 
-  // 切換視角時捲動位置即時歸零置頂
+  // 切換視角時重置分批載入數量並歸零置頂
   const handleScopeChange = (newScope: TodoScope) => {
     setScopeFilter(newScope);
+    setVisibleCount(MEMO_PAGE_SIZE);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
 
@@ -188,6 +200,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
   const handleExplicitClose = useCallback(() => {
     setActiveTab('all');
     setScopeFilter('all');
+    setVisibleCount(MEMO_PAGE_SIZE);
     setLastViewedMemoId(null);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
     tabScrollRef.current?.scrollTo({ x: 0, y: 0, animated: false });
@@ -334,6 +347,53 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
     }
     return list;
   }, [activeTab, todayAndOverdueMemos, upcomingMemos, undatedMemos, completedMemos, activeMemos, focusMemoId]);
+
+  // 預先建立記事與連動交易之索引表，避免每張卡片重複全表掃描
+  const linkedTxsByMemoId = useMemo(() => {
+    const byId = new Map<string, Transaction>();
+    transactions.forEach((t) => byId.set(t.id, t));
+    const map = new Map<string, Transaction[]>();
+    const addLink = (memoId: string, target: Transaction) => {
+      let arr = map.get(memoId);
+      if (!arr) {
+        arr = [];
+        map.set(memoId, arr);
+      }
+      if (!arr.some((e) => e.id === target.id)) {
+        arr.push(target);
+      }
+    };
+    transactions.forEach((t) => {
+      if (t.type === 'memo' && t.linked_transaction_id) {
+        const direct = byId.get(t.linked_transaction_id);
+        if (direct) addLink(t.id, direct);
+      }
+      if (t.linked_transaction_id && t.linked_transaction_id !== t.id) {
+        const parent = byId.get(t.linked_transaction_id);
+        if (parent && parent.type === 'memo') {
+          addLink(parent.id, t);
+        }
+      }
+    });
+    return map;
+  }, [transactions]);
+
+  const effectiveVisibleCount = useMemo(() => {
+    let limit = visibleCount;
+    if (focusMemoId) {
+      const idx = displayList.findIndex((m) => m.id === focusMemoId);
+      if (idx >= limit) {
+        limit = idx + 10;
+      }
+    }
+    return Math.min(displayList.length, limit);
+  }, [visibleCount, displayList, focusMemoId]);
+
+  const renderedList = useMemo(
+    () => displayList.slice(0, effectiveVisibleCount),
+    [displayList, effectiveVisibleCount]
+  );
+  const hasMoreItems = renderedList.length < displayList.length;
 
   // 計算距今天數狀態
   const getDueStatus = (item: Transaction) => {
@@ -568,13 +628,17 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
             scrollEventThrottle={100}
             onScroll={({ nativeEvent }) => {
               const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
+              if (hasMoreItems && contentSize.height - (contentOffset.y + layoutMeasurement.height) < 320) {
+                setVisibleCount((prev) => Math.min(displayList.length, Math.max(prev, effectiveVisibleCount) + MEMO_PAGE_SIZE));
+              }
               const total = displayList.length;
-              if (total > 3) {
+              const renderedTotal = renderedList.length;
+              if (total > 3 && renderedTotal > 0) {
                 const scrollable = contentSize.height - layoutMeasurement.height;
                 if (scrollable > 0) {
                   const ratio = Math.max(0, Math.min(1, contentOffset.y / scrollable));
-                  const currentIndex = Math.min(total, Math.max(1, Math.round(ratio * (total - 1)) + 1));
-                  const currentItem = displayList[currentIndex - 1];
+                  const currentIndex = Math.min(renderedTotal, Math.max(1, Math.round(ratio * (renderedTotal - 1)) + 1));
+                  const currentItem = renderedList[currentIndex - 1];
                   const dateStr = currentItem?.transacted_at ? currentItem.transacted_at.split('T')[0].slice(5) : '';
 
                   const pillText = dateStr
@@ -624,42 +688,34 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                 </Text>
               </View>
             ) : (
-              displayList.map((item) => {
-                const isCompleted = !!item.is_settled;
-                const isLastViewed = item.id === lastViewedMemoId;
-                const memoData = parseMemoNote(item.note);
-                const checklistData = parseMemoChecklist(memoData.cleanContent);
-                const groupOrderSummary = computeGroupOrderSummary(item.note || '', memoData.title, item.transacted_at || item.created_at, knownMemberNames);
-                const isScholarshipBounty = groupOrderSummary.mode === 'chore' && isScholarshipBountyMemo(memoData.title, item.note || '');
-                const boardUi = getCollaborativeBoardUiMeta(groupOrderSummary, { isScholarship: isScholarshipBounty });
-                const isVoteMode = Boolean(
-                  groupOrderSummary.isGroupOrder &&
-                  groupOrderSummary.mode === 'vote' &&
-                  !isCompleted &&
-                  groupOrderSummary.voteOptions &&
-                  groupOrderSummary.voteOptions.length > 0
-                );
-                const activeVoterName = currentUser?.display_name || members[0]?.display_name || '家人';
-                const checklistProgressPercent = checklistData.totalCount > 0
-                  ? (checklistData.completedCount / checklistData.totalCount) * 100
-                  : 0;
-                const dueStatus = getDueStatus(item);
-                const payer = getMemberById(item.paid_by) || item.payer_profile;
-                const completer = item.completed_by ? getMemberById(item.completed_by) : undefined;
-                const date = new Date(item.transacted_at);
-                const dateFormatted = `${date.getMonth() + 1}/${date.getDate()}`;
+              <>
+                {renderedList.map((item) => {
+                  const isCompleted = !!item.is_settled;
+                  const isLastViewed = item.id === lastViewedMemoId;
+                  const memoData = parseMemoNote(item.note);
+                  const checklistData = parseMemoChecklist(memoData.cleanContent);
+                  const groupOrderSummary = computeGroupOrderSummary(item.note || '', memoData.title, item.transacted_at || item.created_at, knownMemberNames);
+                  const isScholarshipBounty = groupOrderSummary.mode === 'chore' && isScholarshipBountyMemo(memoData.title, item.note || '');
+                  const boardUi = getCollaborativeBoardUiMeta(groupOrderSummary, { isScholarship: isScholarshipBounty });
+                  const isVoteMode = Boolean(
+                    groupOrderSummary.isGroupOrder &&
+                    groupOrderSummary.mode === 'vote' &&
+                    !isCompleted &&
+                    groupOrderSummary.voteOptions &&
+                    groupOrderSummary.voteOptions.length > 0
+                  );
+                  const activeVoterName = currentUser?.display_name || members[0]?.display_name || '家人';
+                  const checklistProgressPercent = checklistData.totalCount > 0
+                    ? (checklistData.completedCount / checklistData.totalCount) * 100
+                    : 0;
+                  const dueStatus = getDueStatus(item);
+                  const payer = getMemberById(item.paid_by) || item.payer_profile;
+                  const completer = item.completed_by ? getMemberById(item.completed_by) : undefined;
+                  const date = new Date(item.transacted_at);
+                  const dateFormatted = `${date.getMonth() + 1}/${date.getDate()}`;
 
-                const linkedTxs: Transaction[] = [];
-                if (item.linked_transaction_id) {
-                  const direct = transactions.find(t => t.id === item.linked_transaction_id);
-                  if (direct) linkedTxs.push(direct);
-                }
-                transactions.forEach(t => {
-                  if (t.id !== item.id && t.linked_transaction_id === item.id && !linkedTxs.some(existing => existing.id === t.id)) {
-                    linkedTxs.push(t);
-                  }
-                });
-                const isPinned = isMemoPinned(item);
+                  const linkedTxs = linkedTxsByMemoId.get(item.id) || [];
+                  const isPinned = isMemoPinned(item);
                 const isVisitorGuestbook = Boolean(
                   item.note?.includes('#訪客留言') || (item.merchant && item.merchant.startsWith('💌'))
                 );
@@ -1276,7 +1332,23 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                     </View>
                   </TouchableOpacity>
                 );
-              })
+                })}
+                {hasMoreItems && (
+                  <TouchableOpacity
+                    style={styles.loadMoreBtn}
+                    activeOpacity={0.7}
+                    onPress={() =>
+                      setVisibleCount((prev) =>
+                        Math.min(displayList.length, Math.max(prev, effectiveVisibleCount) + MEMO_PAGE_SIZE)
+                      )
+                    }
+                  >
+                    <Text style={styles.loadMoreBtnText} maxFontSizeMultiplier={1.08}>
+                      載入更多紀錄（尚有 {displayList.length - renderedList.length} 則）
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </>
             )}
           </ScrollView>
 
@@ -2344,5 +2416,22 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   groupOrderDeadlineTextExpired: {
     color: '#6B7280',
     fontWeight: '700',
+  },
+  loadMoreBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : colors.background.cardSubtle,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    marginTop: 2,
+    marginBottom: 8,
+  },
+  loadMoreBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.text.secondary,
   },
 });
