@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.19';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.19 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 86;
+export const APP_BUILD_REVISION = 87;
 
-// 完整版本字串 (例如 "1.0.19.86")
+// 完整版本字串 (例如 "1.0.19.87")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-04 ~ 2026-12-15',
     title: 'LINE 日報與帳單提醒升級、帳單支付精簡、生活記事與主題強化及自建雲端切換',
     highlights: [
+      '🔔 總覽卡片整合式智慧提醒底座：將待繳帳單、待辦事項、發票核對、疑似重複消費與定期備份統一收進總覽底部單行自動輪播，點擊直達處理或展開全覽，並與資產展開互斥收合，大幅釋放明細閱讀空間。',
       '🧾 紙本發票補齊與疑似重複整理：掃描發票可即時補入七日內舊帳；不同店家收緊為隔日比對防誤判，整理視窗顯示組數且一併納入自己參與的跨成員項目，查看明細後自動返回原地，確認「不是同一筆」或還原皆跨裝置同步生效。',
       '🔁 記事智慧接力提醒引導：將接力開關整併上移至輸入框下方，輸入多站或更早到期的子項目時即時亮顯且原地一鍵開啟不跳動；既有記事亦於卡片貼心提示，防漏提醒且不誤改原設定。',
       '⚡ App 啟動品牌動畫與秒速載入：加快本機帳本讀取並打造無縫銜接的小豬小屋品牌啟動過場，圖示定位平滑過渡並浮出標題，告別閃跳與殘影。',

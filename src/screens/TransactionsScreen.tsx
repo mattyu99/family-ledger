@@ -22,6 +22,7 @@ import { TransactionItem } from '../components/TransactionItem';
 import { NetWorthWidget } from '../components/NetWorthWidget';
 import { StoredValueWidget } from '../components/StoredValueWidget';
 import { HorizontalScrollView } from '../components/HorizontalScrollView';
+import { SmartNoticeDock, SmartNoticeItem } from '../components/SmartNoticeDock';
 import { isTransferToMember, getTransferFeeAmount } from '../lib/payment';
 import { getRollingPendingBills } from '../lib/recurring';
 import { getLocalDateYmd, isMemoPinned, checkMemoPinQuota, isValidMerchantName, parseMemoNote, getEffectiveMemoReminderDate } from '../lib/memo';
@@ -201,6 +202,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const [nowTimestamp, setNowTimestamp] = useState(() => Date.now());
   const [isReminderDismissed, setIsReminderDismissed] = useState(false);
   const [isAssetSectionExpanded, setIsAssetSectionExpanded] = useState(false);
+  const [isNoticeDockExpanded, setIsNoticeDockExpanded] = useState(false);
   const [isPinnedExpanded, setIsPinnedExpanded] = useState<boolean>(false);
   const [isSummaryExpanded, setIsSummaryExpanded] = useState<boolean>(true);
   const [isSearchFocused, setIsSearchFocused] = useState<boolean>(false);
@@ -1124,6 +1126,177 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     });
   }, [transactions, pendingMemos, currentFilterPendingBills, filterMemberId, currentUser, members, isPrivacyMaskActive]);
 
+  const handleToggleNoticeDock = useCallback(() => {
+    setIsNoticeDockExpanded(prev => {
+      const next = !prev;
+      if (next) setIsAssetSectionExpanded(false);
+      return next;
+    });
+  }, []);
+
+  const handleCollapseNoticeDock = useCallback(() => {
+    setIsNoticeDockExpanded(false);
+  }, []);
+
+  // 整合式智慧提醒底座資料清單（依急迫度排序：帳單 -> 待辦/協作 -> 發票核對 -> 重複整理 -> 定期備份）
+  const smartNoticeItems = useMemo<SmartNoticeItem[]>(() => {
+    const list: SmartNoticeItem[] = [];
+
+    if (headerNoticeInfo.hasPendingBills && currentFilterPendingBills.length > 0) {
+      const first = currentFilterPendingBills[0];
+      const firstName = (first.rule.name || first.rule.merchant || '固定帳單').trim();
+      const totalAmount = currentFilterPendingBills.reduce(
+        (sum, item) => sum + (Number(item.rule.default_amount) || 0),
+        0
+      );
+      const hasVariable = currentFilterPendingBills.some((item) => item.rule.amount_type === 'variable');
+      const canShowAmount = !isPrivacyMaskActive && totalAmount > 0;
+      const overdueCount = currentFilterPendingBills.filter((b) => b.isOverdue).length;
+
+      let billTickerText = headerNoticeInfo.billTitle;
+      let billExpandedText = headerNoticeInfo.billTitle;
+      let billBadge: string | null = null;
+      if (currentFilterPendingBills.length === 1) {
+        if (canShowAmount) {
+          billTickerText = `待繳 · ${firstName}（${first.badgeText}）`;
+          billExpandedText = billTickerText;
+          billBadge = `${first.rule.amount_type === 'variable' ? '約 ' : ''}$${Math.round(totalAmount).toLocaleString()}`;
+        } else {
+          billTickerText = `待繳 · ${firstName}（${first.badgeText}）`;
+          billExpandedText = `待繳 · ${firstName}`;
+          billBadge = first.badgeText;
+        }
+      } else {
+        billTickerText =
+          overdueCount > 0
+            ? `${currentFilterPendingBills.length} 筆帳單待繳 · 含逾期 ${overdueCount} 筆`
+            : `${currentFilterPendingBills.length} 筆帳單待繳 · ${firstName}等`;
+        billExpandedText = `${currentFilterPendingBills.length} 筆帳單待繳 · ${firstName}等`;
+        if (canShowAmount) {
+          billBadge = `${hasVariable ? '共約 ' : '共 '}$${Math.round(totalAmount).toLocaleString()}`;
+        } else {
+          billBadge = overdueCount > 0 ? `逾期 ${overdueCount} 筆` : `共 ${currentFilterPendingBills.length} 筆`;
+        }
+      }
+
+      list.push({
+        id: 'bill',
+        icon: '🗓️',
+        tone: 'danger',
+        tickerText: billTickerText,
+        expandedTitle: billExpandedText,
+        trailingBadge: billBadge,
+        actionLabel: '去繳費',
+        onPress: () => {
+          if (filterMemberId === 'all') {
+            onOpenRecurringModal('all', undefined, 'pending');
+          } else if (headerNoticeInfo.isMe) {
+            onOpenRecurringModal('my', undefined, 'pending');
+          } else {
+            onOpenRecurringModal('all', filterMemberId, 'pending');
+          }
+        },
+      });
+    }
+
+    if (headerNoticeInfo.hasMemoNotice) {
+      const memoText = headerNoticeInfo.isSingleMemoRow
+        ? headerNoticeInfo.memoSingleTitle
+        : `${headerNoticeInfo.memoTitle} · 點此查看`;
+      const memoExpanded = headerNoticeInfo.isSingleMemoRow
+        ? headerNoticeInfo.memoSingleTitle
+        : headerNoticeInfo.memoTitle;
+      list.push({
+        id: 'memo',
+        icon: headerNoticeInfo.chipIcon,
+        tone: headerNoticeInfo.isUrgentMemo ? 'warning' : 'info',
+        tickerText: memoText,
+        expandedTitle: memoExpanded,
+        trailingBadge: headerNoticeInfo.memoTrailingBadge,
+        actionLabel: '查看',
+        onPress: onOpenMemoTodoModal,
+      });
+    }
+
+    if (cloudSyncViewMode === 'off' && memberScopedUnreviewedStats.total > 0) {
+      const invoiceText = `${memberScopedUnreviewedStats.total} 筆發票待核對 · 補${memberScopedUnreviewedStats.matchedCount} 新${memberScopedUnreviewedStats.importedCount}`;
+      list.push({
+        id: 'invoice',
+        icon: '🔍',
+        tone: 'warning',
+        tickerText: invoiceText,
+        expandedTitle: invoiceText,
+        actionLabel: '開始核對',
+        onPress: () => {
+          setFilterMonth('all');
+          setCloudSyncTypeFilter('all');
+          setCloudSyncViewMode('unreviewed');
+        },
+      });
+    }
+
+    if (cloudSyncViewMode === 'off' && recentDuplicatePairs.length > 0) {
+      const dupText = `偵測到 ${recentDuplicatePairs.length} 組疑似重複消費`;
+      list.push({
+        id: 'duplicate',
+        icon: '🔗',
+        tone: 'primary',
+        tickerText: dupText,
+        expandedTitle: dupText,
+        actionLabel: '立即整理',
+        onPress: () => onOpenDuplicateMergeModal?.(),
+      });
+    }
+
+    if (showBackupBanner) {
+      list.push({
+        id: 'backup',
+        icon: '☁️',
+        tone: 'warning',
+        tickerText:
+          daysSinceLastBackup === null
+            ? '帳本尚未備份 · 建議存檔雲端'
+            : `已 ${daysSinceLastBackup} 天未備份 · 點此立即存檔`,
+        expandedTitle:
+          daysSinceLastBackup === null
+            ? '家庭帳本尚未備份至個人雲端'
+            : `定期備份提醒 (已間隔 ${daysSinceLastBackup} 天)`,
+        expandedDesc:
+          daysSinceLastBackup === null
+            ? `您目前已有 ${transactions.length} 筆明細，建議將資料存檔至 Google 雲端硬碟或個人電腦，確保家庭資料永久安全。`
+            : `您設定每 ${autoBackupInterval} 天定期提醒備份，目前已達 ${daysSinceLastBackup} 天，建議花 3 秒存檔一份最新資料至雲端硬碟。`,
+        actionLabel: '🚀 立即備份至雲端硬碟',
+        dismissLabel: '✕ 稍後提醒',
+        hasExpandableDetail: true,
+        onPress: () => onOpenExportModal('json'),
+        onDismiss: () => setIsReminderDismissed(true),
+      });
+    }
+
+    return list;
+  }, [
+    headerNoticeInfo,
+    currentFilterPendingBills,
+    isPrivacyMaskActive,
+    filterMemberId,
+    onOpenRecurringModal,
+    onOpenMemoTodoModal,
+    cloudSyncViewMode,
+    memberScopedUnreviewedStats,
+    setFilterMonth,
+    setCloudSyncTypeFilter,
+    setCloudSyncViewMode,
+    recentDuplicatePairs.length,
+    onOpenDuplicateMergeModal,
+    showBackupBanner,
+    daysSinceLastBackup,
+    transactions.length,
+    autoBackupInterval,
+    onOpenExportModal,
+  ]);
+
+  const effectiveNoticeDockExpanded = isNoticeDockExpanded && smartNoticeItems.length > 0;
+
   const defaultMemberId = currentUser?.id || 'all';
   const isScopeFiltered =
     filterMonth !== currentMonthYm ||
@@ -1661,48 +1834,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           recomputeHeaderPinned();
         }}
       >
-      {/* 定期備份提醒橫幅 */}
-      {showBackupBanner && (
-        <View style={styles.backupReminderBanner}>
-          <View style={styles.backupReminderHeader}>
-            <View style={styles.backupReminderTitleRow}>
-              <Text style={styles.backupReminderIcon}>☁️</Text>
-              <Text style={styles.backupReminderTitle}>
-                {daysSinceLastBackup === null
-                  ? '家庭帳本尚未備份至個人雲端'
-                  : `定期備份提醒 (已間隔 ${daysSinceLastBackup} 天)`}
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={styles.backupReminderDismissBtn}
-              onPress={() => setIsReminderDismissed(true)}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Text style={styles.backupReminderDismissText}>✕ 稍後提醒</Text>
-            </TouchableOpacity>
-          </View>
-
-          <Text style={styles.backupReminderDesc}>
-            {daysSinceLastBackup === null
-              ? `您目前已有 ${transactions.length} 筆明細，建議將資料存檔至 Google 雲端硬碟或個人電腦，確保家庭資料永久安全。`
-              : `您設定每 ${autoBackupInterval} 天定期提醒備份，目前已達 ${daysSinceLastBackup} 天，建議花 3 秒存檔一份最新資料至雲端硬碟。`}
-          </Text>
-
-          <View style={styles.backupReminderActionRow}>
-            <TouchableOpacity
-              style={styles.backupReminderActionBtn}
-              onPress={() => onOpenExportModal('json')}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.backupReminderActionBtnText}>
-                🚀 立即備份至雲端硬碟
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
-
-      {/* 本月收支摘要卡片 (方案 1 支援一鍵收折，方案 3 內嵌淨值) */}
+      {/* 本月收支摘要卡片 + 底部整合式智慧提醒底座 */}
+      <View style={styles.summaryHeroContainer}>
       <View
         style={[
           styles.summaryCard,
@@ -1712,6 +1845,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             shadowOpacity: 0.15,
           },
           !isSummaryExpanded && styles.summaryCardCollapsed,
+          smartNoticeItems.length > 0 && styles.summaryCardWithDock,
         ]}
       >
         <View style={[styles.summaryHeader, !isSummaryExpanded && styles.summaryHeaderCollapsed]}>
@@ -1868,10 +2002,16 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 <View style={{ flex: 1 }} />
               )}
 
-              {/* 💎 方案 3 內嵌淨值與展開資產按鈕 */}
+              {/* 💎 方案 3 內嵌淨值與展開資產按鈕（與提醒底座互斥自動收合） */}
               <TouchableOpacity
                 style={styles.summaryNetWorthInlineBtn}
-                onPress={() => setIsAssetSectionExpanded(prev => !prev)}
+                onPress={() => {
+                  setIsAssetSectionExpanded(prev => {
+                    const next = !prev;
+                    if (next) setIsNoticeDockExpanded(false);
+                    return next;
+                  });
+                }}
                 activeOpacity={0.7}
               >
                 <Text style={styles.summaryNetWorthInlineIcon}>💎</Text>
@@ -1963,6 +2103,15 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         )}
       </View>
 
+      {/* 總覽卡片底部整合式智慧提醒底座（預設單行輪播、點擊展開全部、清空自動隱藏） */}
+      <SmartNoticeDock
+        items={smartNoticeItems}
+        isExpanded={effectiveNoticeDockExpanded}
+        onToggleExpand={handleToggleNoticeDock}
+        onCollapse={handleCollapseNoticeDock}
+      />
+      </View>
+
       {/* 方案 3: 展開之資產明細 (僅於點擊展開時顯示) */}
       {isAssetSectionExpanded && (
         <View style={styles.expandedAssetContentStandalone}>
@@ -1977,208 +2126,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             onOpenReconcile={(card) => onOpenReconcileModal('stored_value', card?.id)}
           />
         </View>
-      )}
-
-      {/* 智慧雙提醒列：有待繳帳單或近期待辦／進行中協作才顯示，雙邊有事並排、單邊有事撐滿、清空自動隱藏 */}
-      {(headerNoticeInfo.hasPendingBills || headerNoticeInfo.hasMemoNotice) && (
-        <View style={styles.compactNoticeRow}>
-          {headerNoticeInfo.hasPendingBills && (
-            <TouchableOpacity
-              style={[
-                styles.compactNoticeChip,
-                styles.compactNoticeBillChip,
-                isDark && styles.compactNoticeBillChipDark,
-              ]}
-              activeOpacity={0.8}
-              onPress={() => {
-                if (filterMemberId === 'all') {
-                  onOpenRecurringModal('all', undefined, 'pending');
-                } else if (headerNoticeInfo.isMe) {
-                  onOpenRecurringModal('my', undefined, 'pending');
-                } else {
-                  onOpenRecurringModal('all', filterMemberId, 'pending');
-                }
-              }}
-            >
-              <Text style={styles.compactNoticeChipIcon}>🗓️</Text>
-              <Text
-                style={[
-                  styles.compactNoticeChipText,
-                  styles.compactNoticeBillText,
-                  isDark && styles.compactNoticeBillTextDark,
-                ]}
-                numberOfLines={1}
-                ellipsizeMode="tail"
-                maxFontSizeMultiplier={1.08}
-              >
-                {headerNoticeInfo.isSingleBillRow ? headerNoticeInfo.billSingleTitle : headerNoticeInfo.billTitle}
-              </Text>
-              {headerNoticeInfo.isSingleBillRow && headerNoticeInfo.billTrailingBadge && (
-                <View
-                  style={[
-                    styles.compactNoticeTailBadge,
-                    styles.compactNoticeBillTailBadge,
-                    isDark && styles.compactNoticeBillTailBadgeDark,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.compactNoticeTailBadgeText,
-                      styles.compactNoticeBillText,
-                      isDark && styles.compactNoticeBillTextDark,
-                    ]}
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={1.08}
-                  >
-                    {headerNoticeInfo.billTrailingBadge}
-                  </Text>
-                </View>
-              )}
-              <Text
-                style={[
-                  styles.compactNoticeChipArrow,
-                  styles.compactNoticeBillText,
-                  isDark && styles.compactNoticeBillTextDark,
-                ]}
-                maxFontSizeMultiplier={1.08}
-              >
-                ›
-              </Text>
-            </TouchableOpacity>
-          )}
-
-          {headerNoticeInfo.hasMemoNotice && (
-            <TouchableOpacity
-              style={[
-                styles.compactNoticeChip,
-                headerNoticeInfo.isUrgentMemo ? styles.compactNoticeMemoChip : styles.compactNoticeUpcomingChip,
-                isDark && (headerNoticeInfo.isUrgentMemo ? styles.compactNoticeMemoChipDark : styles.compactNoticeUpcomingChipDark),
-              ]}
-              activeOpacity={0.8}
-              onPress={onOpenMemoTodoModal}
-            >
-              <Text style={styles.compactNoticeChipIcon}>
-                {headerNoticeInfo.chipIcon}
-              </Text>
-              <Text
-                style={[
-                  styles.compactNoticeChipText,
-                  headerNoticeInfo.isUrgentMemo ? styles.compactNoticeMemoText : styles.compactNoticeUpcomingText,
-                  isDark && (headerNoticeInfo.isUrgentMemo ? styles.compactNoticeMemoTextDark : styles.compactNoticeUpcomingTextDark),
-                ]}
-                numberOfLines={1}
-                ellipsizeMode="tail"
-                maxFontSizeMultiplier={1.08}
-              >
-                {headerNoticeInfo.isSingleMemoRow ? headerNoticeInfo.memoSingleTitle : headerNoticeInfo.memoTitle}
-              </Text>
-              {headerNoticeInfo.isSingleMemoRow && headerNoticeInfo.memoTrailingBadge && (
-                <View
-                  style={[
-                    styles.compactNoticeTailBadge,
-                    headerNoticeInfo.isUrgentMemo
-                      ? styles.compactNoticeMemoTailBadge
-                      : styles.compactNoticeUpcomingTailBadge,
-                    isDark &&
-                      (headerNoticeInfo.isUrgentMemo
-                        ? styles.compactNoticeMemoTailBadgeDark
-                        : styles.compactNoticeUpcomingTailBadgeDark),
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.compactNoticeTailBadgeText,
-                      headerNoticeInfo.isUrgentMemo ? styles.compactNoticeMemoText : styles.compactNoticeUpcomingText,
-                      isDark && (headerNoticeInfo.isUrgentMemo ? styles.compactNoticeMemoTextDark : styles.compactNoticeUpcomingTextDark),
-                    ]}
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={1.08}
-                  >
-                    {headerNoticeInfo.memoTrailingBadge}
-                  </Text>
-                </View>
-              )}
-              <Text
-                style={[
-                  styles.compactNoticeChipArrow,
-                  headerNoticeInfo.isUrgentMemo ? styles.compactNoticeMemoText : styles.compactNoticeUpcomingText,
-                  isDark && (headerNoticeInfo.isUrgentMemo ? styles.compactNoticeMemoTextDark : styles.compactNoticeUpcomingTextDark),
-                ]}
-                maxFontSizeMultiplier={1.08}
-              >
-                ›
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      )}
-
-      {/* 🔍 雲端發票待核對單行緊湊提醒條（集中於上方提醒區，避免夾在明細正上方混淆） */}
-      {cloudSyncViewMode === 'off' && memberScopedUnreviewedStats.total > 0 && (
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => {
-            setFilterMonth('all');
-            setCloudSyncTypeFilter('all');
-            setCloudSyncViewMode('unreviewed');
-          }}
-          style={[
-            styles.compactInvoiceNoticeBar,
-            isDark && styles.compactInvoiceNoticeBarDark,
-          ]}
-        >
-          <Text style={styles.compactNoticeChipIcon}>🔍</Text>
-          <Text
-            style={[styles.compactInvoiceNoticeText, isDark && styles.compactInvoiceNoticeTextDark]}
-            numberOfLines={1}
-            ellipsizeMode="tail"
-            maxFontSizeMultiplier={1.08}
-          >
-            {`${memberScopedUnreviewedStats.total} 筆發票待核對 · 補${memberScopedUnreviewedStats.matchedCount} 新${memberScopedUnreviewedStats.importedCount}`}
-          </Text>
-          <View
-            style={[
-              styles.compactInvoiceNoticeActionPill,
-              isDark && styles.compactInvoiceNoticeActionPillDark,
-            ]}
-          >
-            <Text
-              style={[styles.compactInvoiceNoticeActionText, isDark && styles.compactInvoiceNoticeActionTextDark]}
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.08}
-            >
-              開始核對 ›
-            </Text>
-          </View>
-        </TouchableOpacity>
-      )}
-
-      {/* 🔗 疑似重複消費單行緊湊提醒條（近 60 天有待整理配對時自動浮現，點擊直達集中整理工作台） */}
-      {cloudSyncViewMode === 'off' && recentDuplicatePairs.length > 0 && (
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => onOpenDuplicateMergeModal?.()}
-          style={styles.compactDuplicateNoticeBar}
-        >
-          <Text style={styles.compactNoticeChipIcon}>🔗</Text>
-          <Text
-            style={styles.compactDuplicateNoticeText}
-            numberOfLines={1}
-            ellipsizeMode="tail"
-            maxFontSizeMultiplier={1.08}
-          >
-            {`偵測到 ${recentDuplicatePairs.length} 組疑似重複消費`}
-          </Text>
-          <View style={styles.compactDuplicateNoticeActionPill}>
-            <Text
-              style={styles.compactDuplicateNoticeActionText}
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.08}
-            >
-              立即整理 ›
-            </Text>
-          </View>
-        </TouchableOpacity>
       )}
 
       {/* 🔍 店家 / 關鍵字即時搜尋列 + 📋 待辦常駐入口 + 🧾 發票對獎 */}
@@ -3216,80 +3163,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingTop: 10,
       paddingBottom: 96,
     },
-    backupReminderBanner: {
-      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#FEF3C7',
-      borderRadius: 16,
-      padding: 14,
-      marginBottom: 16,
-      borderWidth: 1.5,
-      borderColor: '#F59E0B',
-      shadowColor: '#F59E0B',
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.1,
-      shadowRadius: 6,
-      elevation: 2,
-    },
-    backupReminderHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      marginBottom: 6,
-    },
-    backupReminderTitleRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      flex: 1,
-      marginRight: 8,
-    },
-    backupReminderIcon: {
-      fontSize: 18,
-      marginRight: 6,
-    },
-    backupReminderTitle: {
-      fontSize: 14,
-      fontWeight: '800',
-      color: isDark ? '#FBBF24' : '#92400E',
-    },
-    backupReminderDismissBtn: {
-      paddingHorizontal: 8,
-      paddingVertical: 4,
-      borderRadius: 8,
-      backgroundColor: 'rgba(217, 119, 6, 0.15)',
-    },
-    backupReminderDismissText: {
-      fontSize: 11,
-      fontWeight: '600',
-      color: isDark ? '#FBBF24' : '#B45309',
-    },
-    backupReminderDesc: {
-      fontSize: 12,
-      color: isDark ? '#FBBF24' : '#78350F',
-      lineHeight: 18,
-      marginBottom: 10,
-      fontWeight: '500',
-    },
-    backupReminderActionRow: {
-      flexDirection: 'row',
-      justifyContent: 'flex-end',
-    },
-    backupReminderActionBtn: {
-      backgroundColor: '#D97706',
-      borderRadius: 10,
-      paddingVertical: 8,
-      paddingHorizontal: 14,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    backupReminderActionBtnText: {
-      color: '#FFFFFF',
-      fontSize: 12,
-      fontWeight: '700',
+    summaryHeroContainer: {
+      marginBottom: 8,
     },
     summaryCard: {
       backgroundColor: colors.brand.heroBg,
       borderRadius: 18,
       padding: 14,
-      marginBottom: 8,
       shadowColor: colors.brand.heroBg,
       shadowOffset: { width: 0, height: 6 },
       shadowOpacity: 0.25,
@@ -3299,7 +3179,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     summaryCardCollapsed: {
       paddingVertical: 10,
       paddingHorizontal: 14,
-      marginBottom: 8,
+    },
+    summaryCardWithDock: {
+      borderBottomLeftRadius: 0,
+      borderBottomRightRadius: 0,
+      borderBottomWidth: 0,
+      shadowOpacity: 0.16,
     },
     summaryHeader: {
       flexDirection: 'row',
@@ -3519,190 +3404,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     summaryBudgetFill: {
       height: '100%',
       borderRadius: 3,
-    },
-    compactNoticeRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      marginBottom: 10,
-    },
-    compactNoticeChip: {
-      flex: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingVertical: 8,
-      paddingHorizontal: 10,
-      borderRadius: 12,
-      borderWidth: 1,
-    },
-    compactNoticeChipIcon: {
-      fontSize: 13,
-      marginRight: 5,
-    },
-    compactNoticeChipText: {
-      fontSize: 12,
-      fontWeight: '600',
-      flex: 1,
-      minWidth: 0,
-    },
-    compactNoticeTailBadge: {
-      paddingHorizontal: 7,
-      paddingVertical: 2,
-      borderRadius: 999,
-      borderWidth: 1,
-      marginLeft: 6,
-      flexShrink: 0,
-    },
-    compactNoticeTailBadgeText: {
-      fontSize: 11,
-      fontWeight: '700',
-    },
-    compactNoticeBillTailBadge: {
-      backgroundColor: 'rgba(220, 38, 38, 0.12)',
-      borderColor: 'rgba(220, 38, 38, 0.24)',
-    },
-    compactNoticeBillTailBadgeDark: {
-      backgroundColor: 'rgba(248, 113, 113, 0.22)',
-      borderColor: 'rgba(248, 113, 113, 0.38)',
-    },
-    compactNoticeMemoTailBadge: {
-      backgroundColor: 'rgba(217, 119, 6, 0.14)',
-      borderColor: 'rgba(217, 119, 6, 0.26)',
-    },
-    compactNoticeMemoTailBadgeDark: {
-      backgroundColor: 'rgba(251, 191, 36, 0.22)',
-      borderColor: 'rgba(251, 191, 36, 0.38)',
-    },
-    compactNoticeUpcomingTailBadge: {
-      backgroundColor: 'rgba(37, 99, 235, 0.12)',
-      borderColor: 'rgba(37, 99, 235, 0.24)',
-    },
-    compactNoticeUpcomingTailBadgeDark: {
-      backgroundColor: 'rgba(96, 165, 250, 0.22)',
-      borderColor: 'rgba(96, 165, 250, 0.38)',
-    },
-    compactNoticeChipArrow: {
-      fontSize: 13,
-      fontWeight: '700',
-      marginLeft: 4,
-      flexShrink: 0,
-    },
-    compactNoticeBillChip: {
-      backgroundColor: '#FEF2F2',
-      borderColor: '#FECACA',
-    },
-    compactNoticeBillChipDark: {
-      backgroundColor: 'rgba(239, 68, 68, 0.15)',
-      borderColor: 'rgba(239, 68, 68, 0.35)',
-    },
-    compactNoticeBillText: {
-      color: '#DC2626',
-    },
-    compactNoticeBillTextDark: {
-      color: '#FCA5A5',
-    },
-    compactNoticeMemoChip: {
-      backgroundColor: '#FFFBEB',
-      borderColor: '#FDE68A',
-    },
-    compactNoticeMemoChipDark: {
-      backgroundColor: 'rgba(245, 158, 11, 0.15)',
-      borderColor: 'rgba(245, 158, 11, 0.35)',
-    },
-    compactNoticeMemoText: {
-      color: '#D97706',
-    },
-    compactNoticeMemoTextDark: {
-      color: '#FCD34D',
-    },
-    compactNoticeUpcomingChip: {
-      backgroundColor: '#EFF6FF',
-      borderColor: '#BFDBFE',
-    },
-    compactNoticeUpcomingChipDark: {
-      backgroundColor: 'rgba(59, 130, 246, 0.15)',
-      borderColor: 'rgba(59, 130, 246, 0.35)',
-    },
-    compactNoticeUpcomingText: {
-      color: '#2563EB',
-    },
-    compactNoticeUpcomingTextDark: {
-      color: '#93C5FD',
-    },
-    compactInvoiceNoticeBar: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: '#FFFBEB',
-      borderColor: '#FCD34D',
-      borderWidth: 1,
-      borderRadius: 12,
-      paddingVertical: 7,
-      paddingHorizontal: 10,
-      marginBottom: 8,
-      gap: 6,
-    },
-    compactInvoiceNoticeBarDark: {
-      backgroundColor: 'rgba(245, 158, 11, 0.14)',
-      borderColor: 'rgba(251, 191, 36, 0.38)',
-    },
-    compactInvoiceNoticeText: {
-      flex: 1,
-      minWidth: 0,
-      fontSize: 12,
-      fontWeight: '700',
-      color: '#B45309',
-    },
-    compactInvoiceNoticeTextDark: {
-      color: '#FCD34D',
-    },
-    compactInvoiceNoticeActionPill: {
-      backgroundColor: '#D97706',
-      borderRadius: 999,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      flexShrink: 0,
-    },
-    compactInvoiceNoticeActionPillDark: {
-      backgroundColor: 'rgba(245, 158, 11, 0.28)',
-    },
-    compactInvoiceNoticeActionText: {
-      fontSize: 11,
-      fontWeight: '700',
-      color: '#FFFFFF',
-    },
-    compactInvoiceNoticeActionTextDark: {
-      color: '#FEF3C7',
-    },
-    compactDuplicateNoticeBar: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: colors.brand.primarySubtle,
-      borderColor: colors.brand.primaryBorder,
-      borderWidth: 1,
-      borderRadius: 12,
-      paddingVertical: 7,
-      paddingHorizontal: 10,
-      marginBottom: 8,
-      gap: 6,
-    },
-    compactDuplicateNoticeText: {
-      flex: 1,
-      minWidth: 0,
-      fontSize: 12,
-      fontWeight: '700',
-      color: colors.brand.primaryText,
-    },
-    compactDuplicateNoticeActionPill: {
-      backgroundColor: colors.brand.primary,
-      borderRadius: 999,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      flexShrink: 0,
-    },
-    compactDuplicateNoticeActionText: {
-      fontSize: 11,
-      fontWeight: '700',
-      color: colors.brand.onPrimary,
     },
     dismissKeyboardText: {
       fontSize: 11,
