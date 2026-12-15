@@ -131,8 +131,16 @@ describe('withAndroidWidgets plugin - 4x1 黃金比例手機條碼載具小工�
     expect(switchBgXml).toContain('#F1F5F9');
     expect(switchBgXml).toContain('#CBD5E1');
 
-    // 2. 驗證 widget_barcode.xml（黃金比例 ＋ 底部單行、無 <View> 標籤）
+    // 2. 驗證 widget_barcode.xml（精簡留白、全數 dp 字體、純文字膠囊、無 <View> 標籤）
     expect(barcodeLayout).not.toMatch(/<View[\s>]/);
+    expect(barcodeLayout).not.toContain('sp"');
+    expect(barcodeLayout).toContain('android:paddingTop="5dp"');
+    expect(barcodeLayout).toContain('android:paddingBottom="4dp"');
+    expect(barcodeLayout).toContain('android:layout_marginBottom="2dp"');
+    expect(barcodeLayout).toContain('android:textSize="9.5dp"');
+    expect(barcodeLayout).toContain('android:textSize="11dp"');
+    expect(barcodeLayout).toContain('android:text="全家共用"');
+    expect(barcodeLayout).not.toContain('⭐');
     expect(barcodeLayout).toContain('android:scaleType="fitXY"');
     expect(barcodeLayout).toContain('android:id="@+id/barcode_image"');
     expect(barcodeLayout).toContain('android:id="@+id/barcode_footer_row"');
@@ -143,8 +151,16 @@ describe('withAndroidWidgets plugin - 4x1 黃金比例手機條碼載具小工�
     expect(barcodeLayout).not.toContain('barcode_widget_label');
     expect(barcodeLayout).not.toContain('btn_barcode_refresh');
 
-    // 3. 驗證 widget_barcode_preview.xml（不含 <View> 標籤，同步黃金比例與色標）
+    // 3. 驗證 widget_barcode_preview.xml（不含 <View> 標籤、全數 dp 字體、純文字預覽膠囊）
     expect(barcodePreviewLayout).not.toMatch(/<View[\s>]/);
+    expect(barcodePreviewLayout).not.toContain('sp"');
+    expect(barcodePreviewLayout).toContain('android:paddingTop="5dp"');
+    expect(barcodePreviewLayout).toContain('android:paddingBottom="4dp"');
+    expect(barcodePreviewLayout).toContain('android:layout_marginBottom="2dp"');
+    expect(barcodePreviewLayout).toContain('android:textSize="9.5dp"');
+    expect(barcodePreviewLayout).toContain('android:textSize="11dp"');
+    expect(barcodePreviewLayout).toContain('android:text="智爸共用"');
+    expect(barcodePreviewLayout).not.toContain('⭐');
     expect(barcodePreviewLayout).toContain('android:src="@drawable/widget_barcode_preview_bars"');
     expect(barcodePreviewLayout).toContain('android:scaleType="fitXY"');
     expect(barcodePreviewLayout).toContain('@drawable/widget_barcode_pill_shared');
@@ -158,9 +174,13 @@ describe('withAndroidWidgets plugin - 4x1 黃金比例手機條碼載具小工�
     expect(previewBarsVector).toContain('android:fillColor="#000000"');
     expect(previewBarsVector).toMatch(/android:pathData="M6,0h/);
 
-    // 5. 驗證 BarcodeWidgetProvider.java 支援色標與桌面秒切且無殘留已移除 ID
+    // 5. 驗證 BarcodeWidgetProvider.java 支援純文字色標與桌面秒切且無殘留已移除 ID
     expect(barcodeProviderJava).not.toContain('barcode_widget_label');
     expect(barcodeProviderJava).not.toContain('btn_barcode_refresh');
+    expect(barcodeProviderJava).not.toContain('⭐');
+    expect(barcodeProviderJava).not.toContain('👤');
+    expect(barcodeProviderJava).toContain('activeOwner + "共用"');
+    expect(barcodeProviderJava).toContain('activeOwner + "個人"');
     expect(barcodeProviderJava).toContain('ACTION_TOGGLE_BARCODE');
     expect(barcodeProviderJava).toContain('SharedPreferences');
     expect(barcodeProviderJava).toContain('widget_barcode_pill_shared');

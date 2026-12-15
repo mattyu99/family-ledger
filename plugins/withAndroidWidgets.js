@@ -923,8 +923,8 @@ function withAndroidWidgets(config) {
     android:background="@drawable/widget_barcode_bg"
     android:paddingLeft="18dp"
     android:paddingRight="18dp"
-    android:paddingTop="9dp"
-    android:paddingBottom="6dp">
+    android:paddingTop="5dp"
+    android:paddingBottom="4dp">
 
     <ImageView
         android:id="@+id/barcode_image"
@@ -933,7 +933,7 @@ function withAndroidWidgets(config) {
         android:layout_weight="1"
         android:layout_marginLeft="6dp"
         android:layout_marginRight="6dp"
-        android:layout_marginBottom="4dp"
+        android:layout_marginBottom="2dp"
         android:scaleType="fitXY"
         android:contentDescription="手機條碼載具" />
 
@@ -956,13 +956,13 @@ function withAndroidWidgets(config) {
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/widget_barcode_pill_shared"
-                android:paddingLeft="7dp"
-                android:paddingRight="7dp"
-                android:paddingTop="1.5dp"
-                android:paddingBottom="1.5dp"
-                android:text="⭐ 全家共用"
+                android:paddingLeft="6dp"
+                android:paddingRight="6dp"
+                android:paddingTop="1dp"
+                android:paddingBottom="1dp"
+                android:text="全家共用"
                 android:textColor="#92400E"
-                android:textSize="10sp"
+                android:textSize="9.5dp"
                 android:textStyle="bold"
                 android:includeFontPadding="false"
                 android:singleLine="true"
@@ -976,7 +976,7 @@ function withAndroidWidgets(config) {
                 android:layout_marginStart="8dp"
                 android:text="/ABC+123"
                 android:textColor="#0F172A"
-                android:textSize="12sp"
+                android:textSize="11dp"
                 android:textStyle="bold"
                 android:fontFamily="monospace"
                 android:letterSpacing="0.08"
@@ -990,13 +990,13 @@ function withAndroidWidgets(config) {
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
             android:background="@drawable/widget_barcode_switch_bg"
-            android:paddingLeft="8dp"
-            android:paddingRight="8dp"
-            android:paddingTop="2dp"
-            android:paddingBottom="2dp"
+            android:paddingLeft="7dp"
+            android:paddingRight="7dp"
+            android:paddingTop="1dp"
+            android:paddingBottom="1dp"
             android:text="⇄ 切換"
             android:textColor="#334155"
-            android:textSize="10sp"
+            android:textSize="9.5dp"
             android:textStyle="bold"
             android:includeFontPadding="false"
             android:singleLine="true"
@@ -1010,7 +1010,7 @@ function withAndroidWidgets(config) {
         android:layout_weight="1"
         android:text="📱 尚未設定手機條碼，點擊前往設定"
         android:textColor="#64748B"
-        android:textSize="13sp"
+        android:textSize="12dp"
         android:textStyle="bold"
         android:gravity="center"
         android:visibility="gone" />
@@ -1025,8 +1025,8 @@ function withAndroidWidgets(config) {
     android:background="@drawable/widget_barcode_bg"
     android:paddingLeft="18dp"
     android:paddingRight="18dp"
-    android:paddingTop="9dp"
-    android:paddingBottom="6dp">
+    android:paddingTop="5dp"
+    android:paddingBottom="4dp">
 
     <ImageView
         android:layout_width="match_parent"
@@ -1034,7 +1034,7 @@ function withAndroidWidgets(config) {
         android:layout_weight="1"
         android:layout_marginLeft="6dp"
         android:layout_marginRight="6dp"
-        android:layout_marginBottom="4dp"
+        android:layout_marginBottom="2dp"
         android:src="@drawable/widget_barcode_preview_bars"
         android:scaleType="fitXY"
         android:contentDescription="手機條碼載具預覽" />
@@ -1056,13 +1056,13 @@ function withAndroidWidgets(config) {
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/widget_barcode_pill_shared"
-                android:paddingLeft="7dp"
-                android:paddingRight="7dp"
-                android:paddingTop="1.5dp"
-                android:paddingBottom="1.5dp"
-                android:text="⭐ 智爸共用"
+                android:paddingLeft="6dp"
+                android:paddingRight="6dp"
+                android:paddingTop="1dp"
+                android:paddingBottom="1dp"
+                android:text="智爸共用"
                 android:textColor="#92400E"
-                android:textSize="10sp"
+                android:textSize="9.5dp"
                 android:textStyle="bold"
                 android:includeFontPadding="false"
                 android:singleLine="true" />
@@ -1073,7 +1073,7 @@ function withAndroidWidgets(config) {
                 android:layout_marginStart="8dp"
                 android:text="/DAD+123"
                 android:textColor="#0F172A"
-                android:textSize="12sp"
+                android:textSize="11dp"
                 android:textStyle="bold"
                 android:fontFamily="monospace"
                 android:letterSpacing="0.08"
@@ -1086,13 +1086,13 @@ function withAndroidWidgets(config) {
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
             android:background="@drawable/widget_barcode_switch_bg"
-            android:paddingLeft="8dp"
-            android:paddingRight="8dp"
-            android:paddingTop="2dp"
-            android:paddingBottom="2dp"
+            android:paddingLeft="7dp"
+            android:paddingRight="7dp"
+            android:paddingTop="1dp"
+            android:paddingBottom="1dp"
             android:text="⇄ 切換"
             android:textColor="#334155"
-            android:textSize="10sp"
+            android:textSize="9.5dp"
             android:textStyle="bold"
             android:includeFontPadding="false"
             android:singleLine="true" />
@@ -1789,11 +1789,11 @@ public class BarcodeWidgetProvider extends AppWidgetProvider {
 
         String badgeText;
         if (activeIsShared) {
-            badgeText = activeOwner.isEmpty() ? "⭐ 全家共用" : "⭐ " + activeOwner + "共用";
+            badgeText = activeOwner.isEmpty() ? "全家共用" : activeOwner + "共用";
             views.setInt(R.id.barcode_mode_badge, "setBackgroundResource", R.drawable.widget_barcode_pill_shared);
             views.setTextColor(R.id.barcode_mode_badge, 0xFF92400E);
         } else {
-            badgeText = activeOwner.isEmpty() ? "👤 個人載具" : "👤 " + activeOwner + "個人";
+            badgeText = activeOwner.isEmpty() ? "個人載具" : activeOwner + "個人";
             views.setInt(R.id.barcode_mode_badge, "setBackgroundResource", R.drawable.widget_barcode_pill_personal);
             views.setTextColor(R.id.barcode_mode_badge, 0xFF0369A1);
         }
