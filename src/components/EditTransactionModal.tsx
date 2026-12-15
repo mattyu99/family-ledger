@@ -326,7 +326,6 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   );
   const [memoReminderRelay, setMemoReminderRelay] = useState<boolean>(() => isMemoRelayEnabled(transaction));
   const [memoReminderRelayOffset, setMemoReminderRelayOffset] = useState<number | undefined>(() => getMemoRelayOffsetDays(transaction));
-  const [dismissedEditorRelayHint, setDismissedEditorRelayHint] = useState<boolean>(false);
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
   useEffect(() => {
     if (visible) {
@@ -1327,7 +1326,6 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       setMemoReminderRepeat(initialRep);
       setMemoReminderRelay(initialRelay);
       setMemoReminderRelayOffset(initialRelayOffset);
-      setDismissedEditorRelayHint(false);
       userManuallySetReminderRef.current = true;
       baseReminderDateRef.current = (initialRep === 'lunar_1_15' || initialRep === 'lunar_2_16') ? todayYmd : (initialReminder || todayYmd);
       baseReminderCalendarRef.current = (initialRep === 'lunar_1_15' || initialRep === 'lunar_2_16') ? 'solar' : initialCal;
@@ -2458,48 +2456,108 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   )}
                 </View>
 
-                {/* 🔁 輸入框下即時智慧接力晶片（命中更早子項目或多站行程時顯示） */}
-                {canEdit && !isSettled && !transaction?.is_settled && !memoReminderRelay && !!smartRelaySuggestion && !dismissedEditorRelayHint && (
-                  <View style={styles.smartRelayHintCard}>
-                    <View style={styles.smartRelayHintTextCol}>
-                      <Text style={styles.smartRelayHintTitle} maxFontSizeMultiplier={1.08}>
-                        {smartRelaySuggestion.reason === 'earlier_subitem'
-                          ? `🔁 子項目 ${smartRelaySuggestion.earliestPendingShortDate} 更早到期`
-                          : '🔁 偵測到多站子項目日期'}
-                      </Text>
-                      {!!smartRelaySuggestion.routePreview && (
-                        <Text style={styles.smartRelayHintSub} maxFontSizeMultiplier={1.08} numberOfLines={1}>
-                          接力路線：{smartRelaySuggestion.routePreview}
-                        </Text>
+                {/* 🔁 單一接力提醒卡（整合智慧提示與每站設定，上移至輸入框下方原地切換不跳動） */}
+                {(relaySchedule?.hasDatedChecklistItems || memoReminderRelay || Boolean(smartRelaySuggestion)) && (() => {
+                  const isSmartSuggested = Boolean(canEdit && !isSettled && !transaction?.is_settled && !memoReminderRelay && smartRelaySuggestion);
+                  const routeStops = [
+                    ...(relaySchedule?.pendingStops || []),
+                    ...(relaySchedule?.headerStop ? [relaySchedule.headerStop] : []),
+                  ];
+                  const routePreview = routeStops.slice(0, 3).map(s => s.shortDate).join(' → ')
+                    + (routeStops.length > 3 ? ' → …' : '');
+                  const ruleHint = memoReminderRelayOffset === undefined
+                    ? `跟隨預設：${formatMemoAdvanceLabel(notifPrefs.memoAdvanceMode)}`
+                    : memoReminderRelayOffset === 0
+                    ? `僅當天 ${notifPrefs.dailyReminderTime} 提醒`
+                    : `前 ${Math.abs(memoReminderRelayOffset)} 天 ${notifPrefs.dailyReminderTime} 預告＋當天提醒`;
+                  const titleText = isSmartSuggested && smartRelaySuggestion?.reason === 'earlier_subitem'
+                    ? `🔁 子項目 ${smartRelaySuggestion.earliestPendingShortDate} 更早到期`
+                    : '🔁 隨子項目日期自動接力';
+                  const subText = memoReminderRelay
+                    ? (relaySchedule?.nextStop
+                        ? `下一站到期：${routePreview}（${ruleHint}）`
+                        : '目前所有帶日期子項目皆已完成，將保留原提醒日')
+                    : isSmartSuggested
+                    ? `建議開啟接力 · 路線：${smartRelaySuggestion!.routePreview}`
+                    : '打勾子項目後自動推進至下一站到期日';
+                  const highlightActive = memoReminderRelay || isSmartSuggested;
+
+                  return (
+                    <View
+                      style={[
+                        styles.relayToggleCard,
+                        memoReminderRelay
+                          ? styles.relayToggleCardActive
+                          : (isSmartSuggested && styles.relayToggleCardSuggested),
+                      ]}
+                    >
+                      <View style={styles.relayHeaderRow}>
+                        <View style={styles.relayTitleBlock}>
+                          <Text style={[styles.relayTitle, highlightActive && styles.relayTitleActive]} maxFontSizeMultiplier={1.08}>
+                            {titleText}
+                          </Text>
+                          <Text style={[styles.relaySubtitle, highlightActive && styles.relaySubtitleActive]} maxFontSizeMultiplier={1.08}>
+                            {subText}
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          disabled={!canEdit}
+                          style={[styles.relaySwitchBtn, highlightActive && styles.relaySwitchBtnActive]}
+                          onPress={() => {
+                            userManuallySetReminderRef.current = true;
+                            if (!memoReminderRelay) {
+                              setMemoReminderRelay(true);
+                              setMemoReminderCalendar('solar');
+                              setMemoReminderRepeat('once');
+                              const nextYmd = relaySchedule?.nextDateYmd || smartRelaySuggestion?.earliestPendingYmd;
+                              if (nextYmd) {
+                                setMemoReminderDate(nextYmd);
+                              }
+                            } else {
+                              setMemoReminderRelay(false);
+                              setMemoReminderRelayOffset(undefined);
+                            }
+                          }}
+                          activeOpacity={0.7}
+                        >
+                          <Text style={[styles.relaySwitchBtnText, highlightActive && styles.relaySwitchBtnTextActive]} maxFontSizeMultiplier={1.08}>
+                            {memoReminderRelay ? '已開啟' : (isSmartSuggested ? '開啟接力' : '未開啟')}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      {memoReminderRelay && (
+                        <View style={styles.relayOffsetRow}>
+                          <Text style={styles.relayOffsetLabel} maxFontSizeMultiplier={1.08}>每站提醒時機：</Text>
+                          {[
+                            { label: '跟隨預設', offset: undefined as number | undefined },
+                            { label: '僅當天', offset: 0 as number | undefined },
+                            { label: '提前 1 天', offset: -1 as number | undefined },
+                            { label: '提前 3 天', offset: -3 as number | undefined },
+                          ].map(opt => {
+                            const selected = memoReminderRelayOffset === opt.offset;
+                            return (
+                              <TouchableOpacity
+                                key={opt.label}
+                                disabled={!canEdit}
+                                style={[styles.relayOffsetChip, selected && styles.relayOffsetChipActive]}
+                                onPress={() => {
+                                  userManuallySetReminderRef.current = true;
+                                  setMemoReminderRelayOffset(opt.offset);
+                                }}
+                                activeOpacity={0.7}
+                              >
+                                <Text style={[styles.relayOffsetChipText, selected && styles.relayOffsetChipTextActive]} maxFontSizeMultiplier={1.08}>
+                                  {opt.label}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
                       )}
                     </View>
-                    <View style={styles.smartRelayHintActions}>
-                      <TouchableOpacity
-                        style={styles.smartRelayHintEnableBtn}
-                        activeOpacity={0.75}
-                        onPress={() => {
-                          userManuallySetReminderRef.current = true;
-                          setMemoReminderRelay(true);
-                          setMemoReminderCalendar('solar');
-                          setMemoReminderRepeat('once');
-                          setMemoReminderDate(smartRelaySuggestion.earliestPendingYmd);
-                        }}
-                      >
-                        <Text style={styles.smartRelayHintEnableBtnText} maxFontSizeMultiplier={1.08}>
-                          開啟接力
-                        </Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={styles.smartRelayHintDismissBtn}
-                        activeOpacity={0.7}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        onPress={() => setDismissedEditorRelayHint(true)}
-                      >
-                        <Text style={styles.smartRelayHintDismissBtnText}>✕</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                )}
+                  );
+                })()}
 
                 {/* 💡 智慧即時日期辨識膠囊 (僅在固定提醒模式下顯示，供一鍵套用或提前) */}
                 {canEdit && !memoReminderRelay && detectedMemoDate && (
@@ -2615,7 +2673,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 )}
 
                 {/* ⏰ 待辦提醒日期 (選填，精簡 4 顆晶片) */}
-                <View style={styles.sectionLabelRow}>
+                <View style={[styles.sectionLabelRow, styles.reminderSectionLabelRow]}>
                   <Text style={styles.sectionLabel} maxFontSizeMultiplier={1.15}>⏰ 待辦提醒日期 (選填)</Text>
                   {canEdit && !!memoReminderDate && (memoReminderRelay || !detectedMemoDate) && (
                     <TouchableOpacity
@@ -2753,94 +2811,6 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                     </TouchableOpacity>
                   )}
                 </HorizontalScrollView>
-
-                {/* 🔁 顯性子項目自動接力提醒開關（僅當子項目含日期或已開啟接力時顯示） */}
-                {(relaySchedule?.hasDatedChecklistItems || memoReminderRelay) && (() => {
-                  const routeStops = [
-                    ...(relaySchedule?.pendingStops || []),
-                    ...(relaySchedule?.headerStop ? [relaySchedule.headerStop] : []),
-                  ];
-                  const routePreview = routeStops.slice(0, 3).map(s => s.shortDate).join(' → ')
-                    + (routeStops.length > 3 ? ' → …' : '');
-                  const ruleHint = memoReminderRelayOffset === undefined
-                    ? `跟隨預設：${formatMemoAdvanceLabel(notifPrefs.memoAdvanceMode)}`
-                    : memoReminderRelayOffset === 0
-                    ? `僅當天 ${notifPrefs.dailyReminderTime} 提醒`
-                    : `前 ${Math.abs(memoReminderRelayOffset)} 天 ${notifPrefs.dailyReminderTime} 預告＋當天提醒`;
-                  const subText = memoReminderRelay
-                    ? (relaySchedule?.nextStop
-                        ? `下一站到期：${routePreview}（${ruleHint}）`
-                        : '目前所有帶日期子項目皆已完成，將保留原提醒日')
-                    : '打勾子項目後自動推進至下一站到期日';
-
-                  return (
-                    <View style={[styles.relayToggleCard, memoReminderRelay && styles.relayToggleCardActive]}>
-                      <View style={styles.relayHeaderRow}>
-                        <View style={styles.relayTitleBlock}>
-                          <Text style={[styles.relayTitle, memoReminderRelay && styles.relayTitleActive]} maxFontSizeMultiplier={1.08}>
-                            🔁 隨子項目日期自動接力
-                          </Text>
-                          <Text style={[styles.relaySubtitle, memoReminderRelay && styles.relaySubtitleActive]} maxFontSizeMultiplier={1.08}>
-                            {subText}
-                          </Text>
-                        </View>
-                        <TouchableOpacity
-                          disabled={!canEdit}
-                          style={[styles.relaySwitchBtn, memoReminderRelay && styles.relaySwitchBtnActive]}
-                          onPress={() => {
-                            userManuallySetReminderRef.current = true;
-                            if (!memoReminderRelay) {
-                              setMemoReminderRelay(true);
-                              setMemoReminderCalendar('solar');
-                              setMemoReminderRepeat('once');
-                              if (relaySchedule?.nextDateYmd) {
-                                setMemoReminderDate(relaySchedule.nextDateYmd);
-                              }
-                            } else {
-                              setMemoReminderRelay(false);
-                              setMemoReminderRelayOffset(undefined);
-                            }
-                          }}
-                          activeOpacity={0.7}
-                        >
-                          <Text style={[styles.relaySwitchBtnText, memoReminderRelay && styles.relaySwitchBtnTextActive]} maxFontSizeMultiplier={1.08}>
-                            {memoReminderRelay ? '已開啟' : '未開啟'}
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
-
-                      {memoReminderRelay && (
-                        <View style={styles.relayOffsetRow}>
-                          <Text style={styles.relayOffsetLabel} maxFontSizeMultiplier={1.08}>每站提醒時機：</Text>
-                          {[
-                            { label: '跟隨預設', offset: undefined as number | undefined },
-                            { label: '僅當天', offset: 0 as number | undefined },
-                            { label: '提前 1 天', offset: -1 as number | undefined },
-                            { label: '提前 3 天', offset: -3 as number | undefined },
-                          ].map(opt => {
-                            const selected = memoReminderRelayOffset === opt.offset;
-                            return (
-                              <TouchableOpacity
-                                key={opt.label}
-                                disabled={!canEdit}
-                                style={[styles.relayOffsetChip, selected && styles.relayOffsetChipActive]}
-                                onPress={() => {
-                                  userManuallySetReminderRef.current = true;
-                                  setMemoReminderRelayOffset(opt.offset);
-                                }}
-                                activeOpacity={0.7}
-                              >
-                                <Text style={[styles.relayOffsetChipText, selected && styles.relayOffsetChipTextActive]} maxFontSizeMultiplier={1.08}>
-                                  {opt.label}
-                                </Text>
-                              </TouchableOpacity>
-                            );
-                          })}
-                        </View>
-                      )}
-                    </View>
-                  );
-                })()}
 
                 {/* 🔄 提醒頻率與週期 (僅在設定固定提醒日期時展開，未設提醒或接力模式高度為 0) */}
                 {!!memoReminderDate && !memoReminderRelay && (
@@ -5145,6 +5115,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     marginBottom: 6,
   },
+  reminderSectionLabelRow: {
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   dateHintText: {
     fontSize: 12,
     color: isDark ? '#FB923C' : '#EA580C',
@@ -6050,64 +6024,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '800',
   },
-  smartRelayHintCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    backgroundColor: isDark ? 'rgba(13, 148, 136, 0.16)' : '#F0FDFA',
-    borderWidth: 1,
-    borderColor: isDark ? 'rgba(20, 184, 166, 0.45)' : '#5EEAD4',
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    marginBottom: 10,
-  },
-  smartRelayHintTextCol: {
-    flex: 1,
-    minWidth: 0,
-  },
-  smartRelayHintTitle: {
-    fontSize: 12.5,
-    fontWeight: '800',
-    color: isDark ? '#5EEAD4' : '#0F766E',
-  },
-  smartRelayHintSub: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: isDark ? '#99F6E4' : '#0D9488',
-    marginTop: 2,
-  },
-  smartRelayHintActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flexShrink: 0,
-  },
-  smartRelayHintEnableBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: '#0D9488',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  smartRelayHintEnableBtnText: {
-    fontSize: 11.5,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  smartRelayHintDismissBtn: {
-    paddingHorizontal: 5,
-    paddingVertical: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  smartRelayHintDismissBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: isDark ? '#94A3B8' : '#64748B',
-  },
   relayToggleCard: {
     backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
     borderWidth: 1,
@@ -6115,6 +6031,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderRadius: 12,
     padding: 10,
     marginBottom: 12,
+  },
+  relayToggleCardSuggested: {
+    backgroundColor: isDark ? 'rgba(13, 148, 136, 0.14)' : '#F0FDFA',
+    borderColor: isDark ? 'rgba(20, 184, 166, 0.55)' : '#5EEAD4',
   },
   relayToggleCardActive: {
     backgroundColor: isDark ? 'rgba(13, 148, 136, 0.14)' : '#F0FDFA',
