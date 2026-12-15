@@ -223,6 +223,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     taxIdMerchantMap,
     recordTaxIdMerchant,
     isAdminMode,
+    dismissedDuplicatePairs,
+    dismissDuplicatePair,
   } = useLedger();
   const { isDark, colors } = useTheme();
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
@@ -2064,7 +2066,9 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     ) {
       return undefined;
     }
-    const pair = findPotentialDuplicatePairForTransaction(transaction, transactions);
+    const pair = findPotentialDuplicatePairForTransaction(transaction, transactions, {
+      ignoredPairKeys: dismissedDuplicatePairs,
+    });
     if (!pair) return undefined;
     if (dismissedDuplicatePartnerId && pair.partner.id === dismissedDuplicatePartnerId) {
       return undefined;
@@ -2077,6 +2081,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     isReadOnly,
     currentLedger?.is_read_only,
     transactions,
+    dismissedDuplicatePairs,
     dismissedDuplicatePartnerId,
   ]);
 
@@ -3349,7 +3354,12 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                         )}
                         <TouchableOpacity
                           style={styles.duplicatePairSecondaryBtn}
-                          onPress={() => setDismissedDuplicatePartnerId(partner.id)}
+                          onPress={() => {
+                            if (canMergeDuplicate) {
+                              dismissDuplicatePair(transaction.id, partner.id);
+                            }
+                            setDismissedDuplicatePartnerId(partner.id);
+                          }}
                           activeOpacity={0.75}
                         >
                           <Text style={styles.duplicatePairSecondaryBtnText} maxFontSizeMultiplier={1.08}>

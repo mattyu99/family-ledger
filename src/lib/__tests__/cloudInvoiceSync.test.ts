@@ -1,6 +1,7 @@
 import {
   appendInvoiceItemsToNote,
   areInvoiceMerchantsEquivalent,
+  buildDuplicatePairKey,
   buildLocalCloudInvoiceTransactedAtIso,
   buildMatchedCloudReviewDisplayText,
   buildMergeDuplicateCloudInvoiceUpdates,
@@ -9,7 +10,9 @@ import {
   canModifyTransactionInCurrentMode,
   canReviewCloudInvoiceTransaction,
   CLOUD_REVIEW_WINDOW_DAYS,
+  DUPLICATE_SCAN_DEFAULT_DAYS,
   extractLocalYmdFromIso,
+  findAllPotentialDuplicateInvoicePairs,
   findExistingCarrierAccount,
   findManualBackfillCandidatesForPaperInvoice,
   findMatchingAccount,
@@ -3061,6 +3064,192 @@ D|XX99999999|100|測試項目|
           yangMember
         )
       ).toBe(true);
+    });
+  });
+
+  describe('集中整理工作台：O(N) 金額分桶 1-to-1 配對引擎與忽略清單', () => {
+    it('buildDuplicatePairKey 應產生無方向性的穩定配對鍵值', () => {
+      expect(buildDuplicatePairKey('tx_b', 'tx_a')).toBe('tx_a|tx_b');
+      expect(buildDuplicatePairKey('tx_a', 'tx_b')).toBe('tx_a|tx_b');
+    });
+
+    it('findAllPotentialDuplicateInvoicePairs 應支援多組偵測、1-to-1 最佳配對、60天範圍與 ignoredPairKeys', () => {
+      const nowMs = new Date('2026-12-15T12:00:00+08:00').getTime();
+
+      // 同金額 310（兩手動 vs 一發票）：應將同日同店／較高分者做 1-to-1 配對，不重複佔用同一筆發票
+      const manChickenToday: Transaction = {
+        id: 'tx_310_man_today',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_yang',
+        category_id: 'cat_dining',
+        amount: 310,
+        type: 'expense',
+        paid_by: 'user_yang',
+        transacted_at: '2026-12-15T12:00:00+08:00',
+        merchant: '繼光香香雞',
+        is_settled: false,
+        created_at: '2026-12-15',
+      };
+      const manOther310Earlier: Transaction = {
+        id: 'tx_310_man_3d',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_dining',
+        amount: 310,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-12-12T12:00:00+08:00',
+        merchant: '其他消費',
+        is_settled: false,
+        created_at: '2026-12-12',
+      };
+      const invDept310Today: Transaction = {
+        id: 'tx_310_inv_today',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_other',
+        amount: 310,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-12-15T12:05:00+08:00',
+        merchant: '遠東百貨',
+        invoice_number: 'GV-55479076',
+        is_settled: false,
+        created_at: '2026-12-15',
+      };
+
+      // 第二組近 60 天內的重複（全聯 180）
+      const manPx180: Transaction = {
+        id: 'tx_180_man',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_mom',
+        category_id: 'cat_dining',
+        amount: 180,
+        type: 'expense',
+        paid_by: 'user_mom',
+        transacted_at: '2026-11-20T12:00:00+08:00',
+        merchant: '全聯',
+        is_settled: false,
+        created_at: '2026-11-20',
+      };
+      const invPx180: Transaction = {
+        id: 'tx_180_inv',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_mom',
+        category_id: 'cat_dining',
+        amount: 180,
+        type: 'expense',
+        paid_by: 'user_mom',
+        transacted_at: '2026-11-21T12:00:00+08:00',
+        merchant: '全聯福利中心',
+        invoice_number: 'AB-11223344',
+        is_settled: false,
+        created_at: '2026-11-21',
+      };
+
+      // 第三組超過 60 天的歷史重複（90 天前，僅於「全部歷史」出現）
+      const manOld500: Transaction = {
+        id: 'tx_500_man_old',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_dining',
+        amount: 500,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-08-10T12:00:00+08:00',
+        merchant: '老店餐廳',
+        is_settled: false,
+        created_at: '2026-08-10',
+      };
+      const invOld500: Transaction = {
+        id: 'tx_500_inv_old',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_dining',
+        amount: 500,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-08-10T12:10:00+08:00',
+        merchant: '老店餐廳',
+        invoice_number: 'CD-99887766',
+        is_settled: false,
+        created_at: '2026-08-10',
+      };
+
+      const allTxs = [
+        manChickenToday,
+        manOther310Earlier,
+        invDept310Today,
+        manPx180,
+        invPx180,
+        manOld500,
+        invOld500,
+      ];
+
+      // 1. 預設近 60 天掃描：回傳 2 組，且 310 元發票配對同日的 manChickenToday
+      const recentPairs = findAllPotentialDuplicateInvoicePairs(allTxs, {
+        withinDays: DUPLICATE_SCAN_DEFAULT_DAYS,
+        nowMs,
+      });
+      expect(recentPairs).toHaveLength(2);
+      expect(recentPairs[0].manualTx.id).toBe('tx_310_man_today');
+      expect(recentPairs[0].invoiceTx.id).toBe('tx_310_inv_today');
+      expect(recentPairs[1].manualTx.id).toBe('tx_180_man');
+
+      // 2. 全部歷史掃描：包含 90 天前的 500 元配對（共 3 組）
+      const allHistoryPairs = findAllPotentialDuplicateInvoicePairs(allTxs, { nowMs });
+      expect(allHistoryPairs).toHaveLength(3);
+      expect(allHistoryPairs[2].manualTx.id).toBe('tx_500_man_old');
+
+      // 3. ignoredPairKeys：略過「繼光香香雞 + 遠東百貨」後，該配對消失（310 元也不應在批次與單筆編輯再跳出）
+      const ignored = [buildDuplicatePairKey('tx_310_man_today', 'tx_310_inv_today')];
+      const afterIgnore = findAllPotentialDuplicateInvoicePairs(allTxs, {
+        withinDays: DUPLICATE_SCAN_DEFAULT_DAYS,
+        ignoredPairKeys: ignored,
+        nowMs,
+      });
+      expect(afterIgnore.some(p => p.manualTx.id === 'tx_310_man_today')).toBe(false);
+
+      // 單筆編輯頁也應尊重 ignoredPairKeys
+      const singleAfterIgnore = findPotentialDuplicatePairForTransaction(
+        manChickenToday,
+        [manChickenToday, invDept310Today],
+        { ignoredPairKeys: ignored }
+      );
+      expect(singleAfterIgnore).toBeUndefined();
+    });
+
+    it('findAllPotentialDuplicateInvoicePairs 在 5,000 筆交易規模下應於極短時間內完成配對', () => {
+      const baseMs = new Date('2026-12-15T12:00:00+08:00').getTime();
+      const bulk: Transaction[] = [];
+      for (let i = 0; i < 5000; i++) {
+        const dayOffset = i % 120;
+        const dt = new Date(baseMs - dayOffset * 86400000).toISOString();
+        bulk.push({
+          id: `tx_bulk_${i}`,
+          ledger_id: 'ledger_1',
+          creator_id: 'user_dad',
+          category_id: 'cat_dining',
+          amount: 100 + (i % 449),
+          type: 'expense',
+          paid_by: 'user_dad',
+          transacted_at: dt,
+          merchant: `商店_${i % 50}`,
+          invoice_number: i % 3 === 0 ? `AB-${String(10000000 + i)}` : undefined,
+          is_settled: false,
+          created_at: dt,
+        });
+      }
+
+      const t0 = Date.now();
+      const pairs = findAllPotentialDuplicateInvoicePairs(bulk, {
+        withinDays: DUPLICATE_SCAN_DEFAULT_DAYS,
+        nowMs: baseMs,
+      });
+      const elapsedMs = Date.now() - t0;
+
+      expect(pairs.length).toBeGreaterThan(0);
+      expect(elapsedMs).toBeLessThan(200);
     });
   });
 });

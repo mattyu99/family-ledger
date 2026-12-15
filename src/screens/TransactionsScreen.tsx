@@ -19,6 +19,7 @@ import { useFontSize } from '../theme/FontSizeContext';
 import { ThemeColors } from '../theme/colors';
 import { Transaction } from '../types/database';
 import { TransactionItem } from '../components/TransactionItem';
+import { DuplicateInvoiceMergeModal } from '../components/DuplicateInvoiceMergeModal';
 import { NetWorthWidget } from '../components/NetWorthWidget';
 import { StoredValueWidget } from '../components/StoredValueWidget';
 import { HorizontalScrollView } from '../components/HorizontalScrollView';
@@ -30,6 +31,8 @@ import { buildHeaderNoticeInfo } from '../lib/headerNotice';
 import { checkInvoiceWinning, isInvoiceClaimExpired } from '../lib/lottery';
 import { getInvoicePeriodKey } from '../lib/invoice';
 import {
+  DUPLICATE_SCAN_DEFAULT_DAYS,
+  findAllPotentialDuplicateInvoicePairs,
   getRecentCloudSyncedTransactions,
   getPendingCloudReviewTransactions,
   CloudSyncChangeFilter,
@@ -146,6 +149,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     members,
     currentUser,
     currentLedger,
+    isReadOnly,
+    dismissedDuplicatePairs,
     historySyncProgress,
     lastBackupAt,
     autoBackupInterval,
@@ -195,6 +200,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const [isPinnedExpanded, setIsPinnedExpanded] = useState<boolean>(false);
   const [isSummaryExpanded, setIsSummaryExpanded] = useState<boolean>(true);
   const [isSearchFocused, setIsSearchFocused] = useState<boolean>(false);
+  const [duplicateMergeModalVisible, setDuplicateMergeModalVisible] = useState<boolean>(false);
   const searchBarYRef = useRef<number>(260);
 
   // 外部獨立固定浮層（Sticky Overlay）狀態與位置量測 Refs，避免原生 stickyHeaderIndices 在 Android Fabric 下平移後觸控失效
@@ -575,6 +581,15 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const unreviewedCloud14d = useMemo(() => {
     return getPendingCloudReviewTransactions(transactions);
   }, [transactions]);
+
+  // 近 60 天疑似重複消費（±7 天同金額「一筆有發票、一筆無發票」1 對 1 配對，已扣除本機永久略過清單）
+  const recentDuplicatePairs = useMemo(() => {
+    if (isReadOnly || currentLedger?.is_read_only) return [];
+    return findAllPotentialDuplicateInvoicePairs(transactions, {
+      withinDays: DUPLICATE_SCAN_DEFAULT_DAYS,
+      ignoredPairKeys: dismissedDuplicatePairs,
+    });
+  }, [transactions, dismissedDuplicatePairs, isReadOnly, currentLedger?.is_read_only]);
 
   const recent24hCloudSynced = useMemo(() => {
     return getRecentCloudSyncedTransactions(transactions, { withinHours: 24 });
@@ -2129,6 +2144,34 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         </TouchableOpacity>
       )}
 
+      {/* 🔗 疑似重複消費單行緊湊提醒條（近 60 天有待整理配對時自動浮現，點擊直達集中整理工作台） */}
+      {cloudSyncViewMode === 'off' && recentDuplicatePairs.length > 0 && (
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => setDuplicateMergeModalVisible(true)}
+          style={styles.compactDuplicateNoticeBar}
+        >
+          <Text style={styles.compactNoticeChipIcon}>🔗</Text>
+          <Text
+            style={styles.compactDuplicateNoticeText}
+            numberOfLines={1}
+            ellipsizeMode="tail"
+            maxFontSizeMultiplier={1.08}
+          >
+            {`偵測到 ${recentDuplicatePairs.length} 組疑似重複消費`}
+          </Text>
+          <View style={styles.compactDuplicateNoticeActionPill}>
+            <Text
+              style={styles.compactDuplicateNoticeActionText}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.08}
+            >
+              立即整理 ›
+            </Text>
+          </View>
+        </TouchableOpacity>
+      )}
+
       {/* 🔍 店家 / 關鍵字即時搜尋列 + 📋 待辦常駐入口 + 🧾 發票對獎 */}
       <View
         style={styles.searchBarContainer}
@@ -3079,6 +3122,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       </Animated.View>
     )}
 
+    <DuplicateInvoiceMergeModal
+      visible={duplicateMergeModalVisible}
+      onClose={() => setDuplicateMergeModalVisible(false)}
+      onOpenEditTransaction={onOpenEditTransaction}
+    />
+
   </View>
   );
 };
@@ -3620,6 +3669,37 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     compactInvoiceNoticeActionTextDark: {
       color: '#FEF3C7',
+    },
+    compactDuplicateNoticeBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.brand.primarySubtle,
+      borderColor: colors.brand.primaryBorder,
+      borderWidth: 1,
+      borderRadius: 12,
+      paddingVertical: 7,
+      paddingHorizontal: 10,
+      marginBottom: 8,
+      gap: 6,
+    },
+    compactDuplicateNoticeText: {
+      flex: 1,
+      minWidth: 0,
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.brand.primaryText,
+    },
+    compactDuplicateNoticeActionPill: {
+      backgroundColor: colors.brand.primary,
+      borderRadius: 999,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      flexShrink: 0,
+    },
+    compactDuplicateNoticeActionText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.brand.onPrimary,
     },
     dismissKeyboardText: {
       fontSize: 11,

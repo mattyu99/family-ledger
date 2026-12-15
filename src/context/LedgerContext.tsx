@@ -32,7 +32,7 @@ import { DEFAULT_RECURRING_PRESETS, getCurrentPeriodKey, getBillPeriodLabel, get
 import { parseMemoNote, encodeMemoMerchantTag, decodeMemoMerchantTag, DEFAULT_MEMO_QUICK_TAGS, extractMemoTag, toggleChecklistItem, stripMemoInternalTag, isValidMerchantName, computeNextRelayReminderDate, isMemoActionTag, isMemoRelayEnabled, getMemoRelayOffsetDays } from '../lib/memo';
 import { CalendarSystem, MemoRepeatFrequency, getNextMemoReminderDate, formatMemoReminderBadge } from '../lib/lunar';
 import { formatInvoiceNumber, getInvoicePeriodKey, encodeInvoiceTag, decodeInvoiceTag, stripInvoiceTag, resolveUpdatedTransactionInvoiceState } from '../lib/invoice';
-import { shouldRecordMerchantToHistory } from '../lib/cloudInvoiceSync';
+import { buildDuplicatePairKey, shouldRecordMerchantToHistory } from '../lib/cloudInvoiceSync';
 import { checkInvoiceWinning, syncLotteryDrawsAsync } from '../lib/lottery';
 import { APP_FULL_VERSION } from '../constants/version';
 import { getDeviceId, getDeviceName, getDevicePlatform } from '../lib/device';
@@ -467,6 +467,10 @@ interface LedgerContextType {
   removeRecentMemoTag: (tag: string) => Promise<void>;
   dismissedRelayPromptIds: string[];
   dismissRelayPrompt: (transactionId: string) => void;
+  dismissedDuplicatePairs: string[];
+  dismissDuplicatePair: (txIdA: string, txIdB: string) => void;
+  restoreDismissedDuplicatePair: (pairKey: string) => void;
+  restoreAllDismissedDuplicatePairs: () => void;
   toggleMemoChecklistItem: (transactionId: string, itemIndex: number) => Promise<boolean>;
   exportToCSV: () => string;
   exportToJSON: () => string;
@@ -808,6 +812,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [recentMemoTags, setRecentMemoTags] = useState<string[]>(DEFAULT_MEMO_QUICK_TAGS);
   const [dismissedMemoTags, setDismissedMemoTags] = useState<string[]>([]);
   const [dismissedRelayPromptIds, setDismissedRelayPromptIds] = useState<string[]>([]);
+  const [dismissedDuplicatePairs, setDismissedDuplicatePairs] = useState<string[]>([]);
   const dismissedMemoTagsRef = useRef<Set<string>>(new Set());
   const deletedTxIdsRef = useRef<Set<string>>(new Set());
   const recentToastTimestampsRef = useRef<Map<string, number>>(new Map());
@@ -956,6 +961,73 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       AsyncStorage.setItem(`${STORAGE_KEYS.DISMISSED_RELAY_PROMPTS}_${ledgerId}`, JSON.stringify(next)).catch(() => {});
       return next;
     });
+  }, [currentLedger?.id]);
+
+  // 依當前帳本讀取已忽略（不是同一筆）之重複消費配對清單
+  useEffect(() => {
+    const ledgerId = currentLedger?.id;
+    if (!ledgerId) {
+      setDismissedDuplicatePairs([]);
+      return;
+    }
+    let cancelled = false;
+    AsyncStorage.getItem(`${STORAGE_KEYS.DISMISSED_DUPLICATE_PAIRS}_${ledgerId}`)
+      .then((raw) => {
+        if (cancelled) return;
+        if (!raw) {
+          setDismissedDuplicatePairs([]);
+          return;
+        }
+        try {
+          const parsed = JSON.parse(raw);
+          setDismissedDuplicatePairs(
+            Array.isArray(parsed)
+              ? parsed.filter((k): k is string => typeof k === 'string' && k.includes('|'))
+              : []
+          );
+        } catch {
+          setDismissedDuplicatePairs([]);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDismissedDuplicatePairs([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentLedger?.id]);
+
+  // 永久記住特定兩筆交易「不是同一筆」（依帳本存於本機，最多保留 300 組）
+  const dismissDuplicatePair = React.useCallback((txIdA: string, txIdB: string) => {
+    const ledgerId = currentLedger?.id;
+    if (!ledgerId || !txIdA || !txIdB) return;
+    const key = buildDuplicatePairKey(txIdA, txIdB);
+    setDismissedDuplicatePairs((prev) => {
+      if (prev.includes(key)) return prev;
+      const next = [...prev, key].slice(-300);
+      AsyncStorage.setItem(`${STORAGE_KEYS.DISMISSED_DUPLICATE_PAIRS}_${ledgerId}`, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, [currentLedger?.id]);
+
+  // 還原單筆已略過之疑似重複配對
+  const restoreDismissedDuplicatePair = React.useCallback((pairKey: string) => {
+    const ledgerId = currentLedger?.id;
+    if (!ledgerId || !pairKey) return;
+    setDismissedDuplicatePairs((prev) => {
+      if (!prev.includes(pairKey)) return prev;
+      const next = prev.filter((k) => k !== pairKey);
+      AsyncStorage.setItem(`${STORAGE_KEYS.DISMISSED_DUPLICATE_PAIRS}_${ledgerId}`, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, [currentLedger?.id]);
+
+  // 一次還原當前帳本全部已略過之疑似重複配對
+  const restoreAllDismissedDuplicatePairs = React.useCallback(() => {
+    const ledgerId = currentLedger?.id;
+    if (!ledgerId) return;
+    setDismissedDuplicatePairs([]);
+    AsyncStorage.removeItem(`${STORAGE_KEYS.DISMISSED_DUPLICATE_PAIRS}_${ledgerId}`).catch(() => {});
   }, [currentLedger?.id]);
 
   const getMemberById = React.useCallback(
@@ -10796,6 +10868,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         dismissedMemoTags,
         dismissedRelayPromptIds,
         dismissRelayPrompt,
+        dismissedDuplicatePairs,
+        dismissDuplicatePair,
+        restoreDismissedDuplicatePair,
+        restoreAllDismissedDuplicatePairs,
         recordMemoTag,
         removeRecentMemoTag,
         toggleMemoChecklistItem,

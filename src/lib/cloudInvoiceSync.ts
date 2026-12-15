@@ -1663,6 +1663,24 @@ export const buildPaperInvoiceBackfillUpdates = (
   return updates;
 };
 
+export const DUPLICATE_SCAN_DEFAULT_DAYS = 60;
+
+/**
+ * 產生兩筆交易無方向性的穩定配對鍵值（供忽略清單儲存與跨畫面比對）
+ */
+export const buildDuplicatePairKey = (txIdA: string, txIdB: string): string => {
+  return [String(txIdA || '').trim(), String(txIdB || '').trim()].sort().join('|');
+};
+
+const toIgnoredPairSet = (ignoredPairKeys?: Set<string> | string[]): Set<string> | null => {
+  if (!ignoredPairKeys) return null;
+  if (ignoredPairKeys instanceof Set) return ignoredPairKeys.size > 0 ? ignoredPairKeys : null;
+  if (Array.isArray(ignoredPairKeys) && ignoredPairKeys.length > 0) {
+    return new Set(ignoredPairKeys);
+  }
+  return null;
+};
+
 export interface DuplicateInvoicePairMatch {
   partner: Transaction;
   invoiceTx: Transaction;
@@ -1679,7 +1697,7 @@ export interface DuplicateInvoicePairMatch {
 export const findPotentialDuplicatePairForTransaction = (
   tx: Transaction | null | undefined,
   allTransactions: Transaction[],
-  options?: { maxDayDiff?: number }
+  options?: { maxDayDiff?: number; ignoredPairKeys?: Set<string> | string[] }
 ): DuplicateInvoicePairMatch | undefined => {
   if (!tx || tx.type !== 'expense' || !Array.isArray(allTransactions)) return undefined;
   const targetAmt = Math.round(Number(tx.amount) || 0);
@@ -1690,6 +1708,7 @@ export const findPotentialDuplicatePairForTransaction = (
   if (isNaN(baseMs)) return undefined;
 
   const maxDayDiff = options?.maxDayDiff ?? 7;
+  const ignoredSet = toIgnoredPairSet(options?.ignoredPairKeys);
   const currentHasInv = Boolean(tx.invoice_number && tx.invoice_number.trim());
 
   let bestPartner: Transaction | undefined;
@@ -1702,6 +1721,10 @@ export const findPotentialDuplicatePairForTransaction = (
 
     const otherHasInv = Boolean(other.invoice_number && other.invoice_number.trim());
     if (otherHasInv === currentHasInv) continue;
+
+    if (ignoredSet && ignoredSet.has(buildDuplicatePairKey(tx.id, other.id))) {
+      continue;
+    }
 
     const otherYmd = extractLocalYmdFromIso(other.transacted_at);
     const otherMs = parseLocalYmdToNoonMs(otherYmd);
@@ -1738,6 +1761,154 @@ export const findPotentialDuplicatePairForTransaction = (
     direction,
     diffDays: bestDiffDays,
   };
+};
+
+export interface DuplicateInvoiceBatchPair {
+  pairKey: string;
+  manualTx: Transaction;
+  invoiceTx: Transaction;
+  diffDays: number;
+  isMerchantMatch: boolean;
+  isSamePayer: boolean;
+  score: number;
+}
+
+/**
+ * O(N) 金額分桶 + 1-to-1 最佳配對引擎：
+ * 一次掃描全帳本（或近 N 天內）所有支出，僅對同時存在「有發票」與「無發票」的同金額桶進行 ±7 天最佳配對。
+ */
+export const findAllPotentialDuplicateInvoicePairs = (
+  transactions: Transaction[],
+  options?: {
+    withinDays?: number;
+    maxDayDiff?: number;
+    ignoredPairKeys?: Set<string> | string[];
+    nowMs?: number;
+  }
+): DuplicateInvoiceBatchPair[] => {
+  if (!Array.isArray(transactions) || transactions.length < 2) return [];
+
+  const MS_PER_DAY = 86400000;
+  const maxDayDiff = options?.maxDayDiff ?? 7;
+  const withinDays = options?.withinDays;
+  const ignoredSet = toIgnoredPairSet(options?.ignoredPairKeys);
+
+  let cutoffMs: number | null = null;
+  let preCutoffMs: number | null = null;
+  if (withinDays !== undefined && withinDays > 0) {
+    const nowYmd = extractLocalYmdFromIso(new Date(options?.nowMs ?? Date.now()).toISOString());
+    const todayNoonMs = parseLocalYmdToNoonMs(nowYmd);
+    if (!isNaN(todayNoonMs)) {
+      cutoffMs = todayNoonMs - withinDays * MS_PER_DAY;
+      preCutoffMs = cutoffMs - maxDayDiff * MS_PER_DAY;
+    }
+  }
+
+  type BucketEntry = { tx: Transaction; noonMs: number; tsMs: number };
+  const buckets = new Map<number, { withInv: BucketEntry[]; withoutInv: BucketEntry[] }>();
+
+  for (const tx of transactions) {
+    if (!tx || tx.type !== 'expense') continue;
+    const amt = Math.round(Number(tx.amount) || 0);
+    if (amt <= 0) continue;
+
+    const ymd = extractLocalYmdFromIso(tx.transacted_at);
+    const noonMs = parseLocalYmdToNoonMs(ymd);
+    if (isNaN(noonMs)) continue;
+    if (preCutoffMs !== null && noonMs < preCutoffMs) continue;
+
+    const tsParsed = tx.transacted_at ? new Date(tx.transacted_at).getTime() : noonMs;
+    const tsMs = Number.isFinite(tsParsed) ? tsParsed : noonMs;
+
+    let bucket = buckets.get(amt);
+    if (!bucket) {
+      bucket = { withInv: [], withoutInv: [] };
+      buckets.set(amt, bucket);
+    }
+
+    const hasInv = Boolean(tx.invoice_number && tx.invoice_number.trim());
+    const entry: BucketEntry = { tx, noonMs, tsMs };
+    if (hasInv) {
+      bucket.withInv.push(entry);
+    } else {
+      bucket.withoutInv.push(entry);
+    }
+  }
+
+  const pairs: DuplicateInvoiceBatchPair[] = [];
+
+  for (const bucket of buckets.values()) {
+    if (bucket.withInv.length === 0 || bucket.withoutInv.length === 0) continue;
+
+    const edges: Array<DuplicateInvoiceBatchPair & { latestTs: number }> = [];
+
+    for (const inv of bucket.withInv) {
+      for (const man of bucket.withoutInv) {
+        if (cutoffMs !== null && Math.max(inv.noonMs, man.noonMs) < cutoffMs) continue;
+
+        const diffDays = Math.abs(Math.round((inv.noonMs - man.noonMs) / MS_PER_DAY));
+        if (diffDays > maxDayDiff) continue;
+
+        const pairKey = buildDuplicatePairKey(man.tx.id, inv.tx.id);
+        if (ignoredSet && ignoredSet.has(pairKey)) continue;
+
+        const isMerchantMatch = areInvoiceMerchantsEquivalent(man.tx.merchant, inv.tx.merchant);
+        const isSamePayer = Boolean(man.tx.paid_by && man.tx.paid_by === inv.tx.paid_by);
+        const score =
+          (maxDayDiff - diffDays) * 10 +
+          (isMerchantMatch ? 25 : 0) +
+          (isSamePayer ? 5 : 0);
+
+        edges.push({
+          pairKey,
+          manualTx: man.tx,
+          invoiceTx: inv.tx,
+          diffDays,
+          isMerchantMatch,
+          isSamePayer,
+          score,
+          latestTs: Math.max(inv.tsMs, man.tsMs),
+        });
+      }
+    }
+
+    if (edges.length === 0) continue;
+
+    edges.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (a.diffDays !== b.diffDays) return a.diffDays - b.diffDays;
+      return b.latestTs - a.latestTs;
+    });
+
+    const usedManualIds = new Set<string>();
+    const usedInvoiceIds = new Set<string>();
+
+    for (const edge of edges) {
+      if (usedManualIds.has(edge.manualTx.id) || usedInvoiceIds.has(edge.invoiceTx.id)) {
+        continue;
+      }
+      usedManualIds.add(edge.manualTx.id);
+      usedInvoiceIds.add(edge.invoiceTx.id);
+      pairs.push({
+        pairKey: edge.pairKey,
+        manualTx: edge.manualTx,
+        invoiceTx: edge.invoiceTx,
+        diffDays: edge.diffDays,
+        isMerchantMatch: edge.isMerchantMatch,
+        isSamePayer: edge.isSamePayer,
+        score: edge.score,
+      });
+    }
+  }
+
+  const getPairLatestTs = (p: DuplicateInvoiceBatchPair) => {
+    const tA = p.invoiceTx.transacted_at ? new Date(p.invoiceTx.transacted_at).getTime() : 0;
+    const tB = p.manualTx.transacted_at ? new Date(p.manualTx.transacted_at).getTime() : 0;
+    return Math.max(Number.isFinite(tA) ? tA : 0, Number.isFinite(tB) ? tB : 0);
+  };
+
+  pairs.sort((a, b) => getPairLatestTs(b) - getPairLatestTs(a));
+  return pairs;
 };
 
 /**
