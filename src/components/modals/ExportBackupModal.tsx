@@ -121,11 +121,32 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
       console.warn('匯出資料準備失敗:', e);
     }
     refreshBackupSnapshots()
-      .then(() => {
+      .then(async () => {
         if (!isMounted) return;
         try {
           setJsonContent(exportToJSON());
         } catch {}
+        if (currentLedger?.id) {
+          try {
+            const [stmts, recStmts] = await Promise.all([
+              loadCachedStatements(currentLedger.id),
+              loadCachedRecurringStatements(currentLedger.id),
+            ]);
+            if (!isMounted) return;
+            setAttachmentStats(
+              collectAttachmentStats({
+                ledgerName: currentLedger.name,
+                transactions,
+                cardStatements: stmts || [],
+                recurringStatements: recStmts || [],
+                paymentAccounts,
+                recurringRules,
+                members,
+                categories,
+              })
+            );
+          } catch {}
+        }
       })
       .catch(() => {});
     return () => {

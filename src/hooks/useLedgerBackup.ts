@@ -28,6 +28,8 @@ import {
   loadCachedRecurringStatements,
   saveCachedStatements,
   saveCachedRecurringStatements,
+  listLedgerStatements,
+  listAllRecurringStatements,
 } from '../lib/statementStorage';
 // supabaseAdmin removed for zero-token architecture
 
@@ -169,6 +171,107 @@ export const buildCloudTransactionUpsertRow = (
   if (t.linked_transaction_id && isValidUUID(t.linked_transaction_id)) p.linked_transaction_id = t.linked_transaction_id;
 
   return p;
+};
+
+export interface BuildTransactionsCsvParams {
+  transactions: Transaction[];
+  getCategoryById: (id?: string, fallback?: Category) => Category;
+  getMemberById: (id?: string) => Profile | undefined;
+  getPaymentMethodById?: (id?: string) => CustomPaymentMethod | undefined;
+  getAccountById?: (id?: string) => PaymentAccount | undefined;
+}
+
+const csvEscape = (val?: string | number | null): string => {
+  const str = val === undefined || val === null ? '' : String(val);
+  return `"${str.replace(/"/g, '""')}"`;
+};
+
+const formatCsvTransactionType = (type?: TransactionType | string): string => {
+  if (type === 'expense') return '支出';
+  if (type === 'income') return '收入';
+  if (type === 'transfer') return '轉帳';
+  if (type === 'memo') return '生活記事';
+  return '支出';
+};
+
+/**
+ * 建構相容 Excel / Google 試算表之 UTF-8 BOM CSV 報表（11 欄完整明細）
+ */
+export const buildTransactionsCsv = ({
+  transactions,
+  getCategoryById,
+  getMemberById,
+  getPaymentMethodById,
+  getAccountById,
+}: BuildTransactionsCsvParams): string => {
+  const BOM = '\uFEFF';
+  const headers = [
+    '日期',
+    '類型',
+    '分類',
+    '金額',
+    '付款人',
+    '店家/對象',
+    '備註',
+    '付款方式',
+    '卡片/帳戶',
+    '發票號碼',
+    '狀態',
+  ];
+  const rows = transactions.map(t => {
+    const isMemo = t.type === 'memo';
+    const cat = isMemo ? '生活記事' : (getCategoryById(t.category_id, t.category)?.name || '未分類');
+    const payer = getMemberById(t.paid_by)?.display_name || t.payer_profile?.display_name || '家庭成員';
+    const typeStr = formatCsvTransactionType(t.type);
+    const dateStr = t.transacted_at ? new Date(t.transacted_at).toLocaleDateString('zh-TW') : '';
+
+    const merchantStr = isMemo
+      ? (t.reminder_date ? `提醒 ${t.reminder_date}` : '')
+      : (t.merchant || '');
+    const noteStr = isMemo ? (t.note || '') : stripInvoiceTag(t.note);
+
+    const paymentMethodStr = isMemo
+      ? ''
+      : (
+          getPaymentMethodById?.(t.payment_method)?.name ||
+          DEFAULT_PAYMENT_METHODS.find(m => m.id === t.payment_method)?.name ||
+          t.payment_method ||
+          ''
+        );
+
+    const sourceAcc = t.account_id ? (getAccountById?.(t.account_id) || t.payment_account) : undefined;
+    let accountStr = sourceAcc?.name || '';
+    if (t.type === 'transfer' && t.linked_transaction_id) {
+      const targetAcc = getAccountById?.(t.linked_transaction_id);
+      if (targetAcc?.name) {
+        accountStr = sourceAcc?.name ? `${sourceAcc.name} → ${targetAcc.name}` : `→ ${targetAcc.name}`;
+      }
+    }
+
+    const invoiceStr = t.invoice_number || '';
+    const statusStr = isMemo
+      ? (t.is_settled ? '已辦妥' : '待辦中')
+      : t.is_reconciled
+      ? '已對帳'
+      : t.is_settled
+      ? '已結清'
+      : '';
+
+    return [
+      csvEscape(dateStr),
+      csvEscape(typeStr),
+      csvEscape(cat),
+      Number(t.amount) || 0,
+      csvEscape(payer),
+      csvEscape(merchantStr),
+      csvEscape(noteStr),
+      csvEscape(paymentMethodStr),
+      csvEscape(accountStr),
+      csvEscape(invoiceStr),
+      csvEscape(statusStr),
+    ].join(',');
+  });
+  return BOM + [headers.join(','), ...rows].join('\n');
 };
 
 export interface BuildBackupPayloadInput {
@@ -411,6 +514,7 @@ export interface ExecuteLedgerRestoreContext {
   cachedRecurringStatementsRef: React.MutableRefObject<StatementFile[]>;
   cachedBudgetRef: React.MutableRefObject<LedgerBudget | null>;
   cachedCarrierRulesRef: React.MutableRefObject<CarrierRule[]>;
+  setCurrentBudget?: React.Dispatch<React.SetStateAction<LedgerBudget | null>>;
 }
 
 /**
@@ -449,6 +553,7 @@ export const executeLedgerRestore = async ({
   cachedRecurringStatementsRef,
   cachedBudgetRef,
   cachedCarrierRulesRef,
+  setCurrentBudget,
 }: ExecuteLedgerRestoreContext): Promise<{ success: boolean; message: string; restoredCount?: number }> => {
   if (!effectiveIsOwner) {
     return { success: false, message: '權限不足：只有帳本管理員才能回復帳本資料' };
@@ -903,6 +1008,13 @@ export const executeLedgerRestore = async ({
               billing_cycle_date: existing.billing_cycle_date ?? ba.billing_cycle_date,
               last_four_digits: existing.last_four_digits || ba.last_four_digits || undefined,
               user_id: existing.user_id || resolvedUid || undefined,
+              color: existing.color || ba.color || undefined,
+              icon: existing.icon || ba.icon || undefined,
+              sort_order: existing.sort_order ?? ba.sort_order,
+              balance:
+                existing.balance === 0 && typeof ba.balance === 'number' && ba.balance !== 0
+                  ? ba.balance
+                  : existing.balance,
             };
           } else {
             nextAccounts.push(processAccount(ba));
@@ -1222,7 +1334,10 @@ export const executeLedgerRestore = async ({
           const mappedRuleId = recurringRuleIdMap[origRuleId] || origRuleId;
           resolvedLinkedTxId = `rec_${mappedRuleId}`;
         } else {
-          resolvedLinkedTxId = txIdMap[t.linked_transaction_id] || t.linked_transaction_id;
+          resolvedLinkedTxId =
+            txIdMap[t.linked_transaction_id] ||
+            accountIdMap[t.linked_transaction_id] ||
+            t.linked_transaction_id;
         }
       }
 
@@ -1275,7 +1390,27 @@ export const executeLedgerRestore = async ({
         }));
       }
 
-      const restoredNote = isBackupMemo ? (t.note || '') : ensureInvoiceTagInNote(t);
+      const rawDismissedDupIds: string[] | undefined =
+        Array.isArray(t.invoice_dismissed_dup_ids) && t.invoice_dismissed_dup_ids.length > 0
+          ? t.invoice_dismissed_dup_ids.filter((id: any): id is string => typeof id === 'string' && id.trim().length > 0)
+          : decodeInvoiceTag(t.note)?.dismissedDupIds;
+      const remappedDismissedDupIds: string[] | undefined =
+        rawDismissedDupIds && rawDismissedDupIds.length > 0
+          ? Array.from(
+              new Set<string>(
+                rawDismissedDupIds
+                  .map((id: string) => txIdMap[id] || id)
+                  .filter((id): id is string => Boolean(id))
+              )
+            )
+          : undefined;
+
+      const restoredNote = isBackupMemo
+        ? (t.note || '')
+        : ensureInvoiceTagInNote({
+            ...t,
+            invoice_dismissed_dup_ids: remappedDismissedDupIds,
+          });
 
       const baseTx: Transaction = {
         id: freshTxId,
@@ -1317,7 +1452,7 @@ export const executeLedgerRestore = async ({
         invoice_sync_status: t.invoice_sync_status || undefined,
         cloud_synced_at: t.cloud_synced_at || undefined,
         cloud_reviewed_at: t.cloud_reviewed_at || undefined,
-        invoice_dismissed_dup_ids: t.invoice_dismissed_dup_ids || undefined,
+        invoice_dismissed_dup_ids: remappedDismissedDupIds,
         invoice_items: t.invoice_items || undefined,
         cloud_carrier_name: t.cloud_carrier_name || undefined,
         splits: restoredSplits,
@@ -1436,13 +1571,31 @@ export const executeLedgerRestore = async ({
         const mappedRecStmts: StatementFile[] = recStmtsFromBackup.map((bs: StatementFile) => {
           if (!bs) return bs;
           const mappedRuleId = (bs.ruleId && recurringRuleIdMap[bs.ruleId]) ? recurringRuleIdMap[bs.ruleId] : bs.ruleId;
-          const mappedTargetId = (bs.targetId && recurringRuleIdMap[bs.targetId])
-            ? recurringRuleIdMap[bs.targetId]
-            : (mappedRuleId || bs.targetId);
+          let mappedTargetId = bs.targetId;
+          if (typeof bs.targetId === 'string' && bs.targetId.startsWith('rule_')) {
+            const origTargetRuleId = bs.targetId.slice(5);
+            const resolvedRuleId = recurringRuleIdMap[origTargetRuleId] || mappedRuleId || origTargetRuleId;
+            mappedTargetId = `rule_${resolvedRuleId}`;
+          } else {
+            mappedTargetId = (bs.targetId && recurringRuleIdMap[bs.targetId])
+              ? recurringRuleIdMap[bs.targetId]
+              : (mappedRuleId || bs.targetId);
+          }
+
+          let mappedCardId = bs.cardId;
+          if (typeof bs.cardId === 'string' && bs.cardId.startsWith('rule_')) {
+            const origCardRuleId = bs.cardId.slice(5);
+            const resolvedRuleId = recurringRuleIdMap[origCardRuleId] || mappedRuleId || origCardRuleId;
+            mappedCardId = `rule_${resolvedRuleId}`;
+          } else if (bs.cardId && recurringRuleIdMap[bs.cardId]) {
+            mappedCardId = recurringRuleIdMap[bs.cardId];
+          }
+
           return {
             ...bs,
             ruleId: mappedRuleId,
             targetId: mappedTargetId,
+            cardId: mappedCardId,
           };
         });
 
@@ -1492,6 +1645,7 @@ export const executeLedgerRestore = async ({
           updated_at: new Date().toISOString(),
         };
         cachedBudgetRef.current = restoredBudget;
+        setCurrentBudget?.(restoredBudget);
         await AsyncStorage.setItem(`${STORAGE_KEYS.BUDGET}_${currentLedger.id}`, JSON.stringify(restoredBudget));
         if (isRealCloud) {
           try {
@@ -1530,14 +1684,46 @@ export const executeLedgerRestore = async ({
             updated_at: new Date().toISOString(),
           };
         });
-        cachedCarrierRulesRef.current = restoredCarrierRules;
-        await persistCarrierRules(currentLedger.id, restoredCarrierRules);
+
+        let finalCarrierRules: CarrierRule[];
+        if (mode === 'overwrite') {
+          finalCarrierRules = restoredCarrierRules;
+        } else {
+          const existingRules =
+            cachedCarrierRulesRef.current.length > 0
+              ? [...cachedCarrierRulesRef.current]
+              : await loadCarrierRules(currentLedger.id).catch(() => []);
+          finalCarrierRules = [...existingRules];
+          for (const rc of restoredCarrierRules) {
+            const normNo = (rc.carrier_no || '').trim().toLowerCase();
+            const existingIdx = finalCarrierRules.findIndex(
+              er =>
+                (normNo && (er.carrier_no || '').trim().toLowerCase() === normNo) ||
+                (rc.id && er.id === rc.id)
+            );
+            if (existingIdx >= 0) {
+              const ex = finalCarrierRules[existingIdx];
+              finalCarrierRules[existingIdx] = {
+                ...ex,
+                carrier_name: ex.carrier_name || rc.carrier_name,
+                account_id: ex.account_id || rc.account_id,
+                user_id: ex.user_id || rc.user_id,
+                updated_at: new Date().toISOString(),
+              };
+            } else {
+              finalCarrierRules.push(rc);
+            }
+          }
+        }
+
+        cachedCarrierRulesRef.current = finalCarrierRules;
+        await persistCarrierRules(currentLedger.id, finalCarrierRules);
       } catch (crErr) {
         console.warn('還原發票載具規則失敗:', crErr);
       }
     }
 
-    // 8. 還原/更新 帳本非機密安全保護設定 (僅同帳本還原時同步 is_read_only 與 allow_new_members；嚴格不覆寫 admin_pin)
+    // 8. 還原/更新 帳本非機密安全保護設定 (僅同帳本還原時同步 is_read_only、allow_new_members 與 description；嚴格不覆寫 admin_pin)
     if (backup.ledger && !isCrossLedgerRestore) {
       try {
         const ledgerUpdatePayload: Record<string, any> = {};
@@ -1554,6 +1740,19 @@ export const executeLedgerRestore = async ({
           setCurrentLedger(prev => ({ ...prev, allow_new_members: allowFlag }));
           setLedgers(prev => prev.map(l => l.id === currentLedger.id ? { ...l, allow_new_members: allowFlag } : l));
           ledgerUpdatePayload.allow_new_members = allowFlag;
+        }
+        if (typeof backup.ledger.description === 'string') {
+          const incomingDesc = backup.ledger.description;
+          const currentDesc = currentLedger.description || '';
+          const shouldApplyDesc =
+            mode === 'overwrite'
+              ? incomingDesc !== currentDesc
+              : !currentDesc.trim() && incomingDesc.trim().length > 0;
+          if (shouldApplyDesc) {
+            setCurrentLedger(prev => ({ ...prev, description: incomingDesc }));
+            setLedgers(prev => prev.map(l => l.id === currentLedger.id ? { ...l, description: incomingDesc } : l));
+            ledgerUpdatePayload.description = incomingDesc;
+          }
         }
 
         if (isRealCloud && Object.keys(ledgerUpdatePayload).length > 0) {
@@ -1646,6 +1845,9 @@ export interface UseLedgerBackupProps {
   supabase: any;
   getCategoryById: (id?: string, fallback?: Category) => Category;
   getMemberById: (id?: string) => Profile | undefined;
+  getPaymentMethodById?: (id?: string) => CustomPaymentMethod | undefined;
+  getAccountById?: (id?: string) => PaymentAccount | undefined;
+  setCurrentBudget?: React.Dispatch<React.SetStateAction<LedgerBudget | null>>;
 }
 
 export function useLedgerBackup({
@@ -1677,6 +1879,9 @@ export function useLedgerBackup({
   supabase,
   getCategoryById,
   getMemberById,
+  getPaymentMethodById,
+  getAccountById,
+  setCurrentBudget,
 }: UseLedgerBackupProps) {
   const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
   const [autoBackupEnabled, setAutoBackupEnabled] = useState<boolean>(true);
@@ -1686,24 +1891,62 @@ export function useLedgerBackup({
   const cachedRecurringStatementsRef = useRef<StatementFile[]>([]);
   const cachedBudgetRef = useRef<LedgerBudget | null>(null);
   const cachedCarrierRulesRef = useRef<CarrierRule[]>([]);
+  const paymentAccountsRef = useRef<PaymentAccount[]>(paymentAccounts);
+  paymentAccountsRef.current = paymentAccounts;
+  const recurringRulesRef = useRef<RecurringRule[]>(recurringRules);
+  recurringRulesRef.current = recurringRules;
 
   const refreshBackupSnapshots = useCallback(async () => {
     if (!currentLedger?.id) return;
+    const ledgerId = currentLedger.id;
     try {
-      const [stmts, recStmts, budget, carrierRules] = await Promise.all([
-        loadCachedStatements(currentLedger.id).catch(() => []),
-        loadCachedRecurringStatements(currentLedger.id).catch(() => []),
-        AsyncStorage.getItem(`${STORAGE_KEYS.BUDGET}_${currentLedger.id}`)
+      const [cachedStmts, cachedRecStmts, budget, carrierRules] = await Promise.all([
+        loadCachedStatements(ledgerId).catch(() => []),
+        loadCachedRecurringStatements(ledgerId).catch(() => []),
+        AsyncStorage.getItem(`${STORAGE_KEYS.BUDGET}_${ledgerId}`)
           .then(str => (str ? JSON.parse(str) : null))
           .catch(() => null),
-        loadCarrierRules(currentLedger.id).catch(() => []),
+        loadCarrierRules(ledgerId).catch(() => []),
       ]);
-      cachedStatementsRef.current = stmts || [];
-      cachedRecurringStatementsRef.current = recStmts || [];
+      let nextStmts = cachedStmts || [];
+      let nextRecStmts = cachedRecStmts || [];
+
+      if (isConfigured && !isDemoLedgerId(ledgerId)) {
+        const creditCardIds = (paymentAccountsRef.current || [])
+          .filter(a => a.ledger_id === ledgerId && a.type === 'credit_card' && a.id && !a.id.startsWith('50000000'))
+          .map(a => a.id);
+        const ruleIds = (recurringRulesRef.current || [])
+          .filter(r => (!r.ledger_id || r.ledger_id === ledgerId) && r.id && !r.id.startsWith('60000000'))
+          .map(r => r.id);
+
+        const [cloudStmts, cloudRecStmts] = await Promise.all([
+          creditCardIds.length > 0 ? listLedgerStatements(ledgerId, creditCardIds).catch(() => null) : Promise.resolve(null),
+          ruleIds.length > 0 ? listAllRecurringStatements(ledgerId, ruleIds).catch(() => null) : Promise.resolve(null),
+        ]);
+
+        if (Array.isArray(cloudStmts)) {
+          if (cloudStmts.length > 0) {
+            nextStmts = cloudStmts;
+          } else if (nextStmts.length > 0) {
+            // 若離線或權限異常導致空回傳，還原本機快取以免被 listLedgerStatements 清空
+            await saveCachedStatements(ledgerId, nextStmts).catch(() => {});
+          }
+        }
+        if (Array.isArray(cloudRecStmts)) {
+          if (cloudRecStmts.length > 0) {
+            nextRecStmts = cloudRecStmts;
+          } else if (nextRecStmts.length > 0) {
+            await saveCachedRecurringStatements(ledgerId, nextRecStmts).catch(() => {});
+          }
+        }
+      }
+
+      cachedStatementsRef.current = nextStmts;
+      cachedRecurringStatementsRef.current = nextRecStmts;
       cachedBudgetRef.current = budget || null;
       cachedCarrierRulesRef.current = carrierRules || [];
     } catch {}
-  }, [currentLedger?.id]);
+  }, [currentLedger?.id, isConfigured]);
 
   useEffect(() => {
     refreshBackupSnapshots();
@@ -1729,16 +1972,13 @@ export function useLedgerBackup({
   }, []);
 
   const exportToCSV = (): string => {
-    const BOM = '\uFEFF';
-    const headers = ['日期', '類型', '分類', '金額', '付款人', '店家/對象', '備註'];
-    const rows = transactions.map(t => {
-      const cat = getCategoryById(t.category_id, t.category)?.name || '未分類';
-      const payer = getMemberById(t.paid_by)?.display_name || t.payer_profile?.display_name || '家庭成員';
-      const typeStr = t.type === 'expense' ? '支出' : '收入';
-      const dateStr = t.transacted_at ? new Date(t.transacted_at).toLocaleDateString('zh-TW') : '';
-      return `"${dateStr}","${typeStr}","${cat}",${t.amount},"${payer}","${(t.merchant || '').replace(/"/g, '""')}","${(t.note || '').replace(/"/g, '""')}"`;
+    return buildTransactionsCsv({
+      transactions,
+      getCategoryById,
+      getMemberById,
+      getPaymentMethodById,
+      getAccountById,
     });
-    return BOM + [headers.join(','), ...rows].join('\n');
   };
 
   const exportToJSON = (): string => {
@@ -1795,6 +2035,7 @@ export function useLedgerBackup({
       cachedRecurringStatementsRef,
       cachedBudgetRef,
       cachedCarrierRulesRef,
+      setCurrentBudget,
     });
   };
 

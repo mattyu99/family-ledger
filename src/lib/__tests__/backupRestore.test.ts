@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { encodeMemoMerchantTag, decodeMemoMerchantTag } from '../memo';
+import { decodeInvoiceTag } from '../invoice';
 import { extractWidgetSnapshot } from '../widgetSync';
 import { hydrateTransactionWithInvoice } from '../ledgerUtils';
 import {
@@ -8,6 +9,7 @@ import {
   ensureInvoiceTagInNote,
   buildCloudTransactionUpsertRow,
   buildBackupPayload,
+  buildTransactionsCsv,
   executeLedgerRestore,
 } from '../../hooks/useLedgerBackup';
 import { STORAGE_KEYS } from '../../constants/ledgerDefaults';
@@ -1033,6 +1035,423 @@ describe('帳本備份與還原資料完整性測試 (Backup & Restore Integrity
     expect(row.completed_at).toBe('2026-11-26T12:00:00.000Z');
     expect(row.completion_note).toBe('已完成線上繳費');
     expect(row.linked_transaction_id).toBe('44444444-4444-4444-8444-444444444402');
+  });
+
+  it('executeLedgerRestore 應重映射發票忽略重複清單、轉帳目標帳戶關聯、固定帳單 rule_ 前綴，並即時同步預算、載具規則合併、卡片補欄與帳本說明', async () => {
+    const targetLedgerId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const ownerId = mockMembers[0].id;
+    const oldCatId = '33333333-3333-4333-8333-333333333331';
+    const oldSrcAccId = '55555555-5555-4555-8555-555555555551';
+    const oldDstAccId = '55555555-5555-4555-8555-555555555552';
+    const oldRuleId = '66666666-6666-4666-8666-666666666661';
+    const oldTxInvoiceId = '44444444-4444-4444-8444-444444444411';
+    const oldTxDupPartnerId = '44444444-4444-4444-8444-444444444412';
+    const oldTxTransferId = '44444444-4444-4444-8444-444444444413';
+
+    const mockSupabase = {
+      from: jest.fn(() => {
+        const b: any = {
+          select: jest.fn(() => b),
+          in: jest.fn(() => Promise.resolve({ data: [{ id: ownerId }], error: null })),
+          eq: jest.fn(() => Promise.resolve({ data: [], error: null })),
+          upsert: jest.fn(() => Promise.resolve({ data: [], error: null })),
+          update: jest.fn(() => b),
+          delete: jest.fn(() => b),
+        };
+        return b;
+      }),
+      rpc: jest.fn(() => Promise.resolve({ data: { success: true }, error: null })),
+      storage: {
+        from: jest.fn(() => ({
+          upload: jest.fn(() => Promise.resolve({ data: {}, error: null })),
+          download: jest.fn(() => Promise.resolve({ data: null, error: null })),
+        })),
+      },
+    };
+
+    let latestAccounts: PaymentAccount[] = [];
+    let latestTxs: Transaction[] = [];
+    let latestRules: RecurringRule[] = [];
+    let latestBudget: LedgerBudget | null = null;
+    const cachedStatementsRef = { current: [] as any[] };
+    const cachedRecurringStatementsRef = { current: [] as any[] };
+    const cachedBudgetRef = { current: null as any };
+    const existingCarrierRule: CarrierRule = {
+      id: '99999999-9999-4999-8999-999999999900',
+      ledger_id: targetLedgerId,
+      carrier_no: 'EXISTING-NO',
+      carrier_name: '原有蝦皮載具',
+      user_id: ownerId,
+      created_at: '2026-10-01T00:00:00.000Z',
+    };
+    const cachedCarrierRulesRef = { current: [existingCarrierRule] };
+
+    const crossBackup = {
+      app: '甜心記帳本',
+      version: '1.0.19.91',
+      exported_at: '2026-12-15T00:00:00.000Z',
+      ledger: {
+        id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', // 跨帳本還原
+        name: '原帳本',
+        description: '跨帳本不應寫入原說明',
+        currency: 'TWD',
+      },
+      categories: [
+        { id: oldCatId, name: '交通出行', icon: '🚗', color: '#10B981', type: 'expense', sort_order: 1 },
+      ],
+      payment_accounts: [
+        { id: oldSrcAccId, name: '國泰 CUBE', type: 'credit_card', user_id: ownerId, balance: 0, sort_order: 1 },
+        { id: oldDstAccId, name: '爸爸悠遊卡', type: 'stored_value', user_id: ownerId, balance: 500, sort_order: 2 },
+      ],
+      recurring_rules: [
+        {
+          id: oldRuleId,
+          name: '台電電費',
+          amount_type: 'variable',
+          default_amount: 1200,
+          category_id: oldCatId,
+          paid_by: ownerId,
+          payment_method: 'credit_card',
+          account_id: oldSrcAccId,
+          frequency: 'bimonthly',
+          due_day: 15,
+          is_active: true,
+        },
+      ],
+      recurring_statement_attachments: [
+        {
+          path: 'old/rule/2026-10.pdf',
+          fileName: '2026-10.pdf',
+          cardId: `rule_${oldRuleId}`,
+          targetId: `rule_${oldRuleId}`,
+          ruleId: oldRuleId,
+          cycleKey: '2026-10',
+          originalName: '台電帳單.pdf',
+          mimeType: 'application/pdf',
+          size: 2048,
+          createdAt: '2026-10-20T00:00:00.000Z',
+          publicUrl: 'https://example.com/bill.pdf',
+        },
+      ],
+      budget: {
+        ledger_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        is_enabled: true,
+        monthly_total: 60000,
+        alert_threshold: 85,
+        category_budgets: { [oldCatId]: 8000 },
+        member_budgets: { [ownerId]: 25000 },
+      },
+      carrier_rules: [
+        {
+          id: '99999999-9999-4999-8999-999999999901',
+          carrier_no: 'EXISTING-NO',
+          carrier_name: '不應覆蓋的舊名稱',
+          user_id: ownerId,
+          account_id: oldSrcAccId,
+        },
+        {
+          id: '99999999-9999-4999-8999-999999999902',
+          carrier_no: 'NEW-CARRIER',
+          carrier_name: '新網購載具',
+          user_id: ownerId,
+          account_id: oldDstAccId,
+        },
+      ],
+      transactions: [
+        {
+          id: oldTxInvoiceId,
+          creator_id: ownerId,
+          category_id: oldCatId,
+          amount: 120,
+          type: 'expense',
+          paid_by: ownerId,
+          transacted_at: '2026-12-10T10:00:00.000Z',
+          merchant: '全聯',
+          note: '買牛奶',
+          is_settled: false,
+          invoice_number: 'AB-12345678',
+          invoice_period: '2026-12',
+          invoice_dismissed_dup_ids: [oldTxDupPartnerId],
+        },
+        {
+          id: oldTxDupPartnerId,
+          creator_id: ownerId,
+          category_id: oldCatId,
+          amount: 120,
+          type: 'expense',
+          paid_by: ownerId,
+          transacted_at: '2026-12-10T10:05:00.000Z',
+          merchant: '全聯',
+          note: '另一筆相同金額消費',
+          is_settled: false,
+        },
+        {
+          id: oldTxTransferId,
+          creator_id: ownerId,
+          category_id: oldCatId,
+          amount: 500,
+          type: 'transfer',
+          paid_by: ownerId,
+          transacted_at: '2026-12-11T09:00:00.000Z',
+          merchant: '悠遊卡加值',
+          payment_method: 'credit_card',
+          account_id: oldSrcAccId,
+          linked_transaction_id: oldDstAccId,
+          note: '存入【爸爸悠遊卡】',
+          is_settled: true,
+        },
+      ],
+    };
+
+    const crossRes = await executeLedgerRestore({
+      jsonStr: JSON.stringify(crossBackup),
+      options: { mode: 'merge' },
+      currentLedger: { ...mockLedger, id: targetLedgerId, description: '' },
+      setCurrentLedger: jest.fn(),
+      currentUser: mockMembers[0],
+      memberAliasMap: {},
+      deletedTxIdsRef: { current: new Set<string>() },
+      setLedgers: jest.fn(),
+      members: [mockMembers[0]],
+      setMembers: jest.fn(),
+      setMemberAliasMap: jest.fn(),
+      categories: [],
+      setCategories: jest.fn(),
+      paymentAccounts: [],
+      setPaymentAccounts: (accs: any) => {
+        latestAccounts = typeof accs === 'function' ? accs(latestAccounts) : accs;
+      },
+      savePaymentAccountsToStorage: jest.fn().mockResolvedValue(undefined),
+      transactions: [],
+      setTransactions: (txs: any) => {
+        latestTxs = typeof txs === 'function' ? txs(latestTxs) : txs;
+      },
+      saveTransactionsToStorage: jest.fn().mockResolvedValue(undefined),
+      recurringRules: [],
+      setRecurringRules: (rs: any) => {
+        latestRules = typeof rs === 'function' ? rs(latestRules) : rs;
+      },
+      saveRecurringRulesToStorage: jest.fn().mockResolvedValue(undefined),
+      paymentMethods: [],
+      setPaymentMethods: jest.fn(),
+      savePaymentMethodsToStorage: jest.fn().mockResolvedValue(undefined),
+      effectiveIsOwner: true,
+      isConfigured: true,
+      supabase: mockSupabase,
+      cachedStatementsRef,
+      cachedRecurringStatementsRef,
+      cachedBudgetRef,
+      cachedCarrierRulesRef,
+      setCurrentBudget: (b: any) => {
+        latestBudget = typeof b === 'function' ? b(latestBudget) : b;
+      },
+    });
+
+    expect(crossRes.success).toBe(true);
+
+    // 1. 轉帳交易的 linked_transaction_id 應重映射為新生成的爸爸悠遊卡 UUID
+    const newDstAcc = latestAccounts.find(a => a.name === '爸爸悠遊卡');
+    const newSrcAcc = latestAccounts.find(a => a.name === '國泰 CUBE');
+    const restoredTransfer = latestTxs.find(t => t.type === 'transfer');
+    expect(newDstAcc?.id).toBeDefined();
+    expect(newDstAcc?.id).not.toBe(oldDstAccId);
+    expect(restoredTransfer?.account_id).toBe(newSrcAcc?.id);
+    expect(restoredTransfer?.linked_transaction_id).toBe(newDstAcc?.id);
+
+    // 2. invoice_dismissed_dup_ids 與 note 標籤第 11 欄應重映射為新的對方交易 UUID
+    const restoredPartner = latestTxs.find(t => t.note?.includes('另一筆相同金額消費'));
+    const restoredInvTx = latestTxs.find(t => t.invoice_number === 'AB-12345678');
+    expect(restoredPartner?.id).toBeDefined();
+    expect(restoredPartner?.id).not.toBe(oldTxDupPartnerId);
+    expect(restoredInvTx?.invoice_dismissed_dup_ids).toEqual([restoredPartner!.id]);
+    expect(decodeInvoiceTag(restoredInvTx?.note)?.dismissedDupIds).toEqual([restoredPartner!.id]);
+
+    // 3. 固定帳單附件應保留 rule_ 前綴並映射到新規則 ID
+    expect(latestRules).toHaveLength(1);
+    expect(cachedRecurringStatementsRef.current[0].ruleId).toBe(latestRules[0].id);
+    expect(cachedRecurringStatementsRef.current[0].targetId).toBe(`rule_${latestRules[0].id}`);
+    expect(cachedRecurringStatementsRef.current[0].cardId).toBe(`rule_${latestRules[0].id}`);
+
+    // 4. budget 應立即同步更新到 React state
+    expect(latestBudget).not.toBeNull();
+    expect((latestBudget as unknown as LedgerBudget).monthly_total).toBe(60000);
+
+    // 5. carrier_rules merge 模式應保留既有規則（且補齊缺漏的 account_id），同時併入新規則
+    expect(cachedCarrierRulesRef.current).toHaveLength(2);
+    const mergedExisting = cachedCarrierRulesRef.current.find(r => r.carrier_no === 'EXISTING-NO');
+    const addedCarrier = cachedCarrierRulesRef.current.find(r => r.carrier_no === 'NEW-CARRIER');
+    expect(mergedExisting?.carrier_name).toBe('原有蝦皮載具');
+    expect(mergedExisting?.account_id).toBe(newSrcAcc?.id);
+    expect(addedCarrier?.account_id).toBe(newDstAcc?.id);
+
+    // 6. 同帳本還原 merge 模式：補齊卡片 color/icon/sort_order/balance 與 ledger.description
+    let sameLedgerState: Ledger = { ...mockLedger, id: targetLedgerId, description: '' };
+    let sameAccounts: PaymentAccount[] = [
+      {
+        id: oldSrcAccId,
+        ledger_id: targetLedgerId,
+        name: '國泰 CUBE',
+        type: 'credit_card',
+        balance: 0,
+        sort_order: 1,
+        created_at: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+    const sameRes = await executeLedgerRestore({
+      jsonStr: JSON.stringify({
+        app: '甜心記帳本',
+        version: '1.0.19.91',
+        ledger: { id: targetLedgerId, name: '幸福家庭記帳本', description: '全家人共同生活公帳', currency: 'TWD' },
+        payment_accounts: [
+          {
+            id: oldSrcAccId,
+            name: '國泰 CUBE',
+            type: 'credit_card',
+            color: '#047857',
+            icon: '💳',
+            sort_order: 2,
+            balance: 1200,
+          },
+        ],
+        carrier_rules: [
+          { id: '99999999-9999-4999-8999-999999999909', carrier_no: 'OVERWRITE-ONLY', carrier_name: '覆蓋後規則', user_id: ownerId },
+        ],
+        transactions: [],
+      }),
+      options: { mode: 'merge' },
+      currentLedger: sameLedgerState,
+      setCurrentLedger: (u: any) => {
+        sameLedgerState = typeof u === 'function' ? u(sameLedgerState) : u;
+      },
+      currentUser: mockMembers[0],
+      memberAliasMap: {},
+      deletedTxIdsRef: { current: new Set<string>() },
+      setLedgers: jest.fn(),
+      members: [mockMembers[0]],
+      setMembers: jest.fn(),
+      setMemberAliasMap: jest.fn(),
+      categories: [],
+      setCategories: jest.fn(),
+      paymentAccounts: sameAccounts,
+      setPaymentAccounts: (a: any) => {
+        sameAccounts = typeof a === 'function' ? a(sameAccounts) : a;
+      },
+      savePaymentAccountsToStorage: jest.fn().mockResolvedValue(undefined),
+      transactions: [],
+      setTransactions: jest.fn(),
+      saveTransactionsToStorage: jest.fn().mockResolvedValue(undefined),
+      recurringRules: [],
+      setRecurringRules: jest.fn(),
+      saveRecurringRulesToStorage: jest.fn().mockResolvedValue(undefined),
+      paymentMethods: [],
+      setPaymentMethods: jest.fn(),
+      savePaymentMethodsToStorage: jest.fn().mockResolvedValue(undefined),
+      effectiveIsOwner: true,
+      isConfigured: false,
+      supabase: mockSupabase,
+      cachedStatementsRef: { current: [] },
+      cachedRecurringStatementsRef: { current: [] },
+      cachedBudgetRef: { current: null },
+      cachedCarrierRulesRef: { current: [existingCarrierRule] },
+    });
+
+    expect(sameRes.success).toBe(true);
+    expect(sameLedgerState.description).toBe('全家人共同生活公帳');
+    expect(sameAccounts[0].color).toBe('#047857');
+    expect(sameAccounts[0].icon).toBe('💳');
+    expect(sameAccounts[0].balance).toBe(1200);
+  });
+
+  it('buildTransactionsCsv 應輸出完整 11 欄並正確分辨支出、收入、轉帳與生活記事且剝除內部標籤', () => {
+    const catFood: Category = { id: 'cat-1', name: '餐飲伙食', icon: '🍲', color: '#EF4444', type: 'expense', sort_order: 1 };
+    const cardCube: PaymentAccount = { id: 'acc-1', ledger_id: mockLedger.id, name: '國泰 CUBE', type: 'credit_card', balance: 0, sort_order: 1, created_at: '2026-01-01T00:00:00.000Z' };
+    const cardEasy: PaymentAccount = { id: 'acc-2', ledger_id: mockLedger.id, name: '爸爸悠遊卡', type: 'stored_value', balance: 500, sort_order: 2, created_at: '2026-01-01T00:00:00.000Z' };
+    const linePayMethod: CustomPaymentMethod = { id: 'line_pay', name: 'LINE Pay', icon: '🟢', color: '#06C755', is_enabled: true, sort_order: 1 };
+
+    const txs: Transaction[] = [
+      {
+        id: 'tx-1',
+        ledger_id: mockLedger.id,
+        creator_id: mockMembers[0].id,
+        category_id: catFood.id,
+        amount: 280,
+        type: 'expense',
+        paid_by: mockMembers[0].id,
+        transacted_at: '2026-12-10T12:00:00.000Z',
+        merchant: '全家',
+        note: '買午餐 [🧾 AB-12345678|2026-12|8888|pending|0|]',
+        payment_method: 'line_pay',
+        account_id: cardCube.id,
+        invoice_number: 'AB-12345678',
+        is_reconciled: true,
+        is_settled: false,
+        created_at: '2026-12-10T12:00:00.000Z',
+      },
+      {
+        id: 'tx-2',
+        ledger_id: mockLedger.id,
+        creator_id: mockMembers[0].id,
+        category_id: catFood.id,
+        amount: 500,
+        type: 'transfer',
+        paid_by: mockMembers[0].id,
+        transacted_at: '2026-12-11T09:00:00.000Z',
+        merchant: '悠遊卡加值',
+        payment_method: 'credit_card',
+        account_id: cardCube.id,
+        linked_transaction_id: cardEasy.id,
+        note: '存入【爸爸悠遊卡】',
+        is_settled: true,
+        created_at: '2026-12-11T09:00:00.000Z',
+      },
+      {
+        id: 'tx-3',
+        ledger_id: mockLedger.id,
+        creator_id: mockMembers[0].id,
+        category_id: catFood.id,
+        amount: 0,
+        type: 'memo',
+        paid_by: mockMembers[1].id,
+        transacted_at: '2026-12-12T08:00:00.000Z',
+        merchant: 'remind:2026-12-20|cal:solar|tgt:family',
+        note: '[📌 待辦清單] 記得繳水費',
+        reminder_date: '2026-12-20',
+        is_settled: false,
+        created_at: '2026-12-12T08:00:00.000Z',
+      },
+    ];
+
+    const csv = buildTransactionsCsv({
+      transactions: txs,
+      getCategoryById: () => catFood,
+      getMemberById: (id) => mockMembers.find(m => m.id === id),
+      getPaymentMethodById: (id) => (id === 'line_pay' ? linePayMethod : undefined),
+      getAccountById: (id) => (id === cardCube.id ? cardCube : id === cardEasy.id ? cardEasy : undefined),
+    });
+
+    expect(csv.startsWith('\uFEFF')).toBe(true);
+    const lines = csv.slice(1).split('\n');
+    expect(lines[0]).toBe('日期,類型,分類,金額,付款人,店家/對象,備註,付款方式,卡片/帳戶,發票號碼,狀態');
+
+    // 支出：含付款方式、卡片、發票號碼、已對帳，且備註已剝除 [🧾 ...]
+    expect(lines[1]).toContain('"支出"');
+    expect(lines[1]).toContain('"買午餐"');
+    expect(lines[1]).not.toContain('[🧾');
+    expect(lines[1]).toContain('"LINE Pay"');
+    expect(lines[1]).toContain('"國泰 CUBE"');
+    expect(lines[1]).toContain('"AB-12345678"');
+    expect(lines[1]).toContain('"已對帳"');
+
+    // 轉帳：類型為轉帳且卡片呈現來源 → 目標
+    expect(lines[2]).toContain('"轉帳"');
+    expect(lines[2]).toContain('"國泰 CUBE → 爸爸悠遊卡"');
+    expect(lines[2]).toContain('"已結清"');
+
+    // 生活記事：類型為生活記事、不外洩 remind:... 內部編碼
+    expect(lines[3]).toContain('"生活記事"');
+    expect(lines[3]).toContain('"提醒 2026-12-20"');
+    expect(lines[3]).not.toContain('remind:');
+    expect(lines[3]).toContain('"待辦中"');
   });
 });
 
