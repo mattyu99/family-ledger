@@ -1943,42 +1943,40 @@ const AppBootGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     }
   }, []);
 
-  const bootStartedAtRef = useRef<number>(Date.now());
+  const nativeSplashActive = useMemo(() => isNativeSplashAvailable(), []);
   const hasHiddenSplashRef = useRef<boolean>(false);
   const hasStartedFadeRef = useRef<boolean>(false);
-  const nativeSplashActive = useMemo(() => isNativeSplashAvailable(), []);
+  const handoffAtRef = useRef<number>(Date.now());
 
+  const [handoffDone, setHandoffDone] = useState<boolean>(() => !nativeSplashActive);
   const [overlayVisible, setOverlayVisible] = useState<boolean>(true);
   const [isFadingOut, setIsFadingOut] = useState<boolean>(false);
+
   const overlayOpacity = useRef(new Animated.Value(1)).current;
-  const cardScale = useRef(new Animated.Value(0.95)).current;
+  const textOpacity = useRef(new Animated.Value(0)).current;
+  const textTranslateY = useRef(new Animated.Value(10)).current;
 
   const isBootReady = isThemeLoaded && isFontLoaded && isLocalHydrated && isPrivacyLoaded;
+  const bootBgColor = nativeSplashActive
+    ? (isDark ? '#0F172A' : '#FFF0F5')
+    : colors.background.canvas;
 
-  // 品牌卡片輕微浮現進場
-  useEffect(() => {
-    Animated.timing(cardScale, {
-      toValue: 1,
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-  }, [cardScale]);
-
-  // 主題就緒且品牌過場第一幀繪製後，立即隱藏系統小圓原生啟動圖，無縫交棒全螢幕品牌過場
+  // 主題就緒且第一幀繪製後瞬切交棒，確保中央正圓與原生開機圖 1:1 接軌無重影
   useEffect(() => {
     if (!nativeSplashActive || !isThemeLoaded || hasHiddenSplashRef.current) return;
-    let rafId: number | null = null;
-    if (typeof requestAnimationFrame === 'function') {
-      rafId = requestAnimationFrame(() => {
-        if (!hasHiddenSplashRef.current) {
-          hasHiddenSplashRef.current = true;
-          hideNativeSplash();
-        }
-      });
-    } else {
+    const completeHandoff = () => {
+      if (hasHiddenSplashRef.current) return;
       hasHiddenSplashRef.current = true;
       hideNativeSplash();
+      handoffAtRef.current = Date.now();
+      setHandoffDone(true);
+    };
+
+    let rafId: number | null = null;
+    if (typeof requestAnimationFrame === 'function') {
+      rafId = requestAnimationFrame(completeHandoff);
+    } else {
+      completeHandoff();
     }
     return () => {
       if (rafId !== null && typeof cancelAnimationFrame === 'function') {
@@ -1994,17 +1992,38 @@ const AppBootGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
       if (!hasHiddenSplashRef.current) {
         hasHiddenSplashRef.current = true;
         hideNativeSplash();
+        handoffAtRef.current = Date.now();
+        setHandoffDone(true);
       }
     }, 4000);
     return () => clearTimeout(fallbackTimer);
   }, [nativeSplashActive]);
 
-  // 全資料就緒後維持極短品牌識別停留（桌面快捷進入則秒速略過），再平滑縮放淡出進主畫面
+  // 交棒完成後，下方品牌標題與溫馨標語柔順上浮淡入，中央小豬圓圖保持原位不動
   useEffect(() => {
-    if (!isBootReady || hasStartedFadeRef.current) return;
-    const minHoldMs = isQuickLaunch ? 0 : 500;
-    const fadeMs = isQuickLaunch ? 160 : 280;
-    const elapsed = Date.now() - bootStartedAtRef.current;
+    if (!handoffDone) return;
+    Animated.parallel([
+      Animated.timing(textOpacity, {
+        toValue: 1,
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(textTranslateY, {
+        toValue: 0,
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [handoffDone, textOpacity, textTranslateY]);
+
+  // 自交棒完成起算停留時間，確保文字品牌頁清楚展示後再平滑淡出進主畫面
+  useEffect(() => {
+    if (!isBootReady || !handoffDone || hasStartedFadeRef.current) return;
+    const minHoldMs = isQuickLaunch ? 0 : 650;
+    const fadeMs = isQuickLaunch ? 160 : 240;
+    const elapsed = Date.now() - handoffAtRef.current;
     const remainingMs = Math.max(0, minHoldMs - elapsed);
 
     let safetyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2017,20 +2036,12 @@ const AppBootGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         setOverlayVisible(false);
       }, fadeMs + 150);
 
-      Animated.parallel([
-        Animated.timing(overlayOpacity, {
-          toValue: 0,
-          duration: fadeMs,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.timing(cardScale, {
-          toValue: 1.05,
-          duration: fadeMs,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-      ]).start(() => {
+      Animated.timing(overlayOpacity, {
+        toValue: 0,
+        duration: fadeMs,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start(() => {
         if (safetyTimer) clearTimeout(safetyTimer);
         setOverlayVisible(false);
       });
@@ -2040,7 +2051,7 @@ const AppBootGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
       clearTimeout(holdTimer);
       if (safetyTimer) clearTimeout(safetyTimer);
     };
-  }, [isBootReady, isQuickLaunch, overlayOpacity, cardScale]);
+  }, [isBootReady, handoffDone, isQuickLaunch, overlayOpacity]);
 
   return (
     <View style={styles.container}>
@@ -2051,42 +2062,42 @@ const AppBootGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
           style={[
             styles.bootOverlay,
             {
-              backgroundColor: colors.background.canvas,
+              backgroundColor: bootBgColor,
               opacity: overlayOpacity,
             },
           ]}
         >
           <StatusBar
             barStyle={isDark ? 'light-content' : 'dark-content'}
-            backgroundColor={colors.background.canvas}
+            backgroundColor={bootBgColor}
             translucent={true}
           />
-          <View
+          <Animated.View
             style={[
               styles.bootGlowCircle,
               {
                 backgroundColor: colors.brand.primary,
-                opacity: isDark ? 0.14 : 0.1,
+                opacity: Animated.multiply(textOpacity, isDark ? 0.14 : 0.1),
               },
             ]}
           />
-          <Animated.View style={[styles.bootContent, { transform: [{ scale: cardScale }] }]}>
-            <View
-              style={[
-                styles.bootIconFrame,
-                {
-                  backgroundColor: isDark ? '#1E293B' : '#FFF0F5',
-                  borderColor: colors.brand.primaryBorder,
-                  shadowColor: colors.brand.primary,
-                },
-              ]}
-            >
-              <Image
-                source={require('./assets/android-icon-foreground.png')}
-                style={styles.bootIconImage}
-                resizeMode="cover"
-              />
-            </View>
+          {/* 1:1 還原 Android 12+ 原生開機圖幾何：螢幕正中央 160dp 正圓遮罩 + 200dp 內圖 */}
+          <View style={styles.bootCenterCircleSlot}>
+            <Image
+              source={require('./assets/android-icon-foreground.png')}
+              style={styles.bootIconImage}
+              resizeMode="contain"
+            />
+          </View>
+          <Animated.View
+            style={[
+              styles.bootTextBlock,
+              {
+                opacity: textOpacity,
+                transform: [{ translateY: textTranslateY }],
+              },
+            ]}
+          >
             <RNText style={[styles.bootTitle, { color: colors.text.primary }]}>
               甜心記帳本
             </RNText>
@@ -2104,9 +2115,11 @@ const AppBootGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
               </RNText>
             </View>
           </Animated.View>
-          <RNText style={[styles.bootFooterText, { color: colors.text.muted }]}>
-            守護家的每一份日常溫度 · v{APP_BASE_VERSION}
-          </RNText>
+          <Animated.View style={[styles.bootFooterWrap, { opacity: textOpacity }]}>
+            <RNText style={[styles.bootFooterText, { color: colors.text.muted }]}>
+              守護家的每一份日常溫度 · v{APP_BASE_VERSION}
+            </RNText>
+          </Animated.View>
         </Animated.View>
       )}
     </View>
@@ -2571,37 +2584,41 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     zIndex: 9999,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   bootGlowCircle: {
     position: 'absolute',
-    width: 280,
-    height: 280,
-    borderRadius: 140,
+    top: '50%',
+    left: '50%',
+    width: 240,
+    height: 240,
+    marginTop: -120,
+    marginLeft: -120,
+    borderRadius: 120,
   },
-  bootContent: {
-    alignItems: 'center',
-    paddingHorizontal: 32,
-  },
-  bootIconFrame: {
-    width: 124,
-    height: 124,
-    borderRadius: 32,
-    borderWidth: 1.5,
+  bootCenterCircleSlot: {
+    position: 'absolute',
+    top: '50%',
+    left: '50%',
+    width: 160,
+    height: 160,
+    marginTop: -80,
+    marginLeft: -80,
+    borderRadius: 80,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 20,
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.22,
-    shadowRadius: 20,
-    elevation: 10,
   },
   bootIconImage: {
-    width: 124,
-    height: 124,
-    transform: [{ scale: 1.24 }],
+    width: 200,
+    height: 200,
+  },
+  bootTextBlock: {
+    position: 'absolute',
+    top: '50%',
+    left: 24,
+    right: 24,
+    marginTop: 100,
+    alignItems: 'center',
   },
   bootTitle: {
     fontSize: 26,
@@ -2620,9 +2637,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.5,
   },
-  bootFooterText: {
+  bootFooterWrap: {
     position: 'absolute',
     bottom: 36,
+    left: 24,
+    right: 24,
+    alignItems: 'center',
+  },
+  bootFooterText: {
     fontSize: 12,
     fontWeight: '500',
     letterSpacing: 0.4,

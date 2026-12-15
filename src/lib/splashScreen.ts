@@ -89,7 +89,7 @@ export const preventNativeSplashAutoHide = async (
   }
 
   try {
-    mod.setOptions?.({ duration: 200, fade: true });
+    mod.setOptions?.({ fade: false });
   } catch {
     // setOptions 在不支援的環境忽略即可，不中斷主流程
   }

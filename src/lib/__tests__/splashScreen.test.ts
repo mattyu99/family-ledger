@@ -33,7 +33,7 @@ describe('原生啟動畫面安全封裝 (splashScreen)', () => {
 
     expect(isNativeSplashAvailable(opts)).toBe(true);
     expect(await preventNativeSplashAutoHide(opts)).toBe(true);
-    expect(setOptions).toHaveBeenCalledWith({ duration: 200, fade: true });
+    expect(setOptions).toHaveBeenCalledWith({ fade: false });
     expect(preventAutoHideAsync).toHaveBeenCalledTimes(1);
 
     expect(await hideNativeSplash(opts)).toBe(true);
