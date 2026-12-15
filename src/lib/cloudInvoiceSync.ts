@@ -563,6 +563,28 @@ export const shouldRecordMerchantToHistory = (
   return true;
 };
 
+const buildMerchantMatchKeys = (raw: string, sellerTaxId?: string): string[] => {
+  return Array.from(
+    new Set(
+      [
+        normalizeMerchantKey(raw),
+        normalizeMerchantKey(cleanBusinessName(raw, sellerTaxId)),
+      ].filter(Boolean)
+    )
+  );
+};
+
+const matchMerchantKeyLists = (keysA: string[], keysB: string[]): boolean => {
+  if (keysA.length === 0 || keysB.length === 0) return false;
+  return keysA.some(a =>
+    keysB.some(
+      b =>
+        a === b ||
+        (a.length >= 2 && b.length >= 2 && (a.includes(b) || b.includes(a)))
+    )
+  );
+};
+
 /**
  * 判斷兩個店家名稱是否指向同一店家或連鎖體系（含去贅字簡稱與雙向包含比對）
  * 例：「7-11」vs「統一超商」、「全聯」vs「全聯福利中心 成功店」→ true
@@ -576,32 +598,11 @@ export const areInvoiceMerchantsEquivalent = (
   const rawA = (merchantA || '').trim();
   const rawB = (merchantB || '').trim();
   if (!rawA || !rawB) return false;
+  if (rawA === rawB) return true;
 
-  const keysA = Array.from(
-    new Set(
-      [
-        normalizeMerchantKey(rawA),
-        normalizeMerchantKey(cleanBusinessName(rawA, sellerTaxId)),
-      ].filter(Boolean)
-    )
-  );
-  const keysB = Array.from(
-    new Set(
-      [
-        normalizeMerchantKey(rawB),
-        normalizeMerchantKey(cleanBusinessName(rawB, sellerTaxId)),
-      ].filter(Boolean)
-    )
-  );
-  if (keysA.length === 0 || keysB.length === 0) return false;
-
-  return keysA.some(a =>
-    keysB.some(
-      b =>
-        a === b ||
-        (a.length >= 2 && b.length >= 2 && (a.includes(b) || b.includes(a)))
-    )
-  );
+  const keysA = buildMerchantMatchKeys(rawA, sellerTaxId);
+  const keysB = buildMerchantMatchKeys(rawB, sellerTaxId);
+  return matchMerchantKeyLists(keysA, keysB);
 };
 
 export interface AppendInvoiceNoteOptions {
@@ -1726,6 +1727,30 @@ export const buildPaperInvoiceBackfillUpdates = (
 };
 
 export const DUPLICATE_SCAN_DEFAULT_DAYS = 60;
+export const DUPLICATE_DIFF_MERCHANT_MAX_DAYS = 1;
+
+const isWithinDuplicateDayWindow = (
+  merchantA: string | undefined,
+  merchantB: string | undefined,
+  diffDays: number,
+  maxDayDiff: number,
+  diffMerchantMaxDayDiff: number,
+  precomputedMerchantMatch?: boolean
+): { allowed: boolean; isMerchantMatch: boolean } => {
+  const isMerchantMatch =
+    precomputedMerchantMatch !== undefined
+      ? precomputedMerchantMatch
+      : areInvoiceMerchantsEquivalent(merchantA, merchantB);
+  const hasBothMerchants = Boolean(merchantA?.trim() && merchantB?.trim());
+  const effectiveMaxDays =
+    hasBothMerchants && !isMerchantMatch
+      ? Math.min(maxDayDiff, diffMerchantMaxDayDiff)
+      : maxDayDiff;
+  return {
+    allowed: diffDays <= effectiveMaxDays,
+    isMerchantMatch,
+  };
+};
 
 /**
  * 產生兩筆交易無方向性的穩定配對鍵值（供忽略清單儲存與跨畫面比對）
@@ -1753,13 +1778,14 @@ export interface DuplicateInvoicePairMatch {
 
 /**
  * 編輯頁雙向疑似重複偵測：
- * - 開啟「有發票」交易時，尋找 ±7 天內同金額「無發票」舊帳
- * - 開啟「無發票」交易時，尋找 ±7 天內同金額「有發票」記帳
+ * - 開啟「有發票」交易時，尋找相近天數內同金額「無發票」舊帳
+ * - 開啟「無發票」交易時，尋找相近天數內同金額「有發票」記帳
+ * - 同店家／未填店家維持 ±7 天，不同店家收緊為 ±1 天防隔週誤判
  */
 export const findPotentialDuplicatePairForTransaction = (
   tx: Transaction | null | undefined,
   allTransactions: Transaction[],
-  options?: { maxDayDiff?: number; ignoredPairKeys?: Set<string> | string[] }
+  options?: { maxDayDiff?: number; differentMerchantMaxDayDiff?: number; ignoredPairKeys?: Set<string> | string[] }
 ): DuplicateInvoicePairMatch | undefined => {
   if (!tx || tx.type !== 'expense' || !Array.isArray(allTransactions)) return undefined;
   const targetAmt = Math.round(Number(tx.amount) || 0);
@@ -1770,6 +1796,7 @@ export const findPotentialDuplicatePairForTransaction = (
   if (isNaN(baseMs)) return undefined;
 
   const maxDayDiff = options?.maxDayDiff ?? 7;
+  const diffMerchantMaxDayDiff = options?.differentMerchantMaxDayDiff ?? DUPLICATE_DIFF_MERCHANT_MAX_DAYS;
   const ignoredSet = toIgnoredPairSet(options?.ignoredPairKeys);
   const currentHasInv = Boolean(tx.invoice_number && tx.invoice_number.trim());
 
@@ -1795,8 +1822,17 @@ export const findPotentialDuplicatePairForTransaction = (
     const diffDays = Math.abs(Math.round((baseMs - otherMs) / (1000 * 60 * 60 * 24)));
     if (diffDays > maxDayDiff) continue;
 
+    const { allowed, isMerchantMatch } = isWithinDuplicateDayWindow(
+      tx.merchant,
+      other.merchant,
+      diffDays,
+      maxDayDiff,
+      diffMerchantMaxDayDiff
+    );
+    if (!allowed) continue;
+
     let score = (maxDayDiff - diffDays) * 10;
-    if (areInvoiceMerchantsEquivalent(tx.merchant, other.merchant)) {
+    if (isMerchantMatch) {
       score += 25;
     }
     if (other.paid_by === tx.paid_by) {
@@ -1837,13 +1873,15 @@ export interface DuplicateInvoiceBatchPair {
 
 /**
  * O(N) 金額分桶 + 1-to-1 最佳配對引擎：
- * 一次掃描全帳本（或近 N 天內）所有支出，僅對同時存在「有發票」與「無發票」的同金額桶進行 ±7 天最佳配對。
+ * 一次掃描全帳本（或近 N 天內）所有支出，僅對同時存在「有發票」與「無發票」的同金額桶進行最佳配對。
+ * 同店家／未填店家維持 ±7 天，不同店家收緊為 ±1 天避免隔週誤判。
  */
 export const findAllPotentialDuplicateInvoicePairs = (
   transactions: Transaction[],
   options?: {
     withinDays?: number;
     maxDayDiff?: number;
+    differentMerchantMaxDayDiff?: number;
     ignoredPairKeys?: Set<string> | string[];
     nowMs?: number;
   }
@@ -1852,6 +1890,7 @@ export const findAllPotentialDuplicateInvoicePairs = (
 
   const MS_PER_DAY = 86400000;
   const maxDayDiff = options?.maxDayDiff ?? 7;
+  const diffMerchantMaxDayDiff = options?.differentMerchantMaxDayDiff ?? DUPLICATE_DIFF_MERCHANT_MAX_DAYS;
   const withinDays = options?.withinDays;
   const ignoredSet = toIgnoredPairSet(options?.ignoredPairKeys);
 
@@ -1866,8 +1905,19 @@ export const findAllPotentialDuplicateInvoicePairs = (
     }
   }
 
-  type BucketEntry = { tx: Transaction; noonMs: number; tsMs: number };
+  type BucketEntry = { tx: Transaction; noonMs: number; tsMs: number; merchantKeys: string[] | null };
   const buckets = new Map<number, { withInv: BucketEntry[]; withoutInv: BucketEntry[] }>();
+  const merchantKeysCache = new Map<string, string[]>();
+  const getCachedMerchantKeys = (merchant?: string): string[] | null => {
+    const raw = (merchant || '').trim();
+    if (!raw) return null;
+    let cached = merchantKeysCache.get(raw);
+    if (!cached) {
+      cached = buildMerchantMatchKeys(raw);
+      merchantKeysCache.set(raw, cached);
+    }
+    return cached;
+  };
 
   for (const tx of transactions) {
     if (!tx || tx.type !== 'expense') continue;
@@ -1889,7 +1939,12 @@ export const findAllPotentialDuplicateInvoicePairs = (
     }
 
     const hasInv = Boolean(tx.invoice_number && tx.invoice_number.trim());
-    const entry: BucketEntry = { tx, noonMs, tsMs };
+    const entry: BucketEntry = {
+      tx,
+      noonMs,
+      tsMs,
+      merchantKeys: getCachedMerchantKeys(tx.merchant),
+    };
     if (hasInv) {
       bucket.withInv.push(entry);
     } else {
@@ -1911,10 +1966,23 @@ export const findAllPotentialDuplicateInvoicePairs = (
         const diffDays = Math.abs(Math.round((inv.noonMs - man.noonMs) / MS_PER_DAY));
         if (diffDays > maxDayDiff) continue;
 
+        const precomputedMatch =
+          man.merchantKeys && inv.merchantKeys
+            ? man.merchantKeys === inv.merchantKeys || matchMerchantKeyLists(man.merchantKeys, inv.merchantKeys)
+            : false;
+        const { allowed, isMerchantMatch } = isWithinDuplicateDayWindow(
+          man.tx.merchant,
+          inv.tx.merchant,
+          diffDays,
+          maxDayDiff,
+          diffMerchantMaxDayDiff,
+          precomputedMatch
+        );
+        if (!allowed) continue;
+
         const pairKey = buildDuplicatePairKey(man.tx.id, inv.tx.id);
         if (ignoredSet && ignoredSet.has(pairKey)) continue;
 
-        const isMerchantMatch = areInvoiceMerchantsEquivalent(man.tx.merchant, inv.tx.merchant);
         const isSamePayer = Boolean(man.tx.paid_by && man.tx.paid_by === inv.tx.paid_by);
         const score =
           (maxDayDiff - diffDays) * 10 +

@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Modal,
   Platform,
   ScrollView,
@@ -64,14 +63,12 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
 
   const [scanScope, setScanScope] = useState<'recent' | 'all'>('recent');
   const [mergingKey, setMergingKey] = useState<string | null>(null);
-  const [isBatchMerging, setIsBatchMerging] = useState<boolean>(false);
   const [showDismissedList, setShowDismissedList] = useState<boolean>(false);
 
   useEffect(() => {
     if (!visible) return;
     setScanScope('recent');
     setMergingKey(null);
-    setIsBatchMerging(false);
     setShowDismissedList(false);
     scrollViewRef.current?.scrollTo({ y: 0, animated: false });
     const t = setTimeout(() => {
@@ -90,10 +87,10 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
     return map;
   }, [visible, transactions]);
 
-  const allScopePairs = useMemo(() => {
+  const recentAllScopePairs = useMemo(() => {
     if (!visible || isReadOnly || currentLedger?.is_read_only) return [];
     return findAllPotentialDuplicateInvoicePairs(transactions, {
-      withinDays: scanScope === 'recent' ? DUPLICATE_SCAN_DEFAULT_DAYS : undefined,
+      withinDays: DUPLICATE_SCAN_DEFAULT_DAYS,
       ignoredPairKeys: dismissedDuplicatePairs,
     });
   }, [
@@ -101,34 +98,45 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
     isReadOnly,
     currentLedger?.is_read_only,
     transactions,
-    scanScope,
+    dismissedDuplicatePairs,
+  ]);
+
+  const historyAllScopePairs = useMemo(() => {
+    if (!visible || isReadOnly || currentLedger?.is_read_only) return [];
+    return findAllPotentialDuplicateInvoicePairs(transactions, {
+      ignoredPairKeys: dismissedDuplicatePairs,
+    });
+  }, [
+    visible,
+    isReadOnly,
+    currentLedger?.is_read_only,
+    transactions,
     dismissedDuplicatePairs,
   ]);
 
   // 方向 B：日常模式下主清單聚焦顯示自己能直接合併的組數；管理員模式顯示全家所有組別
-  const pairs = useMemo(() => {
-    if (inAdminMode) return allScopePairs;
-    return allScopePairs.filter((pair) =>
+  const recentPairs = useMemo(() => {
+    if (inAdminMode) return recentAllScopePairs;
+    return recentAllScopePairs.filter((pair) =>
       canMergeDuplicatePairInCurrentMode(pair, currentUser, false, getMemberById)
     );
-  }, [allScopePairs, inAdminMode, currentUser, getMemberById]);
+  }, [recentAllScopePairs, inAdminMode, currentUser, getMemberById]);
 
+  const historyPairs = useMemo(() => {
+    if (inAdminMode) return historyAllScopePairs;
+    return historyAllScopePairs.filter((pair) =>
+      canMergeDuplicatePairInCurrentMode(pair, currentUser, false, getMemberById)
+    );
+  }, [historyAllScopePairs, inAdminMode, currentUser, getMemberById]);
+
+  const allScopePairs = scanScope === 'recent' ? recentAllScopePairs : historyAllScopePairs;
+  const pairs = scanScope === 'recent' ? recentPairs : historyPairs;
   const hiddenOtherMemberCount = allScopePairs.length - pairs.length;
 
   const canMergePair = (pair: DuplicateInvoiceBatchPair): boolean => {
     if (isReadOnly || currentLedger?.is_read_only) return false;
     return canMergeDuplicatePairInCurrentMode(pair, currentUser, inAdminMode, getMemberById);
   };
-
-  const mergeablePairs = useMemo(
-    () =>
-      isReadOnly || currentLedger?.is_read_only
-        ? []
-        : pairs.filter((pair) =>
-            canMergeDuplicatePairInCurrentMode(pair, currentUser, inAdminMode, getMemberById)
-          ),
-    [pairs, isReadOnly, currentLedger?.is_read_only, currentUser, inAdminMode, getMemberById]
-  );
 
   // 只呈現帳本中兩筆交易皆仍存在的已略過項目，方便隨時救回
   const activeDismissedItems = useMemo(() => {
@@ -149,7 +157,7 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
   }, [visible, dismissedDuplicatePairs, txById]);
 
   const executeMergeSinglePair = async (pair: DuplicateInvoiceBatchPair) => {
-    if (mergingKey || isBatchMerging) return;
+    if (mergingKey) return;
     if (!canMergePair(pair)) return;
 
     const { manualTx, invoiceTx, pairKey } = pair;
@@ -190,49 +198,6 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
     );
   };
 
-  const executeBatchMergeAll = () => {
-    if (isBatchMerging || mergingKey || mergeablePairs.length < 2) return;
-    const targets = [...mergeablePairs];
-    showConfirm(
-      `⚡ 全部合併（${targets.length} 組）`,
-      `確定要將這 ${targets.length} 組疑似重複消費全部合併嗎？\n\n系統會完整保留每組原本的手動店家、分類、付款方式與備註，將發票號碼與商品明細補入後再移除重複紀錄（異抬頭將自動附記）。`,
-      async () => {
-        setIsBatchMerging(true);
-        let successCount = 0;
-        let failedCount = 0;
-        try {
-          for (const pair of targets) {
-            try {
-              const updates = buildMergeDuplicateInvoiceToManualUpdates(pair.invoiceTx, pair.manualTx);
-              const ok = await updateTransaction(pair.manualTx.id, {
-                ...updates,
-                skipRecordMerchant: true,
-              });
-              if (ok) {
-                await deleteTransaction(pair.invoiceTx.id);
-                successCount += 1;
-              } else {
-                failedCount += 1;
-              }
-            } catch {
-              failedCount += 1;
-            }
-          }
-          if (failedCount > 0) {
-            showAlert(
-              '批次合併完成',
-              `已成功合併 ${successCount} 組，另有 ${failedCount} 組因連線問題未完成，請稍候重試。`
-            );
-          } else {
-            showAlert('🎉 全部合併完成', `已成功整併 ${successCount} 組重複消費！`);
-          }
-        } finally {
-          setIsBatchMerging(false);
-        }
-      }
-    );
-  };
-
   const handlePressTxRow = (tx: Transaction) => {
     if (!onOpenEditTransaction) return;
     onClose();
@@ -266,7 +231,7 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
                 🔗 疑似重複消費整理
               </Text>
               <Text style={styles.subtitle} maxFontSizeMultiplier={1.08}>
-                自動比對 ±7 天內同金額「手動記帳」與「發票記帳」
+                同店家比對 ±7 天、不同店家比對 ±1 天同金額記帳
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} activeOpacity={0.7}>
@@ -274,7 +239,7 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
             </TouchableOpacity>
           </View>
 
-          {/* 掃描範圍切換 + 批次全部合併按鈕 */}
+          {/* 掃描範圍切換（附帶目前模式可檢視之組數） */}
           <View style={styles.toolbarRow}>
             <View style={styles.scopeToggleGroup}>
               <TouchableOpacity
@@ -286,7 +251,7 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
                   style={[styles.scopeChipText, scanScope === 'recent' && styles.scopeChipTextActive]}
                   maxFontSizeMultiplier={1.08}
                 >
-                  📅 近 {DUPLICATE_SCAN_DEFAULT_DAYS} 天
+                  📅 近 {DUPLICATE_SCAN_DEFAULT_DAYS} 天 ({recentPairs.length})
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -298,27 +263,10 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
                   style={[styles.scopeChipText, scanScope === 'all' && styles.scopeChipTextActive]}
                   maxFontSizeMultiplier={1.08}
                 >
-                  📚 全部歷史
+                  📚 全部歷史 ({historyPairs.length})
                 </Text>
               </TouchableOpacity>
             </View>
-
-            {mergeablePairs.length >= 2 && (
-              <TouchableOpacity
-                style={[styles.batchBtn, isBatchMerging && styles.btnDisabled]}
-                onPress={executeBatchMergeAll}
-                disabled={isBatchMerging || !!mergingKey}
-                activeOpacity={0.8}
-              >
-                {isBatchMerging ? (
-                  <ActivityIndicator size="small" color={colors.brand.onPrimary} />
-                ) : (
-                  <Text style={styles.batchBtnText} maxFontSizeMultiplier={1.08}>
-                    ⚡ 全部合併 ({mergeablePairs.length} 組)
-                  </Text>
-                )}
-              </TouchableOpacity>
-            )}
           </View>
 
           <ScrollView
@@ -453,7 +401,7 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
 
                     {!canMerge && (
                       <Text style={styles.lockHintText} maxFontSizeMultiplier={1.08}>
-                        🔒 涉及其他成員帳目，請切換至管理員模式後再一鍵合併。
+                        🔒 涉及其他成員帳目，請切換至管理員模式後再合併。
                       </Text>
                     )}
 
@@ -461,9 +409,9 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
                     <View style={styles.actionsRow}>
                       {canMerge && (
                         <TouchableOpacity
-                          style={[styles.primaryBtn, (isThisMerging || isBatchMerging) && styles.btnDisabled]}
+                          style={[styles.primaryBtn, isThisMerging && styles.btnDisabled]}
                           onPress={() => executeMergeSinglePair(pair)}
-                          disabled={isThisMerging || isBatchMerging || !!mergingKey}
+                          disabled={isThisMerging || !!mergingKey}
                           activeOpacity={0.8}
                         >
                           <Text style={styles.primaryBtnText} maxFontSizeMultiplier={1.08}>
@@ -474,7 +422,7 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
                       <TouchableOpacity
                         style={styles.secondaryBtn}
                         onPress={() => dismissDuplicatePair(manualTx.id, invoiceTx.id)}
-                        disabled={isThisMerging || isBatchMerging}
+                        disabled={isThisMerging}
                         activeOpacity={0.75}
                       >
                         <Text style={styles.secondaryBtnText} maxFontSizeMultiplier={1.08}>
@@ -665,17 +613,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     scopeChipTextActive: {
       color: colors.brand.primaryText,
       fontWeight: '700',
-    },
-    batchBtn: {
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: 10,
-      backgroundColor: colors.brand.primary,
-    },
-    batchBtnText: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: colors.brand.onPrimary,
     },
     scrollArea: {
       width: '100%',

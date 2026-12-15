@@ -11,6 +11,7 @@ import {
   canModifyTransactionInCurrentMode,
   canReviewCloudInvoiceTransaction,
   CLOUD_REVIEW_WINDOW_DAYS,
+  DUPLICATE_DIFF_MERCHANT_MAX_DAYS,
   DUPLICATE_SCAN_DEFAULT_DAYS,
   extractCloudDismissedDuplicatePairKeys,
   extractLocalYmdFromIso,
@@ -3226,18 +3227,18 @@ D|XX99999999|100|測試項目|
       const baseMs = new Date('2026-12-15T12:00:00+08:00').getTime();
       const bulk: Transaction[] = [];
       for (let i = 0; i < 5000; i++) {
-        const dayOffset = i % 120;
+        const dayOffset = i % 40;
         const dt = new Date(baseMs - dayOffset * 86400000).toISOString();
         bulk.push({
           id: `tx_bulk_${i}`,
           ledger_id: 'ledger_1',
           creator_id: 'user_dad',
           category_id: 'cat_dining',
-          amount: 100 + (i % 449),
+          amount: 100 + (i % 200),
           type: 'expense',
           paid_by: 'user_dad',
           transacted_at: dt,
-          merchant: `商店_${i % 50}`,
+          merchant: `商店_${i % 10}`,
           invoice_number: i % 3 === 0 ? `AB-${String(10000000 + i)}` : undefined,
           is_settled: false,
           created_at: dt,
@@ -3339,6 +3340,156 @@ D|XX99999999|100|測試項目|
       );
       expect(canMergeDuplicatePairInCurrentMode(crossMemberPair, dadUser, true, resolvePayer)).toBe(
         true
+      );
+    });
+
+    it('異店收緊為 ±1 天、同店家與未填店家維持 ±7 天（排除隔週不同商店誤判）', () => {
+      expect(DUPLICATE_DIFF_MERCHANT_MAX_DAYS).toBe(1);
+      const nowMs = new Date('2026-12-15T12:00:00+08:00').getTime();
+
+      // 1. 異店差 7 天（12/03 合作社 $40 vs 12/10 全家 $40）➔ 不得配對
+      const manCoop40: Transaction = {
+        id: 'tx_40_coop',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_bean',
+        category_id: 'cat_dining',
+        amount: 40,
+        type: 'expense',
+        paid_by: 'user_bean',
+        transacted_at: '2026-12-03T10:00:00+08:00',
+        merchant: '合作社',
+        is_settled: false,
+        created_at: '2026-12-03',
+      };
+      const invFamilyMart40: Transaction = {
+        id: 'tx_40_fami',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_bean',
+        category_id: 'cat_dining',
+        amount: 40,
+        type: 'expense',
+        paid_by: 'user_bean',
+        transacted_at: '2026-12-10T10:00:00+08:00',
+        merchant: '全家',
+        invoice_number: 'GP-51633038',
+        is_settled: false,
+        created_at: '2026-12-10',
+      };
+
+      // 2. 異店隔日（12/05 繼光香香雞 $310 vs 12/06 遠東百貨 $310）➔ 仍配對
+      const manChickenNextDay: Transaction = {
+        id: 'tx_310_chicken_1205',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_dining',
+        amount: 310,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-12-05T20:00:00+08:00',
+        merchant: '繼光香香雞',
+        is_settled: false,
+        created_at: '2026-12-05',
+      };
+      const invDeptNextDay: Transaction = {
+        id: 'tx_310_dept_1206',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_dining',
+        amount: 310,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-12-06T00:05:00+08:00',
+        merchant: '遠東百貨',
+        invoice_number: 'GV-55479076',
+        is_settled: false,
+        created_at: '2026-12-06',
+      };
+
+      // 3. 同店家差 7 天（12/02 龍岡加油站 $84 vs 12/09 龍岡加油站 $84）➔ 仍配對
+      const manGas84: Transaction = {
+        id: 'tx_84_gas_1209',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_mom',
+        category_id: 'cat_transport',
+        amount: 84,
+        type: 'expense',
+        paid_by: 'user_mom',
+        transacted_at: '2026-12-09T09:00:00+08:00',
+        merchant: '龍岡加油站',
+        is_settled: false,
+        created_at: '2026-12-09',
+      };
+      const invGas84: Transaction = {
+        id: 'tx_84_gas_1202',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_mom',
+        category_id: 'cat_transport',
+        amount: 84,
+        type: 'expense',
+        paid_by: 'user_mom',
+        transacted_at: '2026-12-02T09:00:00+08:00',
+        merchant: '龍岡加油站',
+        invoice_number: 'HG-23296242',
+        is_settled: false,
+        created_at: '2026-12-02',
+      };
+
+      // 4. 一方未填店家且差 3 天（快速記帳未填店家 $199）➔ 仍配對
+      const manNoMerchant199: Transaction = {
+        id: 'tx_199_man_nomerchant',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_dining',
+        amount: 199,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-12-08T12:00:00+08:00',
+        merchant: '',
+        is_settled: false,
+        created_at: '2026-12-08',
+      };
+      const invStore199: Transaction = {
+        id: 'tx_199_inv',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_dining',
+        amount: 199,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-12-11T12:00:00+08:00',
+        merchant: '家樂福',
+        invoice_number: 'JK-55667788',
+        is_settled: false,
+        created_at: '2026-12-11',
+      };
+
+      const txs = [
+        manCoop40,
+        invFamilyMart40,
+        manChickenNextDay,
+        invDeptNextDay,
+        manGas84,
+        invGas84,
+        manNoMerchant199,
+        invStore199,
+      ];
+
+      const pairs = findAllPotentialDuplicateInvoicePairs(txs, { nowMs });
+      const pairedIds = pairs.map((p) => `${p.manualTx.id}->${p.invoiceTx.id}`);
+
+      expect(pairedIds).not.toContain('tx_40_coop->tx_40_fami');
+      expect(pairedIds).toContain('tx_310_chicken_1205->tx_310_dept_1206');
+      expect(pairedIds).toContain('tx_84_gas_1209->tx_84_gas_1202');
+      expect(pairedIds).toContain('tx_199_man_nomerchant->tx_199_inv');
+
+      // 單筆編輯頁偵測同樣應排除異店差 7 天，但保留異店隔日與同店差 7 天
+      expect(findPotentialDuplicatePairForTransaction(manCoop40, txs)).toBeUndefined();
+      expect(findPotentialDuplicatePairForTransaction(invFamilyMart40, txs)).toBeUndefined();
+      expect(findPotentialDuplicatePairForTransaction(manChickenNextDay, txs)?.partner.id).toBe(
+        'tx_310_dept_1206'
+      );
+      expect(findPotentialDuplicatePairForTransaction(manGas84, txs)?.partner.id).toBe(
+        'tx_84_gas_1202'
       );
     });
   });
