@@ -31,13 +31,19 @@ import {
 interface DuplicateInvoiceMergeModalProps {
   visible: boolean;
   initialScanScope?: 'recent' | 'all';
+  initialScrollY?: number;
   onClose: () => void;
-  onOpenEditTransaction?: (tx: Transaction, currentScope?: 'recent' | 'all') => void;
+  onOpenEditTransaction?: (
+    tx: Transaction,
+    currentScope?: 'recent' | 'all',
+    currentScrollY?: number
+  ) => void;
 }
 
 export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProps> = ({
   visible,
   initialScanScope = 'recent',
+  initialScrollY = 0,
   onClose,
   onOpenEditTransaction,
 }) => {
@@ -63,6 +69,8 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
 
   const inAdminMode = Boolean(isAdminMode || isOwner);
   const scrollViewRef = useRef<ScrollView>(null);
+  const currentScrollYRef = useRef<number>(0);
+  const pendingRestoreScrollYRef = useRef<number>(0);
 
   const [scanScope, setScanScope] = useState<'recent' | 'all'>(initialScanScope);
   const [mergingKey, setMergingKey] = useState<string | null>(null);
@@ -70,15 +78,24 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
 
   useEffect(() => {
     if (!visible) return;
+    const targetY = Math.max(0, initialScrollY || 0);
+    pendingRestoreScrollYRef.current = targetY;
+    currentScrollYRef.current = targetY;
     setScanScope(initialScanScope || 'recent');
     setMergingKey(null);
     setShowDismissedList(false);
-    scrollViewRef.current?.scrollTo({ y: 0, animated: false });
-    const t = setTimeout(() => {
-      scrollViewRef.current?.scrollTo({ y: 0, animated: false });
-    }, 80);
-    return () => clearTimeout(t);
-  }, [visible, initialScanScope]);
+    scrollViewRef.current?.scrollTo({ y: targetY, animated: false });
+    const t1 = setTimeout(() => {
+      scrollViewRef.current?.scrollTo({ y: pendingRestoreScrollYRef.current, animated: false });
+    }, 60);
+    const t2 = setTimeout(() => {
+      scrollViewRef.current?.scrollTo({ y: pendingRestoreScrollYRef.current, animated: false });
+    }, 180);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [visible, initialScanScope, initialScrollY]);
 
   const txById = useMemo(() => {
     const map = new Map<string, Transaction>();
@@ -201,9 +218,16 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
     );
   };
 
+  const handleSelectScanScope = (scope: 'recent' | 'all') => {
+    setScanScope(scope);
+    pendingRestoreScrollYRef.current = 0;
+    currentScrollYRef.current = 0;
+    scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+  };
+
   const handlePressTxRow = (tx: Transaction) => {
     if (!onOpenEditTransaction) return;
-    onOpenEditTransaction(tx, scanScope);
+    onOpenEditTransaction(tx, scanScope, currentScrollYRef.current);
   };
 
   const renderTxMiniSummary = (tx: Transaction) => {
@@ -220,7 +244,12 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
       animationType="slide"
       transparent
       onRequestClose={onClose}
-      onShow={() => scrollViewRef.current?.scrollTo({ y: 0, animated: false })}
+      onShow={() =>
+        scrollViewRef.current?.scrollTo({
+          y: pendingRestoreScrollYRef.current,
+          animated: false,
+        })
+      }
     >
       <View style={styles.overlay}>
         <View style={styles.sheet}>
@@ -244,7 +273,7 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
             <View style={styles.scopeToggleGroup}>
               <TouchableOpacity
                 style={[styles.scopeChip, scanScope === 'recent' && styles.scopeChipActive]}
-                onPress={() => setScanScope('recent')}
+                onPress={() => handleSelectScanScope('recent')}
                 activeOpacity={0.75}
               >
                 <Text
@@ -256,7 +285,7 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.scopeChip, scanScope === 'all' && styles.scopeChipActive]}
-                onPress={() => setScanScope('all')}
+                onPress={() => handleSelectScanScope('all')}
                 activeOpacity={0.75}
               >
                 <Text
@@ -274,6 +303,10 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
             style={styles.scrollArea}
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
+            scrollEventThrottle={16}
+            onScroll={(e) => {
+              currentScrollYRef.current = e.nativeEvent.contentOffset.y;
+            }}
           >
             {pairs.length === 0 ? (
               <View style={styles.emptyBox}>

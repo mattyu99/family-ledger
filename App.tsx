@@ -281,6 +281,7 @@ const AppContent: React.FC = () => {
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [duplicateMergeModalVisible, setDuplicateMergeModalVisible] = useState(false);
   const [duplicateMergeInitialScope, setDuplicateMergeInitialScope] = useState<'recent' | 'all'>('recent');
+  const [duplicateMergeInitialScrollY, setDuplicateMergeInitialScrollY] = useState<number>(0);
   const returnToInvoiceLotteryRef = useRef<boolean>(false);
   const returnToCloudInvoiceSyncRef = useRef<boolean>(false);
   const returnToDuplicateMergeRef = useRef<boolean>(false);
@@ -314,6 +315,7 @@ const AppContent: React.FC = () => {
     setEditingTransaction(null);
     setInvoiceLotteryModalVisible(false);
     setDuplicateMergeModalVisible(false);
+    setDuplicateMergeInitialScrollY(0);
     returnToDuplicateMergeRef.current = false;
 
     // 清空任何暫存之特定付款人與連結備註，確保快捷直達完全回歸當前本機成員
@@ -1212,6 +1214,7 @@ const AppContent: React.FC = () => {
             onOpenCloudInvoiceModal={() => setCloudInvoiceModalVisible(true)}
             onOpenDuplicateMergeModal={() => {
               setDuplicateMergeInitialScope('recent');
+              setDuplicateMergeInitialScrollY(0);
               setDuplicateMergeModalVisible(true);
             }}
             onOpenReconcileModal={openReconcileModalForCurrentFilter}
@@ -1604,6 +1607,7 @@ const AppContent: React.FC = () => {
           setCloudInvoiceModalVisible(false);
           setInvoiceLotteryModalVisible(false);
           setDuplicateMergeModalVisible(false);
+          setDuplicateMergeInitialScrollY(0);
           setInvoiceLotteryTargetPeriod(undefined);
           setActiveTab('transactions');
           setFilterMonth('all');
@@ -1616,13 +1620,16 @@ const AppContent: React.FC = () => {
       <DuplicateInvoiceMergeModal
         visible={duplicateMergeModalVisible}
         initialScanScope={duplicateMergeInitialScope}
+        initialScrollY={duplicateMergeInitialScrollY}
         onClose={() => {
           returnToDuplicateMergeRef.current = false;
+          setDuplicateMergeInitialScrollY(0);
           setDuplicateMergeModalVisible(false);
         }}
-        onOpenEditTransaction={(tx, currentScope) => {
+        onOpenEditTransaction={(tx, currentScope, currentScrollY) => {
           returnToDuplicateMergeRef.current = true;
           setDuplicateMergeInitialScope(currentScope || 'recent');
+          setDuplicateMergeInitialScrollY(Math.max(0, currentScrollY || 0));
           setDuplicateMergeModalVisible(false);
           setEditingTransaction(tx);
         }}
