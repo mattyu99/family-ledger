@@ -42,6 +42,10 @@ export interface WidgetSnapshotData {
   mobileBarcodeOwnerName?: string;
   mobileBarcodeLabel?: string;
   mobileBarcodeIsShared?: boolean;
+  personalMobileBarcode?: string;
+  personalMobileBarcodeOwnerName?: string;
+  sharedMobileBarcode?: string;
+  sharedMobileBarcodeOwnerName?: string;
 }
 
 /**
@@ -227,6 +231,18 @@ export function extractWidgetSnapshot(
           mobileBarcodeOwnerName: effBarcode.ownerName,
           mobileBarcodeLabel,
           mobileBarcodeIsShared: effBarcode.isShared,
+        }
+      : {}),
+    ...(barcodeRes.currentUserEntry
+      ? {
+          personalMobileBarcode: barcodeRes.currentUserEntry.barcode,
+          personalMobileBarcodeOwnerName: barcodeRes.currentUserEntry.ownerName,
+        }
+      : {}),
+    ...(barcodeRes.sharedEntry
+      ? {
+          sharedMobileBarcode: barcodeRes.sharedEntry.barcode,
+          sharedMobileBarcodeOwnerName: barcodeRes.sharedEntry.ownerName,
         }
       : {}),
   };

@@ -1,6 +1,7 @@
 import { extractWidgetSnapshot } from '../widgetSync';
 import { getLocalDateYmd } from '../memo';
-import { Transaction, Ledger } from '../../types';
+import { MOBILE_BARCODE_ICON_PERSONAL, MOBILE_BARCODE_ICON_SHARED } from '../code39';
+import { Transaction, Ledger, PaymentAccount } from '../../types';
 
 describe('Android 桌面小工具快照萃取與待辦隱私分流測試 (widgetSync.ts)', () => {
   const futureDate = new Date();
@@ -233,5 +234,90 @@ describe('Android 桌面小工具快照萃取與待辦隱私分流測試 (widget
     ];
     const snapshot = extractWidgetSnapshot(mockLedger, txsWithFee, mockMembers, 'user-dad');
     expect(snapshot.monthlyExpense).toBe(515);
+  });
+
+  it('手機條碼快照應同時保留個人條碼與另一支全家共用條碼，供桌面小工具免開 App 秒切', () => {
+    const accounts: PaymentAccount[] = [
+      {
+        id: 'acc-mom-personal',
+        ledger_id: 'ledger-main-id',
+        name: '智媽的手機條碼',
+        type: 'carrier',
+        user_id: 'user-mom',
+        card_number: '/MOM1234',
+        icon: MOBILE_BARCODE_ICON_PERSONAL,
+        balance: 0,
+        sort_order: 1,
+        created_at: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'acc-dad-shared',
+        ledger_id: 'ledger-main-id',
+        name: '智爸的手機條碼',
+        type: 'carrier',
+        user_id: 'user-dad',
+        card_number: '/DAD5678',
+        icon: MOBILE_BARCODE_ICON_SHARED,
+        balance: 0,
+        sort_order: 2,
+        created_at: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+
+    const snapshot = extractWidgetSnapshot(mockLedger, mockTransactions, mockMembers, 'user-mom', accounts);
+    expect(snapshot.mobileBarcode).toBe('/MOM1234');
+    expect(snapshot.mobileBarcodeIsShared).toBe(false);
+    expect(snapshot.personalMobileBarcode).toBe('/MOM1234');
+    expect(snapshot.personalMobileBarcodeOwnerName).toBe('智媽');
+    expect(snapshot.sharedMobileBarcode).toBe('/DAD5678');
+    expect(snapshot.sharedMobileBarcodeOwnerName).toBe('智爸');
+  });
+
+  it('當登入成員的個人條碼本身即為全家共用條碼時，個人與共用欄位皆應正確標示', () => {
+    const accounts: PaymentAccount[] = [
+      {
+        id: 'acc-dad-shared',
+        ledger_id: 'ledger-main-id',
+        name: '智爸的手機條碼',
+        type: 'carrier',
+        user_id: 'user-dad',
+        card_number: '/DAD5678',
+        icon: MOBILE_BARCODE_ICON_SHARED,
+        balance: 0,
+        sort_order: 1,
+        created_at: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+
+    const snapshot = extractWidgetSnapshot(mockLedger, mockTransactions, mockMembers, 'user-dad', accounts);
+    expect(snapshot.mobileBarcode).toBe('/DAD5678');
+    expect(snapshot.mobileBarcodeIsShared).toBe(true);
+    expect(snapshot.personalMobileBarcode).toBe('/DAD5678');
+    expect(snapshot.sharedMobileBarcode).toBe('/DAD5678');
+    expect(snapshot.sharedMobileBarcodeOwnerName).toBe('智爸');
+  });
+
+  it('當成員尚未設定個人條碼而僅有全家共用條碼時，應沿用共用條碼且不誤寫入個人條碼欄位', () => {
+    const accounts: PaymentAccount[] = [
+      {
+        id: 'acc-dad-shared',
+        ledger_id: 'ledger-main-id',
+        name: '智爸的手機條碼',
+        type: 'carrier',
+        user_id: 'user-dad',
+        card_number: '/DAD5678',
+        icon: MOBILE_BARCODE_ICON_SHARED,
+        balance: 0,
+        sort_order: 1,
+        created_at: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+
+    const snapshot = extractWidgetSnapshot(mockLedger, mockTransactions, mockMembers, 'user-kid', accounts);
+    expect(snapshot.mobileBarcode).toBe('/DAD5678');
+    expect(snapshot.mobileBarcodeIsShared).toBe(true);
+    expect(snapshot.personalMobileBarcode).toBeUndefined();
+    expect(snapshot.sharedMobileBarcode).toBe('/DAD5678');
+    expect(snapshot.sharedMobileBarcodeOwnerName).toBe('智爸');
   });
 });

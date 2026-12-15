@@ -3,7 +3,7 @@ const fs = require('fs') as any;
 const os = require('os') as any;
 const path = require('path') as any;
 
-describe('withAndroidWidgets plugin - 4x1 手機條碼載具小工具版面與預覽檢查', () => {
+describe('withAndroidWidgets plugin - 4x1 黃金比例手機條碼載具小工具與秒切機制檢查', () => {
   let tmpDir: string;
 
   beforeEach(() => {
@@ -18,13 +18,19 @@ describe('withAndroidWidgets plugin - 4x1 手機條碼載具小工具版面與�
     }
   });
 
-  it('應產生無上下文字的純白滿版條碼佈局、無 <View> 的向量預覽，且 Java Provider 不引用已移除 ID', async () => {
+  it('應產生黃金比例條碼佈局、色標與切換膠囊資源、無 <View> 預覽，並正確註冊 ACTION_TOGGLE_BARCODE', async () => {
     const configPlugins = require('@expo/config-plugins');
+    let manifestHandler: ((cfg: any) => Promise<any>) | undefined;
     let dangerousHandler: ((cfg: any) => Promise<any>) | undefined;
 
     jest
       .spyOn(configPlugins, 'withAndroidManifest')
-      .mockImplementation((cfg: any) => cfg);
+      .mockImplementation((cfg: any, handler: any) => {
+        if (typeof handler === 'function') {
+          manifestHandler = handler;
+        }
+        return cfg;
+      });
     jest
       .spyOn(configPlugins, 'withMainActivity')
       .mockImplementation((cfg: any) => cfg);
@@ -44,8 +50,34 @@ describe('withAndroidWidgets plugin - 4x1 手機條碼載具小工具版面與�
       android: { package: 'com.mattyu.familyledger' },
     });
 
+    expect(manifestHandler).toBeDefined();
     expect(dangerousHandler).toBeDefined();
 
+    // 驗證 Manifest 註冊 ACTION_TOGGLE_BARCODE
+    const manifestConfig: any = {
+      android: { package: 'com.mattyu.familyledger' },
+      modResults: {
+        manifest: {
+          application: [
+            {
+              receiver: [],
+            },
+          ],
+        },
+      },
+    };
+    const updatedManifestConfig = await manifestHandler!(manifestConfig);
+    const receivers = updatedManifestConfig.modResults.manifest.application[0].receiver;
+    const barcodeReceiver = receivers.find(
+      (r: any) => r.$['android:name'] === '.BarcodeWidgetProvider'
+    );
+    expect(barcodeReceiver).toBeDefined();
+    const receiverActions = barcodeReceiver['intent-filter'][0].action.map(
+      (a: any) => a.$['android:name']
+    );
+    expect(receiverActions).toContain('com.mattyu.familyledger.ACTION_TOGGLE_BARCODE');
+
+    // 驗證 DangerousMod 產出之 XML 與 Java
     await dangerousHandler!({
       modRequest: { projectRoot: tmpDir },
       android: { package: 'com.mattyu.familyledger' },
@@ -77,38 +109,65 @@ describe('withAndroidWidgets plugin - 4x1 手機條碼載具小工具版面與�
       path.join(resDir, 'drawable', 'widget_barcode_preview_bars.xml'),
       'utf8'
     );
+    const pillSharedXml = fs.readFileSync(
+      path.join(resDir, 'drawable', 'widget_barcode_pill_shared.xml'),
+      'utf8'
+    );
+    const pillPersonalXml = fs.readFileSync(
+      path.join(resDir, 'drawable', 'widget_barcode_pill_personal.xml'),
+      'utf8'
+    );
+    const switchBgXml = fs.readFileSync(
+      path.join(resDir, 'drawable', 'widget_barcode_switch_bg.xml'),
+      'utf8'
+    );
     const barcodeProviderJava = fs.readFileSync(javaPath, 'utf8');
 
-    // 1. 驗證 widget_barcode.xml（選項 2：無上下文字、純白滿版 fitXY、無非法 <View>）
+    // 1. 驗證 3 個膠囊 Drawable XML
+    expect(pillSharedXml).toContain('#FEF3C7');
+    expect(pillSharedXml).toContain('#F59E0B');
+    expect(pillPersonalXml).toContain('#E0F2FE');
+    expect(pillPersonalXml).toContain('#38BDF8');
+    expect(switchBgXml).toContain('#F1F5F9');
+    expect(switchBgXml).toContain('#CBD5E1');
+
+    // 2. 驗證 widget_barcode.xml（黃金比例 ＋ 底部單行、無 <View> 標籤）
     expect(barcodeLayout).not.toMatch(/<View[\s>]/);
-    expect(barcodeLayout).toContain('<FrameLayout');
     expect(barcodeLayout).toContain('android:scaleType="fitXY"');
     expect(barcodeLayout).toContain('android:id="@+id/barcode_image"');
+    expect(barcodeLayout).toContain('android:id="@+id/barcode_footer_row"');
+    expect(barcodeLayout).toContain('android:id="@+id/barcode_mode_badge"');
+    expect(barcodeLayout).toContain('android:id="@+id/barcode_code_text"');
+    expect(barcodeLayout).toContain('android:id="@+id/btn_barcode_switch"');
     expect(barcodeLayout).toContain('android:id="@+id/barcode_empty_text"');
     expect(barcodeLayout).not.toContain('barcode_widget_label');
-    expect(barcodeLayout).not.toContain('barcode_code_text');
     expect(barcodeLayout).not.toContain('btn_barcode_refresh');
 
-    // 2. 驗證 widget_barcode_preview.xml（不含 <View> 標籤，改用 VectorDrawable）
+    // 3. 驗證 widget_barcode_preview.xml（不含 <View> 標籤，同步黃金比例與色標）
     expect(barcodePreviewLayout).not.toMatch(/<View[\s>]/);
-    expect(barcodePreviewLayout).toContain('<FrameLayout');
     expect(barcodePreviewLayout).toContain('android:src="@drawable/widget_barcode_preview_bars"');
     expect(barcodePreviewLayout).toContain('android:scaleType="fitXY"');
+    expect(barcodePreviewLayout).toContain('@drawable/widget_barcode_pill_shared');
+    expect(barcodePreviewLayout).toContain('⇄ 切換');
 
-    // 3. 驗證 widget_barcode_preview_bars.xml 為合法 <vector> 且包含黑條 pathData
+    // 4. 驗證 widget_barcode_preview_bars.xml 為合法 <vector>（quietUnits = 6 => viewportWidth = 171）
     expect(previewBarsVector).toContain('<vector');
-    expect(previewBarsVector).toContain('android:viewportWidth="167"');
+    expect(previewBarsVector).toContain('android:viewportWidth="171"');
     expect(previewBarsVector).toContain('android:viewportHeight="40"');
     expect(previewBarsVector).toContain('android:fillColor="#FFFFFF"');
     expect(previewBarsVector).toContain('android:fillColor="#000000"');
-    expect(previewBarsVector).toMatch(/android:pathData="M4,0h/);
+    expect(previewBarsVector).toMatch(/android:pathData="M6,0h/);
 
-    // 4. 驗證 BarcodeWidgetProvider.java 不引用已刪除的 View ID，且採用 RGB_565 與 quietUnits = 4
+    // 5. 驗證 BarcodeWidgetProvider.java 支援色標與桌面秒切且無殘留已移除 ID
     expect(barcodeProviderJava).not.toContain('barcode_widget_label');
-    expect(barcodeProviderJava).not.toContain('barcode_code_text');
     expect(barcodeProviderJava).not.toContain('btn_barcode_refresh');
+    expect(barcodeProviderJava).toContain('ACTION_TOGGLE_BARCODE');
+    expect(barcodeProviderJava).toContain('SharedPreferences');
+    expect(barcodeProviderJava).toContain('widget_barcode_pill_shared');
+    expect(barcodeProviderJava).toContain('widget_barcode_pill_personal');
+    expect(barcodeProviderJava).toContain('btn_barcode_switch');
     expect(barcodeProviderJava).toContain('Bitmap.Config.RGB_565');
-    expect(barcodeProviderJava).toContain('int quietUnits = 4;');
-    expect(barcodeProviderJava).toContain('renderCode39Bitmap(barcode, 1200, 96)');
+    expect(barcodeProviderJava).toContain('int quietUnits = 6;');
+    expect(barcodeProviderJava).toContain('renderCode39Bitmap(activeBarcode, 1200, 96)');
   });
 });
