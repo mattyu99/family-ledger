@@ -1299,6 +1299,32 @@ export const canReviewCloudInvoiceTransaction = (
 };
 
 /**
+ * 判斷目前操作模式（日常模式 vs 管理員模式）是否允許修改／補齊／合併指定交易：
+ * - 管理員模式下可跨成員操作所有帳目
+ * - 日常模式下僅本人（付款人本人或代記帳人）可操作，避免在「唯讀模式」中出現跨成員編輯按鈕
+ */
+export const canModifyTransactionInCurrentMode = (
+  tx: Pick<Transaction, 'paid_by' | 'creator_id'> | null | undefined,
+  currentUser: { id?: string; display_name?: string } | null | undefined,
+  inAdminMode: boolean,
+  resolvedPayer?: { id?: string; display_name?: string } | null
+): boolean => {
+  if (!tx || !currentUser?.id) return false;
+  if (inAdminMode) return true;
+  const payerId = resolvedPayer?.id || tx.paid_by;
+  if (payerId === currentUser.id) return true;
+  if (
+    resolvedPayer?.display_name &&
+    currentUser.display_name &&
+    resolvedPayer.display_name === currentUser.display_name
+  ) {
+    return true;
+  }
+  if (tx.creator_id && tx.creator_id === currentUser.id) return true;
+  return false;
+};
+
+/**
  * 取得近 14 天內同步且尚未核對的雲端發票清單
  */
 export const getPendingCloudReviewTransactions = (

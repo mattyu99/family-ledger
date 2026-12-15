@@ -93,6 +93,7 @@ import {
   appendInvoiceItemsToNote,
   areInvoiceMerchantsEquivalent,
   buildMergeDuplicateInvoiceToManualUpdates,
+  canModifyTransactionInCurrentMode,
   canReviewCloudInvoiceTransaction,
   extractLocalYmdFromIso,
   findPotentialDuplicatePairForTransaction,
@@ -1406,6 +1407,21 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         setMinuteStr(String(resetDate.getMinutes()).padStart(2, '0'));
       }
       setDatePickerVisible(false);
+      activeInputScrollYRef.current = null;
+      // 開啟或切換明細時強制將捲動視窗歸零至最頂端，避免 Android 原生焦點跳到底部造成上方訊息被切掉
+      scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+      const t1 = setTimeout(() => {
+        scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+      }, 60);
+      const t2 = setTimeout(() => {
+        scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+      }, 180);
+      prevVisibleRef.current = visible;
+      prevTxIdRef.current = transaction?.id;
+      return () => {
+        clearTimeout(t1);
+        clearTimeout(t2);
+      };
     }
     prevVisibleRef.current = visible;
     prevTxIdRef.current = transaction?.id;
@@ -2067,20 +2083,20 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const canMergeDuplicate = React.useMemo(() => {
     if (!potentialDuplicatePair || isReadOnly || currentLedger?.is_read_only) return false;
     return (
-      canReviewCloudInvoiceTransaction(
+      canModifyTransactionInCurrentMode(
         potentialDuplicatePair.manualTx,
         currentUser,
-        currentLedger,
-        inAdminMode
+        inAdminMode,
+        getMemberById(potentialDuplicatePair.manualTx.paid_by)
       ) &&
-      canReviewCloudInvoiceTransaction(
+      canModifyTransactionInCurrentMode(
         potentialDuplicatePair.invoiceTx,
         currentUser,
-        currentLedger,
-        inAdminMode
+        inAdminMode,
+        getMemberById(potentialDuplicatePair.invoiceTx.paid_by)
       )
     );
-  }, [potentialDuplicatePair, isReadOnly, currentLedger, currentUser, inAdminMode]);
+  }, [potentialDuplicatePair, isReadOnly, currentLedger?.is_read_only, currentUser, inAdminMode, getMemberById]);
 
   const handleConfirmMergeDuplicate = () => {
     if (!potentialDuplicatePair || !canMergeDuplicate || isMergingDuplicate) return;
@@ -2130,7 +2146,13 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   if (!transaction) return null;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent
+      onRequestClose={onClose}
+      onShow={() => scrollViewRef.current?.scrollTo({ y: 0, animated: false })}
+    >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.overlay}
@@ -2276,7 +2298,11 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                       </>
                     ) : (
                       <View style={styles.memoContentReadOnlyCardCompact}>
-                        <Text style={styles.memoContentReadOnlyText} selectable maxFontSizeMultiplier={1.12}>
+                        <Text
+                          style={styles.memoContentReadOnlyText}
+                          selectable={Platform.OS === 'web'}
+                          maxFontSizeMultiplier={1.12}
+                        >
                           {completionNote.trim() || '無補充說明'}
                         </Text>
                       </View>
@@ -2491,7 +2517,11 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                     />
                   ) : (
                     <View style={styles.memoContentReadOnlyCard}>
-                      <Text style={styles.memoContentReadOnlyText} selectable maxFontSizeMultiplier={1.15}>
+                      <Text
+                        style={styles.memoContentReadOnlyText}
+                        selectable={Platform.OS === 'web'}
+                        maxFontSizeMultiplier={1.15}
+                      >
                         {note.trim() || '無記事內容'}
                       </Text>
                     </View>
@@ -4247,7 +4277,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                     />
                   ) : (
                     <Text
-                      selectable
+                      selectable={Platform.OS === 'web' && Boolean(note)}
                       style={[styles.noteReadOnlyText, !note && styles.noteReadOnlyPlaceholder]}
                       maxFontSizeMultiplier={1.12}
                     >
@@ -5098,6 +5128,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     width: '100%',
     maxWidth: 600,
     alignSelf: 'center',
+    overflow: 'hidden',
     borderTopWidth: isDark ? 1 : 0,
     borderTopColor: isDark ? colors.border.default : 'transparent',
   },
@@ -5189,6 +5220,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   scrollArea: {
     width: '100%',
+    flexShrink: 1,
   },
   scrollContent: {
     width: '100%',

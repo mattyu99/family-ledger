@@ -6,6 +6,7 @@ import {
   buildMergeDuplicateCloudInvoiceUpdates,
   buildMergeDuplicateInvoiceToManualUpdates,
   buildPaperInvoiceBackfillUpdates,
+  canModifyTransactionInCurrentMode,
   canReviewCloudInvoiceTransaction,
   CLOUD_REVIEW_WINDOW_DAYS,
   extractLocalYmdFromIso,
@@ -3026,6 +3027,40 @@ D|XX99999999|100|測試項目|
       expect(merged.invoice_sync_status).toBeUndefined();
       expect(merged.merchant).toBeUndefined();
       expect(merged.note).toBe('炸雞 $310（遠東百貨）');
+    });
+
+    it('canModifyTransactionInCurrentMode 應於日常模式保護他人帳目，切換管理員模式才允許跨成員合併與補齊', () => {
+      const yangyangTx: Transaction = {
+        id: 'tx_yangyang_only',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_yang',
+        category_id: 'cat_dining',
+        amount: 310,
+        type: 'expense',
+        paid_by: 'user_yang',
+        transacted_at: '2026-12-05T18:00:00+08:00',
+        merchant: '繼光香香雞',
+        is_settled: false,
+        created_at: '2026-12-05',
+      };
+
+      const ownerDad = { id: 'user_dad', display_name: '智爸', role: 'owner' as const };
+      const yangMember = { id: 'user_yang', display_name: '洋洋' };
+
+      // 日常模式（inAdminMode = false）：即使是帳本擁有者，開啟他人記帳也不可修改或合併
+      expect(canModifyTransactionInCurrentMode(yangyangTx, ownerDad, false, yangMember)).toBe(false);
+      // 切換管理員模式（inAdminMode = true）：可跨成員補齊與合併
+      expect(canModifyTransactionInCurrentMode(yangyangTx, ownerDad, true, yangMember)).toBe(true);
+      // 本人或代記帳人於日常模式下可正常操作
+      expect(canModifyTransactionInCurrentMode(yangyangTx, yangMember, false, yangMember)).toBe(true);
+      expect(
+        canModifyTransactionInCurrentMode(
+          { paid_by: 'user_yang', creator_id: 'user_dad' },
+          ownerDad,
+          false,
+          yangMember
+        )
+      ).toBe(true);
     });
   });
 });

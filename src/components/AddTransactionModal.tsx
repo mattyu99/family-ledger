@@ -92,7 +92,7 @@ import {
 import {
   areInvoiceMerchantsEquivalent,
   buildPaperInvoiceBackfillUpdates,
-  canReviewCloudInvoiceTransaction,
+  canModifyTransactionInCurrentMode,
   extractLocalYmdFromIso,
   findManualBackfillCandidatesForPaperInvoice,
   inferScannedInvoiceCategoryId,
@@ -769,7 +769,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       safeAlert('🔒 唯讀帳本保護中', `「${currentLedger.name}」目前為唯讀狀態，無法補齊既有記帳。`);
       return;
     }
-    if (!canReviewCloudInvoiceTransaction(targetTx, currentUser, currentLedger, inAdminMode)) {
+    if (!canModifyTransactionInCurrentMode(targetTx, currentUser, inAdminMode, getMemberById(targetTx.paid_by))) {
       const ownerName = (getMemberById(targetTx.paid_by) || currentUser).display_name;
       safeAlert(
         '🔒 需要管理員權限',
@@ -891,7 +891,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
     const canBackfillTop =
       !currentLedger?.is_read_only &&
-      canReviewCloudInvoiceTransaction(topTx, currentUser, currentLedger, inAdminMode);
+      canModifyTransactionInCurrentMode(topTx, currentUser, inAdminMode, getMemberById(topTx.paid_by));
 
     if (canBackfillTop) {
       showDialog(
@@ -1558,6 +1558,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     if (justOpened || initialModeChanged) {
       setHasUserManuallySelectedPayer(false);
       resetFormRef.current();
+      activeInputScrollYRef.current = null;
+      scrollViewRef.current?.scrollTo({ y: 0, animated: false });
       if (defaultDemoPublicMemo) {
         setIsDemoPublicMemo(true);
       }
@@ -2244,7 +2246,13 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent
+      onRequestClose={handleClose}
+      onShow={() => scrollViewRef.current?.scrollTo({ y: 0, animated: false })}
+    >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.overlay}
@@ -4340,7 +4348,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   const activePayer = getMemberById(activeTx.paid_by) || currentUser;
                   const canBackfillActive =
                     !currentLedger?.is_read_only &&
-                    canReviewCloudInvoiceTransaction(activeTx, currentUser, currentLedger, inAdminMode);
+                    canModifyTransactionInCurrentMode(activeTx, currentUser, inAdminMode, activePayer);
                   const activeSellerName = (scannedInvoiceMeta?.sellerName || merchant || '').trim();
                   const activeSellerTaxId = scannedInvoiceMeta?.sellerTaxId || invoiceSellerTaxId;
                   const cleanedIssuer = activeSellerName
@@ -5692,11 +5700,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     width: '100%',
     maxWidth: 600,
     alignSelf: 'center',
+    overflow: 'hidden',
     borderTopWidth: isDark ? 1 : 0,
     borderTopColor: isDark ? colors.border.default : 'transparent',
   },
   scrollArea: {
     width: '100%',
+    flexShrink: 1,
   },
   scrollContent: {
     width: '100%',
