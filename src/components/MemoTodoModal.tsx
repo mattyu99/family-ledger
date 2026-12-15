@@ -1133,7 +1133,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                             return (
                               <TouchableOpacity
                                 key={checkItem.index}
-                                style={[styles.checklistItemRow, itemDone && styles.checklistItemRowCompleted]}
+                                style={[styles.checklistItemRow, styles.checklistItemRowTodo, itemDone && styles.checklistItemRowCompleted]}
                                 activeOpacity={isCompleted ? 1 : 0.7}
                                 disabled={isCompleted}
                                 onPress={(e) => {
@@ -1151,24 +1151,6 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                                 >
                                   {itemDone && <Text style={styles.checklistItemCheckIcon}>✓</Text>}
                                 </View>
-                                {dateBadge && (
-                                  <View
-                                    style={[
-                                      styles.checklistItemDateBadge,
-                                      {
-                                        backgroundColor: dateBadge.bgColor,
-                                        borderColor: dateBadge.borderColor,
-                                      },
-                                    ]}
-                                  >
-                                    <Text
-                                      style={[styles.checklistItemDateBadgeText, { color: dateBadge.color }]}
-                                      maxFontSizeMultiplier={1.08}
-                                    >
-                                      {dateBadge.text}
-                                    </Text>
-                                  </View>
-                                )}
                                 <View style={styles.checklistItemBody}>
                                   <Text
                                     style={[styles.checklistItemText, itemDone && styles.checklistItemTextCompleted]}
@@ -1176,9 +1158,28 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                                   >
                                     {checkItem.text}
                                   </Text>
-                                  {checkItem.replies && checkItem.replies.length > 0 && (
-                                    <View style={styles.itemRepliesRow}>
-                                      {checkItem.replies.map((r, rIdx) => (
+                                  {(dateBadge || (checkItem.replies && checkItem.replies.length > 0)) && (
+                                    <View style={styles.checklistItemMetaRow}>
+                                      {dateBadge && (
+                                        <View
+                                          style={[
+                                            styles.checklistItemDateBadge,
+                                            {
+                                              backgroundColor: dateBadge.bgColor,
+                                              borderColor: dateBadge.borderColor,
+                                            },
+                                          ]}
+                                        >
+                                          <Text
+                                            style={[styles.checklistItemDateBadgeText, { color: dateBadge.color }]}
+                                            numberOfLines={1}
+                                            maxFontSizeMultiplier={1.08}
+                                          >
+                                            {dateBadge.text}
+                                          </Text>
+                                        </View>
+                                      )}
+                                      {checkItem.replies && checkItem.replies.map((r, rIdx) => (
                                         <View
                                           key={rIdx}
                                           style={[
@@ -2168,6 +2169,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderWidth: 0.5,
     borderColor: isDark ? colors.border.default : '#E2E8F0',
   },
+  checklistItemRowTodo: {
+    alignItems: 'flex-start',
+    paddingVertical: 6,
+  },
   checklistItemRowCompleted: {
     backgroundColor: isDark ? colors.background.canvas : '#F1F5F9',
     borderColor: isDark ? colors.border.default : '#E2E8F0',
@@ -2183,6 +2188,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 8,
+    marginTop: 1,
+    flexShrink: 0,
   },
   checklistItemBoxChecked: {
     borderColor: '#10B981',
@@ -2201,9 +2208,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingVertical: 1.5,
     borderRadius: 5,
     borderWidth: 0.8,
-    marginRight: 6,
     alignItems: 'center',
     justifyContent: 'center',
+    alignSelf: 'flex-start',
+    flexShrink: 0,
   },
   checklistItemDateBadgeText: {
     fontSize: 10.5,
@@ -2226,7 +2234,15 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   checklistItemBody: {
     flex: 1,
+    minWidth: 0,
     justifyContent: 'center',
+  },
+  checklistItemMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 4,
   },
   votePill: {
     paddingHorizontal: 7,
@@ -2277,6 +2293,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginLeft: 6,
     alignItems: 'center',
     justifyContent: 'center',
+    alignSelf: 'center',
+    flexShrink: 0,
   },
   itemReplyBtnActive: {
     backgroundColor: colors.brand.primarySubtle,

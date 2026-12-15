@@ -742,6 +742,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                     key={item.index}
                     style={[
                       styles.checklistItemRow,
+                      styles.checklistItemRowTodo,
                       itemDone && styles.checklistItemRowCompleted,
                       isDark && {
                         backgroundColor: itemDone ? colors.background.cardSubtle : 'rgba(255, 255, 255, 0.04)',
@@ -777,28 +778,6 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                     >
                       {itemDone && <Text style={styles.checklistItemCheckIcon}>✓</Text>}
                     </View>
-                    {dateBadge && (
-                      <View
-                        style={[
-                          styles.checklistItemDateBadge,
-                          {
-                            backgroundColor: itemDone ? colors.background.cardSubtle : dateBadge.bgColor,
-                            borderColor: itemDone ? colors.border.default : dateBadge.borderColor,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.checklistItemDateBadgeText,
-                            { color: itemDone ? colors.text.muted : dateBadge.color },
-                          ]}
-                          allowFontScaling={false}
-                          maxFontSizeMultiplier={1.08}
-                        >
-                          {dateBadge.text}
-                        </Text>
-                      </View>
-                    )}
                     <View style={styles.checklistItemBody}>
                       <Text
                         style={[
@@ -811,9 +790,32 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                       >
                         {item.text}
                       </Text>
-                      {item.replies && item.replies.length > 0 && (
-                        <View style={styles.itemRepliesRow}>
-                          {item.replies.map((r, rIdx) => (
+                      {(dateBadge || (item.replies && item.replies.length > 0)) && (
+                        <View style={styles.checklistItemMetaRow}>
+                          {dateBadge && (
+                            <View
+                              style={[
+                                styles.checklistItemDateBadge,
+                                {
+                                  backgroundColor: itemDone ? colors.background.cardSubtle : dateBadge.bgColor,
+                                  borderColor: itemDone ? colors.border.default : dateBadge.borderColor,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.checklistItemDateBadgeText,
+                                  { color: itemDone ? colors.text.muted : dateBadge.color },
+                                ]}
+                                numberOfLines={1}
+                                allowFontScaling={false}
+                                maxFontSizeMultiplier={1.08}
+                              >
+                                {dateBadge.text}
+                              </Text>
+                            </View>
+                          )}
+                          {item.replies && item.replies.map((r, rIdx) => (
                             <View
                               key={rIdx}
                               style={[
@@ -2331,6 +2333,10 @@ const styles = StyleSheet.create({
     borderWidth: 0.5,
     borderColor: '#E2E8F0',
   },
+  checklistItemRowTodo: {
+    alignItems: 'flex-start',
+    paddingVertical: 6,
+  },
   checklistItemRowCompleted: {
     backgroundColor: '#F1F5F9',
     borderColor: '#E2E8F0',
@@ -2346,6 +2352,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 8,
+    marginTop: 1,
+    flexShrink: 0,
   },
   checklistItemBoxChecked: {
     borderColor: '#10B981',
@@ -2364,9 +2372,10 @@ const styles = StyleSheet.create({
     paddingVertical: 1.5,
     borderRadius: 5,
     borderWidth: 0.8,
-    marginRight: 6,
     alignItems: 'center',
     justifyContent: 'center',
+    alignSelf: 'flex-start',
+    flexShrink: 0,
   },
   checklistItemDateBadgeText: {
     fontSize: 10.5,
@@ -2389,7 +2398,15 @@ const styles = StyleSheet.create({
   },
   checklistItemBody: {
     flex: 1,
+    minWidth: 0,
     justifyContent: 'center',
+  },
+  checklistItemMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 4,
   },
   votePill: {
     paddingHorizontal: 7,
@@ -2440,6 +2457,8 @@ const styles = StyleSheet.create({
     marginLeft: 6,
     alignItems: 'center',
     justifyContent: 'center',
+    alignSelf: 'center',
+    flexShrink: 0,
   },
   itemReplyBtnActive: {
     backgroundColor: '#EFF6FF',
