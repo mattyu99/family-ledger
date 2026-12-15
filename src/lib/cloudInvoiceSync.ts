@@ -1325,6 +1325,68 @@ export const canModifyTransactionInCurrentMode = (
 };
 
 /**
+ * 判斷目前操作模式（日常模式 vs 管理員模式）是否允許對一組疑似重複配對執行合併（方向 B）：
+ * - 管理員模式下可處理全家所有重複組
+ * - 日常模式下僅保留「兩筆皆屬本人／代記帳人、可立即合併」之配對，避免干擾其他成員
+ */
+export const canMergeDuplicatePairInCurrentMode = (
+  pair: { manualTx: Pick<Transaction, 'paid_by' | 'creator_id'>; invoiceTx: Pick<Transaction, 'paid_by' | 'creator_id'> },
+  currentUser: { id?: string; display_name?: string } | null | undefined,
+  inAdminMode: boolean,
+  resolvePayer?: (userId?: string) => { id?: string; display_name?: string } | null | undefined
+): boolean => {
+  return (
+    canModifyTransactionInCurrentMode(
+      pair.manualTx,
+      currentUser,
+      inAdminMode,
+      resolvePayer ? resolvePayer(pair.manualTx.paid_by) : undefined
+    ) &&
+    canModifyTransactionInCurrentMode(
+      pair.invoiceTx,
+      currentUser,
+      inAdminMode,
+      resolvePayer ? resolvePayer(pair.invoiceTx.paid_by) : undefined
+    )
+  );
+};
+
+/**
+ * 從帳本交易的發票隱藏標籤（與記憶體欄位）彙整全家跨裝置同步之「已確認不是同一筆」配對鍵值清單
+ */
+export const extractCloudDismissedDuplicatePairKeys = (transactions: Transaction[]): string[] => {
+  if (!Array.isArray(transactions) || transactions.length === 0) return [];
+  const keySet = new Set<string>();
+  for (const tx of transactions) {
+    if (!tx || !tx.id) continue;
+    const tagIds = tx.note ? decodeInvoiceTag(tx.note)?.dismissedDupIds : undefined;
+    const memIds = tx.invoice_dismissed_dup_ids;
+    const allIds =
+      memIds && memIds.length > 0
+        ? memIds
+        : tagIds;
+    if (!allIds || allIds.length === 0) continue;
+    for (const otherId of allIds) {
+      if (otherId && otherId !== tx.id) {
+        keySet.add(buildDuplicatePairKey(tx.id, otherId));
+      }
+    }
+  }
+  return Array.from(keySet);
+};
+
+/**
+ * 合併雲端同步與本機暫存之「已忽略重複配對」鍵值清單（聯集去重）
+ */
+export const mergeDismissedDuplicatePairKeys = (
+  cloudKeys: string[] = [],
+  localKeys: string[] = []
+): string[] => {
+  if (cloudKeys.length === 0 && localKeys.length === 0) return [];
+  return Array.from(new Set([...cloudKeys, ...localKeys].filter(Boolean)));
+};
+
+/**
  * 取得近 14 天內同步且尚未核對的雲端發票清單
  */
 export const getPendingCloudReviewTransactions = (

@@ -31,6 +31,7 @@ import { buildHeaderNoticeInfo } from '../lib/headerNotice';
 import { checkInvoiceWinning, isInvoiceClaimExpired } from '../lib/lottery';
 import { getInvoicePeriodKey } from '../lib/invoice';
 import {
+  canMergeDuplicatePairInCurrentMode,
   DUPLICATE_SCAN_DEFAULT_DAYS,
   findAllPotentialDuplicateInvoicePairs,
   getRecentCloudSyncedTransactions,
@@ -150,6 +151,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     currentUser,
     currentLedger,
     isReadOnly,
+    isOwner,
+    isAdminMode,
     dismissedDuplicatePairs,
     historySyncProgress,
     lastBackupAt,
@@ -582,14 +585,20 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     return getPendingCloudReviewTransactions(transactions);
   }, [transactions]);
 
-  // 近 60 天疑似重複消費（±7 天同金額「一筆有發票、一筆無發票」1 對 1 配對，已扣除本機永久略過清單）
+  const inAdminMode = Boolean(isAdminMode || isOwner);
+
+  // 近 60 天疑似重複消費（±7 天同金額「一筆有發票、一筆無發票」1 對 1 配對，已扣除雲端＋本機永久略過清單）
+  // 方向 B：日常模式下僅提醒「目前模式即可直接處理」的個人重複組，切管理員模式才提醒全家的跨成員組
   const recentDuplicatePairs = useMemo(() => {
     if (isReadOnly || currentLedger?.is_read_only) return [];
-    return findAllPotentialDuplicateInvoicePairs(transactions, {
+    const allRecent = findAllPotentialDuplicateInvoicePairs(transactions, {
       withinDays: DUPLICATE_SCAN_DEFAULT_DAYS,
       ignoredPairKeys: dismissedDuplicatePairs,
     });
-  }, [transactions, dismissedDuplicatePairs, isReadOnly, currentLedger?.is_read_only]);
+    return allRecent.filter((pair) =>
+      canMergeDuplicatePairInCurrentMode(pair, currentUser, inAdminMode, getMemberById)
+    );
+  }, [transactions, dismissedDuplicatePairs, isReadOnly, currentLedger?.is_read_only, currentUser, inAdminMode, getMemberById]);
 
   const recent24hCloudSynced = useMemo(() => {
     return getRecentCloudSyncedTransactions(transactions, { withinHours: 24 });

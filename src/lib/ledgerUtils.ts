@@ -45,6 +45,10 @@ export const hydrateTransactionWithInvoice = (t: any): Transaction => {
   let invoiceSyncStatus = t.invoice_sync_status;
   let cloudSyncedAt = t.cloud_synced_at;
   let cloudReviewedAt = t.cloud_reviewed_at;
+  let invoiceDismissedDupIds: string[] | undefined =
+    Array.isArray(t.invoice_dismissed_dup_ids) && t.invoice_dismissed_dup_ids.length > 0
+      ? t.invoice_dismissed_dup_ids
+      : undefined;
   let cloudCarrierName = t.cloud_carrier_name;
 
   // 1. 嘗試從 note 中解碼發票標籤（含雲端同步狀態、時間、來源載具與核對時間）
@@ -70,6 +74,9 @@ export const hydrateTransactionWithInvoice = (t: any): Transaction => {
       }
       if (!cloudReviewedAt && decoded.reviewedAt) {
         cloudReviewedAt = decoded.reviewedAt;
+      }
+      if (!invoiceDismissedDupIds && decoded.dismissedDupIds && decoded.dismissedDupIds.length > 0) {
+        invoiceDismissedDupIds = decoded.dismissedDupIds;
       }
     }
   }
@@ -119,6 +126,9 @@ export const hydrateTransactionWithInvoice = (t: any): Transaction => {
       ...(invoiceSyncStatus ? { invoice_sync_status: invoiceSyncStatus } : {}),
       ...(cloudSyncedAt ? { cloud_synced_at: cloudSyncedAt } : {}),
       ...(cloudReviewedAt ? { cloud_reviewed_at: cloudReviewedAt } : {}),
+      ...(invoiceDismissedDupIds && invoiceDismissedDupIds.length > 0
+        ? { invoice_dismissed_dup_ids: invoiceDismissedDupIds }
+        : {}),
       ...(cloudCarrierName ? { cloud_carrier_name: cloudCarrierName } : {}),
     };
   }

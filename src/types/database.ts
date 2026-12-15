@@ -148,6 +148,7 @@ export interface Transaction {
   invoice_sync_status?: 'manual' | 'matched_cloud' | 'cloud_imported'; // 發票同步來源：手動記帳 | 雲端自動媒合升級 | 雲端全新匯入
   cloud_synced_at?: string; // 雲端同步完成時間 (ISO 8601)
   cloud_reviewed_at?: string; // 雲端發票已核對完成時間 (ISO 8601)
+  invoice_dismissed_dup_ids?: string[]; // 透過發票標籤跨裝置同步之「已確認不是同一筆」對象交易 ID 清單
   invoice_items?: { name: string; quantity: number; unit_price: number; amount: number }[]; // 發票品項細項清單
   cloud_carrier_name?: string; // 來源載具卡片名稱 (例如 "智市民卡 (悠遊卡)")
   image_url?: string;

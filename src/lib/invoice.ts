@@ -1159,6 +1159,18 @@ const sanitizeInvoiceTagPart = (val?: string): string => {
   return val.replace(/[\|\[\]]/g, ' ').replace(/\s+/g, ' ').trim();
 };
 
+const sanitizeDismissedDupIds = (ids?: string[]): string[] | undefined => {
+  if (!Array.isArray(ids) || ids.length === 0) return undefined;
+  const cleaned = Array.from(
+    new Set(
+      ids
+        .map(id => (typeof id === 'string' ? id.replace(/[\|\[\],\s]/g, '').trim() : ''))
+        .filter(Boolean)
+    )
+  ).slice(-20);
+  return cleaned.length > 0 ? cleaned : undefined;
+};
+
 /**
  * 發票標籤編碼，嵌入至 note 中供跨平台及雲端永久同步
  */
@@ -1173,6 +1185,7 @@ export const encodeInvoiceTag = (data: {
   syncedAt?: string;
   carrierName?: string;
   reviewedAt?: string;
+  dismissedDupIds?: string[];
 }): string => {
   const num = formatInvoiceNumber(data.invoiceNumber);
   const period = sanitizeInvoiceTagPart(data.periodKey);
@@ -1184,7 +1197,12 @@ export const encodeInvoiceTag = (data: {
   const syncedAt = sanitizeInvoiceTagPart(data.syncedAt);
   const carrierName = sanitizeInvoiceTagPart(data.carrierName);
   const reviewedAt = sanitizeInvoiceTagPart(data.reviewedAt);
+  const cleanDismissed = sanitizeDismissedDupIds(data.dismissedDupIds);
+  const dismissedStr = cleanDismissed ? cleanDismissed.join(',') : '';
 
+  if (dismissedStr) {
+    return `[🧾 ${num}|${period}|${code}|${status}|${amount}|${name}|${syncStatus}|${syncedAt}|${carrierName}|${reviewedAt}|${dismissedStr}]`;
+  }
   if (reviewedAt) {
     return `[🧾 ${num}|${period}|${code}|${status}|${amount}|${name}|${syncStatus}|${syncedAt}|${carrierName}|${reviewedAt}]`;
   }
@@ -1208,6 +1226,7 @@ export const decodeInvoiceTag = (note: string | undefined): {
   syncedAt?: string;
   carrierName?: string;
   reviewedAt?: string;
+  dismissedDupIds?: string[];
 } | null => {
   if (!note) return null;
   const match = note.match(/\[🧾\s*([^\]]+)\]/);
@@ -1231,6 +1250,10 @@ export const decodeInvoiceTag = (note: string | undefined): {
   const syncedAt = parts[7]?.trim() || undefined;
   const carrierName = parts[8]?.trim() || undefined;
   const reviewedAt = parts[9]?.trim() || undefined;
+  const rawDismissed = parts[10]?.trim();
+  const dismissedDupIds = rawDismissed
+    ? sanitizeDismissedDupIds(rawDismissed.split(','))
+    : undefined;
 
   return {
     invoiceNumber: formatInvoiceNumber(rawNum),
@@ -1243,6 +1266,7 @@ export const decodeInvoiceTag = (note: string | undefined): {
     syncedAt,
     carrierName,
     reviewedAt,
+    dismissedDupIds,
   };
 };
 
@@ -1332,6 +1356,7 @@ export interface ResolvedTransactionInvoiceState {
   invoice_sync_status: Transaction['invoice_sync_status'] | undefined;
   cloud_synced_at: string | undefined;
   cloud_reviewed_at: string | undefined;
+  invoice_dismissed_dup_ids: string[] | undefined;
   cloud_carrier_name: string | undefined;
   invoice_items: Transaction['invoice_items'] | undefined;
   effectiveNote: string;
@@ -1354,6 +1379,7 @@ export type TransactionInvoiceInput = Pick<
   | 'invoice_sync_status'
   | 'cloud_synced_at'
   | 'cloud_reviewed_at'
+  | 'invoice_dismissed_dup_ids'
   | 'cloud_carrier_name'
   | 'invoice_items'
 >;
@@ -1387,6 +1413,7 @@ export const resolveUpdatedTransactionInvoiceState = (params: {
       invoice_sync_status: undefined,
       cloud_synced_at: undefined,
       cloud_reviewed_at: undefined,
+      invoice_dismissed_dup_ids: undefined,
       cloud_carrier_name: undefined,
       invoice_items: undefined,
       effectiveNote: cleanUserNote,
@@ -1413,6 +1440,12 @@ export const resolveUpdatedTransactionInvoiceState = (params: {
     data.cloud_reviewed_at !== undefined
       ? (data.cloud_reviewed_at?.trim() || undefined)
       : existing?.cloud_reviewed_at;
+  const existingDismissedDupIds =
+    existing?.invoice_dismissed_dup_ids ?? decodeInvoiceTag(existing?.note)?.dismissedDupIds;
+  const effectiveDismissedDupIds =
+    data.invoice_dismissed_dup_ids !== undefined
+      ? sanitizeDismissedDupIds(data.invoice_dismissed_dup_ids)
+      : sanitizeDismissedDupIds(existingDismissedDupIds);
   const effectiveCloudCarrierName =
     data.cloud_carrier_name !== undefined ? data.cloud_carrier_name : existing?.cloud_carrier_name;
   const effectiveInvoiceItems =
@@ -1453,6 +1486,7 @@ export const resolveUpdatedTransactionInvoiceState = (params: {
             syncedAt: effectiveCloudSyncedAt,
             carrierName: effectiveCloudCarrierName,
             reviewedAt: effectiveCloudReviewedAt,
+            dismissedDupIds: effectiveDismissedDupIds,
           })}`
         : encodeInvoiceTag({
             invoiceNumber: formattedInvoiceNumber,
@@ -1465,6 +1499,7 @@ export const resolveUpdatedTransactionInvoiceState = (params: {
             syncedAt: effectiveCloudSyncedAt,
             carrierName: effectiveCloudCarrierName,
             reviewedAt: effectiveCloudReviewedAt,
+            dismissedDupIds: effectiveDismissedDupIds,
           }))
     : cleanUserNote;
 
@@ -1486,6 +1521,7 @@ export const resolveUpdatedTransactionInvoiceState = (params: {
     invoice_sync_status: effectiveInvoiceSyncStatus,
     cloud_synced_at: effectiveCloudSyncedAt,
     cloud_reviewed_at: effectiveCloudReviewedAt,
+    invoice_dismissed_dup_ids: effectiveDismissedDupIds,
     cloud_carrier_name: effectiveCloudCarrierName,
     invoice_items: effectiveInvoiceItems,
     effectiveNote,

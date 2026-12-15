@@ -32,7 +32,13 @@ import { DEFAULT_RECURRING_PRESETS, getCurrentPeriodKey, getBillPeriodLabel, get
 import { parseMemoNote, encodeMemoMerchantTag, decodeMemoMerchantTag, DEFAULT_MEMO_QUICK_TAGS, extractMemoTag, toggleChecklistItem, stripMemoInternalTag, isValidMerchantName, computeNextRelayReminderDate, isMemoActionTag, isMemoRelayEnabled, getMemoRelayOffsetDays } from '../lib/memo';
 import { CalendarSystem, MemoRepeatFrequency, getNextMemoReminderDate, formatMemoReminderBadge } from '../lib/lunar';
 import { formatInvoiceNumber, getInvoicePeriodKey, encodeInvoiceTag, decodeInvoiceTag, stripInvoiceTag, resolveUpdatedTransactionInvoiceState } from '../lib/invoice';
-import { buildDuplicatePairKey, shouldRecordMerchantToHistory } from '../lib/cloudInvoiceSync';
+import {
+  buildDuplicatePairKey,
+  canModifyTransactionInCurrentMode,
+  extractCloudDismissedDuplicatePairKeys,
+  mergeDismissedDuplicatePairKeys,
+  shouldRecordMerchantToHistory,
+} from '../lib/cloudInvoiceSync';
 import { checkInvoiceWinning, syncLotteryDrawsAsync } from '../lib/lottery';
 import { APP_FULL_VERSION } from '../constants/version';
 import { getDeviceId, getDeviceName, getDevicePlatform } from '../lib/device';
@@ -368,6 +374,7 @@ interface LedgerContextType {
       invoice_sync_status?: 'manual' | 'matched_cloud' | 'cloud_imported';
       cloud_synced_at?: string;
       cloud_reviewed_at?: string;
+      invoice_dismissed_dup_ids?: string[];
       invoice_items?: { name: string; quantity: number; unit_price: number; amount: number }[];
       cloud_carrier_name?: string;
       image_url?: string;
@@ -812,7 +819,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [recentMemoTags, setRecentMemoTags] = useState<string[]>(DEFAULT_MEMO_QUICK_TAGS);
   const [dismissedMemoTags, setDismissedMemoTags] = useState<string[]>([]);
   const [dismissedRelayPromptIds, setDismissedRelayPromptIds] = useState<string[]>([]);
-  const [dismissedDuplicatePairs, setDismissedDuplicatePairs] = useState<string[]>([]);
+  const [localDismissedDuplicatePairs, setLocalDismissedDuplicatePairs] = useState<string[]>([]);
   const dismissedMemoTagsRef = useRef<Set<string>>(new Set());
   const deletedTxIdsRef = useRef<Set<string>>(new Set());
   const recentToastTimestampsRef = useRef<Map<string, number>>(new Map());
@@ -963,11 +970,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, [currentLedger?.id]);
 
-  // 依當前帳本讀取已忽略（不是同一筆）之重複消費配對清單
+  // 依當前帳本讀取本機暫存之已忽略重複消費配對清單（並與雲端發票標籤中之跨裝置清單整合）
   useEffect(() => {
     const ledgerId = currentLedger?.id;
     if (!ledgerId) {
-      setDismissedDuplicatePairs([]);
+      setLocalDismissedDuplicatePairs([]);
       return;
     }
     let cancelled = false;
@@ -975,60 +982,37 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       .then((raw) => {
         if (cancelled) return;
         if (!raw) {
-          setDismissedDuplicatePairs([]);
+          setLocalDismissedDuplicatePairs([]);
           return;
         }
         try {
           const parsed = JSON.parse(raw);
-          setDismissedDuplicatePairs(
+          setLocalDismissedDuplicatePairs(
             Array.isArray(parsed)
               ? parsed.filter((k): k is string => typeof k === 'string' && k.includes('|'))
               : []
           );
         } catch {
-          setDismissedDuplicatePairs([]);
+          setLocalDismissedDuplicatePairs([]);
         }
       })
       .catch(() => {
-        if (!cancelled) setDismissedDuplicatePairs([]);
+        if (!cancelled) setLocalDismissedDuplicatePairs([]);
       });
     return () => {
       cancelled = true;
     };
   }, [currentLedger?.id]);
 
-  // 永久記住特定兩筆交易「不是同一筆」（依帳本存於本機，最多保留 300 組）
-  const dismissDuplicatePair = React.useCallback((txIdA: string, txIdB: string) => {
-    const ledgerId = currentLedger?.id;
-    if (!ledgerId || !txIdA || !txIdB) return;
-    const key = buildDuplicatePairKey(txIdA, txIdB);
-    setDismissedDuplicatePairs((prev) => {
-      if (prev.includes(key)) return prev;
-      const next = [...prev, key].slice(-300);
-      AsyncStorage.setItem(`${STORAGE_KEYS.DISMISSED_DUPLICATE_PAIRS}_${ledgerId}`, JSON.stringify(next)).catch(() => {});
-      return next;
-    });
-  }, [currentLedger?.id]);
+  const cloudDismissedDuplicatePairs = React.useMemo(
+    () => extractCloudDismissedDuplicatePairKeys(transactions),
+    [transactions]
+  );
 
-  // 還原單筆已略過之疑似重複配對
-  const restoreDismissedDuplicatePair = React.useCallback((pairKey: string) => {
-    const ledgerId = currentLedger?.id;
-    if (!ledgerId || !pairKey) return;
-    setDismissedDuplicatePairs((prev) => {
-      if (!prev.includes(pairKey)) return prev;
-      const next = prev.filter((k) => k !== pairKey);
-      AsyncStorage.setItem(`${STORAGE_KEYS.DISMISSED_DUPLICATE_PAIRS}_${ledgerId}`, JSON.stringify(next)).catch(() => {});
-      return next;
-    });
-  }, [currentLedger?.id]);
-
-  // 一次還原當前帳本全部已略過之疑似重複配對
-  const restoreAllDismissedDuplicatePairs = React.useCallback(() => {
-    const ledgerId = currentLedger?.id;
-    if (!ledgerId) return;
-    setDismissedDuplicatePairs([]);
-    AsyncStorage.removeItem(`${STORAGE_KEYS.DISMISSED_DUPLICATE_PAIRS}_${ledgerId}`).catch(() => {});
-  }, [currentLedger?.id]);
+  const dismissedDuplicatePairs = React.useMemo(
+    () => mergeDismissedDuplicatePairKeys(cloudDismissedDuplicatePairs, localDismissedDuplicatePairs),
+    [cloudDismissedDuplicatePairs, localDismissedDuplicatePairs]
+  );
 
   const getMemberById = React.useCallback(
     (id?: string): Profile | undefined => {
@@ -2381,9 +2365,18 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 ? decodedBroadcastInv.reviewedAt
                 : target.cloud_reviewed_at;
               const nextSyncedAt = decodedBroadcastInv?.syncedAt || target.cloud_synced_at;
+              const nextDismissedDupIds = decodedBroadcastInv
+                ? decodedBroadcastInv.dismissedDupIds
+                : target.invoice_dismissed_dup_ids;
               const updated = prev.map((t) =>
                 t.id === data.id
-                  ? { ...t, note: data.note, cloud_reviewed_at: nextReviewedAt, cloud_synced_at: nextSyncedAt }
+                  ? {
+                      ...t,
+                      note: data.note,
+                      cloud_reviewed_at: nextReviewedAt,
+                      cloud_synced_at: nextSyncedAt,
+                      invoice_dismissed_dup_ids: nextDismissedDupIds,
+                    }
                   : t
               );
               transactionsRef.current = updated;
@@ -9507,6 +9500,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       invoice_sync_status?: 'manual' | 'matched_cloud' | 'cloud_imported';
       cloud_synced_at?: string;
       cloud_reviewed_at?: string;
+      invoice_dismissed_dup_ids?: string[];
       invoice_items?: { name: string; quantity: number; unit_price: number; amount: number }[];
       cloud_carrier_name?: string;
       image_url?: string;
@@ -9668,6 +9662,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           invoice_sync_status: data.invoice_sync_status,
           cloud_synced_at: data.cloud_synced_at,
           cloud_reviewed_at: data.cloud_reviewed_at,
+          invoice_dismissed_dup_ids: data.invoice_dismissed_dup_ids,
           cloud_carrier_name: data.cloud_carrier_name,
           invoice_items: data.invoice_items,
         },
@@ -9743,7 +9738,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           return {
             ...t,
             ...data,
-            note: (data.note !== undefined || invoiceState.hasFormattedInvoiceNumber || invoiceState.isClearingInvoice || data.cloud_reviewed_at !== undefined) ? effectiveNote : t.note,
+            note: (data.note !== undefined || invoiceState.hasFormattedInvoiceNumber || invoiceState.isClearingInvoice || data.cloud_reviewed_at !== undefined || data.invoice_dismissed_dup_ids !== undefined) ? effectiveNote : t.note,
             invoice_number: invoiceState.invoice_number,
             invoice_period: invoiceState.invoice_period,
             invoice_random_code: invoiceState.invoice_random_code,
@@ -9753,6 +9748,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             invoice_sync_status: invoiceState.invoice_sync_status,
             cloud_synced_at: invoiceState.cloud_synced_at,
             cloud_reviewed_at: invoiceState.cloud_reviewed_at,
+            invoice_dismissed_dup_ids: invoiceState.invoice_dismissed_dup_ids,
             cloud_carrier_name: invoiceState.cloud_carrier_name,
             invoice_items: invoiceState.invoice_items,
             amount: isTargetMemo ? 0 : (data.amount !== undefined ? data.amount : t.amount),
@@ -9947,7 +9943,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updatePayload.updated_at = new Date().toISOString();
 
         if (data.merchant !== undefined || isTargetMemo) updatePayload.merchant = cleanMerchant || null;
-        if (data.note !== undefined || invoiceState.hasFormattedInvoiceNumber || invoiceState.isClearingInvoice || data.cloud_reviewed_at !== undefined) updatePayload.note = effectiveNote;
+        if (data.note !== undefined || invoiceState.hasFormattedInvoiceNumber || invoiceState.isClearingInvoice || data.cloud_reviewed_at !== undefined || data.invoice_dismissed_dup_ids !== undefined) updatePayload.note = effectiveNote;
 
         // 1. 優先嘗試資料庫安全預存程序 RPC (完全無需 service_role 超管金鑰，安全穿透 RLS)
         let rowsAffected = 0;
@@ -10179,6 +10175,134 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
+  // 永久記住特定兩筆交易「不是同一筆」：
+  // 具編輯權限時優先透過發票隱藏標籤靜默同步至雲端（全家裝置即時互通）；否則寫入本機暫存
+  const dismissDuplicatePair = React.useCallback((txIdA: string, txIdB: string) => {
+    const ledgerId = currentLedger?.id;
+    if (!ledgerId || !txIdA || !txIdB) return;
+
+    const pool = transactionsRef.current && transactionsRef.current.length > 0 ? transactionsRef.current : transactions;
+    const txA = pool.find((t) => t.id === txIdA);
+    const txB = pool.find((t) => t.id === txIdB);
+    const invoiceTx = txA?.invoice_number ? txA : (txB?.invoice_number ? txB : undefined);
+    const partnerTx = invoiceTx ? (invoiceTx.id === txA?.id ? txB : txA) : undefined;
+    const inAdmin = Boolean(isAdminMode || effectiveIsOwner);
+    const ledgerReadOnly = Boolean(currentLedger?.is_read_only);
+
+    if (
+      !ledgerReadOnly &&
+      invoiceTx &&
+      partnerTx &&
+      canModifyTransactionInCurrentMode(
+        invoiceTx,
+        effectiveCurrentUser,
+        inAdmin,
+        getMemberById(invoiceTx.paid_by)
+      )
+    ) {
+      const existingIds =
+        invoiceTx.invoice_dismissed_dup_ids ||
+        decodeInvoiceTag(invoiceTx.note)?.dismissedDupIds ||
+        [];
+      if (!existingIds.includes(partnerTx.id)) {
+        const nextIds = [...existingIds, partnerTx.id].slice(-20);
+        updateTransaction(invoiceTx.id, {
+          invoice_dismissed_dup_ids: nextIds,
+          silentSync: true,
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    const key = buildDuplicatePairKey(txIdA, txIdB);
+    setLocalDismissedDuplicatePairs((prev) => {
+      if (prev.includes(key)) return prev;
+      const next = [...prev, key].slice(-300);
+      AsyncStorage.setItem(`${STORAGE_KEYS.DISMISSED_DUPLICATE_PAIRS}_${ledgerId}`, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, [currentLedger?.id, currentLedger?.is_read_only, transactions, isAdminMode, effectiveIsOwner, effectiveCurrentUser, getMemberById]);
+
+  // 還原單筆已略過之疑似重複配對（同時清理本機與雲端發票隱藏標籤）
+  const restoreDismissedDuplicatePair = React.useCallback((pairKey: string) => {
+    const ledgerId = currentLedger?.id;
+    if (!ledgerId || !pairKey) return;
+
+    setLocalDismissedDuplicatePairs((prev) => {
+      if (!prev.includes(pairKey)) return prev;
+      const next = prev.filter((k) => k !== pairKey);
+      AsyncStorage.setItem(`${STORAGE_KEYS.DISMISSED_DUPLICATE_PAIRS}_${ledgerId}`, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+
+    const parts = pairKey.split('|');
+    if (parts.length !== 2 || currentLedger?.is_read_only) return;
+    const [id1, id2] = parts;
+    const pool = transactionsRef.current && transactionsRef.current.length > 0 ? transactionsRef.current : transactions;
+    const tx1 = pool.find((t) => t.id === id1);
+    const tx2 = pool.find((t) => t.id === id2);
+    const inAdmin = Boolean(isAdminMode || effectiveIsOwner);
+
+    for (const [candidate, otherId] of [[tx1, id2], [tx2, id1]] as const) {
+      if (!candidate || !candidate.invoice_number) continue;
+      const existingIds =
+        candidate.invoice_dismissed_dup_ids ||
+        decodeInvoiceTag(candidate.note)?.dismissedDupIds ||
+        [];
+      if (!existingIds.includes(otherId)) continue;
+      if (
+        !canModifyTransactionInCurrentMode(
+          candidate,
+          effectiveCurrentUser,
+          inAdmin,
+          getMemberById(candidate.paid_by)
+        )
+      ) {
+        continue;
+      }
+      const nextIds = existingIds.filter((id) => id !== otherId);
+      updateTransaction(candidate.id, {
+        invoice_dismissed_dup_ids: nextIds,
+        silentSync: true,
+      }).catch(() => {});
+    }
+  }, [currentLedger?.id, currentLedger?.is_read_only, transactions, isAdminMode, effectiveIsOwner, effectiveCurrentUser, getMemberById]);
+
+  // 一次還原當前帳本全部已略過之疑似重複配對（清空本機與可編輯之雲端發票標籤）
+  const restoreAllDismissedDuplicatePairs = React.useCallback(() => {
+    const ledgerId = currentLedger?.id;
+    if (!ledgerId) return;
+    setLocalDismissedDuplicatePairs([]);
+    AsyncStorage.removeItem(`${STORAGE_KEYS.DISMISSED_DUPLICATE_PAIRS}_${ledgerId}`).catch(() => {});
+
+    if (currentLedger?.is_read_only) return;
+    const pool = transactionsRef.current && transactionsRef.current.length > 0 ? transactionsRef.current : transactions;
+    const inAdmin = Boolean(isAdminMode || effectiveIsOwner);
+
+    for (const tx of pool) {
+      if (!tx || !tx.invoice_number) continue;
+      const existingIds =
+        tx.invoice_dismissed_dup_ids ||
+        decodeInvoiceTag(tx.note)?.dismissedDupIds ||
+        [];
+      if (existingIds.length === 0) continue;
+      if (
+        !canModifyTransactionInCurrentMode(
+          tx,
+          effectiveCurrentUser,
+          inAdmin,
+          getMemberById(tx.paid_by)
+        )
+      ) {
+        continue;
+      }
+      updateTransaction(tx.id, {
+        invoice_dismissed_dup_ids: [],
+        silentSync: true,
+      }).catch(() => {});
+    }
+  }, [currentLedger?.id, currentLedger?.is_read_only, transactions, isAdminMode, effectiveIsOwner, effectiveCurrentUser, getMemberById]);
+
   // 統一發票中獎一鍵兌領入帳：更新該發票為 claimed，並自動新增一筆收入明細
   const claimInvoicePrize = async (transactionId: string): Promise<boolean> => {
     try {
@@ -10204,8 +10328,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return false;
       }
 
-      // 1. 將該發票明細標記為已兌領 (claimed)
+      // 1. 將該發票明細標記為已兌領 (claimed)，同時保留既有的雲端同步與略過標記
       const cleanUserNote = stripInvoiceTag(targetTx.note);
+      const decodedTarget = decodeInvoiceTag(targetTx.note);
       const updatedTag = encodeInvoiceTag({
         invoiceNumber: targetTx.invoice_number,
         periodKey: targetTx.invoice_period,
@@ -10213,6 +10338,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         status: 'claimed',
         prizeAmount: prizeAmount,
         prizeName: targetTx.invoice_prize_name,
+        syncStatus: targetTx.invoice_sync_status || decodedTarget?.syncStatus,
+        syncedAt: targetTx.cloud_synced_at || decodedTarget?.syncedAt,
+        carrierName: targetTx.cloud_carrier_name || decodedTarget?.carrierName,
+        reviewedAt: targetTx.cloud_reviewed_at || decodedTarget?.reviewedAt,
+        dismissedDupIds: targetTx.invoice_dismissed_dup_ids || decodedTarget?.dismissedDupIds,
       });
       const updatedNote = cleanUserNote ? `${cleanUserNote} ${updatedTag}` : updatedTag;
 

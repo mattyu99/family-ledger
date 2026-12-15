@@ -19,6 +19,7 @@ import { formatPaymentLabel } from '../lib/payment';
 import {
   areInvoiceMerchantsEquivalent,
   buildMergeDuplicateInvoiceToManualUpdates,
+  canMergeDuplicatePairInCurrentMode,
   canModifyTransactionInCurrentMode,
   DUPLICATE_SCAN_DEFAULT_DAYS,
   DuplicateInvoiceBatchPair,
@@ -89,7 +90,7 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
     return map;
   }, [visible, transactions]);
 
-  const pairs = useMemo(() => {
+  const allScopePairs = useMemo(() => {
     if (!visible || isReadOnly || currentLedger?.is_read_only) return [];
     return findAllPotentialDuplicateInvoicePairs(transactions, {
       withinDays: scanScope === 'recent' ? DUPLICATE_SCAN_DEFAULT_DAYS : undefined,
@@ -104,28 +105,29 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
     dismissedDuplicatePairs,
   ]);
 
+  // 方向 B：日常模式下主清單聚焦顯示自己能直接合併的組數；管理員模式顯示全家所有組別
+  const pairs = useMemo(() => {
+    if (inAdminMode) return allScopePairs;
+    return allScopePairs.filter((pair) =>
+      canMergeDuplicatePairInCurrentMode(pair, currentUser, false, getMemberById)
+    );
+  }, [allScopePairs, inAdminMode, currentUser, getMemberById]);
+
+  const hiddenOtherMemberCount = allScopePairs.length - pairs.length;
+
   const canMergePair = (pair: DuplicateInvoiceBatchPair): boolean => {
     if (isReadOnly || currentLedger?.is_read_only) return false;
-    return (
-      canModifyTransactionInCurrentMode(
-        pair.manualTx,
-        currentUser,
-        inAdminMode,
-        getMemberById(pair.manualTx.paid_by)
-      ) &&
-      canModifyTransactionInCurrentMode(
-        pair.invoiceTx,
-        currentUser,
-        inAdminMode,
-        getMemberById(pair.invoiceTx.paid_by)
-      )
-    );
+    return canMergeDuplicatePairInCurrentMode(pair, currentUser, inAdminMode, getMemberById);
   };
 
   const mergeablePairs = useMemo(
-    () => pairs.filter((pair) => canMergePair(pair)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pairs, isReadOnly, currentLedger?.is_read_only, currentUser, inAdminMode]
+    () =>
+      isReadOnly || currentLedger?.is_read_only
+        ? []
+        : pairs.filter((pair) =>
+            canMergeDuplicatePairInCurrentMode(pair, currentUser, inAdminMode, getMemberById)
+          ),
+    [pairs, isReadOnly, currentLedger?.is_read_only, currentUser, inAdminMode, getMemberById]
   );
 
   // 只呈現帳本中兩筆交易皆仍存在的已略過項目，方便隨時救回
@@ -485,6 +487,15 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
               })
             )}
 
+            {/* 日常模式下若另有跨成員或他人重複組，提示可切換管理員模式處理 */}
+            {hiddenOtherMemberCount > 0 && (
+              <View style={styles.hiddenOthersBanner}>
+                <Text style={styles.hiddenOthersBannerText} maxFontSizeMultiplier={1.08}>
+                  🔒 另有 {hiddenOtherMemberCount} 組涉及其他家庭成員的疑似重複，切換至管理員模式即可一併檢視與整併。
+                </Text>
+              </View>
+            )}
+
             {/* 底部已略過清單（可隨時檢視／還原） */}
             {activeDismissedItems.length > 0 && (
               <View style={styles.dismissedSection}>
@@ -503,7 +514,7 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
                   <View style={styles.dismissedListBox}>
                     <View style={styles.dismissedListHeader}>
                       <Text style={styles.dismissedListNote} maxFontSizeMultiplier={1.05}>
-                        僅記於本機，還原後會重新出現於上方整理清單
+                        已確認「不是同一筆」之配對（本人／管理員操作已同步給全家；還原後會重新出現）
                       </Text>
                       <TouchableOpacity
                         style={styles.restoreAllBtn}
@@ -519,6 +530,15 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
                     {activeDismissedItems.map(({ key, txA, txB }) => {
                       const invTx = txA.invoice_number ? txA : txB;
                       const manTx = invTx.id === txA.id ? txB : txA;
+                      const canRestoreItem =
+                        !isReadOnly &&
+                        !currentLedger?.is_read_only &&
+                        canModifyTransactionInCurrentMode(
+                          invTx,
+                          currentUser,
+                          inAdminMode,
+                          getMemberById(invTx.paid_by)
+                        );
                       return (
                         <View key={key} style={styles.dismissedRow}>
                           <View style={{ flex: 1, marginRight: 8 }}>
@@ -530,15 +550,23 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
                               {invTx.invoice_number ? ` · ${invTx.invoice_number}` : ''}
                             </Text>
                           </View>
-                          <TouchableOpacity
-                            style={styles.restoreOneBtn}
-                            onPress={() => restoreDismissedDuplicatePair(key)}
-                            activeOpacity={0.75}
-                          >
-                            <Text style={styles.restoreOneBtnText} maxFontSizeMultiplier={1.06}>
-                              還原
-                            </Text>
-                          </TouchableOpacity>
+                          {canRestoreItem ? (
+                            <TouchableOpacity
+                              style={styles.restoreOneBtn}
+                              onPress={() => restoreDismissedDuplicatePair(key)}
+                              activeOpacity={0.75}
+                            >
+                              <Text style={styles.restoreOneBtnText} maxFontSizeMultiplier={1.06}>
+                                還原
+                              </Text>
+                            </TouchableOpacity>
+                          ) : (
+                            <View style={styles.lockBadge}>
+                              <Text style={styles.lockBadgeText} maxFontSizeMultiplier={1.05}>
+                                🔒 需管理員
+                              </Text>
+                            </View>
+                          )}
                         </View>
                       );
                     })}
@@ -833,6 +861,20 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     btnDisabled: {
       opacity: 0.6,
+    },
+    hiddenOthersBanner: {
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: 12,
+      borderWidth: 1,
+      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.14)' : '#FFFBEB',
+      borderColor: isDark ? 'rgba(251, 191, 36, 0.35)' : '#FCD34D',
+    },
+    hiddenOthersBannerText: {
+      fontSize: 12,
+      lineHeight: 17,
+      fontWeight: '600',
+      color: isDark ? '#FCD34D' : '#92400E',
     },
     dismissedSection: {
       marginTop: 4,

@@ -7,10 +7,12 @@ import {
   buildMergeDuplicateCloudInvoiceUpdates,
   buildMergeDuplicateInvoiceToManualUpdates,
   buildPaperInvoiceBackfillUpdates,
+  canMergeDuplicatePairInCurrentMode,
   canModifyTransactionInCurrentMode,
   canReviewCloudInvoiceTransaction,
   CLOUD_REVIEW_WINDOW_DAYS,
   DUPLICATE_SCAN_DEFAULT_DAYS,
+  extractCloudDismissedDuplicatePairKeys,
   extractLocalYmdFromIso,
   findAllPotentialDuplicateInvoicePairs,
   findExistingCarrierAccount,
@@ -27,6 +29,7 @@ import {
   inferCloudInvoiceCategoryId,
   inferScannedInvoiceCategoryId,
   isPendingCloudReviewTransaction,
+  mergeDismissedDuplicatePairKeys,
   parseLocalYmdToNoonMs,
   parseMofInvoiceCsv,
   processCloudInvoicesSync,
@@ -3250,6 +3253,93 @@ D|XX99999999|100|測試項目|
 
       expect(pairs.length).toBeGreaterThan(0);
       expect(elapsedMs).toBeLessThan(200);
+    });
+
+    it('方向 A＋方向 B：雲端隱藏標籤支援多筆累加略過，日常模式僅過濾保留自己可處理之重複組', () => {
+      const nowMs = new Date('2026-12-15T12:00:00+08:00').getTime();
+      const dadUser = { id: 'user_dad', display_name: '智爸' };
+      const yangUser = { id: 'user_yang', display_name: '洋洋' };
+
+      const man50A: Transaction = {
+        id: 'tx_50_man_a',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_dining',
+        amount: 50,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-12-15T08:00:00+08:00',
+        merchant: '早餐店A',
+        is_settled: false,
+        created_at: '2026-12-15',
+      };
+      const man50B: Transaction = {
+        id: 'tx_50_man_b',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_dining',
+        amount: 50,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-12-15T08:05:00+08:00',
+        merchant: '早餐店B',
+        is_settled: false,
+        created_at: '2026-12-15',
+      };
+      // 同一張 50 元發票先後把 tx_50_man_a 與 tx_50_man_b 都標為「不是同一筆」
+      const inv50WithTwoDismissed: Transaction = {
+        id: 'tx_50_inv',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_dining',
+        amount: 50,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-12-15T09:00:00+08:00',
+        merchant: '超商',
+        invoice_number: 'EF-12345678',
+        note: '豆漿 $50 [🧾 EF-12345678|2026-12||pending|0||||||tx_50_man_a,tx_50_man_b]',
+        is_settled: false,
+        created_at: '2026-12-15',
+      };
+
+      const cloudKeys = extractCloudDismissedDuplicatePairKeys([
+        man50A,
+        man50B,
+        inv50WithTwoDismissed,
+      ]);
+      expect(cloudKeys).toHaveLength(2);
+      expect(cloudKeys).toContain(buildDuplicatePairKey('tx_50_inv', 'tx_50_man_a'));
+      expect(cloudKeys).toContain(buildDuplicatePairKey('tx_50_inv', 'tx_50_man_b'));
+
+      const mergedKeys = mergeDismissedDuplicatePairKeys(cloudKeys, ['tx_local_1|tx_local_2']);
+      expect(mergedKeys).toHaveLength(3);
+
+      // 兩筆舊帳皆已由發票標籤略過，因此 50 元不再配出任何重複組
+      const pairsAfterCloudDismiss = findAllPotentialDuplicateInvoicePairs(
+        [man50A, man50B, inv50WithTwoDismissed],
+        { ignoredPairKeys: cloudKeys, nowMs }
+      );
+      expect(pairsAfterCloudDismiss).toHaveLength(0);
+
+      // 方向 B：日常模式下智爸僅看到自己能合併的組，看不到跨成員洋洋／智爸組；管理員模式全數顯示
+      const dadPair = {
+        manualTx: man50A,
+        invoiceTx: inv50WithTwoDismissed,
+      };
+      const crossMemberPair = {
+        manualTx: { ...man50B, paid_by: 'user_yang', creator_id: 'user_yang' },
+        invoiceTx: inv50WithTwoDismissed,
+      };
+      const resolvePayer = (id?: string) => (id === 'user_yang' ? yangUser : dadUser);
+
+      expect(canMergeDuplicatePairInCurrentMode(dadPair, dadUser, false, resolvePayer)).toBe(true);
+      expect(canMergeDuplicatePairInCurrentMode(crossMemberPair, dadUser, false, resolvePayer)).toBe(
+        false
+      );
+      expect(canMergeDuplicatePairInCurrentMode(crossMemberPair, dadUser, true, resolvePayer)).toBe(
+        true
+      );
     });
   });
 });

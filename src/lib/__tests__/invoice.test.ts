@@ -715,4 +715,74 @@ describe('台灣統一發票與條碼解析核心模組測試 (invoice.ts)', () 
       expect(buildInvoicePurchaseSummary({})).toBe('');
     });
   });
+
+  describe('發票隱藏標籤第 11 欄 (dismissedDupIds) 跨裝置同步編解碼與保留', () => {
+    it('encodeInvoiceTag 傳入多筆 dismissedDupIds 時應輸出第 11 欄並正確還原，未傳不影響既有格式', () => {
+      const tag11 = encodeInvoiceTag({
+        invoiceNumber: 'GV-55479076',
+        periodKey: '2026-12',
+        status: 'pending',
+        prizeAmount: 0,
+        dismissedDupIds: ['tx_old_1', 'tx_old_2', 'tx_old_1'],
+      });
+      expect(tag11).toBe('[🧾 GV-55479076|2026-12||pending|0||||||tx_old_1,tx_old_2]');
+      const decoded11 = decodeInvoiceTag(tag11);
+      expect(decoded11?.dismissedDupIds).toEqual(['tx_old_1', 'tx_old_2']);
+      expect(stripInvoiceTag(`炸雞 $310 ${tag11}`)).toBe('炸雞 $310');
+
+      const tag6 = encodeInvoiceTag({
+        invoiceNumber: 'GV-55479076',
+        periodKey: '2026-12',
+        status: 'pending',
+        prizeAmount: 0,
+      });
+      expect(tag6).toBe('[🧾 GV-55479076|2026-12||pending|0|]');
+      expect(decodeInvoiceTag(tag6)?.dismissedDupIds).toBeUndefined();
+    });
+
+    it('resolveUpdatedTransactionInvoiceState 修改備註時應自動保留既有 dismissedDupIds，清除發票時同步清空', () => {
+      const baseTx: Transaction = {
+        id: 'tx_inv_dup_keep',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_dining',
+        amount: 310,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-12-15T12:00:00+08:00',
+        merchant: '遠東百貨',
+        note: '炸雞 $310 [🧾 GV-55479076|2026-12||pending|0||||||tx_manual_a,tx_manual_b]',
+        invoice_number: 'GV-55479076',
+        invoice_period: '2026-12',
+        invoice_status: 'pending',
+        invoice_dismissed_dup_ids: ['tx_manual_a', 'tx_manual_b'],
+        is_settled: false,
+        created_at: '2026-12-15',
+      };
+
+      const noteEdited = resolveUpdatedTransactionInvoiceState({
+        data: { note: '炸雞加辣 $310' },
+        existing: baseTx,
+      });
+      expect(noteEdited.invoice_dismissed_dup_ids).toEqual(['tx_manual_a', 'tx_manual_b']);
+      expect(decodeInvoiceTag(noteEdited.effectiveNote)?.dismissedDupIds).toEqual([
+        'tx_manual_a',
+        'tx_manual_b',
+      ]);
+
+      const restoredAll = resolveUpdatedTransactionInvoiceState({
+        data: { invoice_dismissed_dup_ids: [] },
+        existing: baseTx,
+      });
+      expect(restoredAll.invoice_dismissed_dup_ids).toBeUndefined();
+      expect(decodeInvoiceTag(restoredAll.effectiveNote)?.dismissedDupIds).toBeUndefined();
+
+      const clearedInv = resolveUpdatedTransactionInvoiceState({
+        data: { invoice_number: '' },
+        existing: baseTx,
+      });
+      expect(clearedInv.invoice_dismissed_dup_ids).toBeUndefined();
+      expect(clearedInv.effectiveNote).toBe('炸雞 $310');
+    });
+  });
 });
