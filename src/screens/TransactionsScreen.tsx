@@ -2122,6 +2122,48 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       <View style={styles.ledgerSheetHeader}>
       <View style={styles.ledgerSheetHandle} />
 
+      {/* 頂部主標題：置頂領軍整張明細面板（雲端檢視／核對模式時於右側附帶精巧藍色結束按鈕） */}
+      <View style={styles.sectionHeaderTitleRow}>
+        <View style={styles.ledgerSheetAccentBar} />
+        <Text
+          style={[styles.sectionInlineTitle, isDark && { color: colors.text.primary }]}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          maxFontSizeMultiplier={1.15}
+        >
+          {historySyncProgress
+            ? `明細 · 載入中 ${Math.max(historySyncProgress.loaded, transactions.length).toLocaleString()} / ${historySyncProgress.total.toLocaleString()} 筆`
+            : scopedTotalCount < transactions.length
+            ? `明細 · ${isScopeFiltered ? '篩選' : '本月'} ${scopedTotalCount.toLocaleString()} / 帳本共 ${transactions.length.toLocaleString()} 筆`
+            : `明細 · 共 ${transactions.length.toLocaleString()} 筆`}
+        </Text>
+        {cloudSyncViewMode !== 'off' && (
+          <TouchableOpacity
+            activeOpacity={0.78}
+            onPress={() => {
+              setCloudSyncViewMode('off');
+              setCloudSyncTypeFilter('all');
+            }}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            style={[
+              styles.cloudExitBtn,
+              isDark && styles.cloudExitBtnDark,
+            ]}
+          >
+            <Text
+              style={[
+                styles.cloudExitBtnText,
+                isDark && styles.cloudExitBtnTextDark,
+              ]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.08}
+            >
+              {cloudSyncViewMode === 'unreviewed' ? '✕ 結束核對' : '✕ 結束檢視'}
+            </Text>
+          </TouchableOpacity>
+        )}
+      </View>
+
       {/* 🔍 店家 / 關鍵字即時搜尋列 + 📋 待辦常駐入口 + 🧾 發票對獎 */}
       <View
         style={styles.searchBarContainer}
@@ -2576,49 +2618,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         )}
       </HorizontalScrollView>
 
-      {/* 第一行：明細總筆數完整標題（雲端檢視／核對模式時於右側附帶精巧藍色結束按鈕） */}
-      <View style={styles.sectionHeaderTitleRow}>
-        <View style={styles.ledgerSheetAccentBar} />
-        <Text
-          style={[styles.sectionInlineTitle, isDark && { color: colors.text.primary }]}
-          numberOfLines={1}
-          ellipsizeMode="tail"
-          maxFontSizeMultiplier={1.15}
-        >
-          {historySyncProgress
-            ? `明細 · 載入中 ${Math.max(historySyncProgress.loaded, transactions.length).toLocaleString()} / ${historySyncProgress.total.toLocaleString()} 筆`
-            : scopedTotalCount < transactions.length
-            ? `明細 · ${isScopeFiltered ? '篩選' : '本月'} ${scopedTotalCount.toLocaleString()} / 帳本共 ${transactions.length.toLocaleString()} 筆`
-            : `明細 · 共 ${transactions.length.toLocaleString()} 筆`}
-        </Text>
-        {cloudSyncViewMode !== 'off' && (
-          <TouchableOpacity
-            activeOpacity={0.78}
-            onPress={() => {
-              setCloudSyncViewMode('off');
-              setCloudSyncTypeFilter('all');
-            }}
-            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-            style={[
-              styles.cloudExitBtn,
-              isDark && styles.cloudExitBtnDark,
-            ]}
-          >
-            <Text
-              style={[
-                styles.cloudExitBtnText,
-                isDark && styles.cloudExitBtnTextDark,
-              ]}
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.08}
-            >
-              {cloudSyncViewMode === 'unreviewed' ? '✕ 結束核對' : '✕ 結束檢視'}
-            </Text>
-          </TouchableOpacity>
-        )}
-      </View>
-
-      {/* 第二行：滿版三等分切換膠囊（置頂時隱藏防雙影，並維持原高度佔位不跳動） */}
+      {/* 滿版三等分切換膠囊（置頂時隱藏防雙影，並維持原高度佔位不跳動） */}
       <View
         onLayout={(e) => {
           tabsOffsetInHeaderRef.current = e.nativeEvent.layout.y;
@@ -3006,10 +3006,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderTopRightRadius: 22,
       borderTopWidth: 1.5,
       borderTopColor: isDark ? colors.brand.primaryBorder : colors.border.strong,
-      borderBottomWidth: 1,
-      borderBottomColor: isDark ? colors.border.subtle : colors.border.default,
       paddingTop: 8,
-      paddingBottom: 10,
+      paddingBottom: 6,
       paddingHorizontal: 16,
       shadowColor: '#000',
       shadowOffset: { width: 0, height: -2 },
@@ -3023,7 +3021,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       backgroundColor: colors.border.strong,
       opacity: 0.7,
       alignSelf: 'center',
-      marginBottom: 8,
+      marginBottom: 6,
     },
     ledgerSheetAccentBar: {
       width: 3.5,
@@ -3037,7 +3035,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flexGrow: 1,
       backgroundColor: colors.background.canvas,
       paddingHorizontal: 16,
-      paddingTop: 10,
+      paddingTop: 6,
       paddingBottom: 96,
     },
     summaryHeroContainer: {
@@ -3309,7 +3307,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     sectionHeaderTitleRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      marginBottom: 8,
+      marginBottom: 9,
     },
     sectionInlineTitle: {
       flex: 1,
@@ -3557,7 +3555,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: '700',
     },
     filterToolbarWrapper: {
-      marginBottom: 10,
+      marginBottom: 8,
     },
     filterToolbarScroll: {
       flexDirection: 'row',
