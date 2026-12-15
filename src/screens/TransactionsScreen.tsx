@@ -1179,7 +1179,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       });
     }
 
-    if (cloudSyncViewMode === 'off' && memberScopedUnreviewedStats.total > 0) {
+    if (memberScopedUnreviewedStats.total > 0) {
       const { total, matchedCount, importedCount } = memberScopedUnreviewedStats;
       const tickerDetail =
         matchedCount > 0 && importedCount > 0
@@ -1193,23 +1193,31 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           : matchedCount > 0
           ? `自動補齊 ${matchedCount} 筆`
           : `雲端新增 ${importedCount} 筆`;
+      const isReviewingUnreviewed = cloudSyncViewMode === 'unreviewed';
       list.push({
         id: 'invoice',
         icon: '🔍',
-        tone: 'warning',
-        tickerText: `${total} 筆發票待核對 · ${tickerDetail}`,
-        expandedTitle: `${total} 筆發票待核對`,
+        tone: isReviewingUnreviewed ? 'info' : 'warning',
+        tickerText: isReviewingUnreviewed
+          ? `發票核對中 (${total} 筆) · 點此結束`
+          : `${total} 筆發票待核對 · ${tickerDetail}`,
+        expandedTitle: isReviewingUnreviewed ? `發票核對中 (${total} 筆)` : `${total} 筆發票待核對`,
         expandedSubtext: expandedDetail,
-        actionLabel: '開始核對',
+        actionLabel: isReviewingUnreviewed ? '結束核對' : '開始核對',
         onPress: () => {
-          setFilterMonth('all');
-          setCloudSyncTypeFilter('all');
-          setCloudSyncViewMode('unreviewed');
+          if (isReviewingUnreviewed) {
+            setCloudSyncViewMode('off');
+            setCloudSyncTypeFilter('all');
+          } else {
+            setFilterMonth('all');
+            setCloudSyncTypeFilter('all');
+            setCloudSyncViewMode('unreviewed');
+          }
         },
       });
     }
 
-    if (cloudSyncViewMode === 'off' && recentDuplicatePairs.length > 0) {
+    if (recentDuplicatePairs.length > 0) {
       const dupText = `偵測到 ${recentDuplicatePairs.length} 組疑似重複消費`;
       list.push({
         id: 'duplicate',
@@ -2568,137 +2576,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         )}
       </HorizontalScrollView>
 
-      {/* ☁️ 雲端發票集中檢視模式狀態卡（僅於啟用雲端檢視時顯示） */}
-      {cloudSyncViewMode !== 'off' && (
-          <View
-            style={[
-              styles.cloudSyncFocusCard,
-              isDark && {
-                backgroundColor: 'rgba(14, 165, 233, 0.16)',
-                borderColor: '#38BDF8',
-              },
-            ]}
-          >
-            <View style={styles.cloudSyncFocusTopRow}>
-              <View style={styles.cloudSyncFocusLeft}>
-                <Text
-                  style={[styles.cloudSyncFocusTitle, isDark && { color: '#7DD3FC' }]}
-                  maxFontSizeMultiplier={1.08}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.8}
-                >
-                  {cloudSyncViewMode === 'unreviewed'
-                    ? (cloudScopeLabel
-                        ? `🔍 ${cloudScopeLabel} 待核對雲端 (${activeCloudSyncedScope.total} 筆)`
-                        : `🔍 待核對雲端發票 (${activeCloudSyncedScope.total} 筆)`)
-                    : cloudSyncViewMode === 'recent24h'
-                    ? (cloudScopeLabel
-                        ? `✨ ${cloudScopeLabel} 近 24h 雲端 (${activeCloudSyncedScope.total} 筆)`
-                        : `✨ 近 24 小時雲端異動 (${activeCloudSyncedScope.total} 筆)`)
-                    : (cloudScopeLabel
-                        ? `☁️ ${cloudScopeLabel} 雲端發票 (${activeCloudSyncedScope.total} 筆)`
-                        : `☁️ 全部雲端發票 (${activeCloudSyncedScope.total} 筆)`)}
-                </Text>
-              </View>
-              <TouchableOpacity
-                activeOpacity={0.75}
-                onPress={() => {
-                  setCloudSyncViewMode('off');
-                  setCloudSyncTypeFilter('all');
-                }}
-                style={[
-                  styles.cloudSyncFocusBtn,
-                  styles.cloudSyncFocusBtnActive,
-                  isDark && {
-                    backgroundColor: 'rgba(15, 23, 42, 0.72)',
-                    borderColor: '#38BDF8',
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.cloudSyncFocusBtnText,
-                    styles.cloudSyncFocusBtnTextActive,
-                    isDark && { color: '#BAE6FD' },
-                  ]}
-                  maxFontSizeMultiplier={1.08}
-                  numberOfLines={1}
-                >
-                  ✕ 結束
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            {(
-              ((cloudSyncViewMode === 'unreviewed' || cloudSyncViewMode === 'recent24h') && memberScopedAllCloudCount > 0) ||
-              (cloudSyncViewMode === 'all' && memberScopedUnreviewedStats.total > 0)
-            ) && (
-              <View style={styles.cloudSyncFocusSubRow}>
-                <Text
-                  style={[styles.cloudSyncFocusSub, { marginTop: 0, flex: 1 }, isDark && { color: colors.text.secondary }]}
-                  maxFontSizeMultiplier={1.08}
-                >
-                  {`補齊 ${activeCloudSyncedScope.matchedCount} 筆 · 新增 ${activeCloudSyncedScope.importedCount} 筆`}
-                </Text>
-                {(cloudSyncViewMode === 'unreviewed' || cloudSyncViewMode === 'recent24h') && memberScopedAllCloudCount > 0 && (
-                  <TouchableOpacity
-                    activeOpacity={0.75}
-                    onPress={() => {
-                      setFilterMonth('all');
-                      setCloudSyncTypeFilter('all');
-                      setCloudSyncViewMode('all');
-                    }}
-                    style={[
-                      styles.cloudSyncFocusBtn,
-                      styles.cloudSyncFocusBtnSwitch,
-                      isDark && {
-                        backgroundColor: 'rgba(14, 165, 233, 0.25)',
-                        borderColor: '#38BDF8',
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[styles.cloudSyncFocusBtnText, styles.cloudSyncFocusBtnSwitchText, isDark && { color: '#BAE6FD' }]}
-                      maxFontSizeMultiplier={1.08}
-                      numberOfLines={1}
-                    >
-                      {`看全部 (${memberScopedAllCloudCount}) ➔`}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-                {cloudSyncViewMode === 'all' && memberScopedUnreviewedStats.total > 0 && (
-                  <TouchableOpacity
-                    activeOpacity={0.75}
-                    onPress={() => {
-                      setFilterMonth('all');
-                      setCloudSyncTypeFilter('all');
-                      setCloudSyncViewMode('unreviewed');
-                    }}
-                    style={[
-                      styles.cloudSyncFocusBtn,
-                      styles.cloudSyncFocusBtnSwitch,
-                      isDark && {
-                        backgroundColor: 'rgba(245, 158, 11, 0.22)',
-                        borderColor: '#FBBF24',
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[styles.cloudSyncFocusBtnText, styles.cloudSyncFocusBtnSwitchText, isDark && { color: '#FDE68A' }]}
-                      maxFontSizeMultiplier={1.08}
-                      numberOfLines={1}
-                    >
-                      {`切待核對 (${memberScopedUnreviewedStats.total}) ↺`}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            )}
-          </View>
-      )}
-
-      {/* 第一行：明細總筆數完整標題（全寬展示，不因右側按鈕而縮字） */}
+      {/* 第一行：明細總筆數完整標題（雲端檢視／核對模式時於右側附帶精巧藍色結束按鈕） */}
       <View style={styles.sectionHeaderTitleRow}>
         <View style={styles.ledgerSheetAccentBar} />
         <Text
@@ -2713,6 +2591,31 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             ? `明細 · ${isScopeFiltered ? '篩選' : '本月'} ${scopedTotalCount.toLocaleString()} / 帳本共 ${transactions.length.toLocaleString()} 筆`
             : `明細 · 共 ${transactions.length.toLocaleString()} 筆`}
         </Text>
+        {cloudSyncViewMode !== 'off' && (
+          <TouchableOpacity
+            activeOpacity={0.78}
+            onPress={() => {
+              setCloudSyncViewMode('off');
+              setCloudSyncTypeFilter('all');
+            }}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            style={[
+              styles.cloudExitBtn,
+              isDark && styles.cloudExitBtnDark,
+            ]}
+          >
+            <Text
+              style={[
+                styles.cloudExitBtnText,
+                isDark && styles.cloudExitBtnTextDark,
+              ]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.08}
+            >
+              {cloudSyncViewMode === 'unreviewed' ? '✕ 結束核對' : '✕ 結束檢視'}
+            </Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* 第二行：滿版三等分切換膠囊（置頂時隱藏防雙影，並維持原高度佔位不跳動） */}
@@ -3415,6 +3318,28 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: '700',
       color: colors.text.primary,
     },
+    cloudExitBtn: {
+      backgroundColor: '#E0F2FE',
+      borderColor: '#0284C7',
+      borderWidth: 1,
+      borderRadius: 999,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      flexShrink: 0,
+      marginLeft: 8,
+    },
+    cloudExitBtnDark: {
+      backgroundColor: 'rgba(14, 165, 233, 0.22)',
+      borderColor: '#38BDF8',
+    },
+    cloudExitBtnText: {
+      fontSize: 11.5,
+      fontWeight: '700',
+      color: '#0369A1',
+    },
+    cloudExitBtnTextDark: {
+      color: '#7DD3FC',
+    },
     typeFilterInlineContainer: {
       width: '100%',
       flexDirection: 'row',
@@ -3956,79 +3881,5 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontSize: 12,
       color: colors.text.muted,
       fontWeight: '500',
-    },
-    cloudSyncFocusBanner: {
-      backgroundColor: '#F0F9FF',
-      borderWidth: 1,
-      borderColor: '#BAE6FD',
-      borderRadius: 12,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
-      marginBottom: 10,
-      gap: 5,
-    },
-    cloudSyncFocusCard: {
-      backgroundColor: '#E0F2FE',
-      borderWidth: 1.5,
-      borderColor: '#0284C7',
-      borderRadius: 12,
-      paddingHorizontal: 12,
-      paddingVertical: 10,
-      marginBottom: 10,
-      gap: 8,
-    },
-    cloudSyncFocusTopRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 8,
-    },
-    cloudSyncFocusSubRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 8,
-    },
-    cloudSyncFocusLeft: {
-      flex: 1,
-      minWidth: 0,
-    },
-    cloudSyncFocusTitle: {
-      fontSize: 12.5,
-      fontWeight: '800',
-      color: '#0369A1',
-    },
-    cloudSyncFocusSub: {
-      fontSize: 11,
-      color: '#0C4A6E',
-      marginTop: 2,
-    },
-    cloudSyncFocusBtn: {
-      backgroundColor: '#0284C7',
-      borderRadius: 8,
-      paddingHorizontal: 8,
-      paddingVertical: 5,
-    },
-    cloudSyncFocusBtnSwitch: {
-      backgroundColor: '#BAE6FD',
-      borderWidth: 1,
-      borderColor: '#38BDF8',
-      paddingHorizontal: 8,
-    },
-    cloudSyncFocusBtnSwitchText: {
-      color: '#0369A1',
-    },
-    cloudSyncFocusBtnActive: {
-      backgroundColor: colors.background.card,
-      borderWidth: 1,
-      borderColor: '#0284C7',
-    },
-    cloudSyncFocusBtnText: {
-      fontSize: 11.5,
-      fontWeight: '700',
-      color: '#FFFFFF',
-    },
-    cloudSyncFocusBtnTextActive: {
-      color: '#0369A1',
     },
   });
