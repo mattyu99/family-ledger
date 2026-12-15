@@ -36,6 +36,12 @@ export interface HeaderNoticeInfo {
   billTrailingBadge: string | null;
   memoSingleTitle: string;
   memoTrailingBadge: string | null;
+  billFullTitle: string;
+  billFullSubtext: string | null;
+  billFullBadge: string | null;
+  memoFullTitle: string;
+  memoFullSubtext: string | null;
+  memoFullBadge: string | null;
 }
 
 const GENERIC_MEMO_TITLES = new Set(['生活記事', '一般記事', '備忘', '記事']);
@@ -201,45 +207,75 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
   const isSingleBillRow = hasPendingBills && !hasMemoNotice;
   const isSingleMemoRow = hasMemoNotice && !hasPendingBills;
 
-  // 計算單獨一行：待繳帳單展開文案與尾標
+  // 計算完整整行：待繳帳單摘要、副說明與尾標（無論是否與待辦並存皆產出）
   let billSingleTitle = billTitle;
   let billTrailingBadge: string | null = null;
+  let billFullTitle = billTitle;
+  let billFullSubtext: string | null = null;
+  let billFullBadge: string | null = null;
 
-  if (isSingleBillRow) {
+  if (hasPendingBills) {
     const first = pendingBills[0];
     const firstName = (first.rule.name || first.rule.merchant || '固定帳單').trim();
+    const secondName = (pendingBills[1]?.rule.name || pendingBills[1]?.rule.merchant || '').trim();
     const totalAmount = pendingBills.reduce(
       (sum, item) => sum + (Number(item.rule.default_amount) || 0),
       0
     );
     const hasVariable = pendingBills.some((item) => item.rule.amount_type === 'variable');
     const canShowAmount = !isPrivacyMaskActive && totalAmount > 0;
+    const overdueCount = pendingBills.filter((b) => b.isOverdue).length;
 
     if (pendingBills.length === 1) {
-      if (canShowAmount) {
-        billSingleTitle = `待繳 · ${firstName}（${first.badgeText}）`;
-        billTrailingBadge = `${first.rule.amount_type === 'variable' ? '約 ' : ''}$${Math.round(totalAmount).toLocaleString()}`;
-      } else {
-        billSingleTitle = `待繳 · ${firstName}`;
-        billTrailingBadge = first.badgeText;
+      billFullTitle = `待繳 · ${firstName}（${first.badgeText}）`;
+      billFullSubtext = `${firstName}（${first.badgeText}）`;
+      billFullBadge = canShowAmount
+        ? `${first.rule.amount_type === 'variable' ? '約 ' : ''}$${Math.round(totalAmount).toLocaleString()}`
+        : first.badgeText;
+
+      if (isSingleBillRow) {
+        if (canShowAmount) {
+          billSingleTitle = `待繳 · ${firstName}（${first.badgeText}）`;
+          billTrailingBadge = billFullBadge;
+        } else {
+          billSingleTitle = `待繳 · ${firstName}`;
+          billTrailingBadge = first.badgeText;
+        }
       }
     } else {
-      billSingleTitle = `待繳(${pendingBills.length}) · ${firstName}（${first.badgeText}）等`;
+      billFullTitle = `待繳(${pendingBills.length}) · ${firstName}（${first.badgeText}）等`;
+      billFullSubtext =
+        secondName && secondName !== firstName
+          ? `最近：${firstName}（${first.badgeText}）、${secondName} 等`
+          : `最近：${firstName}（${first.badgeText}）等`;
+
       if (canShowAmount) {
-        billTrailingBadge = `${hasVariable ? '共約 ' : '共 '}$${Math.round(totalAmount).toLocaleString()}`;
+        billFullBadge = `${hasVariable ? '共約 ' : '共 '}$${Math.round(totalAmount).toLocaleString()}`;
+      } else if (overdueCount > 0) {
+        billFullBadge = `逾期 ${overdueCount} 筆`;
       } else {
-        const overdueCount = pendingBills.filter((b) => b.isOverdue).length;
-        billTrailingBadge =
-          overdueCount > 0 ? `逾期 ${overdueCount} 筆` : `共 ${pendingBills.length} 筆`;
+        billFullBadge = null;
+      }
+
+      if (isSingleBillRow) {
+        billSingleTitle = billFullTitle;
+        billTrailingBadge = billFullBadge ?? `共 ${pendingBills.length} 筆`;
       }
     }
   }
 
-  // 計算單獨一行：待辦／協作展開文案與尾標
+  // 計算完整整行：待辦／協作摘要、副說明與尾標（無論是否與待繳帳單並存皆產出）
   let memoSingleTitle = memoTitle;
   let memoTrailingBadge: string | null = null;
+  let memoFullTitle = memoTitle;
+  let memoFullSubtext: string | null = null;
+  let memoFullBadge: string | null = null;
 
-  if (isSingleMemoRow) {
+  if (hasMemoNotice) {
+    let computedTitle = memoTitle;
+    let computedSubtext: string | null = null;
+    let computedBadge: string | null = null;
+
     if (hasInteractiveOrder && topOrder && topOrderSummary) {
       const summary = topOrderSummary;
       let progressShort = '';
@@ -267,8 +303,9 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
 
       if (otherMemos.length > 0) {
         const topOtherTitle = extractMemoPreviewText(otherMemos[0]);
-        memoSingleTitle = `${interactiveLabel}${progressShort && summary.mode !== 'vote' ? ` (${progressShort})` : ''} · 待辦：${topOtherTitle}`;
-        memoTrailingBadge = `待辦 ${memoCount}`;
+        computedTitle = `${interactiveLabel}${progressShort && summary.mode !== 'vote' ? ` (${progressShort})` : ''} · 待辦：${topOtherTitle}`;
+        computedSubtext = `待辦：${topOtherTitle}${otherMemos.length > 1 ? ' 等' : ''}`;
+        computedBadge = `待辦 ${memoCount}`;
       } else {
         const extraActivityHint =
           activeInteractiveMemos.length > 1 ? ` 等${activeInteractiveMemos.length}活動` : '';
@@ -279,8 +316,13 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
             : summary.totalCount > 0
               ? ' · 已全數買齊'
               : '';
-          memoSingleTitle = `${interactiveLabel}${detailSuffix}${extraActivityHint}`;
-          memoTrailingBadge =
+          computedTitle = `${interactiveLabel}${detailSuffix}${extraActivityHint}`;
+          computedSubtext = nextPendingItem
+            ? `剩 ${nextPendingItem}${extraActivityHint}`
+            : summary.totalCount > 0
+              ? `已全數買齊${extraActivityHint}`
+              : extraActivityHint.trim() || null;
+          computedBadge =
             summary.totalCount > 0
               ? `${summary.completedCount}/${summary.totalCount}項`
               : hasPendingMemos
@@ -294,8 +336,13 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
             : nextPendingItem
               ? ` · ${nextPendingItem}`
               : '';
-          memoSingleTitle = `${interactiveLabel}${detailSuffix}${extraActivityHint}`;
-          memoTrailingBadge =
+          computedTitle = `${interactiveLabel}${detailSuffix}${extraActivityHint}`;
+          computedSubtext = summary.deadlineInfo?.hasDeadline
+            ? `${summary.deadlineInfo.badgeText}${extraActivityHint}`
+            : nextPendingItem
+              ? `${nextPendingItem}${extraActivityHint}`
+              : extraActivityHint.trim() || null;
+          computedBadge =
             summary.totalCount > 0
               ? summary.hasAmount && summary.totalAmount > 0 && !isPrivacyMaskActive
                 ? `${summary.totalCount}份 $${Math.round(summary.totalAmount).toLocaleString()}`
@@ -309,12 +356,18 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
               ? summary.storeName
               : '家庭投票中';
           const leadSuffix = summary.leadingOption ? ` · 領先：${summary.leadingOption.title}` : '';
-          memoSingleTitle = `${voteTitle}${leadSuffix}${extraActivityHint}`;
-          memoTrailingBadge = `${summary.totalVotes || 0}票`;
+          computedTitle = `${voteTitle}${leadSuffix}${extraActivityHint}`;
+          computedSubtext = summary.leadingOption
+            ? `領先：${summary.leadingOption.title}${extraActivityHint}`
+            : extraActivityHint.trim() || null;
+          computedBadge = `${summary.totalVotes || 0}票`;
         } else if (summary.mode === 'chore') {
           const detailSuffix = nextPendingItem ? ` · 剩 ${nextPendingItem}` : '';
-          memoSingleTitle = `${interactiveLabel}${detailSuffix}${extraActivityHint}`;
-          memoTrailingBadge =
+          computedTitle = `${interactiveLabel}${detailSuffix}${extraActivityHint}`;
+          computedSubtext = nextPendingItem
+            ? `剩 ${nextPendingItem}${extraActivityHint}`
+            : extraActivityHint.trim() || null;
+          computedBadge =
             summary.totalCount > 0
               ? `${summary.completedCount}/${summary.totalCount}項`
               : activeInteractiveMemos.length > 1
@@ -323,9 +376,12 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
         } else {
           // parcel
           const detailSuffix = nextPendingItem ? ` · ${nextPendingItem}` : '';
-          memoSingleTitle = `${interactiveLabel}${detailSuffix}${extraActivityHint}`;
+          computedTitle = `${interactiveLabel}${detailSuffix}${extraActivityHint}`;
+          computedSubtext = nextPendingItem
+            ? `${nextPendingItem}${extraActivityHint}`
+            : extraActivityHint.trim() || null;
           const pendingParcels = Math.max(0, summary.totalCount - summary.completedCount);
-          memoTrailingBadge =
+          computedBadge =
             summary.totalCount > 0
               ? `待領 ${pendingParcels}件`
               : activeInteractiveMemos.length > 1
@@ -339,14 +395,17 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
       const firstDue = getRollingMemoDueInfo(getEffectiveMemoReminderDate(first), nowYmd);
 
       if (pendingMemos.length === 1) {
-        memoSingleTitle = `${firstDue?.isOverdue ? '逾期待辦' : '今日待辦'} · ${firstTitle}`;
-        memoTrailingBadge = firstDue?.isOverdue ? firstDue.badgeText : '今天';
+        computedTitle = `${firstDue?.isOverdue ? '逾期待辦' : '今日待辦'} · ${firstTitle}`;
+        computedSubtext = firstTitle;
+        computedBadge = firstDue?.isOverdue ? firstDue.badgeText : '今天';
       } else {
         const secondTitle = extractMemoPreviewText(pendingMemos[1]);
         const secondSuffix =
           secondTitle && secondTitle !== firstTitle ? `、${secondTitle}` : ' 等';
-        memoSingleTitle = `${hasOverdueMemo ? '待辦/逾期' : '今日待辦'} · ${firstTitle}${secondSuffix}`;
-        memoTrailingBadge = `共 ${pendingMemos.length} 項`;
+        const moreSuffix = pendingMemos.length > 2 && secondTitle !== firstTitle ? ' 等' : '';
+        computedTitle = `${hasOverdueMemo ? '待辦/逾期' : '今日待辦'} · ${firstTitle}${secondSuffix}`;
+        computedSubtext = `${firstTitle}${secondSuffix}${moreSuffix}`;
+        computedBadge = `共 ${pendingMemos.length} 項`;
       }
     } else if (upcoming7DaysMemos.length > 0) {
       const first = upcoming7DaysMemos[0];
@@ -355,12 +414,23 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
       const dueBadge = firstDue?.badgeText || '7天內';
 
       if (upcoming7DaysMemos.length === 1) {
-        memoSingleTitle = `近期待辦 · ${firstTitle}`;
-        memoTrailingBadge = dueBadge;
+        computedTitle = `近期待辦 · ${firstTitle}`;
+        computedSubtext = firstTitle;
+        computedBadge = dueBadge;
       } else {
-        memoSingleTitle = `近期待辦 · ${firstTitle}（${dueBadge}）等`;
-        memoTrailingBadge = `共 ${upcoming7DaysMemos.length} 項`;
+        computedTitle = `近期待辦 · ${firstTitle}（${dueBadge}）等`;
+        computedSubtext = `${firstTitle}（${dueBadge}）等`;
+        computedBadge = `共 ${upcoming7DaysMemos.length} 項`;
       }
+    }
+
+    memoFullTitle = computedTitle;
+    memoFullSubtext = computedSubtext;
+    memoFullBadge = computedBadge;
+
+    if (isSingleMemoRow) {
+      memoSingleTitle = computedTitle;
+      memoTrailingBadge = computedBadge;
     }
   }
 
@@ -380,5 +450,11 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
     billTrailingBadge,
     memoSingleTitle,
     memoTrailingBadge,
+    billFullTitle,
+    billFullSubtext,
+    billFullBadge,
+    memoFullTitle,
+    memoFullSubtext,
+    memoFullBadge,
   };
 }

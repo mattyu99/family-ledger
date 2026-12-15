@@ -21,6 +21,7 @@ export interface SmartNoticeItem {
   tone: SmartNoticeTone;
   tickerText: string;
   expandedTitle: string;
+  expandedSubtext?: string | null;
   expandedDesc?: string;
   trailingBadge?: string | null;
   actionLabel?: string;
@@ -405,13 +406,24 @@ const SmartNoticeDockComponent: React.FC<SmartNoticeDockProps> = ({
                   ]}
                 >
                   <Text style={styles.expandedRowIcon}>{item.icon}</Text>
-                  <Text
-                    style={[styles.expandedRowText, { color: palette.text }]}
-                    numberOfLines={2}
-                    maxFontSizeMultiplier={1.1}
-                  >
-                    {item.expandedTitle}
-                  </Text>
+                  <View style={styles.expandedRowTextWrap}>
+                    <Text
+                      style={[styles.expandedRowText, { color: palette.text }]}
+                      numberOfLines={2}
+                      maxFontSizeMultiplier={1.1}
+                    >
+                      {item.expandedTitle}
+                    </Text>
+                    {!!item.expandedSubtext && (
+                      <Text
+                        style={[styles.expandedRowSubtext, { color: palette.text }]}
+                        numberOfLines={2}
+                        maxFontSizeMultiplier={1.08}
+                      >
+                        {item.expandedSubtext}
+                      </Text>
+                    )}
+                  </View>
                   {!!item.trailingBadge && (
                     <View
                       style={[
@@ -605,12 +617,21 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontSize: 14,
       flexShrink: 0,
     },
-    expandedRowText: {
+    expandedRowTextWrap: {
       flex: 1,
       minWidth: 0,
+      gap: 2,
+    },
+    expandedRowText: {
       fontSize: 12.5,
       fontWeight: '700',
       lineHeight: 17,
+    },
+    expandedRowSubtext: {
+      fontSize: 11.5,
+      fontWeight: '600',
+      lineHeight: 15.5,
+      opacity: 0.86,
     },
     expandedRowBadge: {
       paddingHorizontal: 7,

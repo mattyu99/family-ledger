@@ -376,4 +376,44 @@ describe('首頁待辦與待繳橫條文案計算 (headerNotice.ts)', () => {
       expect(preview).not.toContain('pin:');
     });
   });
+
+  describe('智慧底座整行摘要欄位 (Full 欄位)', () => {
+    it('同時有待繳帳單與待辦時，memoFull 欄位仍應保留緊急內容與到期標籤', () => {
+      const upcomingBill = getBillDueInfoForPeriod(
+        makeRule({ id: 'b1', name: '筆電分期', amount_type: 'fixed', default_amount: 0, due_day: 30 }),
+        NOW,
+        NOW
+      );
+      const upcomingBill2 = getBillDueInfoForPeriod(
+        makeRule({ id: 'b2', name: '電話費', amount_type: 'fixed', default_amount: 0, due_day: 30 }),
+        NOW,
+        NOW
+      );
+      const overdueMemo = makeMemo({
+        id: 'm1',
+        reminder_date: '2026-11-28',
+        note: '醫院回診拿藥',
+      });
+
+      const info = buildHeaderNoticeInfo({
+        transactions: [overdueMemo],
+        pendingMemos: [overdueMemo],
+        pendingBills: [upcomingBill, upcomingBill2],
+        filterMemberId: USER_DAD.id,
+        currentUser: USER_DAD,
+        members: [USER_DAD],
+        isPrivacyMaskActive: true,
+        now: NOW,
+      });
+
+      expect(info.billFullTitle).toBe('待繳(2) · 筆電分期（明日扣款）等');
+      expect(info.billFullSubtext).toBe('最近：筆電分期（明日扣款）、電話費 等');
+      // 未逾期且隱私遮罩開啟時不應顯示重複的「共 2 筆」
+      expect(info.billFullBadge).toBeNull();
+
+      expect(info.memoFullTitle).toBe('逾期待辦 · 醫院回診拿藥');
+      expect(info.memoFullSubtext).toBe('醫院回診拿藥');
+      expect(info.memoFullBadge).toBe('逾期 1 天');
+    });
+  });
 });

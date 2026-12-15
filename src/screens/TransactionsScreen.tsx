@@ -1143,49 +1143,15 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     const list: SmartNoticeItem[] = [];
 
     if (headerNoticeInfo.hasPendingBills && currentFilterPendingBills.length > 0) {
-      const first = currentFilterPendingBills[0];
-      const firstName = (first.rule.name || first.rule.merchant || '固定帳單').trim();
-      const totalAmount = currentFilterPendingBills.reduce(
-        (sum, item) => sum + (Number(item.rule.default_amount) || 0),
-        0
-      );
-      const hasVariable = currentFilterPendingBills.some((item) => item.rule.amount_type === 'variable');
-      const canShowAmount = !isPrivacyMaskActive && totalAmount > 0;
-      const overdueCount = currentFilterPendingBills.filter((b) => b.isOverdue).length;
-
-      let billTickerText = headerNoticeInfo.billTitle;
-      let billExpandedText = headerNoticeInfo.billTitle;
-      let billBadge: string | null = null;
-      if (currentFilterPendingBills.length === 1) {
-        if (canShowAmount) {
-          billTickerText = `待繳 · ${firstName}（${first.badgeText}）`;
-          billExpandedText = billTickerText;
-          billBadge = `${first.rule.amount_type === 'variable' ? '約 ' : ''}$${Math.round(totalAmount).toLocaleString()}`;
-        } else {
-          billTickerText = `待繳 · ${firstName}（${first.badgeText}）`;
-          billExpandedText = `待繳 · ${firstName}`;
-          billBadge = first.badgeText;
-        }
-      } else {
-        billTickerText =
-          overdueCount > 0
-            ? `${currentFilterPendingBills.length} 筆帳單待繳 · 含逾期 ${overdueCount} 筆`
-            : `${currentFilterPendingBills.length} 筆帳單待繳 · ${firstName}等`;
-        billExpandedText = `${currentFilterPendingBills.length} 筆帳單待繳 · ${firstName}等`;
-        if (canShowAmount) {
-          billBadge = `${hasVariable ? '共約 ' : '共 '}$${Math.round(totalAmount).toLocaleString()}`;
-        } else {
-          billBadge = overdueCount > 0 ? `逾期 ${overdueCount} 筆` : `共 ${currentFilterPendingBills.length} 筆`;
-        }
-      }
-
+      const billCount = currentFilterPendingBills.length;
       list.push({
         id: 'bill',
         icon: '🗓️',
         tone: 'danger',
-        tickerText: billTickerText,
-        expandedTitle: billExpandedText,
-        trailingBadge: billBadge,
+        tickerText: headerNoticeInfo.billFullTitle,
+        expandedTitle: billCount === 1 ? '1 筆帳單待繳' : `${billCount} 筆帳單待繳`,
+        expandedSubtext: headerNoticeInfo.billFullSubtext,
+        trailingBadge: headerNoticeInfo.billFullBadge,
         actionLabel: '去繳費',
         onPress: () => {
           if (filterMemberId === 'all') {
@@ -1200,32 +1166,40 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     }
 
     if (headerNoticeInfo.hasMemoNotice) {
-      const memoText = headerNoticeInfo.isSingleMemoRow
-        ? headerNoticeInfo.memoSingleTitle
-        : `${headerNoticeInfo.memoTitle} · 點此查看`;
-      const memoExpanded = headerNoticeInfo.isSingleMemoRow
-        ? headerNoticeInfo.memoSingleTitle
-        : headerNoticeInfo.memoTitle;
       list.push({
         id: 'memo',
         icon: headerNoticeInfo.chipIcon,
         tone: headerNoticeInfo.isUrgentMemo ? 'warning' : 'info',
-        tickerText: memoText,
-        expandedTitle: memoExpanded,
-        trailingBadge: headerNoticeInfo.memoTrailingBadge,
+        tickerText: headerNoticeInfo.memoFullTitle,
+        expandedTitle: headerNoticeInfo.memoTitle,
+        expandedSubtext: headerNoticeInfo.memoFullSubtext,
+        trailingBadge: headerNoticeInfo.memoFullBadge,
         actionLabel: '查看',
         onPress: onOpenMemoTodoModal,
       });
     }
 
     if (cloudSyncViewMode === 'off' && memberScopedUnreviewedStats.total > 0) {
-      const invoiceText = `${memberScopedUnreviewedStats.total} 筆發票待核對 · 補${memberScopedUnreviewedStats.matchedCount} 新${memberScopedUnreviewedStats.importedCount}`;
+      const { total, matchedCount, importedCount } = memberScopedUnreviewedStats;
+      const tickerDetail =
+        matchedCount > 0 && importedCount > 0
+          ? `補${matchedCount} 新${importedCount}`
+          : matchedCount > 0
+          ? `補齊 ${matchedCount} 筆`
+          : `新增 ${importedCount} 筆`;
+      const expandedDetail =
+        matchedCount > 0 && importedCount > 0
+          ? `自動補齊 ${matchedCount} 筆 · 雲端新增 ${importedCount} 筆`
+          : matchedCount > 0
+          ? `自動補齊 ${matchedCount} 筆`
+          : `雲端新增 ${importedCount} 筆`;
       list.push({
         id: 'invoice',
         icon: '🔍',
         tone: 'warning',
-        tickerText: invoiceText,
-        expandedTitle: invoiceText,
+        tickerText: `${total} 筆發票待核對 · ${tickerDetail}`,
+        expandedTitle: `${total} 筆發票待核對`,
+        expandedSubtext: expandedDetail,
         actionLabel: '開始核對',
         onPress: () => {
           setFilterMonth('all');
@@ -1277,7 +1251,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   }, [
     headerNoticeInfo,
     currentFilterPendingBills,
-    isPrivacyMaskActive,
     filterMemberId,
     onOpenRecurringModal,
     onOpenMemoTodoModal,
@@ -2127,6 +2100,19 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           />
         </View>
       )}
+      </View>
+
+      {/* 子節點 [1]：獨立明細帳本面板頂部（整合搜尋列、篩選列、明細筆數與雙行滿版切換列；切換列捲動時由外部浮層接手置頂） */}
+      <View
+        style={styles.ledgerSheetHeaderOuter}
+        onLayout={(e) => {
+          headerOuterYRef.current = e.nativeEvent.layout.y;
+          headerOuterMeasuredRef.current = true;
+          recomputeHeaderPinned();
+        }}
+      >
+      <View style={styles.ledgerSheetHeader}>
+      <View style={styles.ledgerSheetHandle} />
 
       {/* 🔍 店家 / 關鍵字即時搜尋列 + 📋 待辦常駐入口 + 🧾 發票對獎 */}
       <View
@@ -2150,7 +2136,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               if (Platform.OS !== 'web') {
                 setTimeout(() => {
                   activeScrollRef.current?.scrollTo({
-                    y: Math.max(0, searchBarYRef.current - 12),
+                    y: Math.max(0, headerOuterYRef.current + searchBarYRef.current - 12),
                     animated: true,
                   });
                 }, 120);
@@ -2711,19 +2697,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             )}
           </View>
       )}
-      </View>
 
-      {/* 子節點 [1]：獨立明細帳本面板頂部標題與雙行滿版切換列（捲動時由外部固定浮層接手置頂） */}
-      <View
-        style={styles.ledgerSheetHeaderOuter}
-        onLayout={(e) => {
-          headerOuterYRef.current = e.nativeEvent.layout.y;
-          headerOuterMeasuredRef.current = true;
-          recomputeHeaderPinned();
-        }}
-      >
-      <View style={styles.ledgerSheetHeader}>
-      <View style={styles.ledgerSheetHandle} />
       {/* 第一行：明細總筆數完整標題（全寬展示，不因右側按鈕而縮字） */}
       <View style={styles.sectionHeaderTitleRow}>
         <View style={styles.ledgerSheetAccentBar} />
@@ -3115,7 +3089,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     topControlZone: {
       paddingHorizontal: 16,
-      paddingTop: 12,
+      paddingTop: 10,
       paddingBottom: 14,
       backgroundColor: isDark ? colors.background.root : colors.background.cardSubtle,
     },
@@ -3164,7 +3138,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingBottom: 96,
     },
     summaryHeroContainer: {
-      marginBottom: 8,
+      marginBottom: 0,
     },
     summaryCard: {
       backgroundColor: colors.brand.heroBg,
@@ -3341,7 +3315,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.brand.heroSubtext,
     },
     expandedAssetContentStandalone: {
-      marginBottom: 10,
+      marginTop: 10,
+      marginBottom: 0,
       gap: 8,
     },
     summaryBudgetSection: {
@@ -3657,7 +3632,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: '700',
     },
     filterToolbarWrapper: {
-      marginBottom: 8,
+      marginBottom: 10,
     },
     filterToolbarScroll: {
       flexDirection: 'row',
