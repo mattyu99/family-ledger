@@ -2072,16 +2072,7 @@ const AppBootGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
             backgroundColor={bootBgColor}
             translucent={true}
           />
-          <Animated.View
-            style={[
-              styles.bootGlowCircle,
-              {
-                backgroundColor: colors.brand.primary,
-                opacity: Animated.multiply(textOpacity, isDark ? 0.14 : 0.1),
-              },
-            ]}
-          />
-          {/* 1:1 還原 Android 12+ 原生開機圖幾何：螢幕正中央 160dp 正圓遮罩 + 200dp 內圖 */}
+          {/* 1:1 還原 Android 12+ 原生開機圖幾何：螢幕正中央 192dp 正圓遮罩 + 200dp 內圖 */}
           <View style={styles.bootCenterCircleSlot}>
             <Image
               source={require('./assets/android-icon-foreground.png')}
@@ -2584,26 +2575,17 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     zIndex: 9999,
-  },
-  bootGlowCircle: {
-    position: 'absolute',
-    top: '50%',
-    left: '50%',
-    width: 240,
-    height: 240,
-    marginTop: -120,
-    marginLeft: -120,
-    borderRadius: 120,
+    elevation: 999,
   },
   bootCenterCircleSlot: {
     position: 'absolute',
     top: '50%',
     left: '50%',
-    width: 160,
-    height: 160,
-    marginTop: -80,
-    marginLeft: -80,
-    borderRadius: 80,
+    width: 192,
+    height: 192,
+    marginTop: -96,
+    marginLeft: -96,
+    borderRadius: 96,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2617,7 +2599,7 @@ const styles = StyleSheet.create({
     top: '50%',
     left: 24,
     right: 24,
-    marginTop: 100,
+    marginTop: 116,
     alignItems: 'center',
   },
   bootTitle: {
