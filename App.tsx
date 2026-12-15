@@ -81,6 +81,7 @@ import { MemoCompletionModal } from './src/components/MemoCompletionModal';
 import { CategoryManageModal } from './src/components/CategoryManageModal';
 import { InvoiceLotteryModal } from './src/components/InvoiceLotteryModal';
 import { CloudInvoiceSyncModal } from './src/components/CloudInvoiceSyncModal';
+import { DuplicateInvoiceMergeModal } from './src/components/DuplicateInvoiceMergeModal';
 import { MobileBarcodeModal } from './src/components/MobileBarcodeModal';
 import { TransactionFilterModal } from './src/components/TransactionFilterModal';
 import { MonthPickerModal } from './src/components/MonthPickerModal';
@@ -278,8 +279,11 @@ const AppContent: React.FC = () => {
   const [modalLinkedCompletionNote, setModalLinkedCompletionNote] = useState<string | undefined>(undefined);
   const [modalDefaultDemoPublicMemo, setModalDefaultDemoPublicMemo] = useState<boolean>(false);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
+  const [duplicateMergeModalVisible, setDuplicateMergeModalVisible] = useState(false);
+  const [duplicateMergeInitialScope, setDuplicateMergeInitialScope] = useState<'recent' | 'all'>('recent');
   const returnToInvoiceLotteryRef = useRef<boolean>(false);
   const returnToCloudInvoiceSyncRef = useRef<boolean>(false);
+  const returnToDuplicateMergeRef = useRef<boolean>(false);
   const returnToCloudSyncAfterBarcodeRef = useRef<boolean>(false);
   const returnToCloudSyncAfterAccountsRef = useRef<boolean>(false);
   const returnToAccountsAfterBarcodeRef = useRef<boolean>(false);
@@ -309,6 +313,8 @@ const AppContent: React.FC = () => {
   const executeQuickAction = useCallback((kind: QuickActionKind) => {
     setEditingTransaction(null);
     setInvoiceLotteryModalVisible(false);
+    setDuplicateMergeModalVisible(false);
+    returnToDuplicateMergeRef.current = false;
 
     // 清空任何暫存之特定付款人與連結備註，確保快捷直達完全回歸當前本機成員
     setModalDefaultPayerId(undefined);
@@ -1204,6 +1210,10 @@ const AppContent: React.FC = () => {
               setInvoiceLotteryModalVisible(true);
             }}
             onOpenCloudInvoiceModal={() => setCloudInvoiceModalVisible(true)}
+            onOpenDuplicateMergeModal={() => {
+              setDuplicateMergeInitialScope('recent');
+              setDuplicateMergeModalVisible(true);
+            }}
             onOpenReconcileModal={openReconcileModalForCurrentFilter}
             onOpenExportModal={(tab) => {
               setExportModalTab(tab);
@@ -1473,6 +1483,9 @@ const AppContent: React.FC = () => {
           } else if (returnToCloudInvoiceSyncRef.current) {
             returnToCloudInvoiceSyncRef.current = false;
             setCloudInvoiceModalVisible(true);
+          } else if (returnToDuplicateMergeRef.current) {
+            returnToDuplicateMergeRef.current = false;
+            setDuplicateMergeModalVisible(true);
           }
         }}
         onLinkExpense={(memoTx) => {
@@ -1587,14 +1600,31 @@ const AppContent: React.FC = () => {
           returnToCloudInvoiceSyncRef.current = false;
           returnToCloudSyncAfterAccountsRef.current = false;
           returnToInvoiceLotteryRef.current = false;
+          returnToDuplicateMergeRef.current = false;
           setCloudInvoiceModalVisible(false);
           setInvoiceLotteryModalVisible(false);
+          setDuplicateMergeModalVisible(false);
           setInvoiceLotteryTargetPeriod(undefined);
           setActiveTab('transactions');
           setFilterMonth('all');
           setFilterMemberId(options?.memberId || 'all');
           setCloudSyncTypeFilter(initialFilter || 'all');
           setCloudSyncViewMode(options?.viewMode || 'all');
+        }}
+      />
+
+      <DuplicateInvoiceMergeModal
+        visible={duplicateMergeModalVisible}
+        initialScanScope={duplicateMergeInitialScope}
+        onClose={() => {
+          returnToDuplicateMergeRef.current = false;
+          setDuplicateMergeModalVisible(false);
+        }}
+        onOpenEditTransaction={(tx, currentScope) => {
+          returnToDuplicateMergeRef.current = true;
+          setDuplicateMergeInitialScope(currentScope || 'recent');
+          setDuplicateMergeModalVisible(false);
+          setEditingTransaction(tx);
         }}
       />
 

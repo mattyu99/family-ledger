@@ -1353,6 +1353,34 @@ export const canMergeDuplicatePairInCurrentMode = (
 };
 
 /**
+ * 判斷目前操作模式（日常模式 vs 管理員模式）是否應於重複整理清單中顯示該組（方案 C）：
+ * - 管理員模式下顯示全家所有重複組
+ * - 日常模式下顯示「與本人相關」的所有組別（兩筆皆屬本人，或跨成員但自己為其中一方），避免遺漏跨成員重複
+ */
+export const shouldShowDuplicatePairInCurrentMode = (
+  pair: { manualTx: Pick<Transaction, 'paid_by' | 'creator_id'>; invoiceTx: Pick<Transaction, 'paid_by' | 'creator_id'> },
+  currentUser: { id?: string; display_name?: string } | null | undefined,
+  inAdminMode: boolean,
+  resolvePayer?: (userId?: string) => { id?: string; display_name?: string } | null | undefined
+): boolean => {
+  if (inAdminMode) return true;
+  return (
+    canModifyTransactionInCurrentMode(
+      pair.manualTx,
+      currentUser,
+      false,
+      resolvePayer ? resolvePayer(pair.manualTx.paid_by) : undefined
+    ) ||
+    canModifyTransactionInCurrentMode(
+      pair.invoiceTx,
+      currentUser,
+      false,
+      resolvePayer ? resolvePayer(pair.invoiceTx.paid_by) : undefined
+    )
+  );
+};
+
+/**
  * 從帳本交易的發票隱藏標籤（與記憶體欄位）彙整全家跨裝置同步之「已確認不是同一筆」配對鍵值清單
  */
 export const extractCloudDismissedDuplicatePairKeys = (transactions: Transaction[]): string[] => {

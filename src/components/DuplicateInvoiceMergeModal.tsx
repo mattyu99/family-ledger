@@ -25,16 +25,19 @@ import {
   extractLocalYmdFromIso,
   findAllPotentialDuplicateInvoicePairs,
   formatCloudInvoiceItemsToNote,
+  shouldShowDuplicatePairInCurrentMode,
 } from '../lib/cloudInvoiceSync';
 
 interface DuplicateInvoiceMergeModalProps {
   visible: boolean;
+  initialScanScope?: 'recent' | 'all';
   onClose: () => void;
-  onOpenEditTransaction?: (tx: Transaction) => void;
+  onOpenEditTransaction?: (tx: Transaction, currentScope?: 'recent' | 'all') => void;
 }
 
 export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProps> = ({
   visible,
+  initialScanScope = 'recent',
   onClose,
   onOpenEditTransaction,
 }) => {
@@ -61,13 +64,13 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
   const inAdminMode = Boolean(isAdminMode || isOwner);
   const scrollViewRef = useRef<ScrollView>(null);
 
-  const [scanScope, setScanScope] = useState<'recent' | 'all'>('recent');
+  const [scanScope, setScanScope] = useState<'recent' | 'all'>(initialScanScope);
   const [mergingKey, setMergingKey] = useState<string | null>(null);
   const [showDismissedList, setShowDismissedList] = useState<boolean>(false);
 
   useEffect(() => {
     if (!visible) return;
-    setScanScope('recent');
+    setScanScope(initialScanScope || 'recent');
     setMergingKey(null);
     setShowDismissedList(false);
     scrollViewRef.current?.scrollTo({ y: 0, animated: false });
@@ -75,7 +78,7 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
       scrollViewRef.current?.scrollTo({ y: 0, animated: false });
     }, 80);
     return () => clearTimeout(t);
-  }, [visible]);
+  }, [visible, initialScanScope]);
 
   const txById = useMemo(() => {
     const map = new Map<string, Transaction>();
@@ -114,18 +117,18 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
     dismissedDuplicatePairs,
   ]);
 
-  // 方向 B：日常模式下主清單聚焦顯示自己能直接合併的組數；管理員模式顯示全家所有組別
+  // 方案 C：日常模式下顯示「與本人相關」的所有重複組（本人兩筆 + 本人參與的跨成員組）；管理員模式顯示全家所有組別
   const recentPairs = useMemo(() => {
     if (inAdminMode) return recentAllScopePairs;
     return recentAllScopePairs.filter((pair) =>
-      canMergeDuplicatePairInCurrentMode(pair, currentUser, false, getMemberById)
+      shouldShowDuplicatePairInCurrentMode(pair, currentUser, false, getMemberById)
     );
   }, [recentAllScopePairs, inAdminMode, currentUser, getMemberById]);
 
   const historyPairs = useMemo(() => {
     if (inAdminMode) return historyAllScopePairs;
     return historyAllScopePairs.filter((pair) =>
-      canMergeDuplicatePairInCurrentMode(pair, currentUser, false, getMemberById)
+      shouldShowDuplicatePairInCurrentMode(pair, currentUser, false, getMemberById)
     );
   }, [historyAllScopePairs, inAdminMode, currentUser, getMemberById]);
 
@@ -200,10 +203,7 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
 
   const handlePressTxRow = (tx: Transaction) => {
     if (!onOpenEditTransaction) return;
-    onClose();
-    setTimeout(() => {
-      onOpenEditTransaction(tx);
-    }, 120);
+    onOpenEditTransaction(tx, scanScope);
   };
 
   const renderTxMiniSummary = (tx: Transaction) => {
@@ -323,7 +323,7 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
                         {!canMerge && (
                           <View style={styles.lockBadge}>
                             <Text style={styles.lockBadgeText} maxFontSizeMultiplier={1.05}>
-                              🔒 需管理員模式
+                              🔒 跨成員 · 需管理員模式
                             </Text>
                           </View>
                         )}

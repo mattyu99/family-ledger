@@ -35,6 +35,7 @@ import {
   parseMofInvoiceCsv,
   processCloudInvoicesSync,
   shouldRecordMerchantToHistory,
+  shouldShowDuplicatePairInCurrentMode,
   SyncProcessResult,
 } from '../cloudInvoiceSync';
 import { decodeInvoiceTag, resolveUpdatedTransactionInvoiceState } from '../invoice';
@@ -3341,6 +3342,38 @@ D|XX99999999|100|測試項目|
       expect(canMergeDuplicatePairInCurrentMode(crossMemberPair, dadUser, true, resolvePayer)).toBe(
         true
       );
+
+      // 方案 C：日常模式下顯示「兩筆皆屬本人」＋「跨成員但自己為其中一方」；排除完全與本人無關的他人組別
+      const momUser = { id: 'user_mom', display_name: '瑩媽' };
+      const allMomPair = {
+        manualTx: { ...man50A, paid_by: 'user_mom', creator_id: 'user_mom' },
+        invoiceTx: { ...inv50WithTwoDismissed, paid_by: 'user_mom', creator_id: 'user_mom' },
+      };
+      const yangMomPair = {
+        manualTx: { ...man50B, paid_by: 'user_yang', creator_id: 'user_yang' },
+        invoiceTx: { ...inv50WithTwoDismissed, paid_by: 'user_mom', creator_id: 'user_mom' },
+      };
+      const resolveAllPayers = (id?: string) =>
+        id === 'user_yang' ? yangUser : id === 'user_mom' ? momUser : dadUser;
+
+      expect(shouldShowDuplicatePairInCurrentMode(dadPair, dadUser, false, resolveAllPayers)).toBe(
+        true
+      );
+      expect(
+        shouldShowDuplicatePairInCurrentMode(crossMemberPair, dadUser, false, resolveAllPayers)
+      ).toBe(true);
+      expect(shouldShowDuplicatePairInCurrentMode(allMomPair, dadUser, false, resolveAllPayers)).toBe(
+        false
+      );
+      expect(
+        shouldShowDuplicatePairInCurrentMode(yangMomPair, dadUser, false, resolveAllPayers)
+      ).toBe(false);
+      expect(shouldShowDuplicatePairInCurrentMode(allMomPair, dadUser, true, resolveAllPayers)).toBe(
+        true
+      );
+      expect(
+        shouldShowDuplicatePairInCurrentMode(yangMomPair, dadUser, true, resolveAllPayers)
+      ).toBe(true);
     });
 
     it('異店收緊為 ±1 天、同店家與未填店家維持 ±7 天（排除隔週不同商店誤判）', () => {

@@ -19,7 +19,6 @@ import { useFontSize } from '../theme/FontSizeContext';
 import { ThemeColors } from '../theme/colors';
 import { Transaction } from '../types/database';
 import { TransactionItem } from '../components/TransactionItem';
-import { DuplicateInvoiceMergeModal } from '../components/DuplicateInvoiceMergeModal';
 import { NetWorthWidget } from '../components/NetWorthWidget';
 import { StoredValueWidget } from '../components/StoredValueWidget';
 import { HorizontalScrollView } from '../components/HorizontalScrollView';
@@ -31,11 +30,11 @@ import { buildHeaderNoticeInfo } from '../lib/headerNotice';
 import { checkInvoiceWinning, isInvoiceClaimExpired } from '../lib/lottery';
 import { getInvoicePeriodKey } from '../lib/invoice';
 import {
-  canMergeDuplicatePairInCurrentMode,
   DUPLICATE_SCAN_DEFAULT_DAYS,
   findAllPotentialDuplicateInvoicePairs,
   getRecentCloudSyncedTransactions,
   getPendingCloudReviewTransactions,
+  shouldShowDuplicatePairInCurrentMode,
   CloudSyncChangeFilter,
 } from '../lib/cloudInvoiceSync';
 
@@ -105,6 +104,7 @@ export interface TransactionsScreenProps {
   onOpenMemoTodoModal: () => void;
   onOpenInvoiceLotteryModal: () => void;
   onOpenCloudInvoiceModal?: () => void;
+  onOpenDuplicateMergeModal?: () => void;
   onOpenReconcileModal: (type: 'credit_card' | 'stored_value', cardId?: string) => void;
   onOpenExportModal: (tab: 'csv' | 'json' | 'attachments' | 'restore') => void;
   onViewImage: (url: string, title?: string) => void;
@@ -131,6 +131,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   onOpenMemoTodoModal,
   onOpenInvoiceLotteryModal,
   onOpenCloudInvoiceModal,
+  onOpenDuplicateMergeModal,
   onOpenReconcileModal,
   onOpenExportModal,
   onViewImage,
@@ -203,7 +204,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const [isPinnedExpanded, setIsPinnedExpanded] = useState<boolean>(false);
   const [isSummaryExpanded, setIsSummaryExpanded] = useState<boolean>(true);
   const [isSearchFocused, setIsSearchFocused] = useState<boolean>(false);
-  const [duplicateMergeModalVisible, setDuplicateMergeModalVisible] = useState<boolean>(false);
   const searchBarYRef = useRef<number>(260);
 
   // 外部獨立固定浮層（Sticky Overlay）狀態與位置量測 Refs，避免原生 stickyHeaderIndices 在 Android Fabric 下平移後觸控失效
@@ -587,8 +587,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
   const inAdminMode = Boolean(isAdminMode || isOwner);
 
-  // 近 60 天疑似重複消費（±7 天同金額「一筆有發票、一筆無發票」1 對 1 配對，已扣除雲端＋本機永久略過清單）
-  // 方向 B：日常模式下僅提醒「目前模式即可直接處理」的個人重複組，切管理員模式才提醒全家的跨成員組
+  // 近 60 天疑似重複消費（同店家 ±7 天／不同店家 ±1 天「一筆有發票、一筆無發票」1 對 1 配對，已扣除雲端＋本機永久略過清單）
+  // 方案 C：日常模式下提醒與本人相關的所有重複組（含自己兩筆＋自己參與的跨成員組），管理員模式顯示全家
   const recentDuplicatePairs = useMemo(() => {
     if (isReadOnly || currentLedger?.is_read_only) return [];
     const allRecent = findAllPotentialDuplicateInvoicePairs(transactions, {
@@ -596,7 +596,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       ignoredPairKeys: dismissedDuplicatePairs,
     });
     return allRecent.filter((pair) =>
-      canMergeDuplicatePairInCurrentMode(pair, currentUser, inAdminMode, getMemberById)
+      shouldShowDuplicatePairInCurrentMode(pair, currentUser, inAdminMode, getMemberById)
     );
   }, [transactions, dismissedDuplicatePairs, isReadOnly, currentLedger?.is_read_only, currentUser, inAdminMode, getMemberById]);
 
@@ -2157,7 +2157,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       {cloudSyncViewMode === 'off' && recentDuplicatePairs.length > 0 && (
         <TouchableOpacity
           activeOpacity={0.8}
-          onPress={() => setDuplicateMergeModalVisible(true)}
+          onPress={() => onOpenDuplicateMergeModal?.()}
           style={styles.compactDuplicateNoticeBar}
         >
           <Text style={styles.compactNoticeChipIcon}>🔗</Text>
@@ -3130,12 +3130,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         </Text>
       </Animated.View>
     )}
-
-    <DuplicateInvoiceMergeModal
-      visible={duplicateMergeModalVisible}
-      onClose={() => setDuplicateMergeModalVisible(false)}
-      onOpenEditTransaction={onOpenEditTransaction}
-    />
 
   </View>
   );
