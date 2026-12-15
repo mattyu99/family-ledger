@@ -90,11 +90,15 @@ import {
   ParsedInvoiceData,
 } from '../lib/invoice';
 import {
+  appendInvoiceItemsToNote,
+  areInvoiceMerchantsEquivalent,
+  buildMergeDuplicateInvoiceToManualUpdates,
   canReviewCloudInvoiceTransaction,
   extractLocalYmdFromIso,
+  findPotentialDuplicatePairForTransaction,
   formatCloudCarrierDisplayLabel,
+  inferScannedInvoiceCategoryId,
 } from '../lib/cloudInvoiceSync';
-import { inferScannedInvoiceCategoryId } from '../lib/cloudInvoiceSync';
 import { checkInvoiceWinning } from '../lib/lottery';
 import { DatePickerModal } from './DatePickerModal';
 import { InvoiceScannerModal } from './InvoiceScannerModal';
@@ -544,9 +548,24 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const [localCloudReviewedAt, setLocalCloudReviewedAt] = useState<string | undefined>(() => transaction?.cloud_reviewed_at);
   const [isMarkingReviewed, setIsMarkingReviewed] = useState<boolean>(false);
   const [invoiceSellerTaxId, setInvoiceSellerTaxId] = useState<string>('');
+  const [scannedInvoiceItems, setScannedInvoiceItems] = useState<Transaction['invoice_items']>(undefined);
+  const [isMergingDuplicate, setIsMergingDuplicate] = useState<boolean>(false);
+  const [dismissedDuplicatePartnerId, setDismissedDuplicatePartnerId] = useState<string>('');
   const [invoiceSectionY, setInvoiceSectionY] = useState<number>(0);
   const [scannerModalVisible, setScannerModalVisible] = useState<boolean>(false);
   const lastScannedItemsNoteRef = useRef<string>('');
+  const merchantRef = useRef<string>(merchant);
+  const amountRef = useRef<string>(amount);
+  const selectedCategoryIdRef = useRef<string>(selectedCategoryId);
+  useEffect(() => {
+    merchantRef.current = merchant;
+  }, [merchant]);
+  useEffect(() => {
+    amountRef.current = amount;
+  }, [amount]);
+  useEffect(() => {
+    selectedCategoryIdRef.current = selectedCategoryId;
+  }, [selectedCategoryId]);
 
   // 📎 收據 / 保固 / PDF 憑證 (階段 B)
   const [receiptPhotoUri, setReceiptPhotoUri] = useState<string>(() => transaction?.image_url || '');
@@ -716,10 +735,12 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     if (parsed.sellerTaxId) {
       setInvoiceSellerTaxId(parsed.sellerTaxId);
     }
-    if (parsed.totalAmount && parsed.totalAmount > 0) {
+    // 編輯既有帳目時：僅在原金額為空白或 0 時才自動帶入發票金額，避免無聲覆蓋已記過的金額
+    if (parsed.totalAmount && parsed.totalAmount > 0 && (!amountRef.current || Number(amountRef.current) <= 0)) {
       setAmount(String(parsed.totalAmount));
     }
-    if (parsed.invoiceDate) {
+    // 編輯既有帳目時：僅在原交易缺乏日期時才補入發票日期，保留原本的消費日
+    if (parsed.invoiceDate && !transaction?.transacted_at) {
       const nextDate = applyInvoiceDatePreservingTime(
         parsed.invoiceDate,
         transactedAtRef.current || transaction?.transacted_at
@@ -732,22 +753,38 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         setMinuteStr(String(nextDate.getMinutes()).padStart(2, '0'));
       }
     }
+
+    if (parsed.items && parsed.items.length > 0) {
+      setScannedInvoiceItems(
+        parsed.items.map(i => ({
+          name: i.name,
+          quantity: i.quantity ?? 1,
+          unit_price: i.unitPrice ?? i.amount ?? 0,
+          amount: i.amount ?? 0,
+        }))
+      );
+    }
+
+    const existingMerchantTrimmed = (merchantRef.current || '').trim();
     if (parsed.merchantName) {
-      const cleanName = cleanBusinessName(parsed.merchantName);
-      setMerchant(cleanName);
+      const cleanName = cleanBusinessName(parsed.merchantName, parsed.sellerTaxId);
+      // 保留既有店家名稱（例如「繼光香香雞」），僅在原本空白時才補入發票營業人
+      if (!existingMerchantTrimmed) {
+        setMerchant(cleanName);
+      }
       if (parsed.sellerTaxId) {
         recordTaxIdMerchant(parsed.sellerTaxId, cleanName);
       }
     } else if (parsed.sellerTaxId) {
-      // 若發票包含賣方統編但靜態庫未收錄，非同步背景即時查詢財政部稅籍並補正店家與分類
+      // 若發票包含賣方統編但靜態庫未收錄，非同步背景即時查詢財政部稅籍並僅於空白時補正店家與分類
       const targetTaxId = parsed.sellerTaxId;
       fetchMerchantOnlineByTaxId(targetTaxId, 2500)
         .then(onlineInfo => {
           if (onlineInfo && onlineInfo.name) {
-            const cleanName = cleanBusinessName(onlineInfo.name);
-            setMerchant(prev => (prev ? prev : cleanName));
+            const cleanName = cleanBusinessName(onlineInfo.name, targetTaxId);
+            setMerchant(prev => (prev && prev.trim() ? prev : cleanName));
             recordTaxIdMerchant(targetTaxId, cleanName);
-            if (type === 'expense') {
+            if (type === 'expense' && !selectedCategoryIdRef.current) {
               const inferredOnlineCatId = inferScannedInvoiceCategoryId(
                 {
                   merchantName: cleanName,
@@ -767,14 +804,23 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         })
         .catch(() => {});
     }
-    if (type === 'expense') {
+
+    // 編輯既有帳目時：僅在尚未選擇分類時推斷分類，絕不覆蓋使用者原有分類
+    if (type === 'expense' && !selectedCategoryIdRef.current) {
       const inferredCatId = inferScannedInvoiceCategoryId(parsed, transactions, categories);
       if (inferredCatId) {
         setSelectedCategoryId(inferredCatId);
       }
     }
-    if (parsed.itemsNote) {
-      const newItemsNote = parsed.itemsNote.trim();
+
+    const rawItemsNote = (parsed.itemsNote || '').trim();
+    const noteAppendOptions = {
+      existingMerchant: existingMerchantTrimmed,
+      invoiceSellerName: parsed.merchantName,
+      sellerTaxId: parsed.sellerTaxId,
+    };
+
+    if (rawItemsNote || (existingMerchantTrimmed && parsed.merchantName)) {
       setNote(prev => {
         const rawPrev = (prev || '').trim();
         const lastScanned = (lastScannedItemsNoteRef.current || '').trim();
@@ -785,33 +831,28 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           .replace(/[、\n\s]*0\s*\$1/g, '')
           .trim();
 
-        // 1. 若當前備註為空，直接帶入發票品項
-        if (!cleanPrev) {
-          lastScannedItemsNoteRef.current = newItemsNote;
-          return newItemsNote;
-        }
-
-        // 2. 若當前備註即為上次掃描的品項（或與本次品項相同），直接替換，絕不重複疊加
-        if (cleanPrev === lastScanned || cleanPrev === newItemsNote) {
-          lastScannedItemsNoteRef.current = newItemsNote;
-          return newItemsNote;
-        }
-
-        // 3. 若當前備註包含上次掃描的品項（例如：自訂備註\n前次品項），精確替換該段落
-        if (lastScanned && cleanPrev.includes(lastScanned)) {
-          lastScannedItemsNoteRef.current = newItemsNote;
-          return cleanPrev.replace(lastScanned, newItemsNote);
-        }
-
-        // 4. 若當前備註已經包含完全相同的新品項（例如重複掃碼），保持原樣不重複串接
-        if (cleanPrev.includes(newItemsNote)) {
-          lastScannedItemsNoteRef.current = newItemsNote;
+        const formattedPreview =
+          appendInvoiceItemsToNote(undefined, rawItemsNote, noteAppendOptions).nextNote || '';
+        if (!formattedPreview) {
           return cleanPrev;
         }
 
-        // 5. 若先前已有使用者手動輸入的備註，以換行接續在後方
-        lastScannedItemsNoteRef.current = newItemsNote;
-        return `${cleanPrev}\n${newItemsNote}`;
+        // 若本輪編輯已先掃描過（如先掃左碼再掃右碼），直接以最新明細＋抬頭替換上次掃描段落
+        if (lastScanned && cleanPrev === lastScanned) {
+          lastScannedItemsNoteRef.current = formattedPreview;
+          return formattedPreview;
+        }
+        if (lastScanned && cleanPrev.includes(lastScanned)) {
+          lastScannedItemsNoteRef.current = formattedPreview;
+          return cleanPrev.replace(lastScanned, formattedPreview);
+        }
+
+        const appended = appendInvoiceItemsToNote(cleanPrev, rawItemsNote, noteAppendOptions);
+        if (appended.changed && appended.nextNote !== undefined) {
+          lastScannedItemsNoteRef.current = formattedPreview;
+          return appended.nextNote;
+        }
+        return cleanPrev;
       });
     }
   }, [type, categories, transactions, recordTaxIdMerchant, transaction?.transacted_at]);
@@ -848,12 +889,21 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     const cleaned = data.invoiceNumber ? formatInvoiceNumber(data.invoiceNumber) : '';
     const dup = cleaned ? transactions.find(t => t.id !== transaction?.id && t.invoice_number && formatInvoiceNumber(t.invoice_number) === cleaned) : null;
 
+    const amountMismatchHint =
+      resolvedData.totalAmount &&
+      resolvedData.totalAmount > 0 &&
+      amountRef.current &&
+      Number(amountRef.current) > 0 &&
+      Math.round(Number(amountRef.current)) !== Math.round(resolvedData.totalAmount)
+        ? `\n\n💡 原記帳金額為 NT$ ${Number(amountRef.current).toLocaleString()}，發票總額為 NT$ ${resolvedData.totalAmount.toLocaleString()}（已保留原金額，如需調整請手動修改）。`
+        : '';
+
     if (dup) {
       const payer = getMemberById(dup.paid_by) || currentUser;
       const dateStr = dup.transacted_at ? dup.transacted_at.split('T')[0] : '';
       safeAlert(
         '⚠️ 偵測到發票重複',
-        `發票號碼：${cleaned}\n⚠️ 注意：此張發票已由「${payer.display_name}」於 ${dateStr} 記錄過（${dup.merchant || '消費'} NT$ ${dup.amount.toLocaleString()}）！\n\n系統已為您填入，儲存前請確認是否重複記帳。`
+        `發票號碼：${cleaned}\n⚠️ 注意：此張發票已由「${payer.display_name}」於 ${dateStr} 記錄過（${dup.merchant || '消費'} NT$ ${dup.amount.toLocaleString()}）！\n\n系統已為您填入，儲存前請確認是否重複記帳。${amountMismatchHint}`
       );
     } else if (resolvedData.is1DBarcode) {
       safeAlert(
@@ -863,7 +913,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     } else {
       safeAlert(
         '發票辨識成功',
-        `發票號碼：${resolvedData.invoiceNumber || '未包含號碼'}${resolvedData.merchantName ? `\n店家：${cleanBusinessName(resolvedData.merchantName)}` : ''}${resolvedData.totalAmount ? `\n金額：NT$ ${resolvedData.totalAmount.toLocaleString()}` : ''}${resolvedData.items && resolvedData.items.length > 0 ? `\n商品明細：共 ${resolvedData.items.length} 項 (已帶入備註)` : ''}`
+        `發票號碼：${resolvedData.invoiceNumber || '未包含號碼'}${resolvedData.merchantName ? `\n發票抬頭：${cleanBusinessName(resolvedData.merchantName, resolvedData.sellerTaxId)}` : ''}${resolvedData.totalAmount ? `\n金額：NT$ ${resolvedData.totalAmount.toLocaleString()}` : ''}${resolvedData.items && resolvedData.items.length > 0 ? `\n商品明細：共 ${resolvedData.items.length} 項 (已帶入備註)` : ''}${amountMismatchHint}`
       );
     }
   };
@@ -1269,6 +1319,11 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       setMerchant(transaction.merchant || '');
       setInvoiceNumber(transaction.invoice_number || '');
       setInvoiceRandomCode(transaction.invoice_random_code || '');
+      setInvoiceSellerTaxId('');
+      setScannedInvoiceItems(undefined);
+      setIsMergingDuplicate(false);
+      setDismissedDuplicatePartnerId('');
+      lastScannedItemsNoteRef.current = '';
       setInvoiceCleared(false);
       setLocalCloudReviewedAt(transaction.cloud_reviewed_at);
       setIsMarkingReviewed(false);
@@ -1901,6 +1956,9 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           note: finalNote,
           invoice_number: invoiceNumber.trim(),
           invoice_random_code: invoiceRandomCode.trim(),
+          ...(scannedInvoiceItems && scannedInvoiceItems.length > 0
+            ? { invoice_items: scannedInvoiceItems }
+            : {}),
           ...(hasKeptCloudInvoice
             ? { cloud_reviewed_at: localCloudReviewedAt || new Date().toISOString() }
             : {}),
@@ -1978,6 +2036,95 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         },
       },
     ]);
+  };
+
+  const potentialDuplicatePair = React.useMemo(() => {
+    if (
+      !visible ||
+      !transaction ||
+      type !== 'expense' ||
+      isReadOnly ||
+      currentLedger?.is_read_only
+    ) {
+      return undefined;
+    }
+    const pair = findPotentialDuplicatePairForTransaction(transaction, transactions);
+    if (!pair) return undefined;
+    if (dismissedDuplicatePartnerId && pair.partner.id === dismissedDuplicatePartnerId) {
+      return undefined;
+    }
+    return pair;
+  }, [
+    visible,
+    transaction,
+    type,
+    isReadOnly,
+    currentLedger?.is_read_only,
+    transactions,
+    dismissedDuplicatePartnerId,
+  ]);
+
+  const canMergeDuplicate = React.useMemo(() => {
+    if (!potentialDuplicatePair || isReadOnly || currentLedger?.is_read_only) return false;
+    return (
+      canReviewCloudInvoiceTransaction(
+        potentialDuplicatePair.manualTx,
+        currentUser,
+        currentLedger,
+        inAdminMode
+      ) &&
+      canReviewCloudInvoiceTransaction(
+        potentialDuplicatePair.invoiceTx,
+        currentUser,
+        currentLedger,
+        inAdminMode
+      )
+    );
+  }, [potentialDuplicatePair, isReadOnly, currentLedger, currentUser, inAdminMode]);
+
+  const handleConfirmMergeDuplicate = () => {
+    if (!potentialDuplicatePair || !canMergeDuplicate || isMergingDuplicate) return;
+    const { manualTx, invoiceTx } = potentialDuplicatePair;
+    const manualDate = extractLocalYmdFromIso(manualTx.transacted_at);
+    const invDate = extractLocalYmdFromIso(invoiceTx.transacted_at);
+    const manualMerchant = manualTx.merchant?.trim() || '未填店家';
+    const invMerchant = invoiceTx.merchant?.trim() || '未填店家';
+    const invNo = invoiceTx.invoice_number || '';
+    const diffIssuerHint =
+      manualTx.merchant?.trim() &&
+      invoiceTx.merchant?.trim() &&
+      !areInvoiceMerchantsEquivalent(manualTx.merchant, invoiceTx.merchant)
+        ? `\n• 備註將自動附記開立抬頭（${cleanBusinessName(invoiceTx.merchant) || invoiceTx.merchant.trim()}）`
+        : '';
+
+    showConfirm(
+      '🔗 合併重複消費為同一筆',
+      `將保留以下原本記帳（完整保留分類、付款方式與個人備註）：\n✅ ${manualDate} · ${manualMerchant}（NT$ ${Number(manualTx.amount).toLocaleString()}）\n\n並補入這筆的發票（${invNo}）與商品明細，之後刪除重複紀錄：\n🗑️ ${invDate} · ${invMerchant}（NT$ ${Number(invoiceTx.amount).toLocaleString()}）${diffIssuerHint}\n\n確定要合併為同一筆嗎？`,
+      async () => {
+        setIsMergingDuplicate(true);
+        try {
+          const updates = buildMergeDuplicateInvoiceToManualUpdates(invoiceTx, manualTx);
+          const ok = await updateTransaction(manualTx.id, {
+            ...updates,
+            skipRecordMerchant: true,
+          });
+          if (!ok) {
+            safeAlert('合併失敗', '更新保留的記帳紀錄時發生錯誤，尚未刪除任何資料。');
+            return;
+          }
+          await deleteTransaction(invoiceTx.id);
+          onClose();
+          safeAlert(
+            '🔗 已合併為同一筆消費',
+            `已將發票（${invNo}）與商品明細補入「${manualMerchant}（NT$ ${Number(manualTx.amount).toLocaleString()}）」，並移除重複紀錄！`
+          );
+        } catch (err: any) {
+          safeAlert('合併失敗', err?.message || '合併過程中發生未知錯誤');
+        } finally {
+          setIsMergingDuplicate(false);
+        }
+      }
+    );
   };
 
   if (!transaction) return null;
@@ -3088,6 +3235,102 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   </View>
                 )}
 
+                {/* 💡 雙向疑似重複消費提示卡：發現 ±7 天內同金額「一筆有發票、一筆無發票」紀錄，支援一鍵合併 */}
+                {potentialDuplicatePair && (() => {
+                  const { partner, manualTx, invoiceTx, direction, diffDays } = potentialDuplicatePair;
+                  const partnerDate = extractLocalYmdFromIso(partner.transacted_at);
+                  const partnerPayer = (getMemberById(partner.paid_by) || currentUser).display_name;
+                  const partnerMerchant = partner.merchant?.trim() || '未填店家';
+                  const partnerAcc = partner.account_id
+                    ? getAccountById?.(partner.account_id) || paymentAccounts.find(a => a.id === partner.account_id)
+                    : undefined;
+                  const partnerPay = formatPaymentLabel(partner.payment_method, partnerAcc, paymentMethods);
+                  const manualMerchant = manualTx.merchant?.trim() || invoiceTx.merchant?.trim() || '未填店家';
+                  const cleanedIssuer = invoiceTx.merchant?.trim()
+                    ? cleanBusinessName(invoiceTx.merchant) || invoiceTx.merchant.trim()
+                    : '';
+                  const showDiffIssuerHint = !!(
+                    manualTx.merchant?.trim() &&
+                    cleanedIssuer &&
+                    !areInvoiceMerchantsEquivalent(manualTx.merchant, cleanedIssuer)
+                  );
+
+                  return (
+                    <View style={styles.duplicatePairCard}>
+                      <View style={styles.duplicatePairHeader}>
+                        <Text style={styles.duplicatePairTitle} maxFontSizeMultiplier={1.12}>
+                          {direction === 'current_has_invoice'
+                            ? '💡 發現同金額無發票舊帳（疑似重複）'
+                            : '💡 發現同金額發票記帳（疑似重複）'}
+                        </Text>
+                        <View style={styles.duplicatePairBadge}>
+                          <Text style={styles.duplicatePairBadgeText} maxFontSizeMultiplier={1.05}>
+                            {diffDays === 0 ? '同日消費' : `相差 ${diffDays} 天`}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.duplicatePairBox}>
+                        <View style={styles.duplicatePairTopRow}>
+                          <Text style={styles.duplicatePairMerchant} maxFontSizeMultiplier={1.12}>
+                            {partnerMerchant}
+                          </Text>
+                          <Text style={styles.duplicatePairAmt} maxFontSizeMultiplier={1.12}>
+                            -NT$ {Number(partner.amount).toLocaleString()}
+                          </Text>
+                        </View>
+                        <Text style={styles.duplicatePairMeta} maxFontSizeMultiplier={1.08}>
+                          {partnerDate} · {partnerPay.icon} {partnerPay.shortText} · {partnerPayer}
+                          {!partner.invoice_number ? ' · 無發票' : ''}
+                        </Text>
+                        {!!partner.invoice_number && (
+                          <Text style={styles.duplicatePairMetaInv} maxFontSizeMultiplier={1.08}>
+                            🧾 發票號碼：{partner.invoice_number}
+                          </Text>
+                        )}
+                      </View>
+
+                      <Text style={styles.duplicatePairHint} maxFontSizeMultiplier={1.08}>
+                        合併後將保留「{manualMerchant}」的分類與付款方式，補入發票（{invoiceTx.invoice_number}）並移除重複紀錄
+                        {showDiffIssuerHint ? `；備註附記（${cleanedIssuer}）` : ''}。
+                      </Text>
+
+                      {!canMergeDuplicate && (
+                        <Text style={styles.duplicatePairLockHint} maxFontSizeMultiplier={1.08}>
+                          🔒 涉及其他成員之帳目，日常模式下不可代為合併；請切換至管理員模式後再一鍵合併。
+                        </Text>
+                      )}
+
+                      <View style={styles.duplicatePairActionsRow}>
+                        {canMergeDuplicate && (
+                          <TouchableOpacity
+                            style={[
+                              styles.duplicatePairPrimaryBtn,
+                              isMergingDuplicate && styles.duplicatePairBtnDisabled,
+                            ]}
+                            onPress={handleConfirmMergeDuplicate}
+                            disabled={isMergingDuplicate}
+                            activeOpacity={0.8}
+                          >
+                            <Text style={styles.duplicatePairPrimaryBtnText} maxFontSizeMultiplier={1.08}>
+                              {isMergingDuplicate ? '合併中...' : '🔗 合併為同一筆'}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                        <TouchableOpacity
+                          style={styles.duplicatePairSecondaryBtn}
+                          onPress={() => setDismissedDuplicatePartnerId(partner.id)}
+                          activeOpacity={0.75}
+                        >
+                          <Text style={styles.duplicatePairSecondaryBtnText} maxFontSizeMultiplier={1.08}>
+                            {canMergeDuplicate ? '不是同一筆' : '知道了，先收起'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  );
+                })()}
+
                 {/* 類型切換 (支出 / 收入) */}
                 {/* 類型切換 (支出 / 收入 / 內部轉帳) */}
                 {type === 'transfer' ? (
@@ -4119,6 +4362,9 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                         if (hasInvoiceToClear) {
                           setInvoiceNumber('');
                           setInvoiceRandomCode('');
+                          setInvoiceSellerTaxId('');
+                          setScannedInvoiceItems(undefined);
+                          lastScannedItemsNoteRef.current = '';
                           setInvoiceCleared(true);
                           setLocalCloudReviewedAt(undefined);
                         }
@@ -6761,6 +7007,131 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 11,
     color: isDark ? '#FCD34D' : '#92400E',
     lineHeight: 16,
+  },
+  duplicatePairCard: {
+    marginBottom: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
+  },
+  duplicatePairHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 8,
+  },
+  duplicatePairTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.brand.primaryText,
+    flexShrink: 1,
+  },
+  duplicatePairBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.brand.primaryBorder,
+    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : colors.background.card,
+  },
+  duplicatePairBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.brand.primaryText,
+  },
+  duplicatePairBox: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+    borderColor: isDark ? colors.border.default : '#CBD5E1',
+    marginBottom: 8,
+  },
+  duplicatePairTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 2,
+  },
+  duplicatePairMerchant: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.text.primary,
+    flex: 1,
+  },
+  duplicatePairAmt: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.status.expense,
+  },
+  duplicatePairMeta: {
+    fontSize: 12,
+    color: colors.text.secondary,
+    lineHeight: 17,
+  },
+  duplicatePairMetaInv: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.brand.primaryText,
+    marginTop: 2,
+    lineHeight: 17,
+  },
+  duplicatePairHint: {
+    fontSize: 12,
+    color: colors.brand.primaryText,
+    lineHeight: 17,
+    marginBottom: 8,
+  },
+  duplicatePairLockHint: {
+    fontSize: 12,
+    color: isDark ? '#FCD34D' : '#92400E',
+    lineHeight: 17,
+    marginBottom: 8,
+  },
+  duplicatePairActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    alignItems: 'center',
+  },
+  duplicatePairPrimaryBtn: {
+    flexGrow: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: colors.brand.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  duplicatePairBtnDisabled: {
+    opacity: 0.6,
+  },
+  duplicatePairPrimaryBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.brand.onPrimary,
+  },
+  duplicatePairSecondaryBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: isDark ? colors.border.default : '#CBD5E1',
+    backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  duplicatePairSecondaryBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.text.secondary,
   },
   receiptSection: {
     marginTop: 12,

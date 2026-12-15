@@ -21,10 +21,11 @@ import { isDemoLedgerId } from '../constants/sweethomeDemo';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
 import { useDateAnchors } from '../hooks/useDateAnchors';
-import { TransactionType, PaymentMethod } from '../types/database';
+import { Transaction, TransactionType, PaymentMethod } from '../types/database';
 import {
   DEFAULT_PAYMENT_METHODS,
   filterAccountsForUser,
+  formatPaymentLabel,
   getRecommendedDiscountLabel,
   formatExpenseNoteWithDiscount,
   getSmartDiscountLabels,
@@ -88,7 +89,14 @@ import {
   applyInvoiceDatePreservingTime,
   ParsedInvoiceData,
 } from '../lib/invoice';
-import { inferScannedInvoiceCategoryId } from '../lib/cloudInvoiceSync';
+import {
+  areInvoiceMerchantsEquivalent,
+  buildPaperInvoiceBackfillUpdates,
+  canReviewCloudInvoiceTransaction,
+  extractLocalYmdFromIso,
+  findManualBackfillCandidatesForPaperInvoice,
+  inferScannedInvoiceCategoryId,
+} from '../lib/cloudInvoiceSync';
 import { checkInvoiceWinning } from '../lib/lottery';
 import { DatePickerModal } from './DatePickerModal';
 import { InvoiceScannerModal } from './InvoiceScannerModal';
@@ -613,11 +621,32 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   const [invoiceNumber, setInvoiceNumber] = useState<string>('');
   const [invoiceRandomCode, setInvoiceRandomCode] = useState<string>('');
   const [invoiceSellerTaxId, setInvoiceSellerTaxId] = useState<string>('');
+  const [scannedInvoiceMeta, setScannedInvoiceMeta] = useState<{
+    sellerName?: string;
+    sellerTaxId?: string;
+    items?: ParsedInvoiceData['items'];
+    itemsNote?: string;
+    periodKey?: string;
+    invoiceDate?: string;
+  } | null>(null);
+  const [dismissedBackfillKey, setDismissedBackfillKey] = useState<string>('');
+  const [selectedBackfillTxId, setSelectedBackfillTxId] = useState<string>('');
+  const [isBackfillingOldTx, setIsBackfillingOldTx] = useState<boolean>(false);
   const [scannerModalVisible, setScannerModalVisible] = useState<boolean>(false);
   const lastScannedItemsNoteRef = useRef<string>('');
 
   const applyParsedInvoice = React.useCallback((parsed: ParsedInvoiceData) => {
     setIsInvoiceExpanded(true);
+    setScannedInvoiceMeta({
+      sellerName: parsed.merchantName,
+      sellerTaxId: parsed.sellerTaxId,
+      items: parsed.items,
+      itemsNote: parsed.itemsNote,
+      periodKey: parsed.periodKey,
+      invoiceDate: parsed.invoiceDate,
+    });
+    setDismissedBackfillKey('');
+    setSelectedBackfillTxId('');
     if (parsed.invoiceNumber) {
       setInvoiceNumber(parsed.invoiceNumber);
     }
@@ -647,6 +676,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           if (onlineInfo && onlineInfo.name) {
             const cleanName = cleanBusinessName(onlineInfo.name);
             setMerchant(prev => (prev ? prev : cleanName));
+            setScannedInvoiceMeta(prev =>
+              prev ? { ...prev, sellerName: prev.sellerName || cleanName } : prev
+            );
             recordTaxIdMerchant(targetTaxId, cleanName);
             if (type === 'expense') {
               const inferredOnlineCatId = inferScannedInvoiceCategoryId(
@@ -728,6 +760,160 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     setInvoiceNumber(formatInvoiceNumber(text));
   };
 
+  const executeBackfillExistingTransaction = async (
+    targetTx: Transaction,
+    overrideParsed?: ParsedInvoiceData
+  ) => {
+    if (isBackfillingOldTx || isSubmitting) return;
+    if (currentLedger?.is_read_only) {
+      safeAlert('🔒 唯讀帳本保護中', `「${currentLedger.name}」目前為唯讀狀態，無法補齊既有記帳。`);
+      return;
+    }
+    if (!canReviewCloudInvoiceTransaction(targetTx, currentUser, currentLedger, inAdminMode)) {
+      const ownerName = (getMemberById(targetTx.paid_by) || currentUser).display_name;
+      safeAlert(
+        '🔒 需要管理員權限',
+        `這筆舊帳屬於「${ownerName}」，目前為日常模式。\n請切換至管理員模式，或請「${ownerName}」自行操作補齊。`
+      );
+      return;
+    }
+
+    setIsBackfillingOldTx(true);
+    try {
+      const effectiveInvoiceNumber = overrideParsed?.invoiceNumber || invoiceNumber;
+      const effectiveRandomCode = overrideParsed?.randomCode || invoiceRandomCode;
+      const effectiveSellerName =
+        overrideParsed?.merchantName || scannedInvoiceMeta?.sellerName || merchant;
+      const effectiveSellerTaxId =
+        overrideParsed?.sellerTaxId || scannedInvoiceMeta?.sellerTaxId || invoiceSellerTaxId;
+      const effectiveItems = overrideParsed?.items || scannedInvoiceMeta?.items;
+      const effectiveItemsNote =
+        overrideParsed?.itemsNote || scannedInvoiceMeta?.itemsNote || note.trim();
+      const effectivePeriodKey =
+        overrideParsed?.periodKey ||
+        scannedInvoiceMeta?.periodKey ||
+        getInvoicePeriodKey(overrideParsed?.invoiceDate || selectedDate).periodKey;
+
+      const updates = buildPaperInvoiceBackfillUpdates(
+        {
+          invoiceNumber: effectiveInvoiceNumber,
+          randomCode: effectiveRandomCode,
+          periodKey: effectivePeriodKey,
+          sellerName: effectiveSellerName,
+          sellerTaxId: effectiveSellerTaxId,
+          items: effectiveItems,
+          itemsNote: effectiveItemsNote,
+          imageUrl:
+            receiptPhotoUri &&
+            (receiptPhotoUri.startsWith('http://') || receiptPhotoUri.startsWith('https://'))
+              ? receiptPhotoUri
+              : undefined,
+        },
+        targetTx
+      );
+
+      const ok = await updateTransaction(targetTx.id, {
+        ...updates,
+        skipRecordMerchant: true,
+      });
+
+      if (!ok) {
+        safeAlert('補齊失敗', '更新既有記帳時發生錯誤，請稍候再試。');
+        return;
+      }
+
+      if (effectiveSellerTaxId && effectiveSellerName?.trim()) {
+        const cleanSeller =
+          cleanBusinessName(effectiveSellerName.trim(), effectiveSellerTaxId) ||
+          effectiveSellerName.trim();
+        recordTaxIdMerchant(effectiveSellerTaxId, cleanSeller);
+      }
+
+      const keptName = targetTx.merchant?.trim() || updates.merchant || '該筆消費';
+      const invLabel = updates.invoice_number || formatInvoiceNumber(effectiveInvoiceNumber || '');
+
+      resetForm();
+      onSuccess?.(targetTx.id);
+      onClose();
+      safeAlert(
+        '🔗 已補齊既有記帳',
+        `已將發票（${invLabel}）與商品明細補入原有的「${keptName}（NT$ ${Number(targetTx.amount).toLocaleString()}）」，並完整保留原本的店家、分類與付款人設定！`
+      );
+    } catch (err: any) {
+      safeAlert('補齊失敗', err?.message || '補齊既有記帳時發生錯誤');
+    } finally {
+      setIsBackfillingOldTx(false);
+    }
+  };
+
+  const promptPaperInvoiceBackfillIfMatched = (resolvedData: ParsedInvoiceData): boolean => {
+    if (
+      resolvedData.is1DBarcode ||
+      !resolvedData.totalAmount ||
+      resolvedData.totalAmount <= 0 ||
+      !resolvedData.invoiceNumber ||
+      !isValidInvoiceNumber(resolvedData.invoiceNumber)
+    ) {
+      return false;
+    }
+    const candidates = findManualBackfillCandidatesForPaperInvoice(
+      {
+        amount: resolvedData.totalAmount,
+        invoiceDate: resolvedData.invoiceDate || selectedDate.toISOString(),
+        invoiceNumber: resolvedData.invoiceNumber,
+        sellerName: resolvedData.merchantName,
+        sellerTaxId: resolvedData.sellerTaxId,
+        itemsNote: resolvedData.itemsNote,
+        payerId: paidBy || currentUser?.id,
+      },
+      transactions
+    );
+    if (candidates.length === 0) return false;
+
+    const top = candidates[0];
+    const topTx = top.transaction;
+    const topDate = extractLocalYmdFromIso(topTx.transacted_at);
+    const topPayer = (getMemberById(topTx.paid_by) || currentUser).display_name;
+    const topMerchant = topTx.merchant?.trim() || '未填店家';
+    const topAcc = topTx.account_id ? paymentAccounts.find(a => a.id === topTx.account_id) : undefined;
+    const topPay = formatPaymentLabel(topTx.payment_method, topAcc, paymentMethods);
+    const invNum = formatInvoiceNumber(resolvedData.invoiceNumber);
+    const cleanedIssuer = resolvedData.merchantName
+      ? cleanBusinessName(resolvedData.merchantName, resolvedData.sellerTaxId) ||
+        resolvedData.merchantName.trim()
+      : '';
+    const diffIssuerHint =
+      topTx.merchant?.trim() &&
+      cleanedIssuer &&
+      !areInvoiceMerchantsEquivalent(topTx.merchant, cleanedIssuer, resolvedData.sellerTaxId)
+        ? `\n• 保留原店名「${topMerchant}」，備註附記（${cleanedIssuer}）`
+        : '';
+
+    const canBackfillTop =
+      !currentLedger?.is_read_only &&
+      canReviewCloudInvoiceTransaction(topTx, currentUser, currentLedger, inAdminMode);
+
+    if (canBackfillTop) {
+      showDialog(
+        '💡 發現疑似已記過的同金額帳目',
+        `發票號碼：${invNum}\n\n帳本中 ${topDate} 已有「${topPayer}」記錄的：\n【${topMerchant}】NT$ ${Number(topTx.amount).toLocaleString()}（${topPay.shortText}）${diffIssuerHint}\n\n是否直接將這張紙本發票補齊至該筆舊帳，避免重複記帳？`,
+        [
+          { text: '檢視表單 / 照常新增', style: 'cancel' },
+          {
+            text: '🔗 直接補齊該筆舊帳',
+            onPress: () => executeBackfillExistingTransaction(topTx, resolvedData),
+          },
+        ]
+      );
+    } else {
+      safeAlert(
+        '💡 發現疑似他人已記過的同金額帳目',
+        `發票號碼：${invNum}\n\n帳本中 ${topDate} 已有「${topPayer}」記錄的【${topMerchant}】NT$ ${Number(topTx.amount).toLocaleString()}。\n\n若為同一筆消費，請切換至管理員模式或請「${topPayer}」協助補齊，避免重複記帳。`
+      );
+    }
+    return true;
+  };
+
   const handleScanSuccess = async (data: ParsedInvoiceData) => {
     let resolvedData = data;
     // 若靜態庫未能比對出店家，且發票具備賣方統編，立即觸發即時線上稅籍登記查詢 (限時 1.8 秒快速超時，絕不卡頓)
@@ -755,6 +941,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
         '⚠️ 偵測到發票重複',
         `發票號碼：${cleaned}\n⚠️ 注意：此張發票已由「${payer.display_name}」於 ${dateStr} 記錄過（${dup.merchant || '消費'} NT$ ${dup.amount.toLocaleString()}）！\n\n系統已為您填入，儲存前請確認是否重複記帳。`
       );
+    } else if (promptPaperInvoiceBackfillIfMatched(resolvedData)) {
+      return;
     } else if (resolvedData.is1DBarcode) {
       safeAlert(
         '長條發票辨識成功',
@@ -797,6 +985,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 '⚠️ 偵測到發票重複',
                 `已辨識發票號碼：${cleaned}\n⚠️ 注意：此張發票已由「${payer.display_name}」於 ${dateStr} 記錄過（${dup.merchant || '消費'} NT$ ${dup.amount.toLocaleString()}）！\n\n請確認是否重複記帳。`
               );
+            } else if (promptPaperInvoiceBackfillIfMatched(parsed)) {
+              return;
             } else if (parsed.is1DBarcode) {
               safeAlert(
                 '長條發票解析成功',
@@ -850,6 +1040,57 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       return formatInvoiceNumber(t.invoice_number) === cleaned;
     });
   }, [invoiceNumber, transactions]);
+
+  const currentBackfillKey = React.useMemo(() => {
+    if (!invoiceNumber || !isValidInvoiceNumber(invoiceNumber)) return '';
+    const numAmt = Math.round(Number(amount) || 0);
+    if (numAmt <= 0) return '';
+    const ymd = extractLocalYmdFromIso(scannedInvoiceMeta?.invoiceDate || selectedDate.toISOString());
+    return `${formatInvoiceNumber(invoiceNumber)}|${numAmt}|${ymd}`;
+  }, [invoiceNumber, amount, scannedInvoiceMeta?.invoiceDate, selectedDate]);
+
+  // 紙本發票事前偵測：尋找 ±7 天內同金額且尚未綁定發票的既有支出
+  const backfillCandidates = React.useMemo(() => {
+    if (mode !== 'expense' || duplicateInvoiceTx || !currentBackfillKey) return [];
+    if (dismissedBackfillKey && dismissedBackfillKey === currentBackfillKey) return [];
+    const numAmt = Number(amount) || 0;
+    if (numAmt <= 0) return [];
+    return findManualBackfillCandidatesForPaperInvoice(
+      {
+        amount: numAmt,
+        invoiceDate: scannedInvoiceMeta?.invoiceDate || selectedDate.toISOString(),
+        invoiceNumber,
+        sellerName: scannedInvoiceMeta?.sellerName || merchant,
+        sellerTaxId: scannedInvoiceMeta?.sellerTaxId || invoiceSellerTaxId,
+        itemsNote: scannedInvoiceMeta?.itemsNote || note,
+        payerId: paidBy || currentUser?.id,
+      },
+      transactions
+    );
+  }, [
+    mode,
+    duplicateInvoiceTx,
+    currentBackfillKey,
+    dismissedBackfillKey,
+    amount,
+    scannedInvoiceMeta,
+    selectedDate,
+    invoiceNumber,
+    merchant,
+    invoiceSellerTaxId,
+    note,
+    paidBy,
+    currentUser?.id,
+    transactions,
+  ]);
+
+  const activeBackfillCandidate = React.useMemo(() => {
+    if (backfillCandidates.length === 0) return null;
+    return (
+      backfillCandidates.find(c => c.transaction.id === selectedBackfillTxId) ||
+      backfillCandidates[0]
+    );
+  }, [backfillCandidates, selectedBackfillTxId]);
 
   // 取得有效啟用的付款方式清單（確保現金永遠存在不被全數隱藏）
   const activePaymentMethods = React.useMemo(() => {
@@ -1200,6 +1441,10 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     setInvoiceNumber('');
     setInvoiceRandomCode('');
     setInvoiceSellerTaxId('');
+    setScannedInvoiceMeta(null);
+    setDismissedBackfillKey('');
+    setSelectedBackfillTxId('');
+    setIsBackfillingOldTx(false);
     setMemoReminderDate('');
     setMemoReminderCalendar('solar');
     setMemoReminderRepeat('once');
@@ -4089,6 +4334,126 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               </>
             )) : (
               <>
+                {/* 💡 掃描／輸入紙本發票後，事前偵測 ±7 天同金額無發票舊帳並支援一鍵補齊 */}
+                {mode === 'expense' && activeBackfillCandidate && (() => {
+                  const activeTx = activeBackfillCandidate.transaction;
+                  const activePayer = getMemberById(activeTx.paid_by) || currentUser;
+                  const canBackfillActive =
+                    !currentLedger?.is_read_only &&
+                    canReviewCloudInvoiceTransaction(activeTx, currentUser, currentLedger, inAdminMode);
+                  const activeSellerName = (scannedInvoiceMeta?.sellerName || merchant || '').trim();
+                  const activeSellerTaxId = scannedInvoiceMeta?.sellerTaxId || invoiceSellerTaxId;
+                  const cleanedIssuer = activeSellerName
+                    ? cleanBusinessName(activeSellerName, activeSellerTaxId) || activeSellerName
+                    : '';
+                  const showDiffIssuerHint = !!(
+                    activeTx.merchant?.trim() &&
+                    cleanedIssuer &&
+                    !areInvoiceMerchantsEquivalent(activeTx.merchant, cleanedIssuer, activeSellerTaxId)
+                  );
+
+                  return (
+                    <View style={styles.paperBackfillCard}>
+                      <View style={styles.paperBackfillHeader}>
+                        <Text style={styles.paperBackfillTitle} maxFontSizeMultiplier={1.12}>
+                          💡 發現疑似已記過的同金額舊帳
+                        </Text>
+                        <View style={styles.paperBackfillBadge}>
+                          <Text style={styles.paperBackfillBadgeText} maxFontSizeMultiplier={1.05}>
+                            {backfillCandidates.length > 1
+                              ? `${backfillCandidates.length} 筆候選`
+                              : activeBackfillCandidate.isSameDay
+                              ? '同日消費'
+                              : `相差 ${activeBackfillCandidate.diffDays} 天`}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.paperBackfillCandidateList}>
+                        {backfillCandidates.map(cand => {
+                          const cTx = cand.transaction;
+                          const isSelected = cTx.id === activeTx.id;
+                          const cPayer = getMemberById(cTx.paid_by) || currentUser;
+                          const cDate = extractLocalYmdFromIso(cTx.transacted_at);
+                          const cAcc = cTx.account_id
+                            ? paymentAccounts.find(a => a.id === cTx.account_id)
+                            : undefined;
+                          const cPay = formatPaymentLabel(cTx.payment_method, cAcc, paymentMethods);
+                          return (
+                            <TouchableOpacity
+                              key={cTx.id}
+                              style={[
+                                styles.paperBackfillCandidateItem,
+                                isSelected && styles.paperBackfillCandidateItemActive,
+                              ]}
+                              onPress={() => setSelectedBackfillTxId(cTx.id)}
+                              activeOpacity={0.75}
+                            >
+                              <View style={styles.paperBackfillCandidateTopRow}>
+                                <Text
+                                  style={[
+                                    styles.paperBackfillCandidateMerchant,
+                                    isSelected && styles.paperBackfillCandidateMerchantActive,
+                                  ]}
+                                  maxFontSizeMultiplier={1.12}
+                                >
+                                  {isSelected ? '✓ ' : ''}
+                                  {cTx.merchant?.trim() || '未填店家'}
+                                </Text>
+                                <Text style={styles.paperBackfillCandidateAmt} maxFontSizeMultiplier={1.12}>
+                                  -NT$ {Number(cTx.amount).toLocaleString()}
+                                </Text>
+                              </View>
+                              <Text style={styles.paperBackfillCandidateMeta} maxFontSizeMultiplier={1.08}>
+                                {cDate} · {cPay.icon} {cPay.shortText} · {cPayer.avatar_url || ''} {cPayer.display_name}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+
+                      {showDiffIssuerHint && (
+                        <Text style={styles.paperBackfillIssuerHint} maxFontSizeMultiplier={1.08}>
+                          將保留原店名「{activeTx.merchant?.trim()}」，並於備註附記（{cleanedIssuer}）與商品明細
+                        </Text>
+                      )}
+
+                      {!canBackfillActive && (
+                        <Text style={styles.paperBackfillLockHint} maxFontSizeMultiplier={1.08}>
+                          🔒 此筆為「{activePayer.display_name}」的記帳，日常模式下不可代改；請切換管理員模式或請對方操作補齊。
+                        </Text>
+                      )}
+
+                      <View style={styles.paperBackfillActionsRow}>
+                        {canBackfillActive && (
+                          <TouchableOpacity
+                            style={[
+                              styles.paperBackfillPrimaryBtn,
+                              isBackfillingOldTx && styles.paperBackfillBtnDisabled,
+                            ]}
+                            onPress={() => executeBackfillExistingTransaction(activeTx)}
+                            disabled={isBackfillingOldTx}
+                            activeOpacity={0.8}
+                          >
+                            <Text style={styles.paperBackfillPrimaryBtnText} maxFontSizeMultiplier={1.08}>
+                              {isBackfillingOldTx ? '補齊中...' : '🔗 補齊這筆舊帳'}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                        <TouchableOpacity
+                          style={styles.paperBackfillSecondaryBtn}
+                          onPress={() => setDismissedBackfillKey(currentBackfillKey)}
+                          activeOpacity={0.75}
+                        >
+                          <Text style={styles.paperBackfillSecondaryBtnText} maxFontSizeMultiplier={1.08}>
+                            {canBackfillActive ? '忽略，照常新增' : '知道了，照常新增'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  );
+                })()}
+
                 {/* 分類選擇 (實測膠囊寬度動態控制在 2 行以內 ＋ 更多抽屜) */}
                 <TwoRowCategoryGrid
                   categories={availableCategories}
@@ -4703,6 +5068,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                             setInvoiceNumber('');
                             setInvoiceRandomCode('');
                             setInvoiceSellerTaxId('');
+                            setScannedInvoiceMeta(null);
+                            setDismissedBackfillKey('');
+                            setSelectedBackfillTxId('');
                           }
                           setIsInvoiceExpanded(false);
                         }}
@@ -6943,6 +7311,136 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 11,
     color: isDark ? '#FDE68A' : '#92400E',
     lineHeight: 16,
+  },
+  paperBackfillCard: {
+    marginBottom: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
+  },
+  paperBackfillHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 8,
+  },
+  paperBackfillTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.brand.primaryText,
+    flexShrink: 1,
+  },
+  paperBackfillBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.brand.primaryBorder,
+    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : colors.background.card,
+  },
+  paperBackfillBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.brand.primaryText,
+  },
+  paperBackfillCandidateList: {
+    gap: 6,
+    marginBottom: 8,
+  },
+  paperBackfillCandidateItem: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+    borderColor: isDark ? colors.border.default : '#CBD5E1',
+  },
+  paperBackfillCandidateItemActive: {
+    borderWidth: 1.5,
+    borderColor: colors.brand.primary,
+    backgroundColor: isDark ? colors.background.cardSubtle : colors.brand.primarySubtle,
+  },
+  paperBackfillCandidateTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 2,
+  },
+  paperBackfillCandidateMerchant: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.text.primary,
+    flex: 1,
+  },
+  paperBackfillCandidateMerchantActive: {
+    fontWeight: '700',
+    color: colors.brand.primaryText,
+  },
+  paperBackfillCandidateAmt: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.status.expense,
+  },
+  paperBackfillCandidateMeta: {
+    fontSize: 12,
+    color: colors.text.secondary,
+    lineHeight: 17,
+  },
+  paperBackfillIssuerHint: {
+    fontSize: 12,
+    color: colors.brand.primaryText,
+    lineHeight: 17,
+    marginBottom: 8,
+  },
+  paperBackfillLockHint: {
+    fontSize: 12,
+    color: isDark ? '#FCD34D' : '#92400E',
+    lineHeight: 17,
+    marginBottom: 8,
+  },
+  paperBackfillActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    alignItems: 'center',
+  },
+  paperBackfillPrimaryBtn: {
+    flexGrow: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: colors.brand.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  paperBackfillBtnDisabled: {
+    opacity: 0.6,
+  },
+  paperBackfillPrimaryBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.brand.onPrimary,
+  },
+  paperBackfillSecondaryBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: isDark ? colors.border.default : '#CBD5E1',
+    backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  paperBackfillSecondaryBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.text.secondary,
   },
   submitBtnTransfer: {
     backgroundColor: isDark ? '#1D5B8A' : '#0284C7',

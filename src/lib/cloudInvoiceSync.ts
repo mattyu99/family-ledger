@@ -4,6 +4,7 @@ import {
   cleanBusinessName,
   decodeInvoiceTag,
   formatInvoiceItemsToNote,
+  formatInvoiceNumber,
   inferCategoryFromIndustry,
   lookupMerchantByTaxId,
   stripInvoiceTag,
@@ -563,31 +564,127 @@ export const shouldRecordMerchantToHistory = (
 };
 
 /**
- * 補齊既有交易備註時，保留原有手寫備註並於換行後附加發票明細（具備防重複檢查）
+ * 判斷兩個店家名稱是否指向同一店家或連鎖體系（含去贅字簡稱與雙向包含比對）
+ * 例：「7-11」vs「統一超商」、「全聯」vs「全聯福利中心 成功店」→ true
+ * 例：「繼光香香雞」vs「遠東百貨」→ false
+ */
+export const areInvoiceMerchantsEquivalent = (
+  merchantA?: string,
+  merchantB?: string,
+  sellerTaxId?: string
+): boolean => {
+  const rawA = (merchantA || '').trim();
+  const rawB = (merchantB || '').trim();
+  if (!rawA || !rawB) return false;
+
+  const keysA = Array.from(
+    new Set(
+      [
+        normalizeMerchantKey(rawA),
+        normalizeMerchantKey(cleanBusinessName(rawA, sellerTaxId)),
+      ].filter(Boolean)
+    )
+  );
+  const keysB = Array.from(
+    new Set(
+      [
+        normalizeMerchantKey(rawB),
+        normalizeMerchantKey(cleanBusinessName(rawB, sellerTaxId)),
+      ].filter(Boolean)
+    )
+  );
+  if (keysA.length === 0 || keysB.length === 0) return false;
+
+  return keysA.some(a =>
+    keysB.some(
+      b =>
+        a === b ||
+        (a.length >= 2 && b.length >= 2 && (a.includes(b) || b.includes(a)))
+    )
+  );
+};
+
+export interface AppendInvoiceNoteOptions {
+  existingMerchant?: string;
+  invoiceSellerName?: string;
+  sellerTaxId?: string;
+}
+
+/**
+ * 補齊既有交易備註時，保留原有手寫備註並於換行後附加發票明細（具備防重複檢查）；
+ * 若發票開立抬頭與原手記店名明顯不同（例如「繼光香香雞」vs「遠東百貨」），
+ * 一併於明細後方簡短附記開立抬頭，方便日後對帳與尋找紙本發票。
  */
 export const appendInvoiceItemsToNote = (
   existingNote: string | undefined,
-  formattedItemsNote: string
+  formattedItemsNote: string,
+  options?: AppendInvoiceNoteOptions
 ): { nextNote?: string; changed: boolean } => {
   const cleanItems = (formattedItemsNote || '').trim();
-  if (!cleanItems) return { changed: false };
+  const rawIssuer = (options?.invoiceSellerName || '').trim();
+  const cleanedIssuer = rawIssuer
+    ? (cleanBusinessName(rawIssuer, options?.sellerTaxId) || rawIssuer).trim()
+    : '';
+  const shouldAttachIssuer = !!(
+    options?.existingMerchant?.trim() &&
+    cleanedIssuer &&
+    !areInvoiceMerchantsEquivalent(options.existingMerchant, cleanedIssuer, options?.sellerTaxId)
+  );
 
   const existingCleanNote = stripInvoiceTag(existingNote).trim();
+  const normExistingKey = normalizeMerchantKey(existingCleanNote);
+  const normIssuerKey = normalizeMerchantKey(cleanedIssuer);
+
+  // 情境 1：無商品明細，但需附記不同開立抬頭
+  if (!cleanItems) {
+    if (!shouldAttachIssuer) return { changed: false };
+    if (normIssuerKey && normExistingKey.includes(normIssuerKey)) {
+      return { changed: false };
+    }
+    const issuerLine = `發票開立：${cleanedIssuer}`;
+    if (!existingCleanNote) {
+      return { nextNote: issuerLine, changed: true };
+    }
+    return {
+      nextNote: `${existingCleanNote}\n${issuerLine}`,
+      changed: true,
+    };
+  }
+
+  const effectiveItems =
+    shouldAttachIssuer &&
+    normIssuerKey &&
+    !normalizeMerchantKey(cleanItems).includes(normIssuerKey)
+      ? `${cleanItems}（${cleanedIssuer}）`
+      : cleanItems;
+
   if (!existingCleanNote) {
-    return { nextNote: cleanItems, changed: true };
+    return { nextNote: effectiveItems, changed: true };
   }
 
   const normalizeForDedup = (s: string) => s.replace(/\s+/g, ' ').trim();
   const normExisting = normalizeForDedup(existingCleanNote);
+  const normEffectiveItems = normalizeForDedup(effectiveItems);
+  const normEffectivePrefixed = normalizeForDedup(`發票明細：${effectiveItems}`);
+
+  if (normExisting.includes(normEffectivePrefixed) || normExisting.includes(normEffectiveItems)) {
+    return { changed: false };
+  }
+
   const normItems = normalizeForDedup(cleanItems);
   const normPrefixed = normalizeForDedup(`發票明細：${cleanItems}`);
-
   if (normExisting.includes(normPrefixed) || normExisting.includes(normItems)) {
+    if (shouldAttachIssuer && effectiveItems !== cleanItems && (!normIssuerKey || !normExistingKey.includes(normIssuerKey))) {
+      return {
+        nextNote: existingCleanNote.replace(cleanItems, effectiveItems),
+        changed: true,
+      };
+    }
     return { changed: false };
   }
 
   return {
-    nextNote: `${existingCleanNote}\n發票明細：${cleanItems}`,
+    nextNote: `${existingCleanNote}\n發票明細：${effectiveItems}`,
     changed: true,
   };
 };
@@ -904,7 +1001,11 @@ export const processCloudInvoicesSync = (
       const hasMerchantFill = !matchedTx.merchant && Boolean(cleanedSellerName);
       const hasAccountFill = !matchedTx.account_id && Boolean(effectiveAcc);
       const formattedItemsNote = formatCloudInvoiceItemsToNote(inv.items);
-      const appendedNote = appendInvoiceItemsToNote(matchedTx.note, formattedItemsNote);
+      const appendedNote = appendInvoiceItemsToNote(matchedTx.note, formattedItemsNote, {
+        existingMerchant: matchedTx.merchant,
+        invoiceSellerName: inv.sellerName,
+        sellerTaxId: inv.sellerTaxId,
+      });
       const hasNoteFill = appendedNote.changed && Boolean(appendedNote.nextNote);
       const hasSubstantiveBackfill = hasMerchantFill || hasAccountFill || hasNoteFill;
       const isAlreadySynced = wasPreviouslySynced && !hasSubstantiveBackfill;
@@ -1351,7 +1452,312 @@ export const buildMergeDuplicateCloudInvoiceUpdates = (
   const cloudItemsNote =
     formatCloudInvoiceItemsToNote(cloudTx.invoice_items) || stripInvoiceTag(cloudTx.note);
   const cleanManualNote = stripInvoiceTag(manualTx.note);
-  const appended = appendInvoiceItemsToNote(cleanManualNote, cloudItemsNote);
+  const appended = appendInvoiceItemsToNote(cleanManualNote, cloudItemsNote, {
+    existingMerchant: manualTx.merchant,
+    invoiceSellerName: cloudTx.merchant,
+  });
+  if (appended.changed && appended.nextNote !== undefined) {
+    updates.note = appended.nextNote;
+  }
+
+  return updates;
+};
+
+export interface PaperInvoiceBackfillCandidate {
+  transaction: Transaction;
+  diffDays: number;
+  isSameDay: boolean;
+  isMerchantMatch: boolean;
+  score: number;
+}
+
+/**
+ * 掃描／辨識紙本發票時，事前偵測 ±7 天內同金額且尚未綁定發票的既有支出（支援跨店家／跨成員）
+ */
+export const findManualBackfillCandidatesForPaperInvoice = (
+  params: {
+    amount?: number;
+    invoiceDate?: string;
+    invoiceNumber?: string;
+    sellerName?: string;
+    sellerTaxId?: string;
+    itemsNote?: string;
+    payerId?: string;
+  },
+  allTransactions: Transaction[],
+  options?: {
+    maxDayDiff?: number;
+    limit?: number;
+    excludeTxId?: string;
+  }
+): PaperInvoiceBackfillCandidate[] => {
+  const targetAmt = Math.round(Number(params.amount) || 0);
+  if (targetAmt <= 0 || !Array.isArray(allTransactions) || allTransactions.length === 0) {
+    return [];
+  }
+
+  const maxDayDiff = options?.maxDayDiff ?? 7;
+  const limit = options?.limit ?? 3;
+  const targetYmd =
+    extractLocalYmdFromIso(params.invoiceDate) ||
+    extractLocalYmdFromIso(new Date().toISOString());
+  const targetMs = parseLocalYmdToNoonMs(targetYmd);
+  if (isNaN(targetMs)) return [];
+
+  const invTerms = [
+    params.sellerName ? normalizeMerchantKey(params.sellerName) : '',
+    params.sellerName
+      ? normalizeMerchantKey(cleanBusinessName(params.sellerName, params.sellerTaxId))
+      : '',
+    ...(params.itemsNote || '')
+      .split(/[\s,，、。;；:：/／()（）\[\]【】\-_$＄xX]+/)
+      .map(t => normalizeMerchantKey(t)),
+  ].filter(t => t.length >= 2 && !/^\d+$/.test(t));
+
+  const candidates: PaperInvoiceBackfillCandidate[] = [];
+
+  for (const tx of allTransactions) {
+    if (!tx || tx.type !== 'expense') continue;
+    if (options?.excludeTxId && tx.id === options.excludeTxId) continue;
+    if (tx.invoice_number && tx.invoice_number.trim()) continue;
+    if (Math.round(Number(tx.amount) || 0) !== targetAmt) continue;
+
+    const txYmd = extractLocalYmdFromIso(tx.transacted_at);
+    const txMs = parseLocalYmdToNoonMs(txYmd);
+    if (isNaN(txMs)) continue;
+
+    const diffDays = Math.abs(Math.round((targetMs - txMs) / (1000 * 60 * 60 * 24)));
+    if (diffDays > maxDayDiff) continue;
+
+    const isMerchantMatch = areInvoiceMerchantsEquivalent(
+      tx.merchant,
+      params.sellerName,
+      params.sellerTaxId
+    );
+
+    const cleanTxNote = stripInvoiceTag(tx.note).trim();
+    let isNoteHintMatch = false;
+    if (cleanTxNote && invTerms.length > 0) {
+      const normFull = normalizeMerchantKey(cleanTxNote);
+      const noteTokens = cleanTxNote
+        .split(/[\s,，、。;；:：/／()（）\[\]【】\-_]+/)
+        .map(t => normalizeMerchantKey(t))
+        .filter(t => t.length >= 2 && !/^\d+$/.test(t));
+      isNoteHintMatch =
+        noteTokens.some(nt => invTerms.some(term => term.includes(nt) || nt.includes(term))) ||
+        invTerms.some(term => normFull.includes(term));
+    }
+
+    let score = diffDays === 0 ? 50 : diffDays === 1 ? 36 : diffDays <= 3 ? 20 : 8;
+    if (isMerchantMatch) score += 30;
+    if (isNoteHintMatch) score += 15;
+    if (params.payerId && tx.paid_by === params.payerId) score += 6;
+
+    candidates.push({
+      transaction: tx,
+      diffDays,
+      isSameDay: diffDays === 0,
+      isMerchantMatch,
+      score,
+    });
+  }
+
+  candidates.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (a.diffDays !== b.diffDays) return a.diffDays - b.diffDays;
+    const timeA = a.transaction.transacted_at ? new Date(a.transaction.transacted_at).getTime() : 0;
+    const timeB = b.transaction.transacted_at ? new Date(b.transaction.transacted_at).getTime() : 0;
+    return timeB - timeA;
+  });
+
+  return limit > 0 ? candidates.slice(0, limit) : candidates;
+};
+
+/**
+ * 建構將紙本發票補齊至既有手動交易的更新欄位（完整保留原店家、分類、付款人、帳戶與金額）
+ */
+export const buildPaperInvoiceBackfillUpdates = (
+  parsed: {
+    invoiceNumber?: string;
+    randomCode?: string;
+    periodKey?: string;
+    sellerName?: string;
+    sellerTaxId?: string;
+    items?: { name: string; quantity?: number; unitPrice?: number; unit_price?: number; amount?: number }[];
+    itemsNote?: string;
+    imageUrl?: string;
+  },
+  targetManualTx: Transaction
+): Partial<Transaction> => {
+  const normalizedItems =
+    parsed.items && parsed.items.length > 0
+      ? parsed.items.map(item => ({
+          name: item.name,
+          quantity: item.quantity ?? 1,
+          unit_price: item.unit_price ?? item.unitPrice ?? item.amount ?? 0,
+          amount: item.amount ?? 0,
+        }))
+      : undefined;
+
+  const formattedNum = parsed.invoiceNumber?.trim()
+    ? formatInvoiceNumber(parsed.invoiceNumber.trim())
+    : targetManualTx.invoice_number;
+
+  const updates: Partial<Transaction> = {
+    invoice_number: formattedNum,
+    invoice_random_code: parsed.randomCode?.trim() || targetManualTx.invoice_random_code,
+    invoice_period: parsed.periodKey || targetManualTx.invoice_period,
+    invoice_items:
+      normalizedItems && normalizedItems.length > 0
+        ? normalizedItems
+        : targetManualTx.invoice_items,
+  };
+
+  if (!targetManualTx.merchant?.trim() && parsed.sellerName?.trim()) {
+    updates.merchant =
+      cleanBusinessName(parsed.sellerName.trim(), parsed.sellerTaxId) ||
+      parsed.sellerName.trim();
+  }
+
+  if (!targetManualTx.image_url?.trim() && parsed.imageUrl?.trim()) {
+    updates.image_url = parsed.imageUrl.trim();
+  }
+
+  const rawItemsNote =
+    (parsed.itemsNote || '').trim() || formatCloudInvoiceItemsToNote(normalizedItems);
+  const appended = appendInvoiceItemsToNote(targetManualTx.note, rawItemsNote, {
+    existingMerchant: targetManualTx.merchant,
+    invoiceSellerName: parsed.sellerName,
+    sellerTaxId: parsed.sellerTaxId,
+  });
+  if (appended.changed && appended.nextNote !== undefined) {
+    updates.note = appended.nextNote;
+  }
+
+  return updates;
+};
+
+export interface DuplicateInvoicePairMatch {
+  partner: Transaction;
+  invoiceTx: Transaction;
+  manualTx: Transaction;
+  direction: 'current_has_invoice' | 'partner_has_invoice';
+  diffDays: number;
+}
+
+/**
+ * 編輯頁雙向疑似重複偵測：
+ * - 開啟「有發票」交易時，尋找 ±7 天內同金額「無發票」舊帳
+ * - 開啟「無發票」交易時，尋找 ±7 天內同金額「有發票」記帳
+ */
+export const findPotentialDuplicatePairForTransaction = (
+  tx: Transaction | null | undefined,
+  allTransactions: Transaction[],
+  options?: { maxDayDiff?: number }
+): DuplicateInvoicePairMatch | undefined => {
+  if (!tx || tx.type !== 'expense' || !Array.isArray(allTransactions)) return undefined;
+  const targetAmt = Math.round(Number(tx.amount) || 0);
+  if (targetAmt <= 0) return undefined;
+
+  const baseYmd = extractLocalYmdFromIso(tx.transacted_at);
+  const baseMs = parseLocalYmdToNoonMs(baseYmd);
+  if (isNaN(baseMs)) return undefined;
+
+  const maxDayDiff = options?.maxDayDiff ?? 7;
+  const currentHasInv = Boolean(tx.invoice_number && tx.invoice_number.trim());
+
+  let bestPartner: Transaction | undefined;
+  let bestDiffDays = Infinity;
+  let bestScore = -1;
+
+  for (const other of allTransactions) {
+    if (!other || other.id === tx.id || other.type !== 'expense') continue;
+    if (Math.round(Number(other.amount) || 0) !== targetAmt) continue;
+
+    const otherHasInv = Boolean(other.invoice_number && other.invoice_number.trim());
+    if (otherHasInv === currentHasInv) continue;
+
+    const otherYmd = extractLocalYmdFromIso(other.transacted_at);
+    const otherMs = parseLocalYmdToNoonMs(otherYmd);
+    if (isNaN(otherMs)) continue;
+
+    const diffDays = Math.abs(Math.round((baseMs - otherMs) / (1000 * 60 * 60 * 24)));
+    if (diffDays > maxDayDiff) continue;
+
+    let score = (maxDayDiff - diffDays) * 10;
+    if (areInvoiceMerchantsEquivalent(tx.merchant, other.merchant)) {
+      score += 25;
+    }
+    if (other.paid_by === tx.paid_by) {
+      score += 5;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestPartner = other;
+      bestDiffDays = diffDays;
+    }
+  }
+
+  if (!bestPartner) return undefined;
+
+  const direction = currentHasInv ? 'current_has_invoice' : 'partner_has_invoice';
+  const invoiceTx = currentHasInv ? tx : bestPartner;
+  const manualTx = currentHasInv ? bestPartner : tx;
+
+  return {
+    partner: bestPartner,
+    invoiceTx,
+    manualTx,
+    direction,
+    diffDays: bestDiffDays,
+  };
+};
+
+/**
+ * 通用合併函式：將重複的「有發票交易」（支援雲端與紙本）合併回「原本的手動記帳」，
+ * 保留手動記帳之店家、分類、付款方式、帳戶、金額、付款人與個人備註。
+ */
+export const buildMergeDuplicateInvoiceToManualUpdates = (
+  invoiceTx: Transaction,
+  manualTx: Transaction,
+  nowIso: string = new Date().toISOString()
+): Partial<Transaction> => {
+  if (
+    invoiceTx.invoice_sync_status === 'cloud_imported' ||
+    invoiceTx.invoice_sync_status === 'matched_cloud'
+  ) {
+    return buildMergeDuplicateCloudInvoiceUpdates(invoiceTx, manualTx, nowIso);
+  }
+
+  const updates: Partial<Transaction> = {
+    invoice_number: invoiceTx.invoice_number || manualTx.invoice_number,
+    invoice_random_code: invoiceTx.invoice_random_code || manualTx.invoice_random_code,
+    invoice_period: invoiceTx.invoice_period || manualTx.invoice_period,
+    invoice_status: invoiceTx.invoice_status || manualTx.invoice_status,
+    invoice_prize_amount: invoiceTx.invoice_prize_amount ?? manualTx.invoice_prize_amount,
+    invoice_prize_name: invoiceTx.invoice_prize_name || manualTx.invoice_prize_name,
+    invoice_items:
+      invoiceTx.invoice_items && invoiceTx.invoice_items.length > 0
+        ? invoiceTx.invoice_items
+        : manualTx.invoice_items,
+  };
+
+  if (!manualTx.merchant?.trim() && invoiceTx.merchant?.trim()) {
+    updates.merchant = invoiceTx.merchant.trim();
+  }
+
+  if (!manualTx.image_url?.trim() && invoiceTx.image_url?.trim()) {
+    updates.image_url = invoiceTx.image_url.trim();
+  }
+
+  const invoiceItemsNote =
+    formatCloudInvoiceItemsToNote(invoiceTx.invoice_items) || stripInvoiceTag(invoiceTx.note);
+  const cleanManualNote = stripInvoiceTag(manualTx.note);
+  const appended = appendInvoiceItemsToNote(cleanManualNote, invoiceItemsNote, {
+    existingMerchant: manualTx.merchant,
+    invoiceSellerName: invoiceTx.merchant,
+  });
   if (appended.changed && appended.nextNote !== undefined) {
     updates.note = appended.nextNote;
   }

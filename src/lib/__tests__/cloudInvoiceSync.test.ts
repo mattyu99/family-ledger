@@ -1,15 +1,20 @@
 import {
   appendInvoiceItemsToNote,
+  areInvoiceMerchantsEquivalent,
   buildLocalCloudInvoiceTransactedAtIso,
   buildMatchedCloudReviewDisplayText,
   buildMergeDuplicateCloudInvoiceUpdates,
+  buildMergeDuplicateInvoiceToManualUpdates,
+  buildPaperInvoiceBackfillUpdates,
   canReviewCloudInvoiceTransaction,
   CLOUD_REVIEW_WINDOW_DAYS,
   extractLocalYmdFromIso,
   findExistingCarrierAccount,
+  findManualBackfillCandidatesForPaperInvoice,
   findMatchingAccount,
   findMatchingTransaction,
   findPotentialDuplicateManualTransaction,
+  findPotentialDuplicatePairForTransaction,
   formatCloudCarrierDisplayLabel,
   formatCloudInvoiceItemsToNote,
   getPendingCloudReviewTransactions,
@@ -2709,6 +2714,318 @@ D|XX99999999|100|測試項目|
       expect(res.unregisteredCarriers).toHaveLength(1);
       expect(res.unregisteredCarriers[0].carrierNo).toBe('/UNR+999');
       expect(res.unregisteredCarriers[0].carrierName).toBe('手機條碼');
+    });
+  });
+
+  describe('紙本發票補齊舊帳、編輯頁雙向合併與異抬頭統一附記（選項 B）', () => {
+    it('areInvoiceMerchantsEquivalent 應能識別同連鎖體系並區分百貨異抬頭', () => {
+      expect(areInvoiceMerchantsEquivalent('7-11', '統一超商股份有限公司')).toBe(true);
+      expect(areInvoiceMerchantsEquivalent('全聯', '全聯福利中心 成功店')).toBe(true);
+      expect(areInvoiceMerchantsEquivalent('中華電信', '中華電信股份有限公司台北營運處')).toBe(true);
+      expect(areInvoiceMerchantsEquivalent('繼光香香雞', '遠東百貨股份有限公司')).toBe(false);
+    });
+
+    it('appendInvoiceItemsToNote 應於異抬頭時附記開立抬頭，同店家不重複附記且防重複', () => {
+      expect(
+        appendInvoiceItemsToNote(undefined, '炸雞 $310', {
+          existingMerchant: '繼光香香雞',
+          invoiceSellerName: '遠東百貨股份有限公司',
+        })
+      ).toEqual({
+        nextNote: '炸雞 $310（遠東百貨）',
+        changed: true,
+      });
+
+      expect(
+        appendInvoiceItemsToNote('加辣小份', '炸雞 $310', {
+          existingMerchant: '繼光香香雞',
+          invoiceSellerName: '遠東百貨股份有限公司',
+        })
+      ).toEqual({
+        nextNote: '加辣小份\n發票明細：炸雞 $310（遠東百貨）',
+        changed: true,
+      });
+
+      // 無商品明細但異抬頭時，補入發票開立來源
+      expect(
+        appendInvoiceItemsToNote(undefined, '', {
+          existingMerchant: '繼光香香雞',
+          invoiceSellerName: '遠東百貨股份有限公司',
+        })
+      ).toEqual({
+        nextNote: '發票開立：遠東百貨',
+        changed: true,
+      });
+
+      // 同連鎖店家不附記括號
+      expect(
+        appendInvoiceItemsToNote(undefined, '大杯拿鐵 $45', {
+          existingMerchant: '7-11',
+          invoiceSellerName: '統一超商股份有限公司',
+        })
+      ).toEqual({
+        nextNote: '大杯拿鐵 $45',
+        changed: true,
+      });
+
+      // 已有含抬頭明細時再呼叫應防重複略過
+      expect(
+        appendInvoiceItemsToNote('加辣小份\n發票明細：炸雞 $310（遠東百貨）', '炸雞 $310', {
+          existingMerchant: '繼光香香雞',
+          invoiceSellerName: '遠東百貨股份有限公司',
+        })
+      ).toEqual({ changed: false });
+    });
+
+    it('雲端發票同步與雲端合併於異抬頭補齊時應同步套用選項 B 附記開立抬頭', () => {
+      const manualParkingTx: Transaction = {
+        id: 'tx_manual_dept',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_dining',
+        amount: 310,
+        type: 'expense',
+        paid_by: 'user_dad',
+        payment_method: 'credit_card',
+        account_id: 'acc_cc_mom',
+        transacted_at: '2026-12-05T18:00:00+08:00',
+        merchant: '繼光香香雞',
+        note: '晚餐',
+        is_settled: false,
+        created_at: '2026-12-05',
+      };
+
+      const cloudDeptInv: CloudInvoiceItem = {
+        invoiceNumber: 'GV-55479076',
+        invoiceDate: '2026-12-05',
+        sellerName: '遠東百貨股份有限公司',
+        amount: 310,
+        carrierType: '2G0001',
+        carrierNo: '4147-****-****-8829',
+        items: [{ name: '炸雞', quantity: 1, unit_price: 310, amount: 310 }],
+      };
+
+      const syncRes = processCloudInvoicesSync(
+        [cloudDeptInv],
+        [manualParkingTx],
+        mockAccounts,
+        mockMembers,
+        'user_dad',
+        'ledger_1',
+        'cat_dining'
+      );
+
+      expect(syncRes.stats.updatedCount).toBe(1);
+      expect(syncRes.updatedTransactions[0].updates.merchant).toBeUndefined();
+      expect(syncRes.updatedTransactions[0].updates.note).toBe(
+        '晚餐\n發票明細：炸雞 $310（遠東百貨）'
+      );
+
+      const cloudDupDeptTx: Transaction = {
+        id: 'tx_cloud_dept',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_other',
+        amount: 310,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-12-05T19:00:00+08:00',
+        merchant: '遠東百貨',
+        note: '炸雞 $310',
+        invoice_number: 'GV-55479076',
+        invoice_sync_status: 'cloud_imported',
+        cloud_synced_at: '2026-12-06T08:00:00Z',
+        cloud_carrier_name: '手機條碼',
+        invoice_items: [{ name: '炸雞', quantity: 1, unit_price: 310, amount: 310 }],
+        is_settled: false,
+        created_at: '2026-12-06',
+      };
+
+      const mergeUpdates = buildMergeDuplicateCloudInvoiceUpdates(cloudDupDeptTx, manualParkingTx);
+      expect(mergeUpdates.merchant).toBeUndefined();
+      expect(mergeUpdates.note).toBe('晚餐\n發票明細：炸雞 $310（遠東百貨）');
+    });
+
+    it('findManualBackfillCandidatesForPaperInvoice 應偵測跨成員異店名 ±7 天無發票舊帳並按距離排序', () => {
+      const yangyangTx: Transaction = {
+        id: 'tx_yangyang_chicken',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_yang',
+        category_id: 'cat_dining',
+        amount: 310,
+        type: 'expense',
+        paid_by: 'user_yang',
+        payment_method: 'cash',
+        transacted_at: '2026-12-05T18:00:00+08:00',
+        merchant: '繼光香香雞',
+        note: '',
+        is_settled: false,
+        created_at: '2026-12-05',
+      };
+      const olderSameAmtTx: Transaction = {
+        id: 'tx_older_310',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_dining',
+        amount: 310,
+        type: 'expense',
+        paid_by: 'user_dad',
+        payment_method: 'cash',
+        transacted_at: '2026-12-02T12:00:00+08:00',
+        merchant: '麥當勞',
+        note: '',
+        is_settled: false,
+        created_at: '2026-12-02',
+      };
+      const alreadyHasInvTx: Transaction = {
+        id: 'tx_has_inv_310',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_dining',
+        amount: 310,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-12-05T12:00:00+08:00',
+        merchant: '便當店',
+        invoice_number: 'AB-12345678',
+        is_settled: false,
+        created_at: '2026-12-05',
+      };
+      const tooOldTx: Transaction = {
+        id: 'tx_10d_ago',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_dining',
+        amount: 310,
+        type: 'expense',
+        paid_by: 'user_dad',
+        transacted_at: '2026-11-20T12:00:00+08:00',
+        merchant: '麵店',
+        is_settled: false,
+        created_at: '2026-11-20',
+      };
+
+      const candidates = findManualBackfillCandidatesForPaperInvoice(
+        {
+          amount: 310,
+          invoiceDate: '2026-12-05',
+          invoiceNumber: 'GV-55479076',
+          sellerName: '遠東百貨',
+          itemsNote: '炸雞 $310',
+          payerId: 'user_dad',
+        },
+        [olderSameAmtTx, alreadyHasInvTx, tooOldTx, yangyangTx]
+      );
+
+      expect(candidates.map(c => c.transaction.id)).toEqual([
+        'tx_yangyang_chicken',
+        'tx_older_310',
+      ]);
+      expect(candidates[0].isSameDay).toBe(true);
+      expect(candidates[0].diffDays).toBe(0);
+    });
+
+    it('buildPaperInvoiceBackfillUpdates 應完整保留原店家與分類並補入號碼、明細與異抬頭', () => {
+      const yangyangTx: Transaction = {
+        id: 'tx_yangyang_chicken',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_yang',
+        category_id: 'cat_dining',
+        amount: 310,
+        type: 'expense',
+        paid_by: 'user_yang',
+        payment_method: 'cash',
+        transacted_at: '2026-12-05T18:00:00+08:00',
+        merchant: '繼光香香雞',
+        note: '',
+        is_settled: false,
+        created_at: '2026-12-05',
+      };
+
+      const updates = buildPaperInvoiceBackfillUpdates(
+        {
+          invoiceNumber: 'GV55479076',
+          randomCode: '1234',
+          periodKey: '2026-12',
+          sellerName: '遠東百貨股份有限公司',
+          items: [{ name: '炸雞', quantity: 1, unitPrice: 310, amount: 310 }],
+          itemsNote: '炸雞 $310',
+        },
+        yangyangTx
+      );
+
+      expect(updates.invoice_number).toBe('GV-55479076');
+      expect(updates.invoice_random_code).toBe('1234');
+      expect(updates.invoice_period).toBe('2026-12');
+      expect(updates.merchant).toBeUndefined();
+      expect(updates.category_id).toBeUndefined();
+      expect(updates.paid_by).toBeUndefined();
+      expect(updates.note).toBe('炸雞 $310（遠東百貨）');
+      expect(updates.invoice_items).toEqual([
+        { name: '炸雞', quantity: 1, unit_price: 310, amount: 310 },
+      ]);
+    });
+
+    it('findPotentialDuplicatePairForTransaction 與 buildMergeDuplicateInvoiceToManualUpdates 應支援雙向偵測與紙本重複合併', () => {
+      const manualChickenTx: Transaction = {
+        id: 'tx_chicken',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_yang',
+        category_id: 'cat_dining',
+        amount: 310,
+        type: 'expense',
+        paid_by: 'user_yang',
+        payment_method: 'cash',
+        transacted_at: '2026-12-05T18:00:00+08:00',
+        merchant: '繼光香香雞',
+        note: '',
+        is_settled: false,
+        created_at: '2026-12-05',
+      };
+
+      const paperDeptTx: Transaction = {
+        id: 'tx_dept_paper',
+        ledger_id: 'ledger_1',
+        creator_id: 'user_dad',
+        category_id: 'cat_other',
+        amount: 310,
+        type: 'expense',
+        paid_by: 'user_dad',
+        payment_method: 'cash',
+        transacted_at: '2026-12-05T18:05:00+08:00',
+        merchant: '遠東百貨',
+        note: '炸雞 $310',
+        invoice_number: 'GV-55479076',
+        invoice_random_code: '8899',
+        invoice_period: '2026-12',
+        is_settled: false,
+        created_at: '2026-12-05',
+      };
+
+      const all = [manualChickenTx, paperDeptTx];
+
+      // 方向 1：打開有發票的遠東百貨 -> 偵測無發票的繼光香香雞
+      const fromInv = findPotentialDuplicatePairForTransaction(paperDeptTx, all);
+      expect(fromInv?.direction).toBe('current_has_invoice');
+      expect(fromInv?.partner.id).toBe('tx_chicken');
+      expect(fromInv?.manualTx.id).toBe('tx_chicken');
+      expect(fromInv?.invoiceTx.id).toBe('tx_dept_paper');
+
+      // 方向 2：打開無發票的繼光香香雞 -> 偵測有發票的遠東百貨
+      const fromManual = findPotentialDuplicatePairForTransaction(manualChickenTx, all);
+      expect(fromManual?.direction).toBe('partner_has_invoice');
+      expect(fromManual?.partner.id).toBe('tx_dept_paper');
+      expect(fromManual?.manualTx.id).toBe('tx_chicken');
+      expect(fromManual?.invoiceTx.id).toBe('tx_dept_paper');
+
+      // 合併紙本重複交易至原手動記帳
+      const merged = buildMergeDuplicateInvoiceToManualUpdates(paperDeptTx, manualChickenTx);
+      expect(merged.invoice_number).toBe('GV-55479076');
+      expect(merged.invoice_random_code).toBe('8899');
+      expect(merged.invoice_period).toBe('2026-12');
+      expect(merged.invoice_sync_status).toBeUndefined();
+      expect(merged.merchant).toBeUndefined();
+      expect(merged.note).toBe('炸雞 $310（遠東百貨）');
     });
   });
 });
