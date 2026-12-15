@@ -9,7 +9,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useFontSize } from '../theme/FontSizeContext';
 import { getCategoryIcon } from '../lib/icons';
 import { formatPaymentLabel, parseExpenseDiscount, parseTransferFee, isTransferToMember, stripTransferMerchantWrapper } from '../lib/payment';
-import { parseMemoNote, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, formatMemoFooterAuthorText, isMemoPinned, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, formatLinkedTransactionSummary, updateChecklistItemReply, buildReopenMemoConfirmPrompt, MemoChecklistItem } from '../lib/memo';
+import { parseMemoNote, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, formatMemoFooterAuthorText, isMemoPinned, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, getSmartMemoRelaySuggestion, formatLinkedTransactionSummary, updateChecklistItemReply, buildReopenMemoConfirmPrompt, MemoChecklistItem } from '../lib/memo';
 import { MemoItemReplyModal } from './MemoItemReplyModal';
 import { formatMemoReminderBadge } from '../lib/lunar';
 import { stripInvoiceTag, getInvoicePeriodKey } from '../lib/invoice';
@@ -91,6 +91,11 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
     transactions,
     members,
     currentUser,
+    isOwner,
+    isReadOnly,
+    currentLedger,
+    dismissedRelayPromptIds,
+    dismissRelayPrompt,
   } = useLedger();
   const { isDark, colors } = useTheme();
   const { fontScale } = useFontSize();
@@ -194,6 +199,31 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
     const checklistProgressPercent = checklistData.totalCount > 0
       ? (checklistData.completedCount / checklistData.totalCount) * 100
       : 0;
+    const canEditThisMemo = Boolean(
+      !isReadOnly &&
+      !currentLedger?.is_read_only &&
+      currentUser?.id &&
+      (isOwner ||
+        transaction.creator_id === currentUser.id ||
+        transaction.paid_by === currentUser.id ||
+        (!!payer?.display_name && !!currentUser.display_name && payer.display_name === currentUser.display_name))
+    );
+    const cardRelaySuggestion =
+      canEditThisMemo &&
+      !isCompleted &&
+      !isRelay &&
+      !groupOrderSummary.isGroupOrder &&
+      !dismissedRelayPromptIds.includes(transaction.id)
+        ? getSmartMemoRelaySuggestion({
+            note: transaction.note,
+            reminderDate,
+            isRelayEnabled: isRelay,
+            isCompleted,
+            isGroupOrder: groupOrderSummary.isGroupOrder,
+            anchorDate: transaction.transacted_at || transaction.created_at,
+            context: 'card',
+          })
+        : null;
     const completer = transaction.completed_by ? getMemberById(transaction.completed_by) : undefined;
     const linkedTargets: Transaction[] = (() => {
       if (precomputedLinkedTargets !== undefined) {
@@ -902,6 +932,57 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                 <Text style={[styles.checklistAllDoneHintText, isDark && { color: '#6EE7B7' }]} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
                   🎉 項目已全數核對！點擊左側「✓」即可將整單歸檔為已辦妥
                 </Text>
+              </View>
+            )}
+
+            {/* 💡 智慧補開接力提示條（僅高風險漏看：子項目比主提醒更早到期時出現） */}
+            {cardRelaySuggestion && (
+              <View
+                style={[
+                  styles.cardRelayHintRow,
+                  isDark && {
+                    backgroundColor: 'rgba(13, 148, 136, 0.16)',
+                    borderColor: 'rgba(20, 184, 166, 0.45)',
+                  },
+                ]}
+              >
+                <Text
+                  style={[styles.cardRelayHintText, isDark && { color: '#5EEAD4' }]}
+                  allowFontScaling={false}
+                  maxFontSizeMultiplier={1.08}
+                >
+                  💡 {cardRelaySuggestion.earliestPendingShortDate} 子項目更早到期，要改自動接力嗎？
+                </Text>
+                <View style={styles.cardRelayHintActions}>
+                  <TouchableOpacity
+                    style={styles.cardRelayHintEnableBtn}
+                    activeOpacity={0.75}
+                    onPress={(e) => {
+                      e.stopPropagation?.();
+                      updateTransaction(transaction.id, {
+                        reminder_relay: true,
+                        reminder_date: cardRelaySuggestion.earliestPendingYmd,
+                        reminder_calendar: 'solar',
+                        reminder_repeat: 'once',
+                      });
+                    }}
+                  >
+                    <Text style={styles.cardRelayHintEnableBtnText} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
+                      🔁 開啟
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.cardRelayHintDismissBtn}
+                    activeOpacity={0.7}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    onPress={(e) => {
+                      e.stopPropagation?.();
+                      dismissRelayPrompt(transaction.id);
+                    }}
+                  >
+                    <Text style={[styles.cardRelayHintDismissBtnText, isDark && { color: '#94A3B8' }]}>✕</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             )}
           </View>
@@ -2490,6 +2571,57 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '700',
     color: '#059669',
+  },
+  cardRelayHintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#99F6E4',
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    marginTop: 6,
+  },
+  cardRelayHintText: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#0F766E',
+    lineHeight: 16,
+  },
+  cardRelayHintActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  cardRelayHintEnableBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: '#0D9488',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardRelayHintEnableBtnText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  cardRelayHintDismissBtn: {
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardRelayHintDismissBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#64748B',
   },
   invoiceBadge: {
     backgroundColor: '#EFF6FF',

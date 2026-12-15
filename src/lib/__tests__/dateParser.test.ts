@@ -4,6 +4,7 @@ import {
   getItemDueDateBadge,
   computeNextRelayReminderDate,
   analyzeMemoRelaySchedule,
+  getSmartMemoRelaySuggestion,
 } from '../dateParser';
 
 describe('智慧日期解析引擎 (dateParser)', () => {
@@ -255,6 +256,164 @@ describe('智慧日期解析引擎 (dateParser)', () => {
 
       const noDateChecklist = `[🛒 採買清單]\n- [ ] 鮮奶\n- [ ] 雞蛋`;
       expect(analyzeMemoRelaySchedule(noDateChecklist, baseRefDate).hasDatedChecklistItems).toBe(false);
+    });
+  });
+
+  describe('getSmartMemoRelaySuggestion 智慧接力引導判斷', () => {
+    const clinicNote = [
+      '116/6/7晚家醫科34號',
+      '- [ ] 116/5/28抽血',
+      '- [ ] 明天排頸部超音波門診211/復興大樓3樓1號',
+      '- [ ] 排B肝追蹤',
+    ].join('\n');
+    const clinicAnchor = new Date(2026, 11, 14, 10, 0, 0); // 2026-12-14
+    const clinicRef = new Date(2026, 11, 15, 10, 0, 0);    // 2026-12-15
+
+    it('回診多站範例：子項目 12/15 早於主提醒 2027-06-07 時，editor 與 card 皆回傳 earlier_subitem', () => {
+      const editorRes = getSmartMemoRelaySuggestion({
+        note: clinicNote,
+        reminderDate: '2027-06-07',
+        isRelayEnabled: false,
+        isCompleted: false,
+        isGroupOrder: false,
+        referenceDate: clinicRef,
+        anchorDate: clinicAnchor,
+        context: 'editor',
+      });
+      const cardRes = getSmartMemoRelaySuggestion({
+        note: clinicNote,
+        reminderDate: '2027-06-07',
+        isRelayEnabled: false,
+        isCompleted: false,
+        isGroupOrder: false,
+        referenceDate: clinicRef,
+        anchorDate: clinicAnchor,
+        context: 'card',
+      });
+
+      expect(editorRes).toEqual({
+        reason: 'earlier_subitem',
+        earliestPendingYmd: '2026-12-15',
+        earliestPendingShortDate: '12/15',
+        routePreview: '12/15 → 5/28 → 6/7',
+        stopCount: 3,
+      });
+      expect(cardRes).toEqual(editorRes);
+    });
+
+    it('兩站子項目但尚未設提醒日：editor 回傳 multi_stop，card 不打擾純備忘回傳 null', () => {
+      const twoStopNote = '- [ ] 11/15 預約洗牙\n- [ ] 11/20 回診洗牙';
+      const editorRes = getSmartMemoRelaySuggestion({
+        note: twoStopNote,
+        reminderDate: '',
+        referenceDate: baseRefDate,
+        context: 'editor',
+      });
+      const cardRes = getSmartMemoRelaySuggestion({
+        note: twoStopNote,
+        reminderDate: '',
+        referenceDate: baseRefDate,
+        context: 'card',
+      });
+
+      expect(editorRes?.reason).toBe('multi_stop');
+      expect(editorRes?.earliestPendingYmd).toBe('2026-11-15');
+      expect(editorRes?.routePreview).toBe('11/15 → 11/20');
+      expect(cardRes).toBeNull();
+    });
+
+    it('已開啟接力、已辦妥或協作看板時皆應回傳 null', () => {
+      expect(
+        getSmartMemoRelaySuggestion({
+          note: clinicNote,
+          reminderDate: '2027-06-07',
+          isRelayEnabled: true,
+          referenceDate: clinicRef,
+          anchorDate: clinicAnchor,
+          context: 'card',
+        })
+      ).toBeNull();
+
+      expect(
+        getSmartMemoRelaySuggestion({
+          note: clinicNote,
+          reminderDate: '2027-06-07',
+          isCompleted: true,
+          referenceDate: clinicRef,
+          anchorDate: clinicAnchor,
+          context: 'card',
+        })
+      ).toBeNull();
+
+      expect(
+        getSmartMemoRelaySuggestion({
+          note: clinicNote,
+          reminderDate: '2027-06-07',
+          isGroupOrder: true,
+          referenceDate: clinicRef,
+          anchorDate: clinicAnchor,
+          context: 'editor',
+        })
+      ).toBeNull();
+    });
+
+    it('超過 30 天前的歷史紀錄日期應防護不誤觸', () => {
+      const oldHistoryNote = '115/11/20 皮膚科複診\n- [ ] 114/5/10 吃藥起疹子';
+      expect(
+        getSmartMemoRelaySuggestion({
+          note: oldHistoryNote,
+          reminderDate: '2026-11-20',
+          referenceDate: baseRefDate,
+          context: 'editor',
+        })
+      ).toBeNull();
+      expect(
+        getSmartMemoRelaySuggestion({
+          note: oldHistoryNote,
+          reminderDate: '2026-11-20',
+          referenceDate: baseRefDate,
+          context: 'card',
+        })
+      ).toBeNull();
+    });
+
+    it('固定提醒日已經早於或等於最早子項目時，card 回傳 null，多站時 editor 仍回傳 multi_stop', () => {
+      const cardRes = getSmartMemoRelaySuggestion({
+        note: clinicNote,
+        reminderDate: '2026-12-15',
+        referenceDate: clinicRef,
+        anchorDate: clinicAnchor,
+        context: 'card',
+      });
+      const editorRes = getSmartMemoRelaySuggestion({
+        note: clinicNote,
+        reminderDate: '2026-12-15',
+        referenceDate: clinicRef,
+        anchorDate: clinicAnchor,
+        context: 'editor',
+      });
+      expect(cardRes).toBeNull();
+      expect(editorRes?.reason).toBe('multi_stop');
+    });
+
+    it('僅單一帶日期子項目且無主文日期與提醒日時，editor 與 card 皆回傳 null', () => {
+      const singleStopNote = '買菜備忘\n- [ ] 11/15 買蘋果';
+      expect(
+        getSmartMemoRelaySuggestion({
+          note: singleStopNote,
+          reminderDate: '',
+          referenceDate: baseRefDate,
+          context: 'editor',
+        })
+      ).toBeNull();
+      expect(
+        getSmartMemoRelaySuggestion({
+          note: singleStopNote,
+          reminderDate: '',
+          referenceDate: baseRefDate,
+          context: 'card',
+        })
+      ).toBeNull();
     });
   });
 });

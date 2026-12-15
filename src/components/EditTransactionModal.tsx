@@ -53,6 +53,7 @@ import {
   extractDateFromText,
   offsetDateYmd,
   analyzeMemoRelaySchedule,
+  getSmartMemoRelaySuggestion,
   isMemoRelayEnabled,
   getMemoRelayOffsetDays,
   resolveAnchorDate,
@@ -325,6 +326,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   );
   const [memoReminderRelay, setMemoReminderRelay] = useState<boolean>(() => isMemoRelayEnabled(transaction));
   const [memoReminderRelayOffset, setMemoReminderRelayOffset] = useState<number | undefined>(() => getMemoRelayOffsetDays(transaction));
+  const [dismissedEditorRelayHint, setDismissedEditorRelayHint] = useState<boolean>(false);
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
   useEffect(() => {
     if (visible) {
@@ -474,6 +476,25 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     const anchor = transactedAt ? resolveAnchorDate(transactedAt) : (transaction ? resolveAnchorDate(transaction.transacted_at || transaction.created_at) : new Date());
     return analyzeMemoRelaySchedule(note, new Date(), anchor);
   }, [transaction, note, transactedAt]);
+
+  // 💡 智慧即時接力偵測（輸入多站日期或子項目比主提醒更早到期時於輸入框下溫和提醒）
+  const smartRelaySuggestion = React.useMemo(() => {
+    if (transaction?.type !== 'memo' || memoReminderRelay || !note) return null;
+    const parsed = parseMemoNote(note);
+    const isOrder = isGroupOrderMemo(parsed.title, note);
+    const anchor = transactedAt
+      ? resolveAnchorDate(transactedAt)
+      : (transaction ? resolveAnchorDate(transaction.transacted_at || transaction.created_at) : new Date());
+    return getSmartMemoRelaySuggestion({
+      note,
+      reminderDate: memoReminderDate,
+      isRelayEnabled: memoReminderRelay,
+      isCompleted: Boolean(isSettled || transaction?.is_settled),
+      isGroupOrder: isOrder,
+      anchorDate: anchor,
+      context: 'editor',
+    });
+  }, [transaction, memoReminderRelay, note, memoReminderDate, transactedAt, isSettled]);
 
   // 💡 智慧日期即時解析：僅解析記事中最具代表性的日期提示（不強制用子項目覆蓋固定提醒）
   const detectedMemoDate = React.useMemo(() => {
@@ -1306,6 +1327,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       setMemoReminderRepeat(initialRep);
       setMemoReminderRelay(initialRelay);
       setMemoReminderRelayOffset(initialRelayOffset);
+      setDismissedEditorRelayHint(false);
       userManuallySetReminderRef.current = true;
       baseReminderDateRef.current = (initialRep === 'lunar_1_15' || initialRep === 'lunar_2_16') ? todayYmd : (initialReminder || todayYmd);
       baseReminderCalendarRef.current = (initialRep === 'lunar_1_15' || initialRep === 'lunar_2_16') ? 'solar' : initialCal;
@@ -2435,6 +2457,49 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                     </View>
                   )}
                 </View>
+
+                {/* 🔁 輸入框下即時智慧接力晶片（命中更早子項目或多站行程時顯示） */}
+                {canEdit && !isSettled && !transaction?.is_settled && !memoReminderRelay && !!smartRelaySuggestion && !dismissedEditorRelayHint && (
+                  <View style={styles.smartRelayHintCard}>
+                    <View style={styles.smartRelayHintTextCol}>
+                      <Text style={styles.smartRelayHintTitle} maxFontSizeMultiplier={1.08}>
+                        {smartRelaySuggestion.reason === 'earlier_subitem'
+                          ? `🔁 子項目 ${smartRelaySuggestion.earliestPendingShortDate} 更早到期`
+                          : '🔁 偵測到多站子項目日期'}
+                      </Text>
+                      {!!smartRelaySuggestion.routePreview && (
+                        <Text style={styles.smartRelayHintSub} maxFontSizeMultiplier={1.08} numberOfLines={1}>
+                          接力路線：{smartRelaySuggestion.routePreview}
+                        </Text>
+                      )}
+                    </View>
+                    <View style={styles.smartRelayHintActions}>
+                      <TouchableOpacity
+                        style={styles.smartRelayHintEnableBtn}
+                        activeOpacity={0.75}
+                        onPress={() => {
+                          userManuallySetReminderRef.current = true;
+                          setMemoReminderRelay(true);
+                          setMemoReminderCalendar('solar');
+                          setMemoReminderRepeat('once');
+                          setMemoReminderDate(smartRelaySuggestion.earliestPendingYmd);
+                        }}
+                      >
+                        <Text style={styles.smartRelayHintEnableBtnText} maxFontSizeMultiplier={1.08}>
+                          開啟接力
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.smartRelayHintDismissBtn}
+                        activeOpacity={0.7}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        onPress={() => setDismissedEditorRelayHint(true)}
+                      >
+                        <Text style={styles.smartRelayHintDismissBtnText}>✕</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                )}
 
                 {/* 💡 智慧即時日期辨識膠囊 (僅在固定提醒模式下顯示，供一鍵套用或提前) */}
                 {canEdit && !memoReminderRelay && detectedMemoDate && (
@@ -5984,6 +6049,64 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   autoDetectedDateActionBtnTextActive: {
     color: '#FFFFFF',
     fontWeight: '800',
+  },
+  smartRelayHintCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: isDark ? 'rgba(13, 148, 136, 0.16)' : '#F0FDFA',
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(20, 184, 166, 0.45)' : '#5EEAD4',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  smartRelayHintTextCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  smartRelayHintTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: isDark ? '#5EEAD4' : '#0F766E',
+  },
+  smartRelayHintSub: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: isDark ? '#99F6E4' : '#0D9488',
+    marginTop: 2,
+  },
+  smartRelayHintActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  smartRelayHintEnableBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#0D9488',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  smartRelayHintEnableBtnText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  smartRelayHintDismissBtn: {
+    paddingHorizontal: 5,
+    paddingVertical: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  smartRelayHintDismissBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: isDark ? '#94A3B8' : '#64748B',
   },
   relayToggleCard: {
     backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',

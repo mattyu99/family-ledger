@@ -16,7 +16,7 @@ import { Transaction } from '../types/database';
 import { useLedger } from '../context/LedgerContext';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
-import { parseMemoNote, getLocalDateYmd, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, formatMemoFooterAuthorText, isMemoPinned, checkMemoPinQuota, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, formatLinkedTransactionSummary, updateChecklistItemReply, buildReopenMemoConfirmPrompt, MemoChecklistItem } from '../lib/memo';
+import { parseMemoNote, getLocalDateYmd, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, formatMemoFooterAuthorText, isMemoPinned, checkMemoPinQuota, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, getSmartMemoRelaySuggestion, formatLinkedTransactionSummary, updateChecklistItemReply, buildReopenMemoConfirmPrompt, MemoChecklistItem } from '../lib/memo';
 import { formatMemoReminderBadge } from '../lib/lunar';
 import { HorizontalScrollView } from './HorizontalScrollView';
 import {
@@ -68,7 +68,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
 }) => {
   const { isDark, colors } = useTheme();
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
-  const { transactions, getMemberById, toggleMemoSettled, toggleMemoChecklistItem, updateTransaction, addTransaction, transferAllowance, categories, members, currentUser } = useLedger();
+  const { transactions, getMemberById, toggleMemoSettled, toggleMemoChecklistItem, updateTransaction, addTransaction, transferAllowance, categories, members, currentUser, isOwner, isReadOnly, currentLedger, dismissedRelayPromptIds, dismissRelayPrompt } = useLedger();
   const knownMemberNames = useMemo(() => members.map((m) => m.display_name).filter(Boolean), [members]);
   const [activeTab, setActiveTab] = useState<TodoTab>('all');
   const [scopeFilter, setScopeFilter] = useState<TodoScope>('all');
@@ -720,6 +720,33 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                   item.note?.includes('#訪客留言') || (item.merchant && item.merchant.startsWith('💌'))
                 );
                 const hasSubBadges = (isPinned && !isCompleted) || isVisitorGuestbook;
+                const isRelay = isMemoRelayEnabled(item);
+                const effectiveReminderDate = getEffectiveMemoReminderDate(item);
+                const canEditThisMemo = Boolean(
+                  !isReadOnly &&
+                  !currentLedger?.is_read_only &&
+                  currentUser?.id &&
+                  (isOwner ||
+                    item.creator_id === currentUser.id ||
+                    item.paid_by === currentUser.id ||
+                    (!!payer?.display_name && !!currentUser.display_name && payer.display_name === currentUser.display_name))
+                );
+                const cardRelaySuggestion =
+                  canEditThisMemo &&
+                  !isCompleted &&
+                  !isRelay &&
+                  !groupOrderSummary.isGroupOrder &&
+                  !dismissedRelayPromptIds.includes(item.id)
+                    ? getSmartMemoRelaySuggestion({
+                        note: item.note,
+                        reminderDate: effectiveReminderDate,
+                        isRelayEnabled: isRelay,
+                        isCompleted,
+                        isGroupOrder: groupOrderSummary.isGroupOrder,
+                        anchorDate: item.transacted_at || item.created_at,
+                        context: 'card',
+                      })
+                    : null;
 
                 return (
                   <TouchableOpacity
@@ -1244,6 +1271,45 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                             <Text style={styles.checklistAllDoneHintText} maxFontSizeMultiplier={1.08}>
                               🎉 項目已全數核對！點擊左側「✓」即可將整單歸檔為已辦妥
                             </Text>
+                          </View>
+                        )}
+
+                        {/* 💡 智慧補開接力提示條（僅高風險漏看：子項目比主提醒更早到期時出現） */}
+                        {cardRelaySuggestion && (
+                          <View style={styles.cardRelayHintRow}>
+                            <Text style={styles.cardRelayHintText} maxFontSizeMultiplier={1.08}>
+                              💡 {cardRelaySuggestion.earliestPendingShortDate} 子項目更早到期，要改自動接力嗎？
+                            </Text>
+                            <View style={styles.cardRelayHintActions}>
+                              <TouchableOpacity
+                                style={styles.cardRelayHintEnableBtn}
+                                activeOpacity={0.75}
+                                onPress={(e) => {
+                                  e.stopPropagation?.();
+                                  updateTransaction(item.id, {
+                                    reminder_relay: true,
+                                    reminder_date: cardRelaySuggestion.earliestPendingYmd,
+                                    reminder_calendar: 'solar',
+                                    reminder_repeat: 'once',
+                                  });
+                                }}
+                              >
+                                <Text style={styles.cardRelayHintEnableBtnText} maxFontSizeMultiplier={1.08}>
+                                  🔁 開啟
+                                </Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                style={styles.cardRelayHintDismissBtn}
+                                activeOpacity={0.7}
+                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                onPress={(e) => {
+                                  e.stopPropagation?.();
+                                  dismissRelayPrompt(item.id);
+                                }}
+                              >
+                                <Text style={styles.cardRelayHintDismissBtnText}>✕</Text>
+                              </TouchableOpacity>
+                            </View>
                           </View>
                         )}
                       </View>
@@ -2326,6 +2392,57 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '700',
     color: isDark ? '#34D399' : '#059669',
+  },
+  cardRelayHintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: isDark ? 'rgba(13, 148, 136, 0.16)' : '#F0FDFA',
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(20, 184, 166, 0.45)' : '#99F6E4',
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    marginTop: 6,
+  },
+  cardRelayHintText: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: isDark ? '#5EEAD4' : '#0F766E',
+    lineHeight: 16,
+  },
+  cardRelayHintActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  cardRelayHintEnableBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: '#0D9488',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardRelayHintEnableBtnText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  cardRelayHintDismissBtn: {
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardRelayHintDismissBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: isDark ? '#94A3B8' : '#64748B',
   },
   scrollProgressPill: {
     position: 'absolute',

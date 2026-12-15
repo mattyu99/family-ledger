@@ -465,6 +465,8 @@ interface LedgerContextType {
   dismissedMemoTags: string[];
   recordMemoTag: (tag: string, isManual?: boolean) => Promise<void>;
   removeRecentMemoTag: (tag: string) => Promise<void>;
+  dismissedRelayPromptIds: string[];
+  dismissRelayPrompt: (transactionId: string) => void;
   toggleMemoChecklistItem: (transactionId: string, itemIndex: number) => Promise<boolean>;
   exportToCSV: () => string;
   exportToJSON: () => string;
@@ -805,6 +807,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [recentMerchants, setRecentMerchants] = useState<string[]>(DEFAULT_POPULAR_MERCHANTS);
   const [recentMemoTags, setRecentMemoTags] = useState<string[]>(DEFAULT_MEMO_QUICK_TAGS);
   const [dismissedMemoTags, setDismissedMemoTags] = useState<string[]>([]);
+  const [dismissedRelayPromptIds, setDismissedRelayPromptIds] = useState<string[]>([]);
   const dismissedMemoTagsRef = useRef<Set<string>>(new Set());
   const deletedTxIdsRef = useRef<Set<string>>(new Set());
   const recentToastTimestampsRef = useRef<Map<string, number>>(new Map());
@@ -909,6 +912,51 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return updated;
     });
   }, []);
+
+  // 依當前帳本讀取單則記事已略過的「智慧接力提示」ID 清單
+  useEffect(() => {
+    const ledgerId = currentLedger?.id;
+    if (!ledgerId) {
+      setDismissedRelayPromptIds([]);
+      return;
+    }
+    let cancelled = false;
+    AsyncStorage.getItem(`${STORAGE_KEYS.DISMISSED_RELAY_PROMPTS}_${ledgerId}`)
+      .then((raw) => {
+        if (cancelled) return;
+        if (!raw) {
+          setDismissedRelayPromptIds([]);
+          return;
+        }
+        try {
+          const parsed = JSON.parse(raw);
+          setDismissedRelayPromptIds(
+            Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string' && id.length > 0) : []
+          );
+        } catch {
+          setDismissedRelayPromptIds([]);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDismissedRelayPromptIds([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentLedger?.id]);
+
+  // 永久略過特定記事卡片上的「智慧接力提示條」（寫入本機帳本隔離快取，最多保留 200 筆）
+  const dismissRelayPrompt = React.useCallback((transactionId: string) => {
+    const cleanId = (transactionId || '').trim();
+    const ledgerId = currentLedger?.id;
+    if (!cleanId || !ledgerId) return;
+    setDismissedRelayPromptIds((prev) => {
+      if (prev.includes(cleanId)) return prev;
+      const next = [...prev, cleanId].slice(-200);
+      AsyncStorage.setItem(`${STORAGE_KEYS.DISMISSED_RELAY_PROMPTS}_${ledgerId}`, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, [currentLedger?.id]);
 
   const getMemberById = React.useCallback(
     (id?: string): Profile | undefined => {
@@ -10746,6 +10794,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         recordTaxIdMerchant,
         recentMemoTags,
         dismissedMemoTags,
+        dismissedRelayPromptIds,
+        dismissRelayPrompt,
         recordMemoTag,
         removeRecentMemoTag,
         toggleMemoChecklistItem,

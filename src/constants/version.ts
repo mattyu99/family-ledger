@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.19';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.19 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 77;
+export const APP_BUILD_REVISION = 78;
 
-// 完整版本字串 (例如 "1.0.19.77")
+// 完整版本字串 (例如 "1.0.19.78")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-04 ~ 2026-12-15',
     title: 'LINE 日報與帳單提醒升級、帳單支付精簡、生活記事與主題強化及自建雲端切換',
     highlights: [
+      '🔁 記事智慧接力提醒引導：輸入多站或更早到期的子項目時即時浮出「一鍵開啟接力」晶片，既有記事若子項目比主提醒更早到期亦於卡片貼心提示，防漏提醒且不誤改原設定。',
       '⚡ App 啟動品牌動畫與秒速載入：加快本機帳本讀取並打造無縫銜接的小豬小屋品牌啟動過場，圖示定位平滑過渡並浮出標題，告別閃跳與殘影。',
       '📋 待辦總覽分頁切換流暢升級：點擊「已辦妥」等統計方塊立即自動捲動分頁滑動條對齊，並加入長清單自動分批載入，上百筆已辦妥紀錄也能瞬間切換不卡頓。',
       '📝 同日分組標題與多則記事分卡優化：同日多筆記事獨立圓角分卡，日期標題鎖定不截斷並於同時有收支與記事時自動精簡金額格式，右側同步顯示記事則數更清晰好讀。',

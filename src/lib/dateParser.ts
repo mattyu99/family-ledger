@@ -525,3 +525,114 @@ export function computeNextRelayReminderDate(
   }
   return schedule.nextDateYmd;
 }
+
+export interface SmartMemoRelaySuggestion {
+  reason: 'earlier_subitem' | 'multi_stop';
+  earliestPendingYmd: string;
+  earliestPendingShortDate: string; // 如 "12/15"
+  routePreview: string;             // 如 "12/15 → 5/28 → 6/7"（最多 3 站 + " → …"）
+  stopCount: number;
+}
+
+/**
+ * 智慧判斷生活記事是否應溫和引導使用者開啟「隨子項目日期自動接力」：
+ * - 不打擾已開啟接力、已辦妥、協作看板、無待辦日期子項目或超過 30 天前的歷史紀錄
+ * - card 場景：僅於未完成子項目早於目前固定提醒日時提示（高漏看風險）
+ * - editor 場景：於上述早到期情境，或偵測到 2 站以上不同日期行程時即時提示
+ */
+export function getSmartMemoRelaySuggestion(params: {
+  note?: string | null;
+  reminderDate?: string | null;
+  isRelayEnabled?: boolean;
+  isCompleted?: boolean;
+  isGroupOrder?: boolean;
+  referenceDate?: Date;
+  anchorDate?: Date | string | null;
+  context: 'editor' | 'card';
+}): SmartMemoRelaySuggestion | null {
+  const {
+    note,
+    reminderDate,
+    isRelayEnabled,
+    isCompleted,
+    isGroupOrder,
+    referenceDate,
+    anchorDate,
+    context,
+  } = params;
+
+  if (!note || isRelayEnabled || isCompleted || isGroupOrder) {
+    return null;
+  }
+
+  const refDate = referenceDate || new Date();
+  const schedule = analyzeMemoRelaySchedule(note, refDate, anchorDate);
+  if (schedule.pendingStops.length === 0) {
+    return null;
+  }
+
+  const earliest = schedule.pendingStops[0];
+  const ymdParts = earliest.ymd.split('-').map(Number);
+  if (ymdParts.length === 3 && ymdParts.every(n => Number.isFinite(n))) {
+    const [ey, em, ed] = ymdParts;
+    const earliestLocal = new Date(ey, em - 1, ed);
+    const refDayOnly = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
+    const diffDays = Math.round((earliestLocal.getTime() - refDayOnly.getTime()) / (1000 * 60 * 60 * 24));
+    if (diffDays < -30) {
+      return null;
+    }
+  }
+
+  const stopMap = new Map<string, MemoRelayStop>();
+  for (const stop of schedule.pendingStops) {
+    if (!stopMap.has(stop.ymd)) {
+      stopMap.set(stop.ymd, stop);
+    }
+  }
+  if (schedule.headerStop && !stopMap.has(schedule.headerStop.ymd)) {
+    stopMap.set(schedule.headerStop.ymd, schedule.headerStop);
+  }
+
+  const uniqueStops = Array.from(stopMap.values()).sort((a, b) => a.ymd.localeCompare(b.ymd));
+  const routePreview =
+    uniqueStops.slice(0, 3).map(s => s.shortDate).join(' → ') +
+    (uniqueStops.length > 3 ? ' → …' : '');
+
+  const normalizedReminder = (reminderDate || '').trim();
+  const hasValidReminder = /^\d{4}-\d{2}-\d{2}$/.test(normalizedReminder);
+  const hasEarlierSubitem = Boolean(hasValidReminder && earliest.ymd < normalizedReminder);
+  const isMultiStop = uniqueStops.length >= 2;
+
+  if (context === 'card') {
+    if (!hasEarlierSubitem) return null;
+    return {
+      reason: 'earlier_subitem',
+      earliestPendingYmd: earliest.ymd,
+      earliestPendingShortDate: earliest.shortDate,
+      routePreview,
+      stopCount: uniqueStops.length,
+    };
+  }
+
+  if (hasEarlierSubitem) {
+    return {
+      reason: 'earlier_subitem',
+      earliestPendingYmd: earliest.ymd,
+      earliestPendingShortDate: earliest.shortDate,
+      routePreview,
+      stopCount: uniqueStops.length,
+    };
+  }
+
+  if (isMultiStop) {
+    return {
+      reason: 'multi_stop',
+      earliestPendingYmd: earliest.ymd,
+      earliestPendingShortDate: earliest.shortDate,
+      routePreview,
+      stopCount: uniqueStops.length,
+    };
+  }
+
+  return null;
+}
