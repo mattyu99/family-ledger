@@ -181,12 +181,14 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const [transactionTypeFilter, setTransactionTypeFilter] = useState<'all' | 'financial' | 'memo'>('all');
   const [internalCloudSyncViewMode, setInternalCloudSyncViewMode] = useState<CloudSyncViewMode>('off');
   const [internalCloudSyncTypeFilter, setInternalCloudSyncTypeFilter] = useState<CloudSyncChangeFilter>('all');
+  const [isDuplicateFilterActive, setIsDuplicateFilterActive] = useState<boolean>(false);
+  const [duplicateSubFilter, setDuplicateSubFilter] = useState<'all' | 'invoice' | 'manual'>('all');
   const cloudSyncViewMode = propCloudSyncViewMode ?? internalCloudSyncViewMode;
   const setCloudSyncViewMode = propSetCloudSyncViewMode ?? setInternalCloudSyncViewMode;
   const cloudSyncTypeFilter = propCloudSyncTypeFilter ?? internalCloudSyncTypeFilter;
   const setCloudSyncTypeFilter = propSetCloudSyncTypeFilter ?? setInternalCloudSyncTypeFilter;
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const filterKey = `${filterMonth}|${filterMemberId}|${searchQuery}|${transactionTypeFilter}|${cloudSyncViewMode}|${cloudSyncTypeFilter}`;
+  const filterKey = `${filterMonth}|${filterMemberId}|${searchQuery}|${transactionTypeFilter}|${cloudSyncViewMode}|${cloudSyncTypeFilter}|${isDuplicateFilterActive ? 'dup' : ''}|${duplicateSubFilter}`;
   const [paginationState, setPaginationState] = useState<{ filterKey: string; count: number }>({
     filterKey,
     count: PAGE_SIZE,
@@ -289,6 +291,23 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       }
     },
     [activeScrollRef, clearScrollPill, getStickyThresholdY, setCloudSyncTypeFilter]
+  );
+
+  const handleSelectDuplicateSubFilter = useCallback(
+    (nextSub: 'all' | 'invoice' | 'manual') => {
+      clearScrollPill();
+      setDuplicateSubFilter(nextSub);
+      if (
+        isHeaderPinnedRef.current &&
+        headerOuterMeasuredRef.current &&
+        tabsOffsetMeasuredRef.current
+      ) {
+        const targetY = Math.ceil(getStickyThresholdY()) + 1;
+        scrollYRef.current = targetY;
+        activeScrollRef.current?.scrollTo({ y: targetY, animated: false });
+      }
+    },
+    [activeScrollRef, clearScrollPill, getStickyThresholdY]
   );
 
   useEffect(() => {
@@ -741,6 +760,43 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       return { collabActivities: [], pinnedMemos: [], normalTransactions: list, all: list };
     }
 
+    // 0.5 若啟用篩選列「疑似重複」純篩選模式，僅列出相關交易供逐筆檢視
+    if (isDuplicateFilterActive && recentDuplicatePairs.length > 0) {
+      const seenIds = new Set<string>();
+      const matchedItems: { tx: Transaction; hasInvoice: boolean }[] = [];
+
+      const pushIfMatched = (tx: Transaction, hasInvoice: boolean) => {
+        if (!tx || seenIds.has(tx.id)) return;
+        if (q) {
+          const mMatch = tx.merchant && tx.merchant.toLowerCase().includes(q);
+          const nMatch = tx.note && tx.note.toLowerCase().includes(q);
+          const cat = getCategoryById(tx.category_id, tx.category);
+          const cMatch = cat && cat.name.toLowerCase().includes(q);
+          const invMatch = tx.invoice_number && tx.invoice_number.toLowerCase().includes(q);
+          if (!mMatch && !nMatch && !cMatch && !invMatch) return;
+        }
+        seenIds.add(tx.id);
+        matchedItems.push({ tx, hasInvoice });
+      };
+
+      for (const pair of recentDuplicatePairs) {
+        pushIfMatched(pair.invoiceTx, true);
+        pushIfMatched(pair.manualTx, false);
+      }
+
+      matchedItems.sort((a, b) => (b.tx.transacted_at || '').localeCompare(a.tx.transacted_at || ''));
+
+      const list = matchedItems
+        .filter((item) => {
+          if (duplicateSubFilter === 'invoice') return item.hasInvoice;
+          if (duplicateSubFilter === 'manual') return !item.hasInvoice;
+          return true;
+        })
+        .map((item) => item.tx);
+
+      return { collabActivities: [], pinnedMemos: [], normalTransactions: list, all: list };
+    }
+
     // 1. 若篩選為「僅看收支」，直接排除所有 memo（包含置頂）
     if (transactionTypeFilter === 'financial') {
       const list = transactions.filter(t => {
@@ -925,7 +981,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       normalTransactions,
       all: [...collabActivities, ...pinnedMemos, ...normalTransactions],
     };
-  }, [transactions, transactionTypeFilter, cloudSyncViewMode, activeCloudSyncedScope, filterMonth, filterMemberId, searchQuery, getMemberById, getCategoryById, members, currentUser, paymentAccounts]);
+  }, [transactions, transactionTypeFilter, cloudSyncViewMode, activeCloudSyncedScope, isDuplicateFilterActive, duplicateSubFilter, recentDuplicatePairs, filterMonth, filterMemberId, searchQuery, getMemberById, getCategoryById, members, currentUser, paymentAccounts]);
 
   const filteredTransactions = useMemo(() => {
     return groupedFilteredTransactions.all || [];
@@ -1197,7 +1253,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       list.push({
         id: 'invoice',
         icon: '🔍',
-        tone: isReviewingUnreviewed ? 'info' : 'warning',
+        tone: 'warning',
         tickerText: isReviewingUnreviewed
           ? `發票核對中 (${total} 筆) · 點此結束`
           : `${total} 筆發票待核對 · ${tickerDetail}`,
@@ -1209,6 +1265,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             setCloudSyncViewMode('off');
             setCloudSyncTypeFilter('all');
           } else {
+            setIsDuplicateFilterActive(false);
+            setDuplicateSubFilter('all');
             setFilterMonth('all');
             setCloudSyncTypeFilter('all');
             setCloudSyncViewMode('unreviewed');
@@ -1277,16 +1335,81 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   ]);
 
   const effectiveNoticeDockExpanded = isNoticeDockExpanded && smartNoticeItems.length > 0;
+  const effectiveDuplicateFilterActive =
+    isDuplicateFilterActive && recentDuplicatePairs.length > 0 && cloudSyncViewMode === 'off';
+
+  const activeDuplicateScope = useMemo(() => {
+    if (!effectiveDuplicateFilterActive) {
+      return {
+        total: 0,
+        invoiceCount: 0,
+        manualCount: 0,
+        filteredTransactions: [] as Transaction[],
+      };
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    const seenIds = new Set<string>();
+    const allItems: { tx: Transaction; hasInvoice: boolean }[] = [];
+
+    const pushIfNew = (tx: Transaction, hasInvoice: boolean) => {
+      if (!tx || seenIds.has(tx.id)) return;
+      if (q) {
+        const mMatch = tx.merchant && tx.merchant.toLowerCase().includes(q);
+        const nMatch = tx.note && tx.note.toLowerCase().includes(q);
+        const cat = getCategoryById(tx.category_id, tx.category);
+        const cMatch = cat && cat.name.toLowerCase().includes(q);
+        const invMatch = tx.invoice_number && tx.invoice_number.toLowerCase().includes(q);
+        if (!mMatch && !nMatch && !cMatch && !invMatch) return;
+      }
+      seenIds.add(tx.id);
+      allItems.push({ tx, hasInvoice });
+    };
+
+    for (const pair of recentDuplicatePairs) {
+      pushIfNew(pair.invoiceTx, true);
+      pushIfNew(pair.manualTx, false);
+    }
+
+    allItems.sort((a, b) => (b.tx.transacted_at || '').localeCompare(a.tx.transacted_at || ''));
+
+    let invoiceCount = 0;
+    let manualCount = 0;
+    for (const item of allItems) {
+      if (item.hasInvoice) invoiceCount++;
+      else manualCount++;
+    }
+
+    const filteredTransactions = allItems
+      .filter((item) => {
+        if (duplicateSubFilter === 'invoice') return item.hasInvoice;
+        if (duplicateSubFilter === 'manual') return !item.hasInvoice;
+        return true;
+      })
+      .map((item) => item.tx);
+
+    return {
+      total: allItems.length,
+      invoiceCount,
+      manualCount,
+      filteredTransactions,
+    };
+  }, [effectiveDuplicateFilterActive, recentDuplicatePairs, searchQuery, getCategoryById, duplicateSubFilter]);
 
   const defaultMemberId = currentUser?.id || 'all';
   const isScopeFiltered =
     filterMonth !== currentMonthYm ||
     filterMemberId !== defaultMemberId ||
     !!searchQuery.trim() ||
-    cloudSyncViewMode !== 'off';
+    cloudSyncViewMode !== 'off' ||
+    effectiveDuplicateFilterActive;
   const isFiltered = isScopeFiltered || transactionTypeFilter !== 'all';
   const scopedTotalCount =
-    cloudSyncViewMode === 'off' ? typeCountStats.all : activeCloudSyncedScope.total;
+    cloudSyncViewMode !== 'off'
+      ? activeCloudSyncedScope.total
+      : effectiveDuplicateFilterActive
+      ? activeDuplicateScope.total
+      : typeCountStats.all;
   const isSingleMonthFilter = /^\d{4}-\d{2}$/.test(filterMonth);
   const maxSelectableMonthYm = useMemo(() => {
     const firstYm = availableMonths[0]?.ym;
@@ -1298,6 +1421,9 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const summarySourceTransactions = useMemo(() => {
     if (cloudSyncViewMode !== 'off') {
       return activeCloudSyncedScope.filteredTransactions;
+    }
+    if (effectiveDuplicateFilterActive) {
+      return activeDuplicateScope.filteredTransactions;
     }
 
     const q = searchQuery.trim().toLowerCase();
@@ -1341,7 +1467,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
       return true;
     });
-  }, [cloudSyncViewMode, activeCloudSyncedScope, transactions, filterMonth, filterMemberId, searchQuery, members, currentUser, getMemberById, getCategoryById, paymentAccounts]);
+  }, [cloudSyncViewMode, activeCloudSyncedScope, effectiveDuplicateFilterActive, activeDuplicateScope, transactions, filterMonth, filterMemberId, searchQuery, members, currentUser, getMemberById, getCategoryById, paymentAccounts]);
 
   // 收支總計
   const displaySummary = useMemo(() => {
@@ -1436,6 +1562,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       if (cloudSyncTypeFilter === 'cloud_imported') return `${baseTitle} · 僅新增`;
       return baseTitle;
     }
+    if (effectiveDuplicateFilterActive) {
+      const baseTitle = `🔗 疑似重複消費 (${recentDuplicatePairs.length} 組)`;
+      if (duplicateSubFilter === 'invoice') return `${baseTitle} · 有發票`;
+      if (duplicateSubFilter === 'manual') return `${baseTitle} · 無發票`;
+      return baseTitle;
+    }
     if (searchQuery.trim()) {
       return `🔍「${searchQuery.trim()}」消費總覽`;
     }
@@ -1475,7 +1607,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       parts.push('全體成員');
     }
     return `${parts.join(' ‧ ')} 總覽`;
-  }, [cloudSyncViewMode, cloudSyncTypeFilter, cloudScopeLabel, filterMonth, filterMemberId, searchQuery, currentMonthYm, selectedMonthObj, selectedMember, currentUser]);
+  }, [cloudSyncViewMode, cloudSyncTypeFilter, cloudScopeLabel, effectiveDuplicateFilterActive, recentDuplicatePairs.length, duplicateSubFilter, filterMonth, filterMemberId, searchQuery, currentMonthYm, selectedMonthObj, selectedMember, currentUser]);
 
   const resetFilters = () => {
     setFilterMonth(currentMonthYm);
@@ -1484,6 +1616,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     setTransactionTypeFilter('all');
     setCloudSyncViewMode('off');
     setCloudSyncTypeFilter('all');
+    setIsDuplicateFilterActive(false);
+    setDuplicateSubFilter('all');
   };
 
   const invoiceLotteryStats = useMemo(() => {
@@ -1540,7 +1674,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         },
       ]}
     >
-      {cloudSyncViewMode === 'off' ? (
+      {cloudSyncViewMode === 'off' && !effectiveDuplicateFilterActive ? (
         <>
           <TouchableOpacity
             style={[
@@ -1568,10 +1702,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             style={[
               styles.typeFilterInlineTab,
               transactionTypeFilter === 'financial' && styles.typeFilterInlineTabActiveFinancial,
-              isDark && transactionTypeFilter === 'financial' && {
-                backgroundColor: 'rgba(59, 130, 246, 0.2)',
-                borderColor: 'rgba(59, 130, 246, 0.45)',
-              },
             ]}
             onPress={() => handleSelectTransactionType('financial')}
             activeOpacity={0.7}
@@ -1580,8 +1710,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               style={[
                 styles.typeFilterInlineTabText,
                 transactionTypeFilter === 'financial' && styles.typeFilterInlineTabTextActiveFinancial,
-                isDark && { color: colors.text.secondary },
-                isDark && transactionTypeFilter === 'financial' && { color: '#93C5FD' },
+                isDark && transactionTypeFilter !== 'financial' && { color: colors.text.secondary },
               ]}
               numberOfLines={1}
               adjustsFontSizeToFit
@@ -1596,10 +1725,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             style={[
               styles.typeFilterInlineTab,
               transactionTypeFilter === 'memo' && styles.typeFilterInlineTabActiveMemo,
-              isDark && transactionTypeFilter === 'memo' && {
-                backgroundColor: 'rgba(245, 158, 11, 0.2)',
-                borderColor: 'rgba(245, 158, 11, 0.45)',
-              },
             ]}
             onPress={() => handleSelectTransactionType('memo')}
             activeOpacity={0.7}
@@ -1608,8 +1733,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               style={[
                 styles.typeFilterInlineTabText,
                 transactionTypeFilter === 'memo' && styles.typeFilterInlineTabTextActiveMemo,
-                isDark && { color: colors.text.secondary },
-                isDark && transactionTypeFilter === 'memo' && { color: '#FCD34D' },
+                isDark && transactionTypeFilter !== 'memo' && { color: colors.text.secondary },
               ]}
               numberOfLines={1}
               adjustsFontSizeToFit
@@ -1620,6 +1744,77 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             </Text>
           </TouchableOpacity>
         </>
+      ) : effectiveDuplicateFilterActive ? (
+        <>
+          <TouchableOpacity
+            style={[
+              styles.typeFilterInlineTab,
+              duplicateSubFilter === 'all' && styles.typeFilterInlineTabActiveAll,
+            ]}
+            onPress={() => handleSelectDuplicateSubFilter('all')}
+            activeOpacity={0.7}
+          >
+            <Text
+              style={[
+                styles.typeFilterInlineTabText,
+                duplicateSubFilter === 'all' && styles.typeFilterInlineTabTextActiveAll,
+                isDark && duplicateSubFilter !== 'all' && { color: colors.text.secondary },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              maxFontSizeMultiplier={1.1}
+            >
+              全部 {activeDuplicateScope.total.toLocaleString()}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.typeFilterInlineTab,
+              duplicateSubFilter === 'invoice' && styles.typeFilterInlineTabActiveFinancial,
+            ]}
+            onPress={() => handleSelectDuplicateSubFilter('invoice')}
+            activeOpacity={0.7}
+          >
+            <Text
+              style={[
+                styles.typeFilterInlineTabText,
+                duplicateSubFilter === 'invoice' && styles.typeFilterInlineTabTextActiveFinancial,
+                isDark && duplicateSubFilter !== 'invoice' && { color: colors.text.secondary },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              maxFontSizeMultiplier={1.1}
+            >
+              🧾 有發票 {activeDuplicateScope.invoiceCount.toLocaleString()}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.typeFilterInlineTab,
+              duplicateSubFilter === 'manual' && styles.typeFilterInlineTabActiveMemo,
+            ]}
+            onPress={() => handleSelectDuplicateSubFilter('manual')}
+            activeOpacity={0.7}
+          >
+            <Text
+              style={[
+                styles.typeFilterInlineTabText,
+                duplicateSubFilter === 'manual' && styles.typeFilterInlineTabTextActiveMemo,
+                isDark && duplicateSubFilter !== 'manual' && { color: colors.text.secondary },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              maxFontSizeMultiplier={1.1}
+            >
+              ✏️ 無發票 {activeDuplicateScope.manualCount.toLocaleString()}
+            </Text>
+          </TouchableOpacity>
+        </>
       ) : (
         <>
           <TouchableOpacity
@@ -1627,7 +1822,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               styles.typeFilterInlineTab,
               cloudSyncTypeFilter === 'all' && styles.typeFilterInlineTabActiveAll,
               isDark && cloudSyncTypeFilter === 'all' && {
-                backgroundColor: colors.background.card,
                 borderColor: colors.border.strong,
               },
             ]}
@@ -1653,10 +1847,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             style={[
               styles.typeFilterInlineTab,
               cloudSyncTypeFilter === 'matched_cloud' && styles.typeFilterInlineTabActiveMemo,
-              isDark && cloudSyncTypeFilter === 'matched_cloud' && {
-                backgroundColor: 'rgba(245, 158, 11, 0.2)',
-                borderColor: 'rgba(245, 158, 11, 0.45)',
-              },
             ]}
             onPress={() => handleSelectCloudSyncType('matched_cloud')}
             activeOpacity={0.7}
@@ -1666,7 +1856,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 styles.typeFilterInlineTabText,
                 cloudSyncTypeFilter === 'matched_cloud' && styles.typeFilterInlineTabTextActiveMemo,
                 isDark && cloudSyncTypeFilter !== 'matched_cloud' && { color: colors.text.secondary },
-                isDark && cloudSyncTypeFilter === 'matched_cloud' && { color: '#FCD34D' },
               ]}
               numberOfLines={1}
               adjustsFontSizeToFit
@@ -1681,10 +1870,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             style={[
               styles.typeFilterInlineTab,
               cloudSyncTypeFilter === 'cloud_imported' && styles.typeFilterInlineTabActiveFinancial,
-              isDark && cloudSyncTypeFilter === 'cloud_imported' && {
-                backgroundColor: 'rgba(59, 130, 246, 0.2)',
-                borderColor: 'rgba(59, 130, 246, 0.45)',
-              },
             ]}
             onPress={() => handleSelectCloudSyncType('cloud_imported')}
             activeOpacity={0.7}
@@ -1694,7 +1879,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 styles.typeFilterInlineTabText,
                 cloudSyncTypeFilter === 'cloud_imported' && styles.typeFilterInlineTabTextActiveFinancial,
                 isDark && cloudSyncTypeFilter !== 'cloud_imported' && { color: colors.text.secondary },
-                isDark && cloudSyncTypeFilter === 'cloud_imported' && { color: '#93C5FD' },
               ]}
               numberOfLines={1}
               adjustsFontSizeToFit
@@ -2122,47 +2306,100 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       <View style={styles.ledgerSheetHeader}>
       <View style={styles.ledgerSheetHandle} />
 
-      {/* 頂部主標題：置頂領軍整張明細面板（雲端檢視／核對模式時於右側附帶精巧藍色結束按鈕） */}
-      <View style={styles.sectionHeaderTitleRow}>
-        <View style={styles.ledgerSheetAccentBar} />
-        <Text
-          style={[styles.sectionInlineTitle, isDark && { color: colors.text.primary }]}
-          numberOfLines={1}
-          ellipsizeMode="tail"
-          maxFontSizeMultiplier={1.15}
-        >
-          {historySyncProgress
-            ? `明細 · 載入中 ${Math.max(historySyncProgress.loaded, transactions.length).toLocaleString()} / ${historySyncProgress.total.toLocaleString()} 筆`
-            : scopedTotalCount < transactions.length
-            ? `明細 · ${isScopeFiltered ? '篩選' : '本月'} ${scopedTotalCount.toLocaleString()} / 帳本共 ${transactions.length.toLocaleString()} 筆`
-            : `明細 · 共 ${transactions.length.toLocaleString()} 筆`}
-        </Text>
-        {cloudSyncViewMode !== 'off' && (
-          <TouchableOpacity
-            activeOpacity={0.78}
-            onPress={() => {
-              setCloudSyncViewMode('off');
-              setCloudSyncTypeFilter('all');
-            }}
-            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-            style={[
-              styles.cloudExitBtn,
-              isDark && styles.cloudExitBtnDark,
-            ]}
-          >
+      {/* 頂部主標題：置頂領軍整張明細面板（依模式於右側呈現成對結束鈕或清除篩選） */}
+      {(() => {
+        const hasHeaderRightAction = cloudSyncViewMode !== 'off' || effectiveDuplicateFilterActive || isFiltered;
+        const titleText = historySyncProgress
+          ? `明細 · 載入中 ${Math.max(historySyncProgress.loaded, transactions.length).toLocaleString()} / ${historySyncProgress.total.toLocaleString()} 筆`
+          : scopedTotalCount < transactions.length
+          ? `明細 · ${isScopeFiltered ? '篩選' : '本月'} ${scopedTotalCount.toLocaleString()} / ${hasHeaderRightAction ? '共' : '帳本共'} ${transactions.length.toLocaleString()} 筆`
+          : `明細 · 共 ${transactions.length.toLocaleString()} 筆`;
+        return (
+          <View style={styles.sectionHeaderTitleRow}>
+            <View style={styles.ledgerSheetAccentBar} />
             <Text
-              style={[
-                styles.cloudExitBtnText,
-                isDark && styles.cloudExitBtnTextDark,
-              ]}
+              style={[styles.sectionInlineTitle, isDark && { color: colors.text.primary }]}
               numberOfLines={1}
-              maxFontSizeMultiplier={1.08}
+              ellipsizeMode="tail"
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              maxFontSizeMultiplier={1.12}
             >
-              {cloudSyncViewMode === 'unreviewed' ? '✕ 結束核對' : '✕ 結束檢視'}
+              {titleText}
             </Text>
-          </TouchableOpacity>
-        )}
-      </View>
+            {cloudSyncViewMode === 'unreviewed' ? (
+              <TouchableOpacity
+                activeOpacity={0.78}
+                onPress={() => {
+                  setCloudSyncViewMode('off');
+                  setCloudSyncTypeFilter('all');
+                }}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                style={[styles.headerActionBtn, styles.headerActionAmber]}
+              >
+                <Text
+                  style={[styles.headerActionBtnText, styles.headerActionAmberText]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.08}
+                >
+                  ✕ 結束核對
+                </Text>
+              </TouchableOpacity>
+            ) : cloudSyncViewMode !== 'off' ? (
+              <TouchableOpacity
+                activeOpacity={0.78}
+                onPress={() => {
+                  setCloudSyncViewMode('off');
+                  setCloudSyncTypeFilter('all');
+                }}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                style={[styles.headerActionBtn, styles.headerActionBlue]}
+              >
+                <Text
+                  style={[styles.headerActionBtnText, styles.headerActionBlueText]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.08}
+                >
+                  ✕ 結束檢視
+                </Text>
+              </TouchableOpacity>
+            ) : effectiveDuplicateFilterActive ? (
+              <TouchableOpacity
+                activeOpacity={0.78}
+                onPress={() => {
+                  setIsDuplicateFilterActive(false);
+                  setDuplicateSubFilter('all');
+                }}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                style={[styles.headerActionBtn, styles.headerActionPrimarySolid]}
+              >
+                <Text
+                  style={[styles.headerActionBtnText, styles.headerActionPrimarySolidText]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.08}
+                >
+                  ✕ 結束檢視
+                </Text>
+              </TouchableOpacity>
+            ) : isFiltered ? (
+              <TouchableOpacity
+                activeOpacity={0.78}
+                onPress={resetFilters}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                style={[styles.headerActionBtn, styles.headerActionReset]}
+              >
+                <Text
+                  style={[styles.headerActionBtnText, styles.headerActionResetText]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.08}
+                >
+                  清除篩選 ↺
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        );
+      })()}
 
       {/* 🔍 店家 / 關鍵字即時搜尋列 + 📋 待辦常駐入口 + 🧾 發票對獎 */}
       <View
@@ -2529,14 +2766,14 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         )}
 
         {/* 一鍵快切：全部雲端發票模式（有雲端同步紀錄時才顯示，保留目前月份與成員並僅於 all 模式高亮） */}
-        {(allCloudTotalCount > 0 || cloudSyncViewMode !== 'off') && (
+        {(allCloudTotalCount > 0 || cloudSyncViewMode === 'all') && (
           <TouchableOpacity
             activeOpacity={0.7}
             style={[
               styles.filterQuickToggleChip,
               cloudSyncViewMode === 'all' && styles.filterCloudToggleChipActive,
               isDark && cloudSyncViewMode === 'all' && {
-                backgroundColor: 'rgba(14, 165, 233, 0.22)',
+                backgroundColor: '#0C2D48',
                 borderColor: '#38BDF8',
               },
             ]}
@@ -2545,6 +2782,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 setCloudSyncViewMode('off');
                 setCloudSyncTypeFilter('all');
               } else {
+                setIsDuplicateFilterActive(false);
+                setDuplicateSubFilter('all');
                 setCloudSyncTypeFilter('all');
                 setCloudSyncViewMode('all');
               }
@@ -2564,28 +2803,22 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           </TouchableOpacity>
         )}
 
-        {/* 並存快切：近 14 天待核對雲端發票（歸零自動隱藏，跨月檢視待本人或管理員核對之項目） */}
+        {/* 並存快切：近 14 天待核對雲端發票（未選中柔和提示，選中實心琥珀金高辨識，與右上角結束核對成對） */}
         {(memberScopedUnreviewedStats.total > 0 || cloudSyncViewMode === 'unreviewed') && (
           <TouchableOpacity
             activeOpacity={0.7}
             style={[
               styles.filterQuickToggleChip,
               styles.filterPendingReviewChip,
-              isDark && {
-                backgroundColor: 'rgba(245, 158, 11, 0.14)',
-                borderColor: 'rgba(251, 191, 36, 0.4)',
-              },
               cloudSyncViewMode === 'unreviewed' && styles.filterPendingReviewChipActive,
-              isDark && cloudSyncViewMode === 'unreviewed' && {
-                backgroundColor: 'rgba(245, 158, 11, 0.25)',
-                borderColor: '#FBBF24',
-              },
             ]}
             onPress={() => {
               if (cloudSyncViewMode === 'unreviewed') {
                 setCloudSyncViewMode('off');
                 setCloudSyncTypeFilter('all');
               } else {
+                setIsDuplicateFilterActive(false);
+                setDuplicateSubFilter('all');
                 setFilterMonth('all');
                 setCloudSyncTypeFilter('all');
                 setCloudSyncViewMode('unreviewed');
@@ -2596,7 +2829,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               style={[
                 styles.filterQuickToggleText,
                 styles.filterPendingReviewText,
-                isDark && { color: '#FCD34D' },
                 cloudSyncViewMode === 'unreviewed' && styles.filterPendingReviewTextActive,
               ]}
               numberOfLines={1}
@@ -2607,13 +2839,38 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           </TouchableOpacity>
         )}
 
-        {isFiltered && (
+        {/* 純篩選快切：疑似重複消費（僅篩出相關明細逐筆檢視，選中與右上角結束檢視成對主色） */}
+        {(recentDuplicatePairs.length > 0 || effectiveDuplicateFilterActive) && (
           <TouchableOpacity
             activeOpacity={0.7}
-            style={styles.filterResetChip}
-            onPress={resetFilters}
+            style={[
+              styles.filterQuickToggleChip,
+              styles.filterDuplicateChip,
+              effectiveDuplicateFilterActive && styles.filterDuplicateChipActive,
+            ]}
+            onPress={() => {
+              if (effectiveDuplicateFilterActive) {
+                setIsDuplicateFilterActive(false);
+                setDuplicateSubFilter('all');
+              } else {
+                setCloudSyncViewMode('off');
+                setCloudSyncTypeFilter('all');
+                setDuplicateSubFilter('all');
+                setIsDuplicateFilterActive(true);
+              }
+            }}
           >
-            <Text style={styles.filterResetText} maxFontSizeMultiplier={1.08}>清除篩選 ↺</Text>
+            <Text
+              style={[
+                styles.filterQuickToggleText,
+                styles.filterDuplicateText,
+                effectiveDuplicateFilterActive && styles.filterDuplicateTextActive,
+              ]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.08}
+            >
+              {`🔗 疑似重複 (${recentDuplicatePairs.length})`}
+            </Text>
           </TouchableOpacity>
         )}
       </HorizontalScrollView>
@@ -2647,6 +2904,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           <Text style={styles.emptyIcon}>
             {cloudSyncViewMode !== 'off'
               ? '☁️'
+              : effectiveDuplicateFilterActive
+              ? '🔗'
               : transactionTypeFilter === 'memo'
               ? '📝'
               : transactionTypeFilter === 'financial'
@@ -2662,6 +2921,10 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               ? (searchQuery.trim()
                   ? `查無「${searchQuery.trim()}」的雲端發票`
                   : '目前篩選範圍內沒有雲端發票')
+              : effectiveDuplicateFilterActive
+              ? (searchQuery.trim()
+                  ? `查無「${searchQuery.trim()}」的疑似重複明細`
+                  : '目前沒有符合條件的疑似重複明細')
               : transactionTypeFilter === 'memo' && !searchQuery.trim()
               ? '目前沒有生活備忘或待辦記事'
               : transactionTypeFilter === 'financial' && !searchQuery.trim()
@@ -3319,27 +3582,45 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: '700',
       color: colors.text.primary,
     },
-    cloudExitBtn: {
-      backgroundColor: '#E0F2FE',
-      borderColor: '#0284C7',
+    headerActionBtn: {
       borderWidth: 1,
       borderRadius: 999,
-      paddingHorizontal: 10,
-      paddingVertical: 4,
+      paddingHorizontal: 9,
+      paddingVertical: 3.5,
       flexShrink: 0,
-      marginLeft: 8,
+      marginLeft: 6,
     },
-    cloudExitBtnDark: {
-      backgroundColor: 'rgba(14, 165, 233, 0.22)',
-      borderColor: '#38BDF8',
-    },
-    cloudExitBtnText: {
+    headerActionBtnText: {
       fontSize: 11.5,
       fontWeight: '700',
-      color: '#0369A1',
     },
-    cloudExitBtnTextDark: {
-      color: '#7DD3FC',
+    headerActionBlue: {
+      backgroundColor: isDark ? '#0C2D48' : '#E0F2FE',
+      borderColor: isDark ? '#38BDF8' : '#0284C7',
+    },
+    headerActionBlueText: {
+      color: isDark ? '#7DD3FC' : '#0369A1',
+    },
+    headerActionAmber: {
+      backgroundColor: isDark ? '#3B2608' : '#FEF3C7',
+      borderColor: isDark ? '#FBBF24' : '#D97706',
+    },
+    headerActionAmberText: {
+      color: isDark ? '#FCD34D' : '#B45309',
+    },
+    headerActionPrimarySolid: {
+      backgroundColor: colors.brand.primary,
+      borderColor: colors.brand.primary,
+    },
+    headerActionPrimarySolidText: {
+      color: colors.brand.onPrimary,
+    },
+    headerActionReset: {
+      backgroundColor: colors.brand.primarySubtle,
+      borderColor: colors.brand.primaryBorder,
+    },
+    headerActionResetText: {
+      color: colors.brand.primaryText,
     },
     typeFilterInlineContainer: {
       width: '100%',
@@ -3365,29 +3646,29 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderWidth: 1,
       shadowColor: colors.brand.primary,
       shadowOffset: { width: 0, height: 1 },
-      shadowOpacity: 0.08,
+      shadowOpacity: isDark ? 0 : 0.08,
       shadowRadius: 2,
-      elevation: 2,
+      elevation: isDark ? 0 : 2,
     },
     typeFilterInlineTabActiveFinancial: {
-      backgroundColor: isDark ? 'rgba(37, 99, 235, 0.2)' : '#EFF6FF',
-      borderColor: '#3B82F6',
+      backgroundColor: isDark ? '#172554' : '#EFF6FF',
+      borderColor: isDark ? '#38BDF8' : '#3B82F6',
       borderWidth: 1,
       shadowColor: '#1D4ED8',
       shadowOffset: { width: 0, height: 1 },
-      shadowOpacity: 0.1,
+      shadowOpacity: isDark ? 0 : 0.1,
       shadowRadius: 2,
-      elevation: 2,
+      elevation: isDark ? 0 : 2,
     },
     typeFilterInlineTabActiveMemo: {
-      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7',
-      borderColor: '#F59E0B',
+      backgroundColor: isDark ? '#3B2608' : '#FEF3C7',
+      borderColor: isDark ? '#FBBF24' : '#F59E0B',
       borderWidth: 1,
       shadowColor: '#B45309',
       shadowOffset: { width: 0, height: 1 },
-      shadowOpacity: 0.1,
+      shadowOpacity: isDark ? 0 : 0.1,
       shadowRadius: 2,
-      elevation: 2,
+      elevation: isDark ? 0 : 2,
     },
     typeFilterInlineTabText: {
       fontSize: 12,
@@ -3399,11 +3680,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: '800',
     },
     typeFilterInlineTabTextActiveFinancial: {
-      color: isDark ? '#60A5FA' : '#1D4ED8',
+      color: isDark ? '#93C5FD' : '#1D4ED8',
       fontWeight: '800',
     },
     typeFilterInlineTabTextActiveMemo: {
-      color: isDark ? '#FBBF24' : '#B45309',
+      color: isDark ? '#FCD34D' : '#B45309',
       fontWeight: '800',
     },
     searchBarContainer: {
@@ -3625,18 +3906,35 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: '700',
     },
     filterPendingReviewChip: {
-      backgroundColor: '#FFFBEB',
-      borderColor: '#FCD34D',
+      backgroundColor: isDark ? colors.background.cardSubtle : colors.background.canvas,
+      borderColor: isDark ? 'rgba(251, 191, 36, 0.38)' : '#FDE68A',
     },
     filterPendingReviewChipActive: {
-      backgroundColor: '#FEF3C7',
-      borderColor: '#D97706',
+      backgroundColor: '#D97706',
+      borderColor: isDark ? '#FBBF24' : '#B45309',
     },
     filterPendingReviewText: {
-      color: '#B45309',
+      color: isDark ? '#FCD34D' : '#B45309',
       fontWeight: '700',
     },
     filterPendingReviewTextActive: {
+      color: '#FFFFFF',
+      fontWeight: '800',
+    },
+    filterDuplicateChip: {
+      backgroundColor: isDark ? colors.background.cardSubtle : colors.background.canvas,
+      borderColor: colors.brand.primaryBorder,
+    },
+    filterDuplicateChipActive: {
+      backgroundColor: colors.brand.primary,
+      borderColor: colors.brand.primary,
+    },
+    filterDuplicateText: {
+      color: colors.brand.primaryText,
+      fontWeight: '700',
+    },
+    filterDuplicateTextActive: {
+      color: colors.brand.onPrimary,
       fontWeight: '800',
     },
     listSectionHeader: {
@@ -3759,21 +4057,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     filterChipArrowActive: {
       color: colors.brand.primary,
-    },
-    filterResetChip: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingVertical: 6,
-      paddingHorizontal: 12,
-      borderRadius: 16,
-      backgroundColor: colors.brand.primarySubtle,
-      borderWidth: 1,
-      borderColor: colors.brand.primaryBorder,
-    },
-    filterResetText: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: colors.brand.primaryText,
     },
     filterEmptyResetBtn: {
       marginTop: 12,
