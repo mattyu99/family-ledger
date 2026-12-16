@@ -278,6 +278,8 @@ const AppContent: React.FC = () => {
   const [modalLinkedMemoId, setModalLinkedMemoId] = useState<string | undefined>(undefined);
   const [modalLinkedCompletionNote, setModalLinkedCompletionNote] = useState<string | undefined>(undefined);
   const [modalDefaultDemoPublicMemo, setModalDefaultDemoPublicMemo] = useState<boolean>(false);
+  const [modalTransferMemberId, setModalTransferMemberId] = useState<string | undefined>(undefined);
+  const [modalTransferCategory, setModalTransferCategory] = useState<'banks' | 'cash' | undefined>(undefined);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [duplicateMergeModalVisible, setDuplicateMergeModalVisible] = useState(false);
   const [duplicateMergeInitialScope, setDuplicateMergeInitialScope] = useState<'recent' | 'all'>('recent');
@@ -613,6 +615,7 @@ const AppContent: React.FC = () => {
   const [accountsManageModalVisible, setAccountsManageModalVisible] = useState(false);
   const [accountsManageModalScope, setAccountsManageModalScope] = useState<'all' | 'my'>('my');
   const [accountsManageModalInitialTab, setAccountsManageModalInitialTab] = useState<'credit_card' | 'stored_value' | 'bank' | 'cash' | 'carrier' | undefined>(undefined);
+  const [accountsManageModalTargetMemberId, setAccountsManageModalTargetMemberId] = useState<string | undefined>(undefined);
   const modalSwitchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [paymentMethodsModalVisible, setPaymentMethodsModalVisible] = useState(false);
   const [categoryModalVisible, setCategoryModalVisible] = useState(false);
@@ -706,11 +709,15 @@ const AppContent: React.FC = () => {
   const openReconcileModalForCurrentFilter = (
     accountType: 'credit_card' | 'stored_value',
     accountId?: string,
-    scopeOverride?: 'my' | 'all'
+    scopeOverride?: 'my' | 'all',
+    targetMemberIdOverride?: string
   ) => {
     setReconcileAccountType(accountType);
     setReconcileAccountId(accountId);
-    if (scopeOverride) {
+    if (targetMemberIdOverride && targetMemberIdOverride !== 'all') {
+      setReconcileModalScope('all');
+      setReconcileModalTargetMemberId(targetMemberIdOverride);
+    } else if (scopeOverride) {
       setReconcileModalScope(scopeOverride);
       setReconcileModalTargetMemberId(undefined);
     } else if (filterMemberId === 'all') {
@@ -746,13 +753,15 @@ const AppContent: React.FC = () => {
     modalSwitchTimerRef.current = setTimeout(() => {
       setAccountsManageModalScope(scope);
       setAccountsManageModalInitialTab(initialTab);
+      setAccountsManageModalTargetMemberId(undefined);
       setAccountsManageModalVisible(true);
     }, delay);
   };
 
   const handleSwitchManageAccountsToReconcile = (
     accountType: 'credit_card' | 'stored_value',
-    scope: 'my' | 'all'
+    scope: 'my' | 'all',
+    targetMemberId?: string
   ) => {
     if (modalSwitchTimerRef.current) {
       clearTimeout(modalSwitchTimerRef.current);
@@ -760,9 +769,10 @@ const AppContent: React.FC = () => {
     returnToCloudSyncAfterAccountsRef.current = false;
     setAccountsManageModalVisible(false);
     setAccountsManageModalInitialTab(undefined);
+    setAccountsManageModalTargetMemberId(undefined);
     const delay = Platform.OS === 'ios' ? 220 : 60;
     modalSwitchTimerRef.current = setTimeout(() => {
-      openReconcileModalForCurrentFilter(accountType, undefined, scope);
+      openReconcileModalForCurrentFilter(accountType, undefined, scope, targetMemberId);
     }, delay);
   };
 
@@ -1184,9 +1194,11 @@ const AppContent: React.FC = () => {
             setFilterMonth={setFilterMonth}
             filterMemberId={filterMemberId}
             setFilterMemberId={setFilterMemberId}
-            onOpenModal={(mode, recipientId) => {
+            onOpenModal={(mode, recipientId, transferOptions) => {
               setModalMode(mode);
               setModalRecipientId(recipientId);
+              setModalTransferMemberId(transferOptions?.targetMemberId);
+              setModalTransferCategory(transferOptions?.preferredCategory);
               setModalVisible(true);
             }}
             onOpenEditTransaction={(tx) => setEditingTransaction(tx)}
@@ -1195,9 +1207,10 @@ const AppContent: React.FC = () => {
               setBudgetManageModalTab(tab || 'family');
               setBudgetManageModalVisible(true);
             }}
-            onOpenAccountsManageModal={(scope) => {
+            onOpenAccountsManageModal={(scope, initialTab, targetMemberId) => {
               setAccountsManageModalScope(scope || 'all');
-              setAccountsManageModalInitialTab(undefined);
+              setAccountsManageModalInitialTab(initialTab);
+              setAccountsManageModalTargetMemberId(targetMemberId);
               setAccountsManageModalVisible(true);
             }}
             onOpenRecurringModal={(scope, targetMemberId, initialTab) => {
@@ -1244,6 +1257,7 @@ const AppContent: React.FC = () => {
             onOpenAccountsManageModal={(scope, initialTab) => {
               setAccountsManageModalScope(scope || 'my');
               setAccountsManageModalInitialTab(initialTab);
+              setAccountsManageModalTargetMemberId(undefined);
               setAccountsManageModalVisible(true);
             }}
             onOpenPaymentMethodsModal={() => setPaymentMethodsModalVisible(true)}
@@ -1449,6 +1463,8 @@ const AppContent: React.FC = () => {
         onClearAutoOpenScanner={() => setModalAutoOpenScanner(false)}
         resetKey={modalResetKey}
         defaultDemoPublicMemo={modalDefaultDemoPublicMemo}
+        defaultTransferMemberId={modalTransferMemberId}
+        defaultTransferCategory={modalTransferCategory}
         onSuccess={() => {
           if (isDemoLedger) {
             handleMarkQuestCompleted('quest_public_memo');
@@ -1459,6 +1475,8 @@ const AppContent: React.FC = () => {
           setModalDefaultAmount(undefined);
           setModalDefaultMerchant(undefined);
           setModalDefaultDemoPublicMemo(false);
+          setModalTransferMemberId(undefined);
+          setModalTransferCategory(undefined);
         }}
         onClose={() => {
           setModalVisible(false);
@@ -1471,6 +1489,8 @@ const AppContent: React.FC = () => {
           setModalLinkedCompletionNote(undefined);
           setModalAutoOpenScanner(false);
           setModalDefaultDemoPublicMemo(false);
+          setModalTransferMemberId(undefined);
+          setModalTransferCategory(undefined);
         }}
       />
 
@@ -1597,6 +1617,7 @@ const AppContent: React.FC = () => {
           setCloudInvoiceModalVisible(false);
           setAccountsManageModalScope((isOwner || isAdminMode) ? 'all' : 'my');
           setAccountsManageModalInitialTab(initialTab);
+          setAccountsManageModalTargetMemberId(undefined);
           setAccountsManageModalVisible(true);
         }}
         onOpenAllCloudSyncedInLedger={(initialFilter, options) => {
@@ -1656,6 +1677,7 @@ const AppContent: React.FC = () => {
           setMobileBarcodeInitialCode(undefined);
           setAccountsManageModalScope((isOwner || isAdminMode) ? 'all' : 'my');
           setAccountsManageModalInitialTab('carrier');
+          setAccountsManageModalTargetMemberId(undefined);
           setAccountsManageModalVisible(true);
         }}
       />
@@ -1707,6 +1729,7 @@ const AppContent: React.FC = () => {
         onClose={() => {
           setAccountsManageModalVisible(false);
           setAccountsManageModalInitialTab(undefined);
+          setAccountsManageModalTargetMemberId(undefined);
           if (returnToCloudSyncAfterAccountsRef.current) {
             returnToCloudSyncAfterAccountsRef.current = false;
             setCloudInvoiceModalVisible(true);
@@ -1714,6 +1737,7 @@ const AppContent: React.FC = () => {
         }}
         initialTab={accountsManageModalInitialTab}
         scope={accountsManageModalScope}
+        targetMemberId={accountsManageModalTargetMemberId}
         onOpenReconcile={handleSwitchManageAccountsToReconcile}
         onOpenMobileBarcode={(code) => {
           returnToAccountsAfterBarcodeRef.current = true;

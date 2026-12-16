@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.19';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.19 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 100;
+export const APP_BUILD_REVISION = 101;
 
-// 完整版本字串 (例如 "1.0.19.100")
+// 完整版本字串 (例如 "1.0.19.101")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-04 ~ 2026-12-16',
     title: 'LINE 日報與帳單提醒升級、帳單支付精簡、生活記事與主題強化及自建雲端切換',
     highlights: [
+      '💎 淨值四大資產分類智慧連動：點選銀行、現金、儲值卡或信用卡方塊時，底部按鈕自動切換為對應對帳、帳戶互轉或該成員專屬管理與純瀏覽視角，點擊卡片明細即可直接對帳。',
       '💎 總覽資產展開與個人財務淨值排版優化：對稱緊湊淨值展開列並依四種字級自適應齊高固定總覽與明細標題列防抖動，淨值詳情精簡為點擊四大分類卡片展開清晰分隔的帳戶明細，告別標題折行與長清單洗版。',
       '🛡️ 帳本備份還原與報表匯出強化：還原資料時自動對齊發票忽略名單、轉帳卡片連動、預算與載具規則並即時生效，匯出電子帳單清單並補齊試算表報表的付款方式、卡片、發票與轉帳類型。',
       '🔔 總覽智慧提醒底座與明細一體面板：帳單、待辦、發票、重複與備份五類提醒各具專屬配色收進總覽底部輪播與展開；明細標題整合清除篩選及成對結束鈕，並連動成員與月份篩選。',

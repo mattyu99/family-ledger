@@ -29,6 +29,7 @@ import {
   getRecommendedDiscountLabel,
   formatExpenseNoteWithDiscount,
   getSmartDiscountLabels,
+  isAccountBelongingToMember,
   resolveCardAccentColor,
 } from '../lib/payment';
 import { getCategoryIcon } from '../lib/icons';
@@ -200,6 +201,8 @@ interface AddTransactionModalProps {
   onClearAutoOpenScanner?: () => void;
   resetKey?: number;
   defaultDemoPublicMemo?: boolean;
+  defaultTransferMemberId?: string;
+  defaultTransferCategory?: 'banks' | 'cash';
 }
 
 export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
@@ -218,6 +221,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   onClearAutoOpenScanner,
   resetKey,
   defaultDemoPublicMemo,
+  defaultTransferMemberId,
+  defaultTransferCategory,
 }) => {
   const { isDark, colors } = useTheme();
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
@@ -1430,6 +1435,32 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     return pool.filter(m => m.toLowerCase().includes(query)).slice(0, 10);
   }, [categories, type, selectedCategoryId, recentMerchants, merchant, note]);
 
+  const preferredTransferMemberId = useMemo(() => {
+    if (defaultTransferMemberId && defaultTransferMemberId !== 'all') {
+      return defaultTransferMemberId;
+    }
+    return currentUser?.id;
+  }, [defaultTransferMemberId, currentUser?.id]);
+
+  const preferredTransferMember = useMemo(() => {
+    if (!preferredTransferMemberId) return undefined;
+    return getMemberById(preferredTransferMemberId) || members.find(m => m.id === preferredTransferMemberId);
+  }, [preferredTransferMemberId, getMemberById, members]);
+
+  const orderedTransferAccounts = useMemo(() => {
+    if (!preferredTransferMemberId) return paymentAccounts;
+    const preferred: typeof paymentAccounts = [];
+    const others: typeof paymentAccounts = [];
+    paymentAccounts.forEach(acc => {
+      if (isAccountBelongingToMember(acc, preferredTransferMemberId, preferredTransferMember, currentUser, members, getMemberById)) {
+        preferred.push(acc);
+      } else {
+        others.push(acc);
+      }
+    });
+    return [...preferred, ...others];
+  }, [paymentAccounts, preferredTransferMemberId, preferredTransferMember, currentUser, members, getMemberById]);
+
   // 表單重設函式：全面清空金額、分類、付款方式、卡片與備註，回到初始純淨狀態
   const resetForm = React.useCallback(() => {
     setSelectedDate(new Date());
@@ -1475,8 +1506,48 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     setViewingPhotoModal(false);
     setScannerModalVisible(false);
 
-    const fromCandidate = paymentAccounts.find(a => a.type === 'bank' || a.type === 'cash') || paymentAccounts[0];
-    const toCandidate = paymentAccounts.find(a => a.id !== fromCandidate?.id) || paymentAccounts[1];
+    const preferredAccounts = preferredTransferMemberId
+      ? orderedTransferAccounts.filter(a =>
+          isAccountBelongingToMember(a, preferredTransferMemberId, preferredTransferMember, currentUser, members, getMemberById)
+        )
+      : orderedTransferAccounts;
+    const preferredSources = preferredAccounts.filter(
+      a => a.type === 'bank' || a.type === 'cash' || a.type === 'stored_value'
+    );
+    const allSources = orderedTransferAccounts.filter(
+      a => a.type === 'bank' || a.type === 'cash' || a.type === 'stored_value'
+    );
+    const sourcePool = preferredSources.length > 0 ? preferredSources : allSources;
+
+    let fromCandidate: (typeof orderedTransferAccounts)[number] | undefined;
+    if (defaultTransferCategory === 'banks') {
+      fromCandidate = sourcePool.find(a => a.type === 'bank') || sourcePool[0] || orderedTransferAccounts[0];
+    } else if (defaultTransferCategory === 'cash') {
+      fromCandidate =
+        sourcePool.find(a => a.type === 'cash') ||
+        sourcePool.find(a => a.type === 'bank') ||
+        sourcePool[0] ||
+        orderedTransferAccounts[0];
+    } else {
+      fromCandidate =
+        sourcePool.find(a => a.type === 'bank' || a.type === 'cash') ||
+        sourcePool[0] ||
+        orderedTransferAccounts[0];
+    }
+
+    const preferredDestinations = preferredAccounts.filter(a => a.id !== fromCandidate?.id);
+    const fallbackDestinations = orderedTransferAccounts.filter(a => a.id !== fromCandidate?.id);
+    const destPool = preferredDestinations.length > 0 ? preferredDestinations : fallbackDestinations;
+
+    let toCandidate = destPool[0];
+    if (defaultTransferCategory === 'cash' && fromCandidate) {
+      if (fromCandidate.type === 'bank') {
+        toCandidate = destPool.find(a => a.type === 'cash') || destPool[0];
+      } else if (fromCandidate.type === 'cash') {
+        toCandidate = destPool.find(a => a.type === 'bank' || a.type === 'stored_value') || destPool[0];
+      }
+    }
+
     setTransferFromAccountId(fromCandidate?.id || '');
     setTransferToAccountId(toCandidate?.id || '');
 
@@ -1540,7 +1611,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     } else {
       setSelectedCategoryId('');
     }
-  }, [initialMode, defaultNote, defaultPayerId, defaultRecipientId, defaultAmount, defaultMerchant, currentUser, members, categories, getMemberById, paymentAccounts]);
+  }, [initialMode, defaultNote, defaultPayerId, defaultRecipientId, defaultAmount, defaultMerchant, currentUser, members, categories, getMemberById, orderedTransferAccounts, preferredTransferMemberId, preferredTransferMember, defaultTransferCategory]);
 
   // 當彈窗開啟時，全面執行 resetForm 確保畫面乾淨無前次殘留；若指定 autoOpenScanner 則自動喚起發票相機
   const prevVisibleRef = React.useRef(false);
@@ -4085,7 +4156,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       contentContainerStyle={styles.transferFlowScroll}
                       keyboardShouldPersistTaps="handled"
                     >
-                      {paymentAccounts.filter(a => a.type === 'bank' || a.type === 'cash' || a.type === 'stored_value').map(account => {
+                      {orderedTransferAccounts.filter(a => a.type === 'bank' || a.type === 'cash' || a.type === 'stored_value').map(account => {
                         const isSelected = transferFromAccountId === account.id;
                         const icon = account.type === 'bank' ? '🏦' : account.type === 'cash' ? '💵' : (account.icon || '🚌');
                         const defaultLight = account.type === 'bank' ? '#8B5CF6' : account.type === 'cash' ? '#10B981' : '#0284C7';
@@ -4108,7 +4179,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                             onPress={() => {
                               setTransferFromAccountId(account.id);
                               if (transferToAccountId === account.id) {
-                                const other = paymentAccounts.find(a => a.id !== account.id);
+                                const other = orderedTransferAccounts.find(a => a.id !== account.id);
                                 if (other) setTransferToAccountId(other.id);
                               }
                             }}
@@ -4155,7 +4226,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       contentContainerStyle={styles.transferFlowScroll}
                       keyboardShouldPersistTaps="handled"
                     >
-                      {paymentAccounts.filter(a => a.id !== transferFromAccountId).map(account => {
+                      {orderedTransferAccounts.filter(a => a.id !== transferFromAccountId).map(account => {
                         const isSelected = transferToAccountId === account.id;
                         const isCard = account.type === 'credit_card';
                         const icon = account.type === 'bank' ? '🏦' : account.type === 'cash' ? '💵' : isCard ? '💳' : (account.icon || '🚌');

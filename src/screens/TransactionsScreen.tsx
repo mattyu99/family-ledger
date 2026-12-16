@@ -20,7 +20,7 @@ import { useFontSize } from '../theme/FontSizeContext';
 import { ThemeColors } from '../theme/colors';
 import { Transaction } from '../types/database';
 import { TransactionItem } from '../components/TransactionItem';
-import { NetWorthWidget } from '../components/NetWorthWidget';
+import { NetWorthWidget, AccountsManageTab } from '../components/NetWorthWidget';
 import { StoredValueWidget } from '../components/StoredValueWidget';
 import { HorizontalScrollView } from '../components/HorizontalScrollView';
 import { SmartNoticeDock, SmartNoticeItem } from '../components/SmartNoticeDock';
@@ -98,11 +98,15 @@ export interface TransactionsScreenProps {
   setFilterMonth: (month: string) => void;
   filterMemberId: string;
   setFilterMemberId: (memberId: string) => void;
-  onOpenModal: (mode: 'expense' | 'income' | 'transfer' | 'allowance' | 'memo', recipientId?: string) => void;
+  onOpenModal: (
+    mode: 'expense' | 'income' | 'transfer' | 'allowance' | 'memo',
+    recipientId?: string,
+    transferOptions?: { preferredCategory?: 'banks' | 'cash'; targetMemberId?: string }
+  ) => void;
   onOpenEditTransaction: (tx: Transaction) => void;
   onOpenMemoCompletion: (tx: Transaction) => void;
   onOpenBudgetManageModal: (tab?: 'family' | 'members') => void;
-  onOpenAccountsManageModal: (scope?: 'all' | 'my') => void;
+  onOpenAccountsManageModal: (scope?: 'all' | 'my', initialTab?: AccountsManageTab, targetMemberId?: string) => void;
   onOpenRecurringModal: (scope: 'all' | 'my', targetMemberId?: string, initialTab?: 'bills' | 'pending' | 'installments') => void;
   onOpenMemoTodoModal: () => void;
   onOpenInvoiceLotteryModal: () => void;
@@ -2394,12 +2398,27 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         <View style={styles.expandedAssetContentStandalone}>
           <NetWorthWidget
             filterMemberId={filterMemberId}
-            onOpenTransferModal={() => onOpenModal('transfer')}
-            onOpenAccountsManageModal={() => onOpenAccountsManageModal(filterMemberId && filterMemberId === currentUser?.id ? 'my' : 'all')}
+            onOpenTransferModal={(transferOptions) => onOpenModal('transfer', undefined, transferOptions)}
+            onOpenAccountsManageModal={(initialTab) => {
+              if (!filterMemberId || filterMemberId === 'all') {
+                onOpenAccountsManageModal('all', initialTab, undefined);
+                return;
+              }
+              const targetM = members.find(m => m.id === filterMemberId) || getMemberById(filterMemberId);
+              const isMe =
+                filterMemberId === currentUser?.id ||
+                (!!currentUser?.display_name &&
+                  targetM?.display_name?.trim().toLowerCase() === currentUser.display_name.trim().toLowerCase());
+              if (isMe) {
+                onOpenAccountsManageModal('my', initialTab, undefined);
+              } else {
+                onOpenAccountsManageModal('all', initialTab, filterMemberId);
+              }
+            }}
+            onOpenReconcileModal={(type, accountId) => onOpenReconcileModal(type, accountId)}
           />
           <StoredValueWidget
             filterMemberId={filterMemberId}
-            onOpenCreditCardReconcile={() => onOpenReconcileModal('credit_card')}
             onOpenReconcile={(card) => onOpenReconcileModal('stored_value', card?.id)}
           />
         </View>

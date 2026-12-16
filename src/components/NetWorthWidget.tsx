@@ -12,20 +12,25 @@ import { useTheme } from '../theme/ThemeContext';
 import { useFontSize } from '../theme/FontSizeContext';
 import { ThemeColors } from '../theme/colors';
 
-type AssetCategoryKey = 'banks' | 'cash' | 'storedValues' | 'creditCards';
+export type NetWorthAssetCategory = 'banks' | 'cash' | 'storedValues' | 'creditCards';
+export type AccountsManageTab = 'credit_card' | 'stored_value' | 'bank' | 'cash' | 'carrier';
+
+type AssetCategoryKey = NetWorthAssetCategory;
 
 export interface NetWorthWidgetProps {
-  onOpenTransferModal: () => void;
-  onOpenAccountsManageModal: () => void;
+  onOpenTransferModal: (options?: { preferredCategory?: 'banks' | 'cash'; targetMemberId?: string }) => void;
+  onOpenAccountsManageModal: (initialTab?: AccountsManageTab) => void;
+  onOpenReconcileModal?: (type: 'credit_card' | 'stored_value', accountId?: string) => void;
   filterMemberId?: string;
 }
 
 export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
   onOpenTransferModal,
   onOpenAccountsManageModal,
+  onOpenReconcileModal,
   filterMemberId,
 }) => {
-  const { getNetWorthSummary, members, currentUser, getMemberById } = useLedger();
+  const { getNetWorthSummary, members, currentUser, getMemberById, isOwner } = useLedger();
   const { isPrivacyMaskActive, togglePrivacyMask } = usePrivacy();
   const { isDark, colors } = useTheme();
   const { fontScale } = useFontSize();
@@ -76,6 +81,64 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
         targetMember?.display_name?.trim().toLowerCase() === currentUser.display_name.trim().toLowerCase())
     );
   }, [isAll, filterMemberId, currentUser, targetMember]);
+
+  const canManageCurrentScope = isOwner || isMe;
+
+  const mappedAccountsManageTab: AccountsManageTab =
+    selectedCategory === 'banks'
+      ? 'bank'
+      : selectedCategory === 'cash'
+      ? 'cash'
+      : selectedCategory === 'storedValues'
+      ? 'stored_value'
+      : 'credit_card';
+
+  const manageBtnLabel = useMemo(() => {
+    const prefix = canManageCurrentScope ? '⚙️ 管理' : '👁️ 查看';
+    if (selectedCategory === 'banks') return `${prefix}銀行帳戶`;
+    if (selectedCategory === 'cash') return `${prefix}現金皮夾`;
+    if (selectedCategory === 'storedValues') return `${prefix}儲值卡`;
+    if (selectedCategory === 'creditCards') return `${prefix}信用卡`;
+    return `${prefix}帳戶`;
+  }, [canManageCurrentScope, selectedCategory]);
+
+  const leftActionConfig = useMemo(() => {
+    if (selectedCategory === 'creditCards') {
+      if (!onOpenReconcileModal) return null;
+      return {
+        label: '📊 信用卡對帳',
+        onPress: () => onOpenReconcileModal('credit_card'),
+      };
+    }
+    if (selectedCategory === 'storedValues') {
+      if (!onOpenReconcileModal) return null;
+      return {
+        label: '📊 儲值卡對帳',
+        onPress: () => onOpenReconcileModal('stored_value'),
+      };
+    }
+    if (!canManageCurrentScope) {
+      return null;
+    }
+    if (selectedCategory === 'banks' || selectedCategory === 'cash') {
+      const preferredCategory = selectedCategory;
+      return {
+        label: '⇄ 帳戶互轉',
+        onPress: () =>
+          onOpenTransferModal({
+            preferredCategory,
+            targetMemberId: isAll ? undefined : filterMemberId,
+          }),
+      };
+    }
+    return {
+      label: '⇄ 互轉 / 繳卡費',
+      onPress: () =>
+        onOpenTransferModal({
+          targetMemberId: isAll ? undefined : filterMemberId,
+        }),
+    };
+  }, [selectedCategory, onOpenReconcileModal, canManageCurrentScope, onOpenTransferModal, isAll, filterMemberId]);
 
   const summary = getNetWorthSummary(filterMemberId);
   const hasAccounts =
@@ -395,63 +458,99 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
                   此分類尚無帳戶
                 </Text>
               ) : (
-                activeAccountRows.map((row, index) => (
-                  <View
-                    key={row.id}
-                    style={[
-                      styles.miniAccountRow,
-                      index % 2 === 1 && styles.miniAccountRowAlt,
-                      index < activeAccountRows.length - 1 && styles.miniAccountRowDivider,
-                    ]}
-                  >
-                    <View style={styles.miniAccLeft}>
-                      <Text style={styles.miniAccIcon}>{row.icon}</Text>
-                      <Text
-                        style={styles.miniAccName}
-                        numberOfLines={1}
-                        ellipsizeMode="tail"
-                        maxFontSizeMultiplier={1.1}
+                activeAccountRows.map((row, index) => {
+                  const canDirectReconcile =
+                    (selectedCategory === 'creditCards' || selectedCategory === 'storedValues') &&
+                    !!onOpenReconcileModal;
+                  const rowStyles = [
+                    styles.miniAccountRow,
+                    index % 2 === 1 && styles.miniAccountRowAlt,
+                    index < activeAccountRows.length - 1 && styles.miniAccountRowDivider,
+                  ];
+                  const rowContent = (
+                    <>
+                      <View style={styles.miniAccLeft}>
+                        <Text style={styles.miniAccIcon}>{row.icon}</Text>
+                        <Text
+                          style={styles.miniAccName}
+                          numberOfLines={1}
+                          ellipsizeMode="tail"
+                          maxFontSizeMultiplier={1.1}
+                        >
+                          {row.name}
+                        </Text>
+                      </View>
+                      <View style={styles.miniAccRight}>
+                        <Text
+                          style={[
+                            styles.miniAccBalance,
+                            row.isDebt && { color: isDark ? '#F87171' : '#EF4444' },
+                          ]}
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={1.1}
+                        >
+                          {row.balanceText}
+                        </Text>
+                        {canDirectReconcile && (
+                          <Text style={styles.miniAccChevron} maxFontSizeMultiplier={1.08}>
+                            ›
+                          </Text>
+                        )}
+                      </View>
+                    </>
+                  );
+
+                  if (canDirectReconcile) {
+                    return (
+                      <TouchableOpacity
+                        key={row.id}
+                        style={rowStyles}
+                        onPress={() =>
+                          onOpenReconcileModal(
+                            selectedCategory === 'storedValues' ? 'stored_value' : 'credit_card',
+                            row.id
+                          )
+                        }
+                        activeOpacity={0.7}
                       >
-                        {row.name}
-                      </Text>
+                        {rowContent}
+                      </TouchableOpacity>
+                    );
+                  }
+
+                  return (
+                    <View key={row.id} style={rowStyles}>
+                      {rowContent}
                     </View>
-                    <Text
-                      style={[
-                        styles.miniAccBalance,
-                        row.isDebt && { color: isDark ? '#F87171' : '#EF4444' },
-                      ]}
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={1.1}
-                    >
-                      {row.balanceText}
-                    </Text>
-                  </View>
-                ))
+                  );
+                })
               )}
             </View>
           )}
 
           {/* 快捷操作按鈕列 */}
           <View style={styles.actionButtonsRow}>
-            <TouchableOpacity
-              style={styles.transferBtn}
-              onPress={onOpenTransferModal}
-              activeOpacity={0.8}
-            >
-              <Text
-                style={styles.transferBtnText}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.82}
-                maxFontSizeMultiplier={1.08}
+            {leftActionConfig && (
+              <TouchableOpacity
+                style={styles.transferBtn}
+                onPress={leftActionConfig.onPress}
+                activeOpacity={0.8}
               >
-                ⇄ 互轉 / 繳卡費
-              </Text>
-            </TouchableOpacity>
+                <Text
+                  style={styles.transferBtnText}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
+                  maxFontSizeMultiplier={1.08}
+                >
+                  {leftActionConfig.label}
+                </Text>
+              </TouchableOpacity>
+            )}
 
             <TouchableOpacity
               style={styles.manageBtn}
-              onPress={onOpenAccountsManageModal}
+              onPress={() => onOpenAccountsManageModal(mappedAccountsManageTab)}
               activeOpacity={0.8}
             >
               <Text
@@ -461,7 +560,7 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
                 minimumFontScale={0.82}
                 maxFontSizeMultiplier={1.08}
               >
-                ⚙️ 管理帳戶
+                {manageBtnLabel}
               </Text>
             </TouchableOpacity>
           </View>
@@ -778,11 +877,23 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flex: 1,
       minWidth: 0,
     },
+    miniAccRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      flexShrink: 0,
+    },
     miniAccBalance: {
       fontSize: 12,
       fontWeight: '700',
       color: colors.text.primary,
       flexShrink: 0,
+    },
+    miniAccChevron: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.text.muted,
+      lineHeight: 16,
     },
     actionButtonsRow: {
       flexDirection: 'row',

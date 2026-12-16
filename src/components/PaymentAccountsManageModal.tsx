@@ -17,7 +17,7 @@ import { PaymentAccount, AccountType, CarrierRule } from '../types/database';
 import { useLedger } from '../context/LedgerContext';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
-import { sortAccountsByUser } from '../lib/payment';
+import { sortAccountsByUser, isAccountBelongingToMember } from '../lib/payment';
 import {
   buildPaymentAccountPayloads,
   isShoppingCarrierAccount,
@@ -65,7 +65,8 @@ interface PaymentAccountsManageModalProps {
   onClose: () => void;
   initialTab?: 'credit_card' | 'stored_value' | 'bank' | 'cash' | 'carrier';
   scope?: 'my' | 'all';
-  onOpenReconcile?: (accountType: 'credit_card' | 'stored_value', scope: 'my' | 'all') => void;
+  targetMemberId?: string;
+  onOpenReconcile?: (accountType: 'credit_card' | 'stored_value', scope: 'my' | 'all', targetMemberId?: string) => void;
   onOpenMobileBarcode?: (barcode?: string) => void;
 }
 
@@ -74,6 +75,7 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
   onClose,
   initialTab,
   scope = 'my',
+  targetMemberId,
   onOpenReconcile,
   onOpenMobileBarcode,
 }) => {
@@ -276,12 +278,35 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
     [currentUser, members, getMemberById]
   );
 
+  const isTargetingSpecificMember = useMemo(
+    () =>
+      Boolean(
+        scope !== 'my' &&
+          targetMemberId &&
+          targetMemberId !== 'all' &&
+          !isMatchedToCurrentUser(targetMemberId)
+      ),
+    [scope, targetMemberId, isMatchedToCurrentUser]
+  );
+
+  const targetMember = useMemo(() => {
+    if (!isTargetingSpecificMember || !targetMemberId) return undefined;
+    return (getMemberById ? getMemberById(targetMemberId) : undefined) || members.find(m => m.id === targetMemberId);
+  }, [isTargetingSpecificMember, targetMemberId, getMemberById, members]);
+
+  const targetMemberName = targetMember?.display_name || '指定成員';
+
   const filteredPaymentAccounts = useMemo(() => {
     if (scope === 'my') {
       return (paymentAccounts || []).filter(a => isMatchedToCurrentUser(a.user_id));
     }
+    if (isTargetingSpecificMember && targetMemberId) {
+      return (paymentAccounts || []).filter(a =>
+        isAccountBelongingToMember(a, targetMemberId, targetMember, currentUser, members, getMemberById)
+      );
+    }
     return paymentAccounts || [];
-  }, [paymentAccounts, scope, isMatchedToCurrentUser]);
+  }, [paymentAccounts, scope, isMatchedToCurrentUser, isTargetingSpecificMember, targetMemberId, targetMember, currentUser, members, getMemberById]);
 
   const creditCards = useMemo(
     () => sortAccountsByUser(filteredPaymentAccounts.filter(a => a.type === 'credit_card'), currentUser.id),
@@ -319,6 +344,10 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
 
   const currentUserId = currentUser?.id;
   const visibleBarcodeMembers = useMemo(() => {
+    if (isTargetingSpecificMember && targetMemberId) {
+      if (targetMember) return [targetMember];
+      return members.filter(m => m.id === targetMemberId);
+    }
     if (scope === 'all') {
       if (!currentUserId) return members;
       return [...members].sort((a, b) => {
@@ -330,7 +359,7 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
     const me = members.find(m => isMatchedToCurrentUser(m.id));
     if (me) return [me];
     return currentUserId ? members.filter(m => m.id === currentUserId) : [];
-  }, [scope, members, currentUserId, isMatchedToCurrentUser]);
+  }, [isTargetingSpecificMember, targetMemberId, targetMember, scope, members, currentUserId, isMatchedToCurrentUser]);
 
   const legacyOnlyCarrierRules = useMemo(() => {
     const existingNos = new Set(
@@ -346,16 +375,41 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
     if (scope === 'my') {
       return filtered.filter(r => isMatchedToCurrentUser(r.user_id));
     }
+    if (isTargetingSpecificMember && targetMemberId) {
+      return filtered.filter(r => {
+        if (!r.user_id) return false;
+        if (r.user_id === targetMemberId) return true;
+        const ruleOwner = getMemberById ? getMemberById(r.user_id) : members.find(m => m.id === r.user_id);
+        if (ruleOwner && targetMember) {
+          if (ruleOwner.id === targetMember.id) return true;
+          if (
+            ruleOwner.display_name &&
+            targetMember.display_name &&
+            ruleOwner.display_name.trim().toLowerCase() === targetMember.display_name.trim().toLowerCase()
+          ) {
+            return true;
+          }
+        }
+        return false;
+      });
+    }
     return filtered;
-  }, [carrierRules, paymentAccounts, scope, isMatchedToCurrentUser]);
+  }, [carrierRules, paymentAccounts, scope, isMatchedToCurrentUser, isTargetingSpecificMember, targetMemberId, getMemberById, members, targetMember]);
 
   const carrierTabCount = useMemo(() => {
-    const barcodeCount =
-      scope === 'my'
-        ? (mobileBarcodeResolution.currentUserEntry ? 1 : 0)
-        : mobileBarcodeResolution.entries.length;
+    let barcodeCount = 0;
+    if (scope === 'my') {
+      barcodeCount = mobileBarcodeResolution.currentUserEntry ? 1 : 0;
+    } else if (isTargetingSpecificMember) {
+      const visibleIds = new Set(visibleBarcodeMembers.map(m => m.id));
+      barcodeCount = mobileBarcodeResolution.entries.filter(
+        e => e.memberId && visibleIds.has(e.memberId)
+      ).length;
+    } else {
+      barcodeCount = mobileBarcodeResolution.entries.length;
+    }
     return barcodeCount + shoppingCarrierAccounts.length + legacyOnlyCarrierRules.length;
-  }, [scope, mobileBarcodeResolution, shoppingCarrierAccounts.length, legacyOnlyCarrierRules.length]);
+  }, [scope, isTargetingSpecificMember, visibleBarcodeMembers, mobileBarcodeResolution, shoppingCarrierAccounts.length, legacyOnlyCarrierRules.length]);
 
   // 管理權限：在「我的」模式下每位成員均可管理自己的卡片；在「全家」模式下僅管理員可管理
   const canManage = isOwner || scope === 'my';
@@ -383,8 +437,12 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
         ? '【樂購蝦皮】載具'
         : '悠遊卡';
     setFormName(defaultName);
-    const myMember = members.find(m => isMatchedToCurrentUser(m.id));
-    setFormUserId(myMember ? myMember.id : (currentUser?.id || ''));
+    if (isTargetingSpecificMember && targetMember) {
+      setFormUserId(targetMember.id);
+    } else {
+      const myMember = members.find(m => isMatchedToCurrentUser(m.id));
+      setFormUserId(myMember ? myMember.id : (currentUser?.id || ''));
+    }
     setFormLastFour('');
     setFormCardNumber('');
     setFormCycleDate('15');
@@ -785,38 +843,58 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
               <Text style={styles.title} maxFontSizeMultiplier={1.15}>
                 {isEditing
                   ? (editingId || editingLegacyRuleId ? '✏️ 編輯卡片設定' : '＋ 新增卡片或帳戶')
-                  : activeTab === 'credit_card'
-                    ? (canManage ? (scope === 'my' ? '💳 管理我的信用卡' : '💳 管理全家信用卡') : '💳 全家信用卡一覽 (純瀏覽)')
-                    : activeTab === 'bank'
-                      ? (canManage ? (scope === 'my' ? '🏦 管理我的銀行帳戶' : '🏦 管理全家銀行帳戶') : '🏦 全家銀行帳戶一覽 (純瀏覽)')
-                      : activeTab === 'cash'
-                        ? (canManage ? (scope === 'my' ? '💵 管理我的現金帳戶' : '💵 管理全家現金帳戶') : '💵 全家現金帳戶一覽 (純瀏覽)')
-                        : activeTab === 'carrier'
-                          ? (canManage ? (scope === 'my' ? '☁️ 我的發票載具' : '☁️ 全家發票載具') : '☁️ 全家發票載具一覽 (純瀏覽)')
-                          : (canManage ? (scope === 'my' ? '🚌 管理我的悠遊卡' : '🚌 管理全家悠遊卡') : '🚌 全家悠遊卡一覽 (純瀏覽)')}
+                  : isTargetingSpecificMember
+                    ? activeTab === 'credit_card'
+                      ? (canManage ? `💳 管理「${targetMemberName}」的信用卡` : `💳 「${targetMemberName}」的信用卡 (純瀏覽)`)
+                      : activeTab === 'bank'
+                        ? (canManage ? `🏦 管理「${targetMemberName}」的銀行帳戶` : `🏦 「${targetMemberName}」的銀行帳戶 (純瀏覽)`)
+                        : activeTab === 'cash'
+                          ? (canManage ? `💵 管理「${targetMemberName}」的現金帳戶` : `💵 「${targetMemberName}」的現金帳戶 (純瀏覽)`)
+                          : activeTab === 'carrier'
+                            ? (canManage ? `☁️ 「${targetMemberName}」的發票載具` : `☁️ 「${targetMemberName}」的發票載具 (純瀏覽)`)
+                            : (canManage ? `🚌 管理「${targetMemberName}」的儲值卡` : `🚌 「${targetMemberName}」的儲值卡 (純瀏覽)`)
+                    : activeTab === 'credit_card'
+                      ? (canManage ? (scope === 'my' ? '💳 管理我的信用卡' : '💳 管理全家信用卡') : '💳 全家信用卡一覽 (純瀏覽)')
+                      : activeTab === 'bank'
+                        ? (canManage ? (scope === 'my' ? '🏦 管理我的銀行帳戶' : '🏦 管理全家銀行帳戶') : '🏦 全家銀行帳戶一覽 (純瀏覽)')
+                        : activeTab === 'cash'
+                          ? (canManage ? (scope === 'my' ? '💵 管理我的現金帳戶' : '💵 管理全家現金帳戶') : '💵 全家現金帳戶一覽 (純瀏覽)')
+                          : activeTab === 'carrier'
+                            ? (canManage ? (scope === 'my' ? '☁️ 我的發票載具' : '☁️ 全家發票載具') : '☁️ 全家發票載具一覽 (純瀏覽)')
+                            : (canManage ? (scope === 'my' ? '🚌 管理我的悠遊卡' : '🚌 管理全家悠遊卡') : '🚌 全家悠遊卡一覽 (純瀏覽)')}
               </Text>
               <Text style={styles.subtitle} maxFontSizeMultiplier={1.15}>
                 {isEditing
                   ? '設定卡片或帳戶名稱、歸屬成員與相關資訊'
-                  : activeTab === 'credit_card'
-                    ? (canManage
-                      ? (scope === 'my' ? `管理屬於「${currentUser?.display_name || '我'}」之信用卡與結帳日` : '設定全家的信用卡、持卡人與每月結帳日')
-                      : '全家一覽瀏覽模式（僅帳本管理員可新增、修改或刪除全家信用卡）')
-                    : activeTab === 'bank'
+                  : isTargetingSpecificMember
+                    ? activeTab === 'credit_card'
+                      ? (canManage ? `管理屬於「${targetMemberName}」之信用卡與結帳日` : '純瀏覽模式（僅帳本管理員可新增、修改或刪除其他成員的卡片與帳戶）')
+                      : activeTab === 'bank'
+                        ? (canManage ? `管理屬於「${targetMemberName}」之銀行帳戶` : '純瀏覽模式（僅帳本管理員可新增、修改或刪除其他成員的卡片與帳戶）')
+                        : activeTab === 'cash'
+                          ? (canManage ? `管理屬於「${targetMemberName}」之現金皮包` : '純瀏覽模式（僅帳本管理員可新增、修改或刪除其他成員的卡片與帳戶）')
+                          : activeTab === 'carrier'
+                            ? (canManage ? `管理「${targetMemberName}」的手機條碼與網購分流載具` : '純瀏覽模式（僅帳本管理員可新增、修改或刪除其他成員的卡片與帳戶）')
+                            : (canManage ? `管理屬於「${targetMemberName}」之悠遊卡 / 儲值卡與即時餘額` : '純瀏覽模式（僅帳本管理員可新增、修改或刪除其他成員的卡片與帳戶）')
+                    : activeTab === 'credit_card'
                       ? (canManage
-                        ? (scope === 'my' ? `管理屬於「${currentUser?.display_name || '我'}」之銀行帳戶` : '設定全家的銀行帳戶與持有人，供轉帳與週期扣繳對帳')
-                        : '全家一覽瀏覽模式（僅帳本管理員可新增、修改或刪除銀行帳戶）')
-                      : activeTab === 'cash'
+                        ? (scope === 'my' ? `管理屬於「${currentUser?.display_name || '我'}」之信用卡與結帳日` : '設定全家的信用卡、持卡人與每月結帳日')
+                        : '全家一覽瀏覽模式（僅帳本管理員可新增、修改或刪除全家信用卡）')
+                      : activeTab === 'bank'
                         ? (canManage
-                          ? (scope === 'my' ? `管理屬於「${currentUser?.display_name || '我'}」之現金皮包` : '設定全家的現金皮包帳戶')
-                          : '全家一覽瀏覽模式（僅帳本管理員可管理現金帳戶）')
-                        : activeTab === 'carrier'
+                          ? (scope === 'my' ? `管理屬於「${currentUser?.display_name || '我'}」之銀行帳戶` : '設定全家的銀行帳戶與持有人，供轉帳與週期扣繳對帳')
+                          : '全家一覽瀏覽模式（僅帳本管理員可新增、修改或刪除銀行帳戶）')
+                        : activeTab === 'cash'
                           ? (canManage
-                            ? '管理手機條碼（含全家共用）與蝦皮、MOMO、跨境電商等網購分流載具'
-                            : '全家一覽瀏覽模式（僅帳本管理員可管理全家載具）')
-                        : (canManage
-                          ? (scope === 'my' ? `管理屬於「${currentUser?.display_name || '我'}」之悠遊卡與即時餘額` : '設定全家的悠遊卡 / 儲值卡與即時餘額')
-                          : '全家一覽瀏覽模式（僅帳本管理員可新增、修改或刪除悠遊卡）')}
+                            ? (scope === 'my' ? `管理屬於「${currentUser?.display_name || '我'}」之現金皮包` : '設定全家的現金皮包帳戶')
+                            : '全家一覽瀏覽模式（僅帳本管理員可管理現金帳戶）')
+                          : activeTab === 'carrier'
+                            ? (canManage
+                              ? '管理手機條碼（含全家共用）與蝦皮、MOMO、跨境電商等網購分流載具'
+                              : '全家一覽瀏覽模式（僅帳本管理員可管理全家載具）')
+                          : (canManage
+                            ? (scope === 'my' ? `管理屬於「${currentUser?.display_name || '我'}」之悠遊卡與即時餘額` : '設定全家的悠遊卡 / 儲值卡與即時餘額')
+                            : '全家一覽瀏覽模式（僅帳本管理員可新增、修改或刪除悠遊卡）')}
               </Text>
             </View>
             <View style={styles.headerActions}>
@@ -825,7 +903,11 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
                   style={styles.headerJumpBtn}
                   onPress={() => {
                     Keyboard.dismiss();
-                    onOpenReconcile(activeTab === 'stored_value' ? 'stored_value' : 'credit_card', scope);
+                    onOpenReconcile(
+                      activeTab === 'stored_value' ? 'stored_value' : 'credit_card',
+                      scope,
+                      isTargetingSpecificMember ? targetMemberId : undefined
+                    );
                   }}
                   activeOpacity={0.75}
                 >
@@ -1418,7 +1500,9 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
               {!canManage && (
                 <View style={styles.memberNoticeBox}>
                   <Text style={styles.memberNoticeText} maxFontSizeMultiplier={1.15}>
-                    🔒 全家瀏覽模式：在此僅供查看全家卡片與帳戶。如需管理或新增個人卡片，請切換至「我的」視角。
+                    {isTargetingSpecificMember
+                      ? `🔒 「${targetMemberName}」帳戶瀏覽模式：在此僅供查看該成員的卡片與帳戶。如需修改，請切換為管理員模式。`
+                      : '🔒 全家瀏覽模式：在此僅供查看全家卡片與帳戶。如需管理或新增個人卡片，請切換至「我的」視角。'}
                   </Text>
                 </View>
               )}
