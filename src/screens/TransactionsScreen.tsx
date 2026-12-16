@@ -1662,6 +1662,13 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     return `NT$ ${netWorthSummary.netWorth.toLocaleString()}`;
   }, [isPrivacyMaskActive, netWorthSummary.netWorth]);
 
+  const compactMaskedNetWorth = useMemo(() => {
+    if (isPrivacyMaskActive) return '$••••••';
+    return netWorthSummary.netWorth < 0
+      ? `-$${Math.abs(netWorthSummary.netWorth).toLocaleString()}`
+      : `$${netWorthSummary.netWorth.toLocaleString()}`;
+  }, [isPrivacyMaskActive, netWorthSummary.netWorth]);
+
   const handleRefresh = async () => {
     setIsRefreshing(true);
     try {
@@ -2098,8 +2105,16 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           <>
             <View style={styles.summaryGrid}>
               <View style={styles.summaryCol}>
-                <Text style={styles.summaryLabel} maxFontSizeMultiplier={1.2} numberOfLines={1}>
-                  {displaySummary.isMemberFilter && displaySummary.personalTransferOut > 0 ? '總支出 (含轉出)' : '總支出'}
+                <Text
+                  style={[styles.summaryLabel, isLargeFont && styles.summaryLabelLargeFont]}
+                  maxFontSizeMultiplier={1.15}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
+                >
+                  {displaySummary.isMemberFilter && displaySummary.personalTransferOut > 0
+                    ? (isLargeFont ? '支出(含轉出)' : '總支出 (含轉出)')
+                    : '總支出'}
                 </Text>
                 <Text
                   style={[styles.summaryVal, isLargeFont && styles.summaryValLargeFont, styles.expenseVal]}
@@ -2115,9 +2130,17 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               <View style={[styles.summaryDivider, isLargeFont && { marginHorizontal: 4 }]} />
 
               <View style={styles.summaryCol}>
-                <Text style={styles.summaryLabel} maxFontSizeMultiplier={1.2} numberOfLines={1}>
+                <Text
+                  style={[styles.summaryLabel, isLargeFont && styles.summaryLabelLargeFont]}
+                  maxFontSizeMultiplier={1.15}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
+                >
                   {displaySummary.isMemberFilter && displaySummary.personalTransferIn > 0
-                    ? (displaySummary.totalIncome > 0 ? '總進帳 (含轉入)' : '轉入款項')
+                    ? (displaySummary.totalIncome > 0
+                        ? (isLargeFont ? '進帳(含轉入)' : '總進帳 (含轉入)')
+                        : '轉入款項')
                     : '總收入'}
                 </Text>
                 <Text
@@ -2134,7 +2157,13 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               <View style={[styles.summaryDivider, isLargeFont && { marginHorizontal: 4 }]} />
 
               <View style={styles.summaryCol}>
-                <Text style={styles.summaryLabel} maxFontSizeMultiplier={1.2} numberOfLines={1}>
+                <Text
+                  style={[styles.summaryLabel, isLargeFont && styles.summaryLabelLargeFont]}
+                  maxFontSizeMultiplier={1.15}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
+                >
                   結餘
                 </Text>
                 <Text
@@ -2236,13 +2265,25 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                   {hasTransferHint && (
                     <View style={styles.summaryTransferHintCol}>
                       {displaySummary.personalTransferIn > 0 && (
-                        <Text style={styles.summaryTransferHintText} maxFontSizeMultiplier={1.08}>
-                          📥 轉入：+NT$ {displaySummary.personalTransferIn.toLocaleString()}
+                        <Text
+                          style={styles.summaryTransferHintText}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.8}
+                          maxFontSizeMultiplier={1.08}
+                        >
+                          📥 轉入 +${displaySummary.personalTransferIn.toLocaleString()}
                         </Text>
                       )}
                       {displaySummary.personalTransferOut > 0 && (
-                        <Text style={styles.summaryTransferHintText} maxFontSizeMultiplier={1.08}>
-                          📤 轉出：-NT$ {displaySummary.personalTransferOut.toLocaleString()}
+                        <Text
+                          style={styles.summaryTransferHintText}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.8}
+                          maxFontSizeMultiplier={1.08}
+                        >
+                          📤 轉出 -${displaySummary.personalTransferOut.toLocaleString()}
                         </Text>
                       )}
                     </View>
@@ -2294,17 +2335,21 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                     ) : (
                       <>
                         <Text style={styles.summaryNetWorthInlineIcon}>💎</Text>
-                        <Text style={styles.summaryNetWorthInlineText} maxFontSizeMultiplier={1.08}>
-                          {filterMemberId === 'all' ? '全家淨值' : '淨值'} {maskedNetWorth}
+                        <Text
+                          style={styles.summaryNetWorthInlineText}
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={1.08}
+                        >
+                          {compactMaskedNetWorth}
                         </Text>
                         {netWorthSummary.accounts.storedValues.length > 0 && (
                           <View style={styles.summaryNetWorthStoredBadge}>
-                            <Text style={styles.summaryNetWorthStoredText} maxFontSizeMultiplier={1.08}>
-                              💳 {netWorthSummary.accounts.storedValues.length}
+                            <Text style={styles.summaryNetWorthStoredText} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+                              💳{netWorthSummary.accounts.storedValues.length}
                             </Text>
                           </View>
                         )}
-                        <Text style={styles.summaryNetWorthInlineArrow} maxFontSizeMultiplier={1.08}>
+                        <Text style={styles.summaryNetWorthInlineArrow} numberOfLines={1} maxFontSizeMultiplier={1.08}>
                           {isAssetSectionExpanded ? '收起 ▴' : '資產 ▾'}
                         </Text>
                       </>
@@ -3479,6 +3524,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.brand.heroSubtext,
       marginBottom: 4,
     },
+    summaryLabelLargeFont: {
+      fontSize: 10.5,
+    },
     summaryVal: {
       fontSize: 16,
       fontWeight: '800',
@@ -3496,6 +3544,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     summaryBottomInfoRow: {
       marginTop: 9,
       paddingTop: 8,
+      minHeight: 42,
       borderTopWidth: 1,
       borderTopColor: 'rgba(255, 255, 255, 0.15)',
       flexDirection: 'row',
@@ -3504,6 +3553,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     summaryTransferHintCol: {
       flex: 1,
+      minWidth: 0,
       gap: 2,
       marginRight: 8,
     },

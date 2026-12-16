@@ -9,6 +9,7 @@ import { Text } from './common/Text';
 import { useLedger } from '../context/LedgerContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useTheme } from '../theme/ThemeContext';
+import { useFontSize } from '../theme/FontSizeContext';
 import { ThemeColors } from '../theme/colors';
 
 type AssetCategoryKey = 'banks' | 'cash' | 'storedValues' | 'creditCards';
@@ -27,6 +28,8 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
   const { getNetWorthSummary, members, currentUser, getMemberById } = useLedger();
   const { isPrivacyMaskActive, togglePrivacyMask } = usePrivacy();
   const { isDark, colors } = useTheme();
+  const { fontScale } = useFontSize();
+  const isLargeFont = fontScale >= 1.12;
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
 
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
@@ -104,7 +107,6 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
     icon: string;
     title: string;
     amountText: string;
-    subText: string;
     count: number;
     isLiability?: boolean;
   }> = [
@@ -113,7 +115,6 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
       icon: '🏦',
       title: '銀行存款',
       amountText: maskCompactAmount(summary.bankTotal),
-      subText: `${summary.accounts.banks.length} 個銀行帳戶`,
       count: summary.accounts.banks.length,
     },
     {
@@ -121,7 +122,6 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
       icon: '💵',
       title: '現金皮夾',
       amountText: maskCompactAmount(summary.cashTotal),
-      subText: `${summary.accounts.cash.length} 個現金皮夾`,
       count: summary.accounts.cash.length,
     },
     {
@@ -129,7 +129,6 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
       icon: '🚌',
       title: '儲值卡',
       amountText: maskCompactAmount(summary.storedValueTotal),
-      subText: `${summary.accounts.storedValues.length} 張卡片`,
       count: summary.accounts.storedValues.length,
     },
     {
@@ -143,7 +142,6 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
         : summary.creditCardTotal > 0
         ? `-NT$ ${summary.creditCardTotal.toLocaleString()}`
         : 'NT$ 0',
-      subText: `${summary.accounts.creditCards.length} 張信用卡`,
       count: summary.accounts.creditCards.length,
       isLiability: summary.creditCardTotal > 0,
     },
@@ -215,12 +213,15 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
             <Text
               style={[
                 styles.gridCardTitle,
+                isLargeFont && styles.gridCardTitleLargeFont,
                 isSelected && { color: cat.key === 'creditCards' ? (isDark ? '#FCA5A5' : '#DC2626') : colors.brand.primaryText },
               ]}
               numberOfLines={1}
-              maxFontSizeMultiplier={1.1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              maxFontSizeMultiplier={1.08}
             >
-              {cat.title}
+              {isLargeFont ? `${cat.title}(${cat.count})` : `${cat.title} (${cat.count})`}
             </Text>
           </View>
           {(isSelected || cat.count > 0) && (
@@ -246,9 +247,6 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
           maxFontSizeMultiplier={1.12}
         >
           {cat.amountText}
-        </Text>
-        <Text style={styles.gridCardSub} numberOfLines={1} maxFontSizeMultiplier={1.08}>
-          {cat.subText}
         </Text>
       </TouchableOpacity>
     );
@@ -402,6 +400,7 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
                     key={row.id}
                     style={[
                       styles.miniAccountRow,
+                      index % 2 === 1 && styles.miniAccountRowAlt,
                       index < activeAccountRows.length - 1 && styles.miniAccountRowDivider,
                     ]}
                   >
@@ -618,7 +617,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       minWidth: 0,
       backgroundColor: colors.background.cardSubtle,
       borderRadius: 10,
-      padding: 10,
+      paddingVertical: 9,
+      paddingHorizontal: 9,
       borderWidth: 1,
       borderColor: colors.border.default,
     },
@@ -638,7 +638,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: 4,
+      gap: 2,
       marginBottom: 4,
     },
     gridCardTitleGroup: {
@@ -646,7 +646,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       minWidth: 0,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 5,
+      gap: 3,
     },
     gridCardIcon: {
       fontSize: 13,
@@ -657,6 +657,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontSize: 11,
       fontWeight: '600',
       color: colors.text.muted,
+    },
+    gridCardTitleLargeFont: {
+      fontSize: 10,
     },
     gridCardChevron: {
       fontSize: 10,
@@ -671,11 +674,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     gridCardAmountLiability: {
       color: isDark ? '#F87171' : '#DC2626',
-    },
-    gridCardSub: {
-      fontSize: 10,
-      color: colors.text.muted,
-      marginTop: 2,
     },
     categoryHintBox: {
       marginTop: 10,
@@ -752,12 +750,16 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingVertical: 7,
+      paddingVertical: 8,
+      paddingHorizontal: 8,
       gap: 8,
     },
+    miniAccountRowAlt: {
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(15, 23, 42, 0.03)',
+    },
     miniAccountRowDivider: {
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.border.subtle,
+      borderBottomWidth: 1,
+      borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.10)' : colors.border.default,
     },
     miniAccLeft: {
       flexDirection: 'row',
