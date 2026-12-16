@@ -35,7 +35,8 @@ import {
   findAllPotentialDuplicateInvoicePairs,
   getRecentCloudSyncedTransactions,
   getPendingCloudReviewTransactions,
-  shouldShowDuplicatePairInCurrentMode,
+  matchesDuplicatePairMemberFilter,
+  matchesDuplicatePairMonthFilter,
   CloudSyncChangeFilter,
 } from '../lib/cloudInvoiceSync';
 
@@ -153,8 +154,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     currentUser,
     currentLedger,
     isReadOnly,
-    isOwner,
-    isAdminMode,
     dismissedDuplicatePairs,
     historySyncProgress,
     lastBackupAt,
@@ -606,31 +605,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     return getPendingCloudReviewTransactions(transactions);
   }, [transactions]);
 
-  const inAdminMode = Boolean(isAdminMode || isOwner);
-
-  // 近 60 天疑似重複消費（同店家 ±7 天／不同店家 ±1 天「一筆有發票、一筆無發票」1 對 1 配對，已扣除雲端＋本機永久略過清單）
-  // 方案 C：日常模式下提醒與本人相關的所有重複組（含自己兩筆＋自己參與的跨成員組），管理員模式顯示全家
-  const recentDuplicatePairs = useMemo(() => {
-    if (isReadOnly || currentLedger?.is_read_only) return [];
-    const allRecent = findAllPotentialDuplicateInvoicePairs(transactions, {
-      withinDays: DUPLICATE_SCAN_DEFAULT_DAYS,
-      ignoredPairKeys: dismissedDuplicatePairs,
-    });
-    return allRecent.filter((pair) =>
-      shouldShowDuplicatePairInCurrentMode(pair, currentUser, inAdminMode, getMemberById)
-    );
-  }, [transactions, dismissedDuplicatePairs, isReadOnly, currentLedger?.is_read_only, currentUser, inAdminMode, getMemberById]);
-
-  const recent24hCloudSynced = useMemo(() => {
-    return getRecentCloudSyncedTransactions(transactions, { withinHours: 24 });
-  }, [transactions]);
-
-  const allCloudSynced = useMemo(() => {
-    return getRecentCloudSyncedTransactions(transactions);
-  }, [transactions]);
-
-  const allCloudTotalCount = allCloudSynced.length;
-
   const matchesCloudMemberFilter = useCallback(
     (t: Transaction): boolean => {
       if (filterMemberId === 'all') return true;
@@ -648,6 +622,33 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     },
     [filterMemberId, getMemberById, members, currentUser, paymentAccounts]
   );
+
+  // 近 60 天疑似重複消費（同店家 ±7 天／不同店家 ±1 天「一筆有發票、一筆無發票」1 對 1 配對，已扣除雲端＋本機永久略過清單）
+  const allRecentDuplicatePairs = useMemo(() => {
+    if (isReadOnly || currentLedger?.is_read_only) return [];
+    return findAllPotentialDuplicateInvoicePairs(transactions, {
+      withinDays: DUPLICATE_SCAN_DEFAULT_DAYS,
+      ignoredPairKeys: dismissedDuplicatePairs,
+    });
+  }, [transactions, dismissedDuplicatePairs, isReadOnly, currentLedger?.is_read_only]);
+
+  // 成員維度完整跟隨篩選列 filterMemberId（預設為本機成員；切換成員或看全家時底座與篩選列數字同步變動）
+  const recentDuplicatePairs = useMemo(() => {
+    if (filterMemberId === 'all') return allRecentDuplicatePairs;
+    return allRecentDuplicatePairs.filter((pair) =>
+      matchesDuplicatePairMemberFilter(pair, matchesCloudMemberFilter)
+    );
+  }, [allRecentDuplicatePairs, filterMemberId, matchesCloudMemberFilter]);
+
+  const recent24hCloudSynced = useMemo(() => {
+    return getRecentCloudSyncedTransactions(transactions, { withinHours: 24 });
+  }, [transactions]);
+
+  const allCloudSynced = useMemo(() => {
+    return getRecentCloudSyncedTransactions(transactions);
+  }, [transactions]);
+
+  const allCloudTotalCount = allCloudSynced.length;
 
   const memberScopedUnreviewedStats = useMemo(() => {
     let total = 0;
@@ -1342,12 +1343,16 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     if (!effectiveDuplicateFilterActive) {
       return {
         total: 0,
+        matchedPairCount: 0,
         invoiceCount: 0,
         manualCount: 0,
         filteredTransactions: [] as Transaction[],
       };
     }
 
+    const monthScopedPairs = recentDuplicatePairs.filter((pair) =>
+      matchesDuplicatePairMonthFilter(pair, filterMonth)
+    );
     const q = searchQuery.trim().toLowerCase();
     const seenIds = new Set<string>();
     const allItems: { tx: Transaction; hasInvoice: boolean }[] = [];
@@ -1366,7 +1371,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       allItems.push({ tx, hasInvoice });
     };
 
-    for (const pair of recentDuplicatePairs) {
+    for (const pair of monthScopedPairs) {
       pushIfNew(pair.invoiceTx, true);
       pushIfNew(pair.manualTx, false);
     }
@@ -1390,11 +1395,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
     return {
       total: allItems.length,
+      matchedPairCount: monthScopedPairs.length,
       invoiceCount,
       manualCount,
       filteredTransactions,
     };
-  }, [effectiveDuplicateFilterActive, recentDuplicatePairs, searchQuery, getCategoryById, duplicateSubFilter]);
+  }, [effectiveDuplicateFilterActive, recentDuplicatePairs, filterMonth, searchQuery, getCategoryById, duplicateSubFilter]);
 
   const defaultMemberId = currentUser?.id || 'all';
   const isScopeFiltered =
@@ -1563,7 +1569,10 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       return baseTitle;
     }
     if (effectiveDuplicateFilterActive) {
-      const baseTitle = `🔗 疑似重複消費 (${recentDuplicatePairs.length} 組)`;
+      const pairCount = activeDuplicateScope.matchedPairCount;
+      const baseTitle = cloudScopeLabel
+        ? `🔗 ${cloudScopeLabel} 疑似重複 (${pairCount} 組)`
+        : `🔗 疑似重複消費 (${pairCount} 組)`;
       if (duplicateSubFilter === 'invoice') return `${baseTitle} · 有發票`;
       if (duplicateSubFilter === 'manual') return `${baseTitle} · 無發票`;
       return baseTitle;
@@ -1607,7 +1616,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       parts.push('全體成員');
     }
     return `${parts.join(' ‧ ')} 總覽`;
-  }, [cloudSyncViewMode, cloudSyncTypeFilter, cloudScopeLabel, effectiveDuplicateFilterActive, recentDuplicatePairs.length, duplicateSubFilter, filterMonth, filterMemberId, searchQuery, currentMonthYm, selectedMonthObj, selectedMember, currentUser]);
+  }, [cloudSyncViewMode, cloudSyncTypeFilter, cloudScopeLabel, effectiveDuplicateFilterActive, activeDuplicateScope.matchedPairCount, duplicateSubFilter, filterMonth, filterMemberId, searchQuery, currentMonthYm, selectedMonthObj, selectedMember, currentUser]);
 
   const resetFilters = () => {
     setFilterMonth(currentMonthYm);
@@ -2371,10 +2380,10 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                   setDuplicateSubFilter('all');
                 }}
                 hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                style={[styles.headerActionBtn, styles.headerActionPrimarySolid]}
+                style={[styles.headerActionBtn, styles.headerActionPrimary]}
               >
                 <Text
-                  style={[styles.headerActionBtnText, styles.headerActionPrimarySolidText]}
+                  style={[styles.headerActionBtnText, styles.headerActionPrimaryText]}
                   numberOfLines={1}
                   maxFontSizeMultiplier={1.08}
                 >
@@ -2803,13 +2812,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           </TouchableOpacity>
         )}
 
-        {/* 並存快切：近 14 天待核對雲端發票（未選中柔和提示，選中實心琥珀金高辨識，與右上角結束核對成對） */}
+        {/* 並存快切：近 14 天待核對雲端發票（未選中與雲端發票一致採中性低調，選中柔和琥珀與右上角結束核對成對） */}
         {(memberScopedUnreviewedStats.total > 0 || cloudSyncViewMode === 'unreviewed') && (
           <TouchableOpacity
             activeOpacity={0.7}
             style={[
               styles.filterQuickToggleChip,
-              styles.filterPendingReviewChip,
               cloudSyncViewMode === 'unreviewed' && styles.filterPendingReviewChipActive,
             ]}
             onPress={() => {
@@ -2828,7 +2836,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             <Text
               style={[
                 styles.filterQuickToggleText,
-                styles.filterPendingReviewText,
                 cloudSyncViewMode === 'unreviewed' && styles.filterPendingReviewTextActive,
               ]}
               numberOfLines={1}
@@ -2839,13 +2846,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           </TouchableOpacity>
         )}
 
-        {/* 純篩選快切：疑似重複消費（僅篩出相關明細逐筆檢視，選中與右上角結束檢視成對主色） */}
+        {/* 純篩選快切：疑似重複消費（開啟時同步切換至全部月份並跟隨成員篩選，未選中中性、選中柔和主題色） */}
         {(recentDuplicatePairs.length > 0 || effectiveDuplicateFilterActive) && (
           <TouchableOpacity
             activeOpacity={0.7}
             style={[
               styles.filterQuickToggleChip,
-              styles.filterDuplicateChip,
               effectiveDuplicateFilterActive && styles.filterDuplicateChipActive,
             ]}
             onPress={() => {
@@ -2855,6 +2861,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               } else {
                 setCloudSyncViewMode('off');
                 setCloudSyncTypeFilter('all');
+                setFilterMonth('all');
                 setDuplicateSubFilter('all');
                 setIsDuplicateFilterActive(true);
               }
@@ -2863,7 +2870,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             <Text
               style={[
                 styles.filterQuickToggleText,
-                styles.filterDuplicateText,
                 effectiveDuplicateFilterActive && styles.filterDuplicateTextActive,
               ]}
               numberOfLines={1}
@@ -2942,6 +2948,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                   : filterMemberId !== 'all' && allCloudTotalCount > 0
                   ? '目前成員無符合之雲端發票，點擊下方按鈕可改看全部成員'
                   : '目前尚無符合條件的雲端發票紀錄')
+              : effectiveDuplicateFilterActive
+              ? (duplicateSubFilter !== 'all'
+                  ? '可切換上方「全部／有發票／無發票」標籤，或改查全部月份'
+                  : filterMonth !== 'all'
+                  ? '目前僅篩選指定月份，點擊下方按鈕可改查近 60 天全部月份'
+                  : '目前篩選條件內沒有符合的疑似重複明細')
               : transactionTypeFilter === 'memo' && !searchQuery.trim()
               ? '點擊右下角「+」並切換至「記事」隨手記錄家庭大小事'
               : transactionTypeFilter === 'financial' && !searchQuery.trim()
@@ -2951,6 +2963,23 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               : '請嘗試更換店家關鍵字或重設篩選'}
           </Text>
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
+            {effectiveDuplicateFilterActive && filterMonth !== 'all' && (
+              <TouchableOpacity
+                style={[
+                  styles.filterEmptyResetBtn,
+                  {
+                    backgroundColor: colors.brand.primarySubtle,
+                    borderColor: colors.brand.primary,
+                  },
+                ]}
+                onPress={() => {
+                  setFilterMonth('all');
+                  setDuplicateSubFilter('all');
+                }}
+              >
+                <Text style={[styles.filterEmptyResetText, { color: colors.brand.primaryText }]}>🗓️ 改查全部月份</Text>
+              </TouchableOpacity>
+            )}
             {cloudSyncViewMode !== 'off' && filterMonth !== 'all' && memberScopedAllCloudCount > 0 && (
               <TouchableOpacity
                 style={[
@@ -3608,12 +3637,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     headerActionAmberText: {
       color: isDark ? '#FCD34D' : '#B45309',
     },
-    headerActionPrimarySolid: {
-      backgroundColor: colors.brand.primary,
+    headerActionPrimary: {
+      backgroundColor: colors.brand.primarySubtle,
       borderColor: colors.brand.primary,
     },
-    headerActionPrimarySolidText: {
-      color: colors.brand.onPrimary,
+    headerActionPrimaryText: {
+      color: colors.brand.primaryText,
     },
     headerActionReset: {
       backgroundColor: colors.brand.primarySubtle,
@@ -3905,37 +3934,21 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: '#0369A1',
       fontWeight: '700',
     },
-    filterPendingReviewChip: {
-      backgroundColor: isDark ? colors.background.cardSubtle : colors.background.canvas,
-      borderColor: isDark ? 'rgba(251, 191, 36, 0.38)' : '#FDE68A',
-    },
     filterPendingReviewChipActive: {
-      backgroundColor: '#D97706',
-      borderColor: isDark ? '#FBBF24' : '#B45309',
+      backgroundColor: isDark ? '#3B2608' : '#FEF3C7',
+      borderColor: isDark ? '#FBBF24' : '#D97706',
     },
-    filterPendingReviewText: {
+    filterPendingReviewTextActive: {
       color: isDark ? '#FCD34D' : '#B45309',
       fontWeight: '700',
     },
-    filterPendingReviewTextActive: {
-      color: '#FFFFFF',
-      fontWeight: '800',
-    },
-    filterDuplicateChip: {
-      backgroundColor: isDark ? colors.background.cardSubtle : colors.background.canvas,
-      borderColor: colors.brand.primaryBorder,
-    },
     filterDuplicateChipActive: {
-      backgroundColor: colors.brand.primary,
+      backgroundColor: colors.brand.primarySubtle,
       borderColor: colors.brand.primary,
     },
-    filterDuplicateText: {
+    filterDuplicateTextActive: {
       color: colors.brand.primaryText,
       fontWeight: '700',
-    },
-    filterDuplicateTextActive: {
-      color: colors.brand.onPrimary,
-      fontWeight: '800',
     },
     listSectionHeader: {
       paddingHorizontal: 2,

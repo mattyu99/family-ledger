@@ -1381,6 +1381,37 @@ export const shouldShowDuplicatePairInCurrentMode = (
 };
 
 /**
+ * 判斷疑似重複消費配對是否與篩選列指定成員相關（組內任一方交易屬於該成員即保留）
+ */
+export const matchesDuplicatePairMemberFilter = (
+  pair: { manualTx: Transaction; invoiceTx: Transaction },
+  matchesMember: (tx: Transaction) => boolean
+): boolean => {
+  return matchesMember(pair.manualTx) || matchesMember(pair.invoiceTx);
+};
+
+/**
+ * 判斷疑似重複消費配對是否符合月份篩選條件（按組保留成對：組內任一筆落在目標月份即保留整組，防止跨月配對被切一半）
+ */
+export const matchesDuplicatePairMonthFilter = (
+  pair: { manualTx: Pick<Transaction, 'transacted_at'>; invoiceTx: Pick<Transaction, 'transacted_at'> },
+  filterMonth: string
+): boolean => {
+  if (!filterMonth || filterMonth === 'all') return true;
+  const matchesTxMonth = (transactedAt?: string): boolean => {
+    if (!transactedAt) return false;
+    const d = new Date(transactedAt);
+    if (isNaN(d.getTime())) return false;
+    if (/^\d{4}$/.test(filterMonth)) {
+      return d.getFullYear() === parseInt(filterMonth, 10);
+    }
+    const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    return ym === filterMonth;
+  };
+  return matchesTxMonth(pair.manualTx.transacted_at) || matchesTxMonth(pair.invoiceTx.transacted_at);
+};
+
+/**
  * 從帳本交易的發票隱藏標籤（與記憶體欄位）彙整全家跨裝置同步之「已確認不是同一筆」配對鍵值清單
  */
 export const extractCloudDismissedDuplicatePairKeys = (transactions: Transaction[]): string[] => {

@@ -30,6 +30,8 @@ import {
   inferCloudInvoiceCategoryId,
   inferScannedInvoiceCategoryId,
   isPendingCloudReviewTransaction,
+  matchesDuplicatePairMemberFilter,
+  matchesDuplicatePairMonthFilter,
   mergeDismissedDuplicatePairKeys,
   parseLocalYmdToNoonMs,
   parseMofInvoiceCsv,
@@ -3374,6 +3376,56 @@ D|XX99999999|100|測試項目|
       expect(
         shouldShowDuplicatePairInCurrentMode(yangMomPair, dadUser, true, resolveAllPayers)
       ).toBe(true);
+    });
+
+    it('matchesDuplicatePairMemberFilter 與 matchesDuplicatePairMonthFilter 可依成員與月份（跨月成對保留）準確過濾重複組', () => {
+      const makeTx = (id: string, paidBy: string, transactedAt: string): Transaction => ({
+        id,
+        ledger_id: 'ledger_1',
+        creator_id: paidBy,
+        category_id: 'cat_food',
+        amount: 120,
+        type: 'expense',
+        paid_by: paidBy,
+        merchant: '全聯福利中心',
+        transacted_at: transactedAt,
+        is_settled: false,
+        created_at: transactedAt,
+      });
+
+      const dadPair = {
+        manualTx: makeTx('d1', 'user_dad', '2026-12-05T12:00:00+08:00'),
+        invoiceTx: makeTx('d2', 'user_dad', '2026-12-06T12:00:00+08:00'),
+      };
+      const crossPair = {
+        manualTx: makeTx('c1', 'user_dad', '2026-11-30T18:00:00+08:00'),
+        invoiceTx: makeTx('c2', 'user_mom', '2026-12-01T10:00:00+08:00'),
+      };
+      const momOnlyPair = {
+        manualTx: makeTx('m1', 'user_mom', '2026-11-15T12:00:00+08:00'),
+        invoiceTx: makeTx('m2', 'user_mom', '2026-11-16T12:00:00+08:00'),
+      };
+
+      const isDad = (tx: Transaction) => tx.paid_by === 'user_dad';
+      const isMom = (tx: Transaction) => tx.paid_by === 'user_mom';
+
+      // 成員過濾：同成員命中、跨成員任一方命中皆保留，無關組別排除
+      expect(matchesDuplicatePairMemberFilter(dadPair, isDad)).toBe(true);
+      expect(matchesDuplicatePairMemberFilter(crossPair, isDad)).toBe(true);
+      expect(matchesDuplicatePairMemberFilter(momOnlyPair, isDad)).toBe(false);
+      expect(matchesDuplicatePairMemberFilter(dadPair, isMom)).toBe(false);
+      expect(matchesDuplicatePairMemberFilter(crossPair, isMom)).toBe(true);
+      expect(matchesDuplicatePairMemberFilter(momOnlyPair, isMom)).toBe(true);
+
+      // 月份過濾：all 全過、跨月配對在兩個相關單月皆成對保留、不相關月份排除、全年正確過濾
+      expect(matchesDuplicatePairMonthFilter(crossPair, 'all')).toBe(true);
+      expect(matchesDuplicatePairMonthFilter(crossPair, '2026-11')).toBe(true);
+      expect(matchesDuplicatePairMonthFilter(crossPair, '2026-12')).toBe(true);
+      expect(matchesDuplicatePairMonthFilter(crossPair, '2026-10')).toBe(false);
+      expect(matchesDuplicatePairMonthFilter(dadPair, '2026-11')).toBe(false);
+      expect(matchesDuplicatePairMonthFilter(dadPair, '2026-12')).toBe(true);
+      expect(matchesDuplicatePairMonthFilter(momOnlyPair, '2026')).toBe(true);
+      expect(matchesDuplicatePairMonthFilter(momOnlyPair, '2025')).toBe(false);
     });
 
     it('異店收緊為 ±1 天、同店家與未填店家維持 ±7 天（排除隔週不同商店誤判）', () => {
