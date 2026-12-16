@@ -1226,7 +1226,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       list.push({
         id: 'memo',
         icon: headerNoticeInfo.chipIcon,
-        tone: headerNoticeInfo.isUrgentMemo ? 'warning' : 'info',
+        tone: 'warning',
         tickerText: headerNoticeInfo.memoFullTitle,
         expandedTitle: headerNoticeInfo.memoTitle,
         expandedSubtext: headerNoticeInfo.memoFullSubtext,
@@ -1254,7 +1254,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       list.push({
         id: 'invoice',
         icon: '🔍',
-        tone: 'warning',
+        tone: 'info',
         tickerText: isReviewingUnreviewed
           ? `發票核對中 (${total} 筆) · 點此結束`
           : `${total} 筆發票待核對 · ${tickerDetail}`,
@@ -1293,7 +1293,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       list.push({
         id: 'backup',
         icon: '☁️',
-        tone: 'warning',
+        tone: 'success',
         tickerText:
           daysSinceLastBackup === null
             ? '帳本尚未備份 · 建議存檔雲端'
@@ -2344,10 +2344,10 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                   setCloudSyncTypeFilter('all');
                 }}
                 hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                style={[styles.headerActionBtn, styles.headerActionAmber]}
+                style={[styles.headerActionBtn, styles.headerActionBlue]}
               >
                 <Text
-                  style={[styles.headerActionBtnText, styles.headerActionAmberText]}
+                  style={[styles.headerActionBtnText, styles.headerActionBlueText]}
                   numberOfLines={1}
                   maxFontSizeMultiplier={1.08}
                 >
@@ -2781,10 +2781,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             style={[
               styles.filterQuickToggleChip,
               cloudSyncViewMode === 'all' && styles.filterCloudToggleChipActive,
-              isDark && cloudSyncViewMode === 'all' && {
-                backgroundColor: '#0C2D48',
-                borderColor: '#38BDF8',
-              },
             ]}
             onPress={() => {
               if (cloudSyncViewMode === 'all') {
@@ -2802,7 +2798,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               style={[
                 styles.filterQuickToggleText,
                 cloudSyncViewMode === 'all' && styles.filterCloudToggleTextActive,
-                isDark && cloudSyncViewMode === 'all' && { color: '#7DD3FC' },
               ]}
               numberOfLines={1}
               maxFontSizeMultiplier={1.08}
@@ -2812,13 +2807,13 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           </TouchableOpacity>
         )}
 
-        {/* 並存快切：近 14 天待核對雲端發票（未選中與雲端發票一致採中性低調，選中柔和琥珀與右上角結束核對成對） */}
+        {/* 並存快切：近 14 天待核對雲端發票（統一雲端發票天藍家族，未選中中性低調、選中柔和天藍與右上角結束核對成對） */}
         {(memberScopedUnreviewedStats.total > 0 || cloudSyncViewMode === 'unreviewed') && (
           <TouchableOpacity
             activeOpacity={0.7}
             style={[
               styles.filterQuickToggleChip,
-              cloudSyncViewMode === 'unreviewed' && styles.filterPendingReviewChipActive,
+              cloudSyncViewMode === 'unreviewed' && styles.filterCloudToggleChipActive,
             ]}
             onPress={() => {
               if (cloudSyncViewMode === 'unreviewed') {
@@ -2836,7 +2831,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             <Text
               style={[
                 styles.filterQuickToggleText,
-                cloudSyncViewMode === 'unreviewed' && styles.filterPendingReviewTextActive,
+                cloudSyncViewMode === 'unreviewed' && styles.filterCloudToggleTextActive,
               ]}
               numberOfLines={1}
               maxFontSizeMultiplier={1.08}
@@ -3630,13 +3625,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     headerActionBlueText: {
       color: isDark ? '#7DD3FC' : '#0369A1',
     },
-    headerActionAmber: {
-      backgroundColor: isDark ? '#3B2608' : '#FEF3C7',
-      borderColor: isDark ? '#FBBF24' : '#D97706',
-    },
-    headerActionAmberText: {
-      color: isDark ? '#FCD34D' : '#B45309',
-    },
     headerActionPrimary: {
       backgroundColor: colors.brand.primarySubtle,
       borderColor: colors.brand.primary,
@@ -3927,19 +3915,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.text.secondary,
     },
     filterCloudToggleChipActive: {
-      backgroundColor: '#E0F2FE',
-      borderColor: '#0284C7',
+      backgroundColor: isDark ? '#0C2D48' : '#E0F2FE',
+      borderColor: isDark ? '#38BDF8' : '#0284C7',
     },
     filterCloudToggleTextActive: {
-      color: '#0369A1',
-      fontWeight: '700',
-    },
-    filterPendingReviewChipActive: {
-      backgroundColor: isDark ? '#3B2608' : '#FEF3C7',
-      borderColor: isDark ? '#FBBF24' : '#D97706',
-    },
-    filterPendingReviewTextActive: {
-      color: isDark ? '#FCD34D' : '#B45309',
+      color: isDark ? '#7DD3FC' : '#0369A1',
       fontWeight: '700',
     },
     filterDuplicateChipActive: {

@@ -13,7 +13,7 @@ import { Text } from './common/Text';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
 
-export type SmartNoticeTone = 'danger' | 'warning' | 'info' | 'primary';
+export type SmartNoticeTone = 'danger' | 'warning' | 'info' | 'primary' | 'success';
 
 export interface SmartNoticeItem {
   id: string;
@@ -84,16 +84,29 @@ function getTonePalette(tone: SmartNoticeTone, isDark: boolean, colors: ThemeCol
       };
     case 'info':
       return {
-        bg: isDark ? 'rgba(59, 130, 246, 0.15)' : '#EFF6FF',
-        border: isDark ? 'rgba(96, 165, 250, 0.35)' : '#BFDBFE',
-        text: isDark ? '#93C5FD' : '#1D4ED8',
-        iconBg: isDark ? 'rgba(59, 130, 246, 0.24)' : 'rgba(59, 130, 246, 0.12)',
-        pillBg: isDark ? 'rgba(59, 130, 246, 0.28)' : '#2563EB',
-        pillText: isDark ? '#DBEAFE' : '#FFFFFF',
-        badgeBg: isDark ? 'rgba(96, 165, 250, 0.2)' : 'rgba(37, 99, 235, 0.12)',
-        badgeBorder: isDark ? 'rgba(96, 165, 250, 0.38)' : 'rgba(37, 99, 235, 0.24)',
-        badgeText: isDark ? '#93C5FD' : '#1D4ED8',
-        dot: isDark ? '#60A5FA' : '#3B82F6',
+        bg: isDark ? 'rgba(14, 165, 233, 0.14)' : '#F0F9FF',
+        border: isDark ? 'rgba(56, 189, 248, 0.36)' : '#BAE6FD',
+        text: isDark ? '#7DD3FC' : '#0369A1',
+        iconBg: isDark ? 'rgba(14, 165, 233, 0.24)' : 'rgba(2, 132, 199, 0.12)',
+        pillBg: isDark ? 'rgba(14, 165, 233, 0.28)' : '#0284C7',
+        pillText: isDark ? '#E0F2FE' : '#FFFFFF',
+        badgeBg: isDark ? 'rgba(56, 189, 248, 0.2)' : 'rgba(2, 132, 199, 0.12)',
+        badgeBorder: isDark ? 'rgba(56, 189, 248, 0.38)' : 'rgba(2, 132, 199, 0.24)',
+        badgeText: isDark ? '#7DD3FC' : '#0369A1',
+        dot: isDark ? '#38BDF8' : '#0284C7',
+      };
+    case 'success':
+      return {
+        bg: isDark ? 'rgba(16, 185, 129, 0.14)' : '#ECFDF5',
+        border: isDark ? 'rgba(52, 211, 153, 0.36)' : '#A7F3D0',
+        text: isDark ? '#6EE7B7' : '#047857',
+        iconBg: isDark ? 'rgba(16, 185, 129, 0.24)' : 'rgba(5, 150, 105, 0.12)',
+        pillBg: isDark ? 'rgba(16, 185, 129, 0.28)' : '#059669',
+        pillText: isDark ? '#D1FAE5' : '#FFFFFF',
+        badgeBg: isDark ? 'rgba(52, 211, 153, 0.2)' : 'rgba(5, 150, 105, 0.12)',
+        badgeBorder: isDark ? 'rgba(52, 211, 153, 0.38)' : 'rgba(5, 150, 105, 0.24)',
+        badgeText: isDark ? '#6EE7B7' : '#047857',
+        dot: isDark ? '#34D399' : '#10B981',
       };
     case 'primary':
     default:
