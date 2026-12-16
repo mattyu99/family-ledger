@@ -390,21 +390,30 @@ export const StoredValueWidget: React.FC<StoredValueWidgetProps> = ({
       <View style={styles.headerRow}>
         <View style={styles.titleGroup}>
           <Text style={styles.titleIcon}>🚌</Text>
-          <Text style={styles.titleText}>
+          <Text
+            style={styles.titleText}
+            numberOfLines={1}
+            ellipsizeMode="tail"
+            maxFontSizeMultiplier={1.12}
+          >
             {targetFilteredMember
               ? `${targetFilteredMember.display_name}的悠遊卡 / 儲值卡 (${storedValueCards.length})`
               : `悠遊卡 / 儲值卡即時餘額 (${storedValueCards.length})`}
           </Text>
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 0 }}>
           {onOpenCreditCardReconcile && (
             <TouchableOpacity onPress={onOpenCreditCardReconcile} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <Text style={styles.creditReconcileLinkText}>💳 信用卡對帳</Text>
+              <Text style={styles.creditReconcileLinkText} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+                💳 信用卡對帳
+              </Text>
             </TouchableOpacity>
           )}
           {onManageAccounts && (
             <TouchableOpacity onPress={onManageAccounts} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <Text style={styles.manageLinkText}>{isOwner ? '管理卡片 ›' : '查看卡片 ›'}</Text>
+              <Text style={styles.manageLinkText} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+                {isOwner ? '管理卡片 ›' : '查看卡片 ›'}
+              </Text>
             </TouchableOpacity>
           )}
         </View>
@@ -432,7 +441,9 @@ export const StoredValueWidget: React.FC<StoredValueWidgetProps> = ({
               <View style={styles.cardHeader}>
                 <View style={styles.cardTitleWrap}>
                   <Text style={styles.cardIcon}>{card.icon || '🚌'}</Text>
-                  <Text style={styles.cardName} numberOfLines={1}>{card.name}</Text>
+                  <Text style={styles.cardName} numberOfLines={1} maxFontSizeMultiplier={1.1}>
+                    {card.name}
+                  </Text>
                 </View>
                 {owner && (
                   <View style={styles.ownerBadge}>
@@ -445,11 +456,16 @@ export const StoredValueWidget: React.FC<StoredValueWidgetProps> = ({
 
               {/* 餘額顯示 ＆ 微型卡號標籤 */}
               <View style={styles.balanceRow}>
-                <View>
-                  <Text style={styles.balanceLabel}>目前餘額</Text>
+                <View style={{ flex: 1, minWidth: 0, marginRight: 6 }}>
+                  <Text style={styles.balanceLabel} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+                    目前餘額
+                  </Text>
                   <Text
                     style={[styles.balanceValue, isLow && styles.balanceValueLow]}
                     numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.8}
+                    maxFontSizeMultiplier={1.12}
                   >
                     NT$ {Number(card.balance).toLocaleString()}
                   </Text>
@@ -461,7 +477,7 @@ export const StoredValueWidget: React.FC<StoredValueWidgetProps> = ({
                     activeOpacity={0.7}
                     hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                   >
-                    <Text style={styles.cardNumBadgeText}>
+                    <Text style={styles.cardNumBadgeText} numberOfLines={1} maxFontSizeMultiplier={1.08}>
                       *{displayLastFour} 📋
                     </Text>
                   </TouchableOpacity>
@@ -475,7 +491,9 @@ export const StoredValueWidget: React.FC<StoredValueWidgetProps> = ({
                   onPress={() => handleOpenTopUp(card)}
                   activeOpacity={0.8}
                 >
-                  <Text style={styles.quickTopUpText}>+ 加值</Text>
+                  <Text style={styles.quickTopUpText} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+                    + 加值
+                  </Text>
                 </TouchableOpacity>
 
                 {onOpenReconcile && (
@@ -484,7 +502,9 @@ export const StoredValueWidget: React.FC<StoredValueWidgetProps> = ({
                     onPress={() => onOpenReconcile(card)}
                     activeOpacity={0.7}
                   >
-                    <Text style={styles.reconcileBtnText}>📊 對帳</Text>
+                    <Text style={styles.reconcileBtnText} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+                      📊 對帳
+                    </Text>
                   </TouchableOpacity>
                 )}
 
@@ -494,7 +514,9 @@ export const StoredValueWidget: React.FC<StoredValueWidgetProps> = ({
                     onPress={() => handleOpenAdjust(card)}
                     activeOpacity={0.7}
                   >
-                    <Text style={styles.adjustText}>校正</Text>
+                    <Text style={styles.adjustText} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+                      校正
+                    </Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -884,7 +906,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderRadius: 16,
     paddingVertical: 12,
     paddingHorizontal: 14,
-    marginBottom: 14,
+    marginBottom: 0,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.05,
@@ -897,9 +919,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     marginBottom: 10,
   },
   titleGroup: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -908,6 +933,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 16,
   },
   titleText: {
+    flex: 1,
+    minWidth: 0,
     fontSize: 13,
     fontWeight: '700',
     color: colors.text.primary,

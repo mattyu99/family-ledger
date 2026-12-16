@@ -2084,7 +2084,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                     : null,
                 ]}
               >
-                {displaySummary.netBalance > 0 ? '+' : ''}{isLargeFont ? '$' : 'NT$ '}{displaySummary.netBalance.toLocaleString()}
+                {displaySummary.netBalance > 0 ? '+' : displaySummary.netBalance < 0 ? '-' : ''}{isLargeFont ? '$' : 'NT$ '}{Math.abs(displaySummary.netBalance).toLocaleString()}
               </Text>
               {'  '}支 -{isLargeFont ? '$' : 'NT$ '}{displaySummary.effectiveExpense.toLocaleString()}
               {!isLargeFont && `  收 +NT$ ${displaySummary.effectiveIncome.toLocaleString()}`}
@@ -2152,60 +2152,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                   adjustsFontSizeToFit
                   minimumFontScale={0.75}
                 >
-                  {displaySummary.netBalance > 0 ? '+' : ''}{isLargeFont ? '$' : 'NT$ '}{displaySummary.netBalance.toLocaleString()}
+                  {displaySummary.netBalance > 0 ? '+' : displaySummary.netBalance < 0 ? '-' : ''}{isLargeFont ? '$' : 'NT$ '}{Math.abs(displaySummary.netBalance).toLocaleString()}
                 </Text>
               </View>
             </View>
 
-            {/* 方案 3: 卡片內嵌轉出款項與淨值資產整併列 */}
-            <View style={styles.summaryBottomInfoRow}>
-              {displaySummary.isMemberFilter && (displaySummary.personalTransferIn > 0 || displaySummary.personalTransferOut > 0) ? (
-                <View style={styles.summaryTransferHintCol}>
-                  {displaySummary.personalTransferIn > 0 && (
-                    <Text style={styles.summaryTransferHintText} maxFontSizeMultiplier={1.08}>
-                      📥 轉入：+NT$ {displaySummary.personalTransferIn.toLocaleString()}
-                    </Text>
-                  )}
-                  {displaySummary.personalTransferOut > 0 && (
-                    <Text style={styles.summaryTransferHintText} maxFontSizeMultiplier={1.08}>
-                      📤 轉出：-NT$ {displaySummary.personalTransferOut.toLocaleString()}
-                    </Text>
-                  )}
-                </View>
-              ) : (
-                <View style={{ flex: 1 }} />
-              )}
-
-              {/* 💎 方案 3 內嵌淨值與展開資產按鈕（與提醒底座互斥自動收合） */}
-              <TouchableOpacity
-                style={styles.summaryNetWorthInlineBtn}
-                onPress={() => {
-                  setIsAssetSectionExpanded(prev => {
-                    const next = !prev;
-                    if (next) setIsNoticeDockExpanded(false);
-                    return next;
-                  });
-                }}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.summaryNetWorthInlineIcon}>💎</Text>
-                <Text style={styles.summaryNetWorthInlineText} maxFontSizeMultiplier={1.08}>
-                  {filterMemberId === 'all' ? '全家淨值' : '淨值'} {maskedNetWorth}
-                </Text>
-                {netWorthSummary.accounts.storedValues.length > 0 && (
-                  <View style={styles.summaryNetWorthStoredBadge}>
-                    <Text style={styles.summaryNetWorthStoredText}>
-                      💳 {netWorthSummary.accounts.storedValues.length}
-                    </Text>
-                  </View>
-                )}
-                <Text style={styles.summaryNetWorthInlineArrow}>
-                  {isAssetSectionExpanded ? '收合 ▴' : '展開 ▾'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* 內嵌預算迷你進度條 (方向 1 版面瘦身) */}
+            {/* 內嵌預算迷你進度條 (收支三欄下方，邏輯更連貫) */}
             {isBudgetWidgetVisibleOnDevice && (
               <View style={styles.summaryBudgetSection}>
                 {!budgetProgress.isEnabled ? (
@@ -2273,6 +2225,94 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 )}
               </View>
             )}
+
+            {/* 方案 3: 卡片底部轉出款項與淨值資產展開條（貼近下方展開之資產卡片） */}
+            {(() => {
+              const hasTransferHint =
+                displaySummary.isMemberFilter &&
+                (displaySummary.personalTransferIn > 0 || displaySummary.personalTransferOut > 0);
+              return (
+                <View style={styles.summaryBottomInfoRow}>
+                  {hasTransferHint && (
+                    <View style={styles.summaryTransferHintCol}>
+                      {displaySummary.personalTransferIn > 0 && (
+                        <Text style={styles.summaryTransferHintText} maxFontSizeMultiplier={1.08}>
+                          📥 轉入：+NT$ {displaySummary.personalTransferIn.toLocaleString()}
+                        </Text>
+                      )}
+                      {displaySummary.personalTransferOut > 0 && (
+                        <Text style={styles.summaryTransferHintText} maxFontSizeMultiplier={1.08}>
+                          📤 轉出：-NT$ {displaySummary.personalTransferOut.toLocaleString()}
+                        </Text>
+                      )}
+                    </View>
+                  )}
+
+                  {/* 💎 方案 3 內嵌淨值與展開資產按鈕（與提醒底座互斥自動收合） */}
+                  <TouchableOpacity
+                    style={[
+                      styles.summaryNetWorthInlineBtn,
+                      !hasTransferHint && styles.summaryNetWorthInlineBtnFull,
+                      hasTransferHint && { flexShrink: 0 },
+                      isAssetSectionExpanded && styles.summaryNetWorthInlineBtnActive,
+                    ]}
+                    onPress={() => {
+                      setIsAssetSectionExpanded(prev => {
+                        const next = !prev;
+                        if (next) setIsNoticeDockExpanded(false);
+                        return next;
+                      });
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    {!hasTransferHint ? (
+                      <>
+                        <View style={styles.summaryNetWorthLeftGroup}>
+                          <Text style={styles.summaryNetWorthInlineIcon}>💎</Text>
+                          <Text
+                            style={styles.summaryNetWorthInlineText}
+                            numberOfLines={1}
+                            ellipsizeMode="tail"
+                            maxFontSizeMultiplier={1.08}
+                          >
+                            {filterMemberId === 'all' ? '全家淨值' : '淨值'} {maskedNetWorth}
+                          </Text>
+                        </View>
+                        <View style={styles.summaryNetWorthRightGroup}>
+                          {netWorthSummary.accounts.storedValues.length > 0 && (
+                            <View style={styles.summaryNetWorthStoredBadge}>
+                              <Text style={styles.summaryNetWorthStoredText} maxFontSizeMultiplier={1.08}>
+                                💳 {netWorthSummary.accounts.storedValues.length}
+                              </Text>
+                            </View>
+                          )}
+                          <Text style={styles.summaryNetWorthInlineArrow} maxFontSizeMultiplier={1.08}>
+                            {isAssetSectionExpanded ? '收起資產 ▴' : '資產明細 ▾'}
+                          </Text>
+                        </View>
+                      </>
+                    ) : (
+                      <>
+                        <Text style={styles.summaryNetWorthInlineIcon}>💎</Text>
+                        <Text style={styles.summaryNetWorthInlineText} maxFontSizeMultiplier={1.08}>
+                          {filterMemberId === 'all' ? '全家淨值' : '淨值'} {maskedNetWorth}
+                        </Text>
+                        {netWorthSummary.accounts.storedValues.length > 0 && (
+                          <View style={styles.summaryNetWorthStoredBadge}>
+                            <Text style={styles.summaryNetWorthStoredText} maxFontSizeMultiplier={1.08}>
+                              💳 {netWorthSummary.accounts.storedValues.length}
+                            </Text>
+                          </View>
+                        )}
+                        <Text style={styles.summaryNetWorthInlineArrow} maxFontSizeMultiplier={1.08}>
+                          {isAssetSectionExpanded ? '收起 ▴' : '資產 ▾'}
+                        </Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              );
+            })()}
           </>
         )}
       </View>
@@ -3476,10 +3516,35 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       backgroundColor: 'rgba(255, 255, 255, 0.16)',
+      borderWidth: 1,
+      borderColor: 'transparent',
       paddingHorizontal: 8,
       paddingVertical: 4,
       borderRadius: 10,
       gap: 4,
+    },
+    summaryNetWorthInlineBtnFull: {
+      flex: 1,
+      justifyContent: 'space-between',
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+    },
+    summaryNetWorthInlineBtnActive: {
+      backgroundColor: 'rgba(255, 255, 255, 0.22)',
+      borderColor: 'rgba(255, 255, 255, 0.32)',
+    },
+    summaryNetWorthLeftGroup: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      flex: 1,
+      minWidth: 0,
+    },
+    summaryNetWorthRightGroup: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      flexShrink: 0,
     },
     summaryNetWorthInlineIcon: {
       fontSize: 12,
@@ -3488,6 +3553,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontSize: 11,
       fontWeight: '700',
       color: colors.brand.onPrimary,
+      flexShrink: 1,
     },
     summaryNetWorthStoredBadge: {
       backgroundColor: 'rgba(255, 255, 255, 0.22)',
@@ -3501,14 +3567,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.brand.onPrimary,
     },
     summaryNetWorthInlineArrow: {
-      fontSize: 10,
+      fontSize: 10.5,
       fontWeight: '700',
       color: colors.brand.heroSubtext,
     },
     expandedAssetContentStandalone: {
       marginTop: 10,
       marginBottom: 0,
-      gap: 8,
+      gap: 10,
     },
     summaryBudgetSection: {
       marginTop: 9,

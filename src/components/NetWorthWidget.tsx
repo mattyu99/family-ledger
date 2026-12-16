@@ -3,13 +3,15 @@ import {
   View,
   StyleSheet,
   TouchableOpacity,
-  } from 'react-native';
+} from 'react-native';
 import { Text } from './common/Text';
 
 import { useLedger } from '../context/LedgerContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
+
+type AssetCategoryKey = 'banks' | 'cash' | 'storedValues' | 'creditCards';
 
 export interface NetWorthWidgetProps {
   onOpenTransferModal: () => void;
@@ -28,11 +30,28 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
 
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
+  const [selectedCategory, setSelectedCategory] = useState<AssetCategoryKey | null>(null);
+  const [prevFilterMemberId, setPrevFilterMemberId] = useState<string | undefined>(filterMemberId);
 
-  // 隱私遮罩輔助函式
+  if (prevFilterMemberId !== filterMemberId) {
+    setPrevFilterMemberId(filterMemberId);
+    if (selectedCategory !== null) {
+      setSelectedCategory(null);
+    }
+  }
+
+  // 主淨值隱私遮罩（6 碼點）
   const maskAmount = (num: number, prefix: string = 'NT$ '): string => {
     if (isPrivacyMaskActive) {
       return `${prefix}••••••`;
+    }
+    return `${prefix}${num.toLocaleString()}`;
+  };
+
+  // 分類卡片與帳戶明細隱私遮罩（統一 4 碼點）
+  const maskCompactAmount = (num: number, prefix: string = 'NT$ '): string => {
+    if (isPrivacyMaskActive) {
+      return `${prefix}••••`;
     }
     return `${prefix}${num.toLocaleString()}`;
   };
@@ -44,7 +63,7 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
       (getMemberById ? getMemberById(filterMemberId) : members.find(m => m.id === filterMemberId)) ||
       (currentUser?.id === filterMemberId ? currentUser : undefined)
     );
-  }, [isAll, members, currentUser, filterMemberId]);
+  }, [isAll, members, currentUser, filterMemberId, getMemberById]);
 
   const isMe = useMemo(() => {
     if (isAll) return false;
@@ -68,201 +87,348 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
     ? '個人財務淨值'
     : `個人財務淨值 (${targetMember?.display_name || '指定成員'})`;
 
+  const handleToggleExpand = () => {
+    setIsExpanded(prev => {
+      const next = !prev;
+      if (!next) setSelectedCategory(null);
+      return next;
+    });
+  };
+
+  const handleToggleCategory = (key: AssetCategoryKey) => {
+    setSelectedCategory(prev => (prev === key ? null : key));
+  };
+
+  const categoryDefs: Array<{
+    key: AssetCategoryKey;
+    icon: string;
+    title: string;
+    amountText: string;
+    subText: string;
+    count: number;
+    isLiability?: boolean;
+  }> = [
+    {
+      key: 'banks',
+      icon: '🏦',
+      title: '銀行存款',
+      amountText: maskCompactAmount(summary.bankTotal),
+      subText: `${summary.accounts.banks.length} 個銀行帳戶`,
+      count: summary.accounts.banks.length,
+    },
+    {
+      key: 'cash',
+      icon: '💵',
+      title: '現金皮夾',
+      amountText: maskCompactAmount(summary.cashTotal),
+      subText: `${summary.accounts.cash.length} 個現金皮夾`,
+      count: summary.accounts.cash.length,
+    },
+    {
+      key: 'storedValues',
+      icon: '🚌',
+      title: '儲值卡',
+      amountText: maskCompactAmount(summary.storedValueTotal),
+      subText: `${summary.accounts.storedValues.length} 張卡片`,
+      count: summary.accounts.storedValues.length,
+    },
+    {
+      key: 'creditCards',
+      icon: '💳',
+      title: '信用卡待繳',
+      amountText: isPrivacyMaskActive
+        ? summary.creditCardTotal > 0
+          ? '-NT$ ••••'
+          : 'NT$ ••••'
+        : summary.creditCardTotal > 0
+        ? `-NT$ ${summary.creditCardTotal.toLocaleString()}`
+        : 'NT$ 0',
+      subText: `${summary.accounts.creditCards.length} 張信用卡`,
+      count: summary.accounts.creditCards.length,
+      isLiability: summary.creditCardTotal > 0,
+    },
+  ];
+
+  const activeCategoryDef = categoryDefs.find(c => c.key === selectedCategory) || null;
+
+  const activeAccountRows = useMemo(() => {
+    if (!selectedCategory) return [];
+    if (selectedCategory === 'banks') {
+      return summary.accounts.banks.map(b => ({
+        id: b.id,
+        icon: '🏦',
+        name: b.name,
+        balanceText: maskCompactAmount(b.balance || 0),
+        isDebt: false,
+      }));
+    }
+    if (selectedCategory === 'cash') {
+      return summary.accounts.cash.map(c => ({
+        id: c.id,
+        icon: '💵',
+        name: c.name,
+        balanceText: maskCompactAmount(c.balance || 0),
+        isDebt: false,
+      }));
+    }
+    if (selectedCategory === 'storedValues') {
+      return summary.accounts.storedValues.map(sv => ({
+        id: sv.id,
+        icon: '🚌',
+        name: sv.name,
+        balanceText: maskCompactAmount(sv.balance || 0),
+        isDebt: false,
+      }));
+    }
+    return summary.accounts.creditCards.map(cc => ({
+      id: cc.id,
+      icon: '💳',
+      name: cc.name,
+      balanceText: isPrivacyMaskActive
+        ? cc.outstandingDebt > 0
+          ? '-NT$ ••••'
+          : 'NT$ ••••'
+        : cc.outstandingDebt > 0
+        ? `-NT$ ${cc.outstandingDebt.toLocaleString()}`
+        : '已結清 $0',
+      isDebt: cc.outstandingDebt > 0,
+    }));
+  }, [selectedCategory, summary.accounts, isPrivacyMaskActive]);
+
+  const renderCategoryCard = (cat: (typeof categoryDefs)[number]) => {
+    const isSelected = selectedCategory === cat.key;
+    const isLiabilityCard = !!cat.isLiability;
+    return (
+      <TouchableOpacity
+        key={cat.key}
+        style={[
+          styles.gridCard,
+          isLiabilityCard && styles.gridCardLiability,
+          isSelected && (cat.key === 'creditCards' ? styles.gridCardLiabilityActive : styles.gridCardActive),
+        ]}
+        onPress={() => handleToggleCategory(cat.key)}
+        activeOpacity={0.75}
+      >
+        <View style={styles.gridCardHeader}>
+          <View style={styles.gridCardTitleGroup}>
+            <Text style={styles.gridCardIcon}>{cat.icon}</Text>
+            <Text
+              style={[
+                styles.gridCardTitle,
+                isSelected && { color: cat.key === 'creditCards' ? (isDark ? '#FCA5A5' : '#DC2626') : colors.brand.primaryText },
+              ]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.1}
+            >
+              {cat.title}
+            </Text>
+          </View>
+          {(isSelected || cat.count > 0) && (
+            <Text
+              style={[
+                styles.gridCardChevron,
+                isSelected && { color: cat.key === 'creditCards' ? (isDark ? '#FCA5A5' : '#DC2626') : colors.brand.primaryText },
+              ]}
+              maxFontSizeMultiplier={1.08}
+            >
+              {isSelected ? '▴' : '▾'}
+            </Text>
+          )}
+        </View>
+        <Text
+          style={[
+            styles.gridCardAmount,
+            isLiabilityCard && styles.gridCardAmountLiability,
+          ]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
+          maxFontSizeMultiplier={1.12}
+        >
+          {cat.amountText}
+        </Text>
+        <Text style={styles.gridCardSub} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+          {cat.subText}
+        </Text>
+      </TouchableOpacity>
+    );
+  };
+
   return (
     <View style={styles.container}>
-      {/* 總覽標題與淨值主卡片 */}
+      {/* 兩列式標頭：第一列為滿版標題與控制鈕，第二列為淨值主金額與資產負債摘要 */}
       <TouchableOpacity
         style={styles.heroRow}
-        onPress={() => setIsExpanded(prev => !prev)}
+        onPress={handleToggleExpand}
         activeOpacity={0.85}
       >
-        <View style={styles.heroLeft}>
+        <View style={styles.heroHeaderRow}>
           <View style={styles.titleWrap}>
             <Text style={styles.titleIcon}>💎</Text>
-            <Text style={styles.titleText}>{titleText}</Text>
+            <Text
+              style={styles.titleText}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              maxFontSizeMultiplier={1.12}
+            >
+              {titleText}
+            </Text>
+          </View>
+
+          <View style={styles.heroHeaderActions}>
             <TouchableOpacity
               style={styles.eyeBtn}
-              onPress={togglePrivacyMask}
+              onPress={(e) => {
+                e?.stopPropagation?.();
+                togglePrivacyMask();
+              }}
               activeOpacity={0.7}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Text style={styles.eyeBtnText}>
+              <Text style={styles.eyeBtnText} numberOfLines={1} maxFontSizeMultiplier={1.08}>
                 {isPrivacyMaskActive ? '🔒 遮蔽' : '👁️ 顯示'}
               </Text>
             </TouchableOpacity>
             <View style={styles.expandTag}>
-              <Text style={styles.expandTagText}>{isExpanded ? '收起 ▲' : '詳情 ▼'}</Text>
+              <Text style={styles.expandTagText} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+                {isExpanded ? '收起 ▲' : '詳情 ▼'}
+              </Text>
             </View>
           </View>
-          <Text style={styles.netWorthAmount}>
-            {maskAmount(summary.netWorth)}
-          </Text>
         </View>
 
-        <View style={styles.heroRight}>
-          <View style={styles.metricBadgeAsset}>
-            <Text style={styles.metricLabelAsset}>總資產</Text>
-            <Text style={styles.metricValAsset}>
-              {isPrivacyMaskActive ? '+$••••' : `+$${summary.totalAssets.toLocaleString()}`}
-            </Text>
-          </View>
+        <View style={styles.heroBodyRow}>
+          <Text
+            style={styles.netWorthAmount}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+            maxFontSizeMultiplier={1.15}
+          >
+            {maskAmount(summary.netWorth)}
+          </Text>
 
-          <View style={styles.metricBadgeLiability}>
-            <Text style={styles.metricLabelLiability}>待繳負債</Text>
-            <Text style={styles.metricValLiability}>
-              {isPrivacyMaskActive
-                ? '-$••••'
-                : summary.totalLiabilities > 0
-                ? `-$${summary.totalLiabilities.toLocaleString()}`
-                : '$0'}
-            </Text>
+          <View style={styles.heroRight}>
+            <View style={styles.metricBadgeAsset}>
+              <Text style={styles.metricLabelAsset} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+                總資產
+              </Text>
+              <Text style={styles.metricValAsset} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+                {isPrivacyMaskActive ? '+$••••' : `+$${summary.totalAssets.toLocaleString()}`}
+              </Text>
+            </View>
+
+            <View style={styles.metricBadgeLiability}>
+              <Text style={styles.metricLabelLiability} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+                待繳負債
+              </Text>
+              <Text style={styles.metricValLiability} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+                {isPrivacyMaskActive
+                  ? summary.totalLiabilities > 0
+                    ? '-$••••'
+                    : '$••••'
+                  : summary.totalLiabilities > 0
+                  ? `-$${summary.totalLiabilities.toLocaleString()}`
+                  : '$0'}
+              </Text>
+            </View>
           </View>
         </View>
       </TouchableOpacity>
 
-      {/* 展開之四大資產負債分類明細 */}
+      {/* 展開之四大資產負債分類明細（方案 A：點選分類卡才展開該類清單） */}
       {isExpanded && (
         <View style={styles.detailSection}>
           <View style={styles.gridRow}>
-            {/* 🏦 銀行活存 */}
-            <View style={styles.gridCard}>
-              <View style={styles.gridCardHeader}>
-                <Text style={styles.gridCardIcon}>🏦</Text>
-                <Text style={styles.gridCardTitle}>銀行存款</Text>
-              </View>
-              <Text style={styles.gridCardAmount}>
-                {maskAmount(summary.bankTotal)}
-              </Text>
-              <Text style={styles.gridCardSub}>
-                {summary.accounts.banks.length} 個銀行帳戶
-              </Text>
-            </View>
-
-            {/* 💵 現金皮包 */}
-            <View style={styles.gridCard}>
-              <View style={styles.gridCardHeader}>
-                <Text style={styles.gridCardIcon}>💵</Text>
-                <Text style={styles.gridCardTitle}>現金皮夾</Text>
-              </View>
-              <Text style={styles.gridCardAmount}>
-                {maskAmount(summary.cashTotal)}
-              </Text>
-              <Text style={styles.gridCardSub}>
-                {summary.accounts.cash.length} 個現金皮包
-              </Text>
-            </View>
+            {renderCategoryCard(categoryDefs[0])}
+            {renderCategoryCard(categoryDefs[1])}
           </View>
 
           <View style={[styles.gridRow, { marginTop: 8 }]}>
-            {/* 🚌 儲值票證 */}
-            <View style={styles.gridCard}>
-              <View style={styles.gridCardHeader}>
-                <Text style={styles.gridCardIcon}>🚌</Text>
-                <Text style={styles.gridCardTitle}>儲值卡</Text>
-              </View>
-              <Text style={styles.gridCardAmount}>
-                {maskAmount(summary.storedValueTotal)}
-              </Text>
-              <Text style={styles.gridCardSub}>
-                {summary.accounts.storedValues.length} 張卡片
-              </Text>
-            </View>
-
-            {/* 💳 信用卡待繳 */}
-            <View style={[styles.gridCard, summary.creditCardTotal > 0 && styles.gridCardLiability]}>
-              <View style={styles.gridCardHeader}>
-                <Text style={styles.gridCardIcon}>💳</Text>
-                <Text style={styles.gridCardTitle}>信用卡待繳</Text>
-              </View>
-              <Text
-                style={[
-                  styles.gridCardAmount,
-                  summary.creditCardTotal > 0 && styles.gridCardAmountLiability,
-                ]}
-              >
-                {isPrivacyMaskActive
-                  ? '-NT$ ••••'
-                  : summary.creditCardTotal > 0
-                  ? `-NT$ ${summary.creditCardTotal.toLocaleString()}`
-                  : 'NT$ 0'}
-              </Text>
-              <Text style={styles.gridCardSub}>
-                {summary.accounts.creditCards.length} 張信用卡
-              </Text>
-            </View>
+            {renderCategoryCard(categoryDefs[2])}
+            {renderCategoryCard(categoryDefs[3])}
           </View>
 
-          {/* 各帳戶清單迷你預覽 */}
-          {hasAccounts ? (
-            <View style={styles.accountListMini}>
-              {/* 銀行帳戶 */}
-              {summary.accounts.banks.map(b => (
-                <View key={b.id} style={styles.miniAccountRow}>
-                  <View style={styles.miniAccLeft}>
-                    <Text style={styles.miniAccIcon}>🏦</Text>
-                    <Text style={styles.miniAccName} numberOfLines={1}>{b.name}</Text>
-                  </View>
-                  <Text style={styles.miniAccBalance}>
-                    {maskAmount(b.balance || 0)}
-                  </Text>
-                </View>
-              ))}
-
-              {/* 現金帳戶 */}
-              {summary.accounts.cash.map(c => (
-                <View key={c.id} style={styles.miniAccountRow}>
-                  <View style={styles.miniAccLeft}>
-                    <Text style={styles.miniAccIcon}>💵</Text>
-                    <Text style={styles.miniAccName} numberOfLines={1}>{c.name}</Text>
-                  </View>
-                  <Text style={styles.miniAccBalance}>
-                    {maskAmount(c.balance || 0)}
-                  </Text>
-                </View>
-              ))}
-
-              {/* 儲值卡 */}
-              {summary.accounts.storedValues.map(sv => (
-                <View key={sv.id} style={styles.miniAccountRow}>
-                  <View style={styles.miniAccLeft}>
-                    <Text style={styles.miniAccIcon}>🚌</Text>
-                    <Text style={styles.miniAccName} numberOfLines={1}>{sv.name}</Text>
-                  </View>
-                  <Text style={styles.miniAccBalance}>
-                    {maskAmount(sv.balance || 0)}
-                  </Text>
-                </View>
-              ))}
-
-              {/* 信用卡待繳 */}
-              {summary.accounts.creditCards.map(cc => (
-                <View key={cc.id} style={styles.miniAccountRow}>
-                  <View style={styles.miniAccLeft}>
-                    <Text style={styles.miniAccIcon}>💳</Text>
-                    <Text style={styles.miniAccName} numberOfLines={1}>{cc.name}</Text>
-                  </View>
-                  <Text
-                    style={[
-                      styles.miniAccBalance,
-                      cc.outstandingDebt > 0 && { color: '#EF4444' },
-                    ]}
-                  >
-                    {isPrivacyMaskActive
-                      ? '-NT$ ••••'
-                      : cc.outstandingDebt > 0
-                      ? `-NT$ ${cc.outstandingDebt.toLocaleString()}`
-                      : '已結清 $0'}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          ) : (
+          {/* 依選取分類展開單類帳戶明細 */}
+          {!hasAccounts ? (
             <View style={styles.emptyAccountBox}>
-              <Text style={styles.emptyAccountText}>
+              <Text style={styles.emptyAccountText} maxFontSizeMultiplier={1.1}>
                 {isAll
                   ? '目前尚未建立任何支付卡片或帳戶'
                   : `目前尚未為「${targetMember?.display_name || '此成員'}」設定專屬帳戶或卡片`}
               </Text>
+            </View>
+          ) : !activeCategoryDef ? (
+            <View style={styles.categoryHintBox}>
+              <Text
+                style={styles.categoryHintText}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
+                maxFontSizeMultiplier={1.08}
+              >
+                👆 點選上方分類卡片查看帳戶明細
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.accountListMini}>
+              <View style={styles.miniListHeader}>
+                <Text
+                  style={styles.miniListHeaderTitle}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.1}
+                >
+                  {activeCategoryDef.icon} {activeCategoryDef.title} ({activeAccountRows.length})
+                </Text>
+                <TouchableOpacity
+                  style={styles.miniListCollapseBtn}
+                  onPress={() => setSelectedCategory(null)}
+                  activeOpacity={0.7}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                >
+                  <Text style={styles.miniListCollapseText} maxFontSizeMultiplier={1.08}>
+                    收起 ▴
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {activeAccountRows.length === 0 ? (
+                <Text style={styles.miniListEmptyText} maxFontSizeMultiplier={1.1}>
+                  此分類尚無帳戶
+                </Text>
+              ) : (
+                activeAccountRows.map((row, index) => (
+                  <View
+                    key={row.id}
+                    style={[
+                      styles.miniAccountRow,
+                      index < activeAccountRows.length - 1 && styles.miniAccountRowDivider,
+                    ]}
+                  >
+                    <View style={styles.miniAccLeft}>
+                      <Text style={styles.miniAccIcon}>{row.icon}</Text>
+                      <Text
+                        style={styles.miniAccName}
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
+                        maxFontSizeMultiplier={1.1}
+                      >
+                        {row.name}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.miniAccBalance,
+                        row.isDebt && { color: isDark ? '#F87171' : '#EF4444' },
+                      ]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.1}
+                    >
+                      {row.balanceText}
+                    </Text>
+                  </View>
+                ))
+              )}
             </View>
           )}
 
@@ -273,7 +439,15 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
               onPress={onOpenTransferModal}
               activeOpacity={0.8}
             >
-              <Text style={styles.transferBtnText}>⇄ 帳戶互轉 / 提款 / 繳卡費</Text>
+              <Text
+                style={styles.transferBtnText}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+                maxFontSizeMultiplier={1.08}
+              >
+                ⇄ 互轉 / 繳卡費
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -281,7 +455,15 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
               onPress={onOpenAccountsManageModal}
               activeOpacity={0.8}
             >
-              <Text style={styles.manageBtnText}>⚙️ 管理帳戶</Text>
+              <Text
+                style={styles.manageBtnText}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+                maxFontSizeMultiplier={1.08}
+              >
+                ⚙️ 管理帳戶
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -297,7 +479,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderRadius: 16,
       borderWidth: 1,
       borderColor: colors.border.default,
-      marginBottom: 12,
+      marginBottom: 0,
       overflow: 'hidden',
       shadowColor: '#000',
       shadowOffset: { width: 0, height: 1 },
@@ -306,60 +488,81 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       elevation: 2,
     },
     heroRow: {
+      padding: 14,
+      gap: 10,
+    },
+    heroHeaderRow: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      padding: 14,
-    },
-    heroLeft: {
-      flex: 1,
+      gap: 8,
     },
     titleWrap: {
+      flex: 1,
+      minWidth: 0,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      marginBottom: 4,
     },
     titleIcon: {
       fontSize: 16,
     },
     titleText: {
-      fontSize: 12.5,
+      flex: 1,
+      minWidth: 0,
+      fontSize: 13,
       fontWeight: '700',
       color: colors.text.muted,
+    },
+    heroHeaderActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      flexShrink: 0,
     },
     eyeBtn: {
       backgroundColor: colors.background.cardSubtle,
       paddingHorizontal: 7,
-      paddingVertical: 1.5,
+      paddingVertical: 2,
       borderRadius: 6,
       borderWidth: 1,
       borderColor: colors.border.default,
     },
     eyeBtnText: {
-      fontSize: 10,
+      fontSize: 10.5,
       fontWeight: '600',
       color: colors.text.secondary,
     },
     expandTag: {
       backgroundColor: colors.background.cardSubtle,
-      paddingHorizontal: 6,
-      paddingVertical: 1,
-      borderRadius: 4,
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: 6,
+      borderWidth: 1,
+      borderColor: colors.border.default,
     },
     expandTagText: {
-      fontSize: 10,
+      fontSize: 10.5,
       fontWeight: '600',
       color: colors.text.muted,
     },
+    heroBodyRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+    },
     netWorthAmount: {
-      fontSize: 19,
+      flex: 1,
+      minWidth: 0,
+      fontSize: 20,
       fontWeight: '800',
       color: colors.text.primary,
     },
     heroRight: {
       alignItems: 'flex-end',
       gap: 4,
+      flexShrink: 0,
     },
     metricBadgeAsset: {
       flexDirection: 'row',
@@ -412,29 +615,54 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     gridCard: {
       flex: 1,
+      minWidth: 0,
       backgroundColor: colors.background.cardSubtle,
       borderRadius: 10,
       padding: 10,
       borderWidth: 1,
       borderColor: colors.border.default,
     },
+    gridCardActive: {
+      backgroundColor: colors.brand.primarySubtle,
+      borderColor: colors.brand.primary,
+    },
     gridCardLiability: {
       backgroundColor: isDark ? 'rgba(239, 68, 68, 0.05)' : '#FFF5F5',
       borderColor: isDark ? 'rgba(239, 68, 68, 0.2)' : '#FED7D7',
     },
+    gridCardLiabilityActive: {
+      backgroundColor: isDark ? 'rgba(239, 68, 68, 0.14)' : '#FEE2E2',
+      borderColor: isDark ? '#F87171' : '#EF4444',
+    },
     gridCardHeader: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 5,
+      justifyContent: 'space-between',
+      gap: 4,
       marginBottom: 4,
+    },
+    gridCardTitleGroup: {
+      flex: 1,
+      minWidth: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
     },
     gridCardIcon: {
       fontSize: 13,
     },
     gridCardTitle: {
+      flex: 1,
+      minWidth: 0,
       fontSize: 11,
       fontWeight: '600',
       color: colors.text.muted,
+    },
+    gridCardChevron: {
+      fontSize: 10,
+      fontWeight: '700',
+      color: colors.text.muted,
+      flexShrink: 0,
     },
     gridCardAmount: {
       fontSize: 14,
@@ -449,12 +677,60 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.text.muted,
       marginTop: 2,
     },
+    categoryHintBox: {
+      marginTop: 10,
+      paddingVertical: 7,
+      paddingHorizontal: 10,
+      borderRadius: 8,
+      backgroundColor: colors.background.cardSubtle,
+      borderWidth: 1,
+      borderColor: colors.border.subtle,
+      alignItems: 'center',
+    },
+    categoryHintText: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.text.muted,
+    },
     accountListMini: {
       marginTop: 10,
-      paddingTop: 8,
+      paddingTop: 10,
       borderTopWidth: 1,
       borderTopColor: colors.border.default,
-      gap: 6,
+    },
+    miniListHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 6,
+      gap: 8,
+    },
+    miniListHeaderTitle: {
+      flex: 1,
+      minWidth: 0,
+      fontSize: 11.5,
+      fontWeight: '700',
+      color: colors.text.secondary,
+    },
+    miniListCollapseBtn: {
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: 6,
+      backgroundColor: colors.background.cardSubtle,
+      borderWidth: 1,
+      borderColor: colors.border.default,
+      flexShrink: 0,
+    },
+    miniListCollapseText: {
+      fontSize: 10.5,
+      fontWeight: '600',
+      color: colors.text.muted,
+    },
+    miniListEmptyText: {
+      fontSize: 11.5,
+      color: colors.text.muted,
+      textAlign: 'center',
+      paddingVertical: 10,
     },
     emptyAccountBox: {
       marginTop: 10,
@@ -476,26 +752,35 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      paddingVertical: 7,
+      gap: 8,
+    },
+    miniAccountRowDivider: {
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border.subtle,
     },
     miniAccLeft: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
       flex: 1,
+      minWidth: 0,
     },
     miniAccIcon: {
       fontSize: 12,
     },
     miniAccName: {
-      fontSize: 11.5,
+      fontSize: 12,
       color: colors.text.secondary,
       fontWeight: '500',
       flex: 1,
+      minWidth: 0,
     },
     miniAccBalance: {
-      fontSize: 11.5,
+      fontSize: 12,
       fontWeight: '700',
       color: colors.text.primary,
+      flexShrink: 0,
     },
     actionButtonsRow: {
       flexDirection: 'row',
@@ -506,9 +791,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderTopColor: colors.border.default,
     },
     transferBtn: {
-      flex: 2,
+      flex: 1.35,
       backgroundColor: colors.brand.primary,
       paddingVertical: 9,
+      paddingHorizontal: 10,
       borderRadius: 10,
       alignItems: 'center',
       justifyContent: 'center',
@@ -522,6 +808,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flex: 1,
       backgroundColor: colors.background.cardSubtle,
       paddingVertical: 9,
+      paddingHorizontal: 10,
       borderRadius: 10,
       alignItems: 'center',
       justifyContent: 'center',
