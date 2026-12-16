@@ -148,7 +148,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const { fontScale } = useFontSize();
   const { width: windowWidth } = useWindowDimensions();
   const isLargeFont = fontScale >= 1.12;
-  const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
+  const styles = useMemo(() => getStyles(isDark, colors, fontScale), [isDark, colors, fontScale]);
 
   const {
     transactions,
@@ -2054,7 +2054,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 onPress={() => onOpenModal('allowance', filterMemberId)}
                 activeOpacity={0.7}
               >
-                <Text style={styles.summaryAllowanceBtnText} maxFontSizeMultiplier={1.08}>
+                <Text style={styles.summaryAllowanceBtnText} numberOfLines={1} maxFontSizeMultiplier={1.08}>
                   🎁 撥零用錢
                 </Text>
               </TouchableOpacity>
@@ -2067,7 +2067,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               activeOpacity={0.7}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Text style={styles.summaryCollapseBtnText}>
+              <Text style={styles.summaryCollapseBtnText} numberOfLines={1} maxFontSizeMultiplier={1.08}>
                 {isSummaryExpanded ? '收合 ▴' : '展開 ▾'}
               </Text>
             </TouchableOpacity>
@@ -2197,8 +2197,16 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                     onPress={() => onOpenBudgetManageModal('family')}
                     activeOpacity={0.75}
                   >
-                    <Text style={styles.summaryBudgetUnconfiguredText} maxFontSizeMultiplier={1.08}>
-                      🎯 尚未設定每月預算 · 點擊立即開啟預算控管 ›
+                    <Text
+                      style={styles.summaryBudgetUnconfiguredText}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.82}
+                      maxFontSizeMultiplier={1.08}
+                    >
+                      {isLargeFont
+                        ? '🎯 尚未設定預算 · 點此開啟控管 ›'
+                        : '🎯 尚未設定每月預算 · 點擊立即開啟預算控管 ›'}
                     </Text>
                   </TouchableOpacity>
                 ) : budgetProgress.isMemberPerspective && !budgetProgress.hasMemberBudgetConfigured ? (
@@ -2207,7 +2215,13 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                     onPress={() => onOpenBudgetManageModal('members')}
                     activeOpacity={0.75}
                   >
-                    <Text style={styles.summaryBudgetUnconfiguredText} maxFontSizeMultiplier={1.08}>
+                    <Text
+                      style={styles.summaryBudgetUnconfiguredText}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.82}
+                      maxFontSizeMultiplier={1.08}
+                    >
                       👤 點此設定 {budgetProgress.targetMemberName || '該成員'} 的專屬預算額度 ›
                     </Text>
                   </TouchableOpacity>
@@ -3334,8 +3348,11 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   );
 };
 
-const getStyles = (isDark: boolean, colors: ThemeColors) =>
-  StyleSheet.create({
+const getStyles = (isDark: boolean, colors: ThemeColors, fontScale: number) => {
+  const summaryBottomMinHeight = Math.ceil(30 * fontScale) + 8;
+  const compactActionHeight = Math.ceil(24 * fontScale) + 3;
+
+  return StyleSheet.create({
     screenContainer: {
       flex: 1,
     },
@@ -3424,7 +3441,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderRadius: 18,
       paddingTop: 14,
       paddingHorizontal: 14,
-      paddingBottom: 10,
+      paddingBottom: 6,
       shadowColor: colors.brand.heroBg,
       shadowOffset: { width: 0, height: 6 },
       shadowOpacity: 0.25,
@@ -3445,6 +3462,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
+      minHeight: compactActionHeight,
       marginBottom: 8,
     },
     summaryHeaderCollapsed: {
@@ -3461,14 +3479,17 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     summaryCollapseBtn: {
       backgroundColor: 'rgba(255, 255, 255, 0.2)',
+      height: compactActionHeight,
+      justifyContent: 'center',
       paddingHorizontal: 8,
-      paddingVertical: 4,
+      paddingVertical: 0,
       borderRadius: 8,
     },
     summaryCollapseBtnText: {
       fontSize: 11,
       color: colors.brand.onPrimary,
       fontWeight: '700',
+      includeFontPadding: false,
     },
     summaryCollapsedBar: {
       flexDirection: 'row',
@@ -3501,14 +3522,17 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     summaryAllowanceBtn: {
       backgroundColor: 'rgba(255, 255, 255, 0.2)',
-      paddingHorizontal: 10,
-      paddingVertical: 5,
+      height: compactActionHeight,
+      justifyContent: 'center',
+      paddingHorizontal: 8,
+      paddingVertical: 0,
       borderRadius: 8,
     },
     summaryAllowanceBtnText: {
-      fontSize: 12,
+      fontSize: 11,
       color: colors.brand.onPrimary,
       fontWeight: '700',
+      includeFontPadding: false,
     },
     summaryGrid: {
       flexDirection: 'row',
@@ -3547,9 +3571,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: '#6EE7B7',
     },
     summaryBottomInfoRow: {
-      marginTop: 9,
-      paddingTop: 10,
-      minHeight: 52,
+      marginTop: 6,
+      paddingTop: 6,
+      minHeight: summaryBottomMinHeight,
       borderTopWidth: 1,
       borderTopColor: 'rgba(255, 255, 255, 0.15)',
       flexDirection: 'row',
@@ -3564,9 +3588,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     summaryTransferHintText: {
       fontSize: 11,
-      lineHeight: 16,
+      lineHeight: 15,
       color: colors.brand.heroSubtext,
       fontWeight: '600',
+      includeFontPadding: false,
     },
     summaryNetWorthInlineBtn: {
       flexDirection: 'row',
@@ -3610,6 +3635,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: '700',
       color: colors.brand.onPrimary,
       flexShrink: 1,
+      includeFontPadding: false,
     },
     summaryNetWorthStoredBadge: {
       backgroundColor: 'rgba(255, 255, 255, 0.22)',
@@ -3621,11 +3647,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontSize: 10,
       fontWeight: '700',
       color: colors.brand.onPrimary,
+      includeFontPadding: false,
     },
     summaryNetWorthInlineArrow: {
       fontSize: 10.5,
       fontWeight: '700',
       color: colors.brand.heroSubtext,
+      includeFontPadding: false,
     },
     expandedAssetContentStandalone: {
       marginTop: 10,
@@ -3639,13 +3667,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderTopColor: 'rgba(255, 255, 255, 0.15)',
     },
     summaryBudgetUnconfiguredRow: {
-      paddingVertical: 2,
+      paddingVertical: 6,
       alignItems: 'center',
     },
     summaryBudgetUnconfiguredText: {
       fontSize: 12,
       color: colors.brand.heroSubtext,
       fontWeight: '600',
+      includeFontPadding: false,
     },
     summaryBudgetBarWrap: {
       gap: 6,
@@ -3661,6 +3690,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.brand.heroSubtext,
       flex: 1,
       marginRight: 8,
+      includeFontPadding: false,
     },
     summaryBudgetRightWrap: {
       flexDirection: 'row',
@@ -3671,6 +3701,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontSize: 12,
       fontWeight: '700',
       color: '#A7F3D0',
+      includeFontPadding: false,
     },
     summaryBudgetPercentOver: {
       color: '#FCA5A5',
@@ -3682,6 +3713,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontSize: 13,
       color: colors.brand.heroSubtext,
       fontWeight: '700',
+      includeFontPadding: false,
     },
     summaryBudgetTrack: {
       height: 6,
@@ -3719,7 +3751,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     sectionHeaderTitleRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      minHeight: 28,
+      minHeight: compactActionHeight,
       marginBottom: 9,
     },
     sectionInlineTitle: {
@@ -3732,14 +3764,17 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     headerActionBtn: {
       borderWidth: 1,
       borderRadius: 999,
+      height: compactActionHeight,
+      justifyContent: 'center',
       paddingHorizontal: 9,
-      paddingVertical: 3.5,
+      paddingVertical: 0,
       flexShrink: 0,
       marginLeft: 6,
     },
     headerActionBtnText: {
       fontSize: 11.5,
       fontWeight: '700',
+      includeFontPadding: false,
     },
     headerActionBlue: {
       backgroundColor: isDark ? '#0C2D48' : '#E0F2FE',
@@ -4283,3 +4318,4 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: '500',
     },
   });
+};
