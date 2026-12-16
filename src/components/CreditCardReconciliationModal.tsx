@@ -437,6 +437,75 @@ export const CreditCardReconciliationModal: React.FC<CreditCardReconciliationMod
     return activeCards.find(c => c.id === selectedCardId) || activeCards[0];
   }, [activeCards, selectedCardId]);
 
+  const cardSelectorScrollRef = useRef<ScrollView>(null);
+  const cardSelectorViewportWidthRef = useRef<number>(0);
+  const cardChipLayoutsRef = useRef<Record<string, { x: number; width: number }>>({});
+  const pendingCardScrollRef = useRef<{ cardId: string; animated: boolean } | null>(null);
+  const prevCardScrollScopeRef = useRef<{ visible: boolean; accountType: 'credit_card' | 'stored_value' }>({
+    visible: false,
+    accountType,
+  });
+
+  const scrollCardIntoView = useCallback((cardId: string, animated: boolean = true): boolean => {
+    const layout = cardChipLayoutsRef.current[cardId];
+    const viewportW = cardSelectorViewportWidthRef.current;
+    if (!layout || viewportW <= 0 || !cardSelectorScrollRef.current) {
+      return false;
+    }
+    const targetX = Math.max(0, layout.x - (viewportW - layout.width) / 2);
+    cardSelectorScrollRef.current.scrollTo({ x: targetX, y: 0, animated });
+    return true;
+  }, []);
+
+  // 當彈窗關閉或切換信用卡/儲值卡類別時清空舊量測資料，避免沿用舊卡片座標
+  useEffect(() => {
+    if (!visible) {
+      cardChipLayoutsRef.current = {};
+      pendingCardScrollRef.current = null;
+      prevCardScrollScopeRef.current = { visible: false, accountType };
+      return;
+    }
+    if (prevCardScrollScopeRef.current.accountType !== accountType) {
+      cardChipLayoutsRef.current = {};
+      pendingCardScrollRef.current = null;
+    }
+  }, [visible, accountType]);
+
+  // 彈窗開啟或切換選中卡片時，自動將「選擇核對的信用卡 / 儲值卡」捲進可視區中央
+  useEffect(() => {
+    if (!visible || !currentCard?.id) return;
+    const prev = prevCardScrollScopeRef.current;
+    const isInitialOrTypeSwitch = !prev.visible || prev.accountType !== accountType;
+    prevCardScrollScopeRef.current = { visible: true, accountType };
+
+    const animated = !isInitialOrTypeSwitch;
+    const targetCardId = currentCard.id;
+    pendingCardScrollRef.current = { cardId: targetCardId, animated };
+
+    if (scrollCardIntoView(targetCardId, animated)) {
+      pendingCardScrollRef.current = null;
+      return;
+    }
+
+    const t1 = setTimeout(() => {
+      const pending = pendingCardScrollRef.current;
+      if (pending && pending.cardId === targetCardId && scrollCardIntoView(targetCardId, pending.animated)) {
+        pendingCardScrollRef.current = null;
+      }
+    }, 80);
+    const t2 = setTimeout(() => {
+      const pending = pendingCardScrollRef.current;
+      if (pending && pending.cardId === targetCardId && scrollCardIntoView(targetCardId, pending.animated)) {
+        pendingCardScrollRef.current = null;
+      }
+    }, 180);
+
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [visible, accountType, currentCard?.id, scrollCardIntoView]);
+
   // 判斷當前選中之卡片是否屬於當前使用者，或使用者為帳本管理員
   const isMySelectedCard = isMatchedToCurrentUser(currentCard?.user_id);
   const canManageCurrentCard = isOwner || (!isTargetingOtherMember && isMySelectedCard);
@@ -1413,7 +1482,18 @@ export const CreditCardReconciliationModal: React.FC<CreditCardReconciliationMod
               <Text style={styles.sectionHeader} maxFontSizeMultiplier={1.15}>
                 {isCredit ? '選擇核對的信用卡' : '選擇核對的悠遊卡 / 儲值卡'}
               </Text>
-              <HorizontalScrollView showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardSelectorScroll}>
+              <HorizontalScrollView
+                ref={cardSelectorScrollRef}
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.cardSelectorScroll}
+                onLayout={(e) => {
+                  cardSelectorViewportWidthRef.current = e.nativeEvent.layout.width;
+                  const pending = pendingCardScrollRef.current;
+                  if (pending && scrollCardIntoView(pending.cardId, pending.animated)) {
+                    pendingCardScrollRef.current = null;
+                  }
+                }}
+              >
                 {activeCards.map(card => {
                   const isSelected = (currentCard?.id || activeCards[0]?.id) === card.id;
                   const cardholder = getMemberById(card.user_id);
@@ -1427,6 +1507,14 @@ export const CreditCardReconciliationModal: React.FC<CreditCardReconciliationMod
                   return (
                     <TouchableOpacity
                       key={card.id}
+                      onLayout={(e) => {
+                        const { x, width } = e.nativeEvent.layout;
+                        cardChipLayoutsRef.current[card.id] = { x, width };
+                        const pending = pendingCardScrollRef.current;
+                        if (pending && pending.cardId === card.id && scrollCardIntoView(card.id, pending.animated)) {
+                          pendingCardScrollRef.current = null;
+                        }
+                      }}
                       style={[
                         styles.cardSelectChip,
                         { borderLeftWidth: 4, borderLeftColor: accentColor },
