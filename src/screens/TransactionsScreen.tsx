@@ -3351,6 +3351,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 const getStyles = (isDark: boolean, colors: ThemeColors, fontScale: number) => {
   const summaryBottomMinHeight = Math.ceil(30 * fontScale) + 8;
   const compactActionHeight = Math.ceil(24 * fontScale) + 3;
+  const summaryHeaderBtnHeight = Math.ceil(18 * fontScale) + 4;
 
   return StyleSheet.create({
     screenContainer: {
@@ -3462,7 +3463,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors, fontScale: number) => {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      minHeight: compactActionHeight,
+      minHeight: summaryHeaderBtnHeight,
       marginBottom: 8,
     },
     summaryHeaderCollapsed: {
@@ -3479,7 +3480,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors, fontScale: number) => {
     },
     summaryCollapseBtn: {
       backgroundColor: 'rgba(255, 255, 255, 0.2)',
-      height: compactActionHeight,
+      height: summaryHeaderBtnHeight,
       justifyContent: 'center',
       paddingHorizontal: 8,
       paddingVertical: 0,
@@ -3522,7 +3523,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors, fontScale: number) => {
     },
     summaryAllowanceBtn: {
       backgroundColor: 'rgba(255, 255, 255, 0.2)',
-      height: compactActionHeight,
+      height: summaryHeaderBtnHeight,
       justifyContent: 'center',
       paddingHorizontal: 8,
       paddingVertical: 0,
