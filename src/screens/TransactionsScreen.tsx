@@ -8,6 +8,7 @@ import {
   Platform,
   StyleSheet,
   Animated,
+  useWindowDimensions,
 } from 'react-native';
 import { Text, TextInput } from '../components/common/Text';
 import { showAlert } from '../lib/alert';
@@ -145,6 +146,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 }) => {
   const { isDark, colors } = useTheme();
   const { fontScale } = useFontSize();
+  const { width: windowWidth } = useWindowDimensions();
   const isLargeFont = fontScale >= 1.12;
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
 
@@ -2340,7 +2342,9 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                           numberOfLines={1}
                           maxFontSizeMultiplier={1.08}
                         >
-                          {compactMaskedNetWorth}
+                          {windowWidth < 375 && isLargeFont
+                            ? compactMaskedNetWorth
+                            : `淨值 ${compactMaskedNetWorth}`}
                         </Text>
                         {netWorthSummary.accounts.storedValues.length > 0 && (
                           <View style={styles.summaryNetWorthStoredBadge}>
@@ -2402,11 +2406,10 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
       {/* 頂部主標題：置頂領軍整張明細面板（依模式於右側呈現成對結束鈕或清除篩選） */}
       {(() => {
-        const hasHeaderRightAction = cloudSyncViewMode !== 'off' || effectiveDuplicateFilterActive || isFiltered;
         const titleText = historySyncProgress
           ? `明細 · 載入中 ${Math.max(historySyncProgress.loaded, transactions.length).toLocaleString()} / ${historySyncProgress.total.toLocaleString()} 筆`
           : scopedTotalCount < transactions.length
-          ? `明細 · ${isScopeFiltered ? '篩選' : '本月'} ${scopedTotalCount.toLocaleString()} / ${hasHeaderRightAction ? '共' : '帳本共'} ${transactions.length.toLocaleString()} 筆`
+          ? `明細 · ${isScopeFiltered ? '篩選' : '本月'} ${scopedTotalCount.toLocaleString()} / 共 ${transactions.length.toLocaleString()} 筆`
           : `明細 · 共 ${transactions.length.toLocaleString()} 筆`;
         return (
           <View style={styles.sectionHeaderTitleRow}>
@@ -3419,7 +3422,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     summaryCard: {
       backgroundColor: colors.brand.heroBg,
       borderRadius: 18,
-      padding: 14,
+      paddingTop: 14,
+      paddingHorizontal: 14,
+      paddingBottom: 10,
       shadowColor: colors.brand.heroBg,
       shadowOffset: { width: 0, height: 6 },
       shadowOpacity: 0.25,
@@ -3543,8 +3548,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     summaryBottomInfoRow: {
       marginTop: 9,
-      paddingTop: 8,
-      minHeight: 42,
+      paddingTop: 10,
+      minHeight: 52,
       borderTopWidth: 1,
       borderTopColor: 'rgba(255, 255, 255, 0.15)',
       flexDirection: 'row',
@@ -3554,11 +3559,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     summaryTransferHintCol: {
       flex: 1,
       minWidth: 0,
-      gap: 2,
-      marginRight: 8,
+      gap: 0,
+      marginRight: 6,
     },
     summaryTransferHintText: {
       fontSize: 11,
+      lineHeight: 16,
       color: colors.brand.heroSubtext,
       fontWeight: '600',
     },
@@ -3568,16 +3574,16 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       backgroundColor: 'rgba(255, 255, 255, 0.16)',
       borderWidth: 1,
       borderColor: 'transparent',
-      paddingHorizontal: 8,
-      paddingVertical: 4,
+      paddingHorizontal: 7,
+      paddingVertical: 5,
       borderRadius: 10,
-      gap: 4,
+      gap: 3,
     },
     summaryNetWorthInlineBtnFull: {
       flex: 1,
       justifyContent: 'space-between',
       paddingHorizontal: 10,
-      paddingVertical: 6,
+      paddingVertical: 5,
     },
     summaryNetWorthInlineBtnActive: {
       backgroundColor: 'rgba(255, 255, 255, 0.22)',
@@ -3713,6 +3719,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     sectionHeaderTitleRow: {
       flexDirection: 'row',
       alignItems: 'center',
+      minHeight: 28,
       marginBottom: 9,
     },
     sectionInlineTitle: {
