@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.20';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.20 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 1;
+export const APP_BUILD_REVISION = 2;
 
-// 完整版本字串 (例如 "1.0.20.1")
+// 完整版本字串 (例如 "1.0.20.2")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-16',
     title: '新版安裝包就緒與全站互動、發票核對、淨值連動體驗封版升級',
     highlights: [
+      '📅 日曆選取器星期對齊修正：修復部分手機開啟選擇日期月曆時每列僅排六天、週六留白錯位的顯示問題，確保日期與星期日到週六精準對齊。',
       '🔗 篩選列疑似重複支援全歷史檢視：點選「疑似重複」同步切至全部月份一次查閱全帳本疑似重複，改選單月或年度也能精準同步並保留跨月配對；頂部提醒維持關注近 60 天不打擾。',
       '🚀 全新版本里程碑封版：完整收斂淨值四大分類智慧連動、總覽智慧提醒底座、家庭手機條碼快切小工具、發票待核對工作台與自建雲端切換，開啟全新版本週期。',
       '📦 新版安裝包與使用手冊全面就緒：升級 Android 原生安裝包建置編號並同步更新官方使用手冊與產品介紹，既有手機仍可維持無感背景更新。',

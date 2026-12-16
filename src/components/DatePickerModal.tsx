@@ -196,6 +196,15 @@ export const DatePickerModal: React.FC<DatePickerModalProps> = ({
     return cells;
   }, [viewYear, viewMonth]);
 
+  // 依每週 7 天切分為列，搭配 flex: 1 均分 7 欄，徹底避免行動裝置因百分比取整溢位折行成 6 欄
+  const calendarWeeks = useMemo(() => {
+    const weeks: (typeof calendarCells)[] = [];
+    for (let i = 0; i < calendarCells.length; i += 7) {
+      weeks.push(calendarCells.slice(i, i + 7));
+    }
+    return weeks;
+  }, [calendarCells]);
+
   // 當前選中日期的完整農曆資訊
   const tempLunar = useMemo(() => solarToLunar(tempDate), [tempDate]);
 
@@ -329,50 +338,54 @@ export const DatePickerModal: React.FC<DatePickerModalProps> = ({
 
               {/* 日期網格（國曆 + 農曆雙曆同框） */}
               <View style={styles.daysGrid}>
-                {calendarCells.map((cell, idx) => {
-                  const isCurrentMonth = cell.type === 'current';
-                  const isSelected = isSameDay(cell.date, tempDate);
-                  const isTodayDate = isSameDay(cell.date, today);
-                  const isLunarHighlight = cell.lunar.isHighlight;
+                {calendarWeeks.map((week, weekIdx) => (
+                  <View key={`week-${weekIdx}`} style={styles.weekRow}>
+                    {week.map((cell, dayIdx) => {
+                      const isCurrentMonth = cell.type === 'current';
+                      const isSelected = isSameDay(cell.date, tempDate);
+                      const isTodayDate = isSameDay(cell.date, today);
+                      const isLunarHighlight = cell.lunar.isHighlight;
 
-                  return (
-                    <TouchableOpacity
-                      key={`cell-${idx}`}
-                      style={[
-                        styles.dayCell,
-                        isSelected && styles.dayCellSelected,
-                        isTodayDate && !isSelected && styles.dayCellToday,
-                      ]}
-                      onPress={() => handleCellPress(cell.date)}
-                      activeOpacity={0.7}
-                    >
-                      <Text
-                        style={[
-                          styles.dayText,
-                          !isCurrentMonth && styles.otherMonthDayText,
-                          isSelected && styles.dayTextSelected,
-                          isTodayDate && !isSelected && styles.dayTextToday,
-                        ]}
-                        maxFontSizeMultiplier={1.05}
-                        numberOfLines={1}
-                      >
-                        {cell.day}
-                      </Text>
-                      <Text
-                        numberOfLines={1}
-                        maxFontSizeMultiplier={1.05}
-                        style={[
-                          styles.lunarCellText,
-                          !isCurrentMonth && styles.otherMonthLunarText,
-                          isLunarHighlight && isCurrentMonth && !isSelected && styles.lunarCellTextHighlight,
-                          isSelected && styles.lunarCellTextSelected,
-                        ]}
-                      >
-                        {cell.lunar.cellLabel}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+                      return (
+                        <TouchableOpacity
+                          key={`cell-${weekIdx}-${dayIdx}`}
+                          style={[
+                            styles.dayCell,
+                            isSelected && styles.dayCellSelected,
+                            isTodayDate && !isSelected && styles.dayCellToday,
+                          ]}
+                          onPress={() => handleCellPress(cell.date)}
+                          activeOpacity={0.7}
+                        >
+                          <Text
+                            style={[
+                              styles.dayText,
+                              !isCurrentMonth && styles.otherMonthDayText,
+                              isSelected && styles.dayTextSelected,
+                              isTodayDate && !isSelected && styles.dayTextToday,
+                            ]}
+                            maxFontSizeMultiplier={1.05}
+                            numberOfLines={1}
+                          >
+                            {cell.day}
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            maxFontSizeMultiplier={1.05}
+                            style={[
+                              styles.lunarCellText,
+                              !isCurrentMonth && styles.otherMonthLunarText,
+                              isLunarHighlight && isCurrentMonth && !isSelected && styles.lunarCellTextHighlight,
+                              isSelected && styles.lunarCellTextSelected,
+                            ]}
+                          >
+                            {cell.lunar.cellLabel}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                ))}
               </View>
             </>
           ) : (
@@ -741,12 +754,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: '#EF4444',
   },
   daysGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
     marginBottom: 8,
   },
+  weekRow: {
+    flexDirection: 'row',
+  },
   dayCell: {
-    width: `${100 / 7}%`,
+    flex: 1,
     height: 42,
     alignItems: 'center',
     justifyContent: 'center',
