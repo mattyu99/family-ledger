@@ -646,6 +646,22 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     );
   }, [allRecentDuplicatePairs, filterMemberId, matchesCloudMemberFilter]);
 
+  // 全帳本歷史疑似重複消費（不限天數，供篩選列「🔗 疑似重複」完整檢視並跟隨月份／成員篩選）
+  const allHistoryDuplicatePairs = useMemo(() => {
+    if (isReadOnly || currentLedger?.is_read_only) return [];
+    return findAllPotentialDuplicateInvoicePairs(transactions, {
+      ignoredPairKeys: dismissedDuplicatePairs,
+    });
+  }, [transactions, dismissedDuplicatePairs, isReadOnly, currentLedger?.is_read_only]);
+
+  // 全歷史疑似重複依目前成員篩選（filterMemberId）過濾，組內任一筆屬於該成員即保留成對
+  const memberScopedAllDuplicatePairs = useMemo(() => {
+    if (filterMemberId === 'all') return allHistoryDuplicatePairs;
+    return allHistoryDuplicatePairs.filter((pair) =>
+      matchesDuplicatePairMemberFilter(pair, matchesCloudMemberFilter)
+    );
+  }, [allHistoryDuplicatePairs, filterMemberId, matchesCloudMemberFilter]);
+
   const recent24hCloudSynced = useMemo(() => {
     return getRecentCloudSyncedTransactions(transactions, { withinHours: 24 });
   }, [transactions]);
@@ -757,6 +773,72 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     matchesCloudScopeFilters,
   ]);
 
+  const effectiveDuplicateFilterActive =
+    isDuplicateFilterActive && allHistoryDuplicatePairs.length > 0 && cloudSyncViewMode === 'off';
+
+  const activeDuplicateScope = useMemo(() => {
+    if (!effectiveDuplicateFilterActive) {
+      return {
+        total: 0,
+        matchedPairCount: 0,
+        invoiceCount: 0,
+        manualCount: 0,
+        filteredTransactions: [] as Transaction[],
+      };
+    }
+
+    const monthScopedPairs = memberScopedAllDuplicatePairs.filter((pair) =>
+      matchesDuplicatePairMonthFilter(pair, filterMonth)
+    );
+    const q = searchQuery.trim().toLowerCase();
+    const seenIds = new Set<string>();
+    const allItems: { tx: Transaction; hasInvoice: boolean }[] = [];
+
+    const pushIfNew = (tx: Transaction, hasInvoice: boolean) => {
+      if (!tx || seenIds.has(tx.id)) return;
+      if (q) {
+        const mMatch = tx.merchant && tx.merchant.toLowerCase().includes(q);
+        const nMatch = tx.note && tx.note.toLowerCase().includes(q);
+        const cat = getCategoryById(tx.category_id, tx.category);
+        const cMatch = cat && cat.name.toLowerCase().includes(q);
+        const invMatch = tx.invoice_number && tx.invoice_number.toLowerCase().includes(q);
+        if (!mMatch && !nMatch && !cMatch && !invMatch) return;
+      }
+      seenIds.add(tx.id);
+      allItems.push({ tx, hasInvoice });
+    };
+
+    for (const pair of monthScopedPairs) {
+      pushIfNew(pair.invoiceTx, true);
+      pushIfNew(pair.manualTx, false);
+    }
+
+    allItems.sort((a, b) => (b.tx.transacted_at || '').localeCompare(a.tx.transacted_at || ''));
+
+    let invoiceCount = 0;
+    let manualCount = 0;
+    for (const item of allItems) {
+      if (item.hasInvoice) invoiceCount++;
+      else manualCount++;
+    }
+
+    const filteredTransactions = allItems
+      .filter((item) => {
+        if (duplicateSubFilter === 'invoice') return item.hasInvoice;
+        if (duplicateSubFilter === 'manual') return !item.hasInvoice;
+        return true;
+      })
+      .map((item) => item.tx);
+
+    return {
+      total: allItems.length,
+      matchedPairCount: monthScopedPairs.length,
+      invoiceCount,
+      manualCount,
+      filteredTransactions,
+    };
+  }, [effectiveDuplicateFilterActive, memberScopedAllDuplicatePairs, filterMonth, searchQuery, getCategoryById, duplicateSubFilter]);
+
   // 依據篩選條件計算 groupedFilteredTransactions (支援方案 C 智慧分流與方案 1 全家/個人置頂)
   const groupedFilteredTransactions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -767,40 +849,9 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       return { collabActivities: [], pinnedMemos: [], normalTransactions: list, all: list };
     }
 
-    // 0.5 若啟用篩選列「疑似重複」純篩選模式，僅列出相關交易供逐筆檢視
-    if (isDuplicateFilterActive && recentDuplicatePairs.length > 0) {
-      const seenIds = new Set<string>();
-      const matchedItems: { tx: Transaction; hasInvoice: boolean }[] = [];
-
-      const pushIfMatched = (tx: Transaction, hasInvoice: boolean) => {
-        if (!tx || seenIds.has(tx.id)) return;
-        if (q) {
-          const mMatch = tx.merchant && tx.merchant.toLowerCase().includes(q);
-          const nMatch = tx.note && tx.note.toLowerCase().includes(q);
-          const cat = getCategoryById(tx.category_id, tx.category);
-          const cMatch = cat && cat.name.toLowerCase().includes(q);
-          const invMatch = tx.invoice_number && tx.invoice_number.toLowerCase().includes(q);
-          if (!mMatch && !nMatch && !cMatch && !invMatch) return;
-        }
-        seenIds.add(tx.id);
-        matchedItems.push({ tx, hasInvoice });
-      };
-
-      for (const pair of recentDuplicatePairs) {
-        pushIfMatched(pair.invoiceTx, true);
-        pushIfMatched(pair.manualTx, false);
-      }
-
-      matchedItems.sort((a, b) => (b.tx.transacted_at || '').localeCompare(a.tx.transacted_at || ''));
-
-      const list = matchedItems
-        .filter((item) => {
-          if (duplicateSubFilter === 'invoice') return item.hasInvoice;
-          if (duplicateSubFilter === 'manual') return !item.hasInvoice;
-          return true;
-        })
-        .map((item) => item.tx);
-
+    // 0.5 若啟用篩選列「疑似重複」純篩選模式，直接複用 activeDuplicateScope（確保月份、成員與搜尋過濾與上方總覽一致）
+    if (effectiveDuplicateFilterActive) {
+      const list = activeDuplicateScope.filteredTransactions;
       return { collabActivities: [], pinnedMemos: [], normalTransactions: list, all: list };
     }
 
@@ -988,7 +1039,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       normalTransactions,
       all: [...collabActivities, ...pinnedMemos, ...normalTransactions],
     };
-  }, [transactions, transactionTypeFilter, cloudSyncViewMode, activeCloudSyncedScope, isDuplicateFilterActive, duplicateSubFilter, recentDuplicatePairs, filterMonth, filterMemberId, searchQuery, getMemberById, getCategoryById, members, currentUser, paymentAccounts]);
+  }, [transactions, transactionTypeFilter, cloudSyncViewMode, activeCloudSyncedScope, effectiveDuplicateFilterActive, activeDuplicateScope, filterMonth, filterMemberId, searchQuery, getMemberById, getCategoryById, members, currentUser, paymentAccounts]);
 
   const filteredTransactions = useMemo(() => {
     return groupedFilteredTransactions.all || [];
@@ -1342,71 +1393,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   ]);
 
   const effectiveNoticeDockExpanded = isNoticeDockExpanded && smartNoticeItems.length > 0;
-  const effectiveDuplicateFilterActive =
-    isDuplicateFilterActive && recentDuplicatePairs.length > 0 && cloudSyncViewMode === 'off';
-
-  const activeDuplicateScope = useMemo(() => {
-    if (!effectiveDuplicateFilterActive) {
-      return {
-        total: 0,
-        matchedPairCount: 0,
-        invoiceCount: 0,
-        manualCount: 0,
-        filteredTransactions: [] as Transaction[],
-      };
-    }
-
-    const monthScopedPairs = recentDuplicatePairs.filter((pair) =>
-      matchesDuplicatePairMonthFilter(pair, filterMonth)
-    );
-    const q = searchQuery.trim().toLowerCase();
-    const seenIds = new Set<string>();
-    const allItems: { tx: Transaction; hasInvoice: boolean }[] = [];
-
-    const pushIfNew = (tx: Transaction, hasInvoice: boolean) => {
-      if (!tx || seenIds.has(tx.id)) return;
-      if (q) {
-        const mMatch = tx.merchant && tx.merchant.toLowerCase().includes(q);
-        const nMatch = tx.note && tx.note.toLowerCase().includes(q);
-        const cat = getCategoryById(tx.category_id, tx.category);
-        const cMatch = cat && cat.name.toLowerCase().includes(q);
-        const invMatch = tx.invoice_number && tx.invoice_number.toLowerCase().includes(q);
-        if (!mMatch && !nMatch && !cMatch && !invMatch) return;
-      }
-      seenIds.add(tx.id);
-      allItems.push({ tx, hasInvoice });
-    };
-
-    for (const pair of monthScopedPairs) {
-      pushIfNew(pair.invoiceTx, true);
-      pushIfNew(pair.manualTx, false);
-    }
-
-    allItems.sort((a, b) => (b.tx.transacted_at || '').localeCompare(a.tx.transacted_at || ''));
-
-    let invoiceCount = 0;
-    let manualCount = 0;
-    for (const item of allItems) {
-      if (item.hasInvoice) invoiceCount++;
-      else manualCount++;
-    }
-
-    const filteredTransactions = allItems
-      .filter((item) => {
-        if (duplicateSubFilter === 'invoice') return item.hasInvoice;
-        if (duplicateSubFilter === 'manual') return !item.hasInvoice;
-        return true;
-      })
-      .map((item) => item.tx);
-
-    return {
-      total: allItems.length,
-      matchedPairCount: monthScopedPairs.length,
-      invoiceCount,
-      manualCount,
-      filteredTransactions,
-    };
-  }, [effectiveDuplicateFilterActive, recentDuplicatePairs, filterMonth, searchQuery, getCategoryById, duplicateSubFilter]);
 
   const defaultMemberId = currentUser?.id || 'all';
   const isScopeFiltered =
@@ -2962,8 +2948,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           </TouchableOpacity>
         )}
 
-        {/* 純篩選快切：疑似重複消費（開啟時同步切換至全部月份並跟隨成員篩選，未選中中性、選中柔和主題色） */}
-        {(recentDuplicatePairs.length > 0 || effectiveDuplicateFilterActive) && (
+        {/* 純篩選快切：全帳本歷史疑似重複消費（開啟時同步切換至全部月份並跟隨成員與時間篩選，未選中中性、選中柔和主題色） */}
+        {(memberScopedAllDuplicatePairs.length > 0 || effectiveDuplicateFilterActive) && (
           <TouchableOpacity
             activeOpacity={0.7}
             style={[
@@ -2991,7 +2977,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               numberOfLines={1}
               maxFontSizeMultiplier={1.08}
             >
-              {`🔗 疑似重複 (${recentDuplicatePairs.length})`}
+              {`🔗 疑似重複 (${memberScopedAllDuplicatePairs.length})`}
             </Text>
           </TouchableOpacity>
         )}
@@ -3067,8 +3053,10 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               : effectiveDuplicateFilterActive
               ? (duplicateSubFilter !== 'all'
                   ? '可切換上方「全部／有發票／無發票」標籤，或改查全部月份'
-                  : filterMonth !== 'all'
-                  ? '目前僅篩選指定月份，點擊下方按鈕可改查近 60 天全部月份'
+                  : filterMonth !== 'all' && memberScopedAllDuplicatePairs.length > 0
+                  ? '目前僅篩選指定月份，點擊下方按鈕可改查該成員全部歷史月份'
+                  : filterMemberId !== 'all' && allHistoryDuplicatePairs.length > 0
+                  ? '目前成員無疑似重複紀錄，點擊下方按鈕可改看全部成員'
                   : '目前篩選條件內沒有符合的疑似重複明細')
               : transactionTypeFilter === 'memo' && !searchQuery.trim()
               ? '點擊右下角「+」並切換至「記事」隨手記錄家庭大小事'
@@ -3079,7 +3067,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               : '請嘗試更換店家關鍵字或重設篩選'}
           </Text>
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
-            {effectiveDuplicateFilterActive && filterMonth !== 'all' && (
+            {effectiveDuplicateFilterActive && filterMonth !== 'all' && memberScopedAllDuplicatePairs.length > 0 && (
               <TouchableOpacity
                 style={[
                   styles.filterEmptyResetBtn,
@@ -3094,6 +3082,24 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 }}
               >
                 <Text style={[styles.filterEmptyResetText, { color: colors.brand.primaryText }]}>🗓️ 改查全部月份</Text>
+              </TouchableOpacity>
+            )}
+            {effectiveDuplicateFilterActive && !(filterMonth !== 'all' && memberScopedAllDuplicatePairs.length > 0) && filterMemberId !== 'all' && allHistoryDuplicatePairs.length > 0 && (
+              <TouchableOpacity
+                style={[
+                  styles.filterEmptyResetBtn,
+                  {
+                    backgroundColor: colors.brand.primarySubtle,
+                    borderColor: colors.brand.primary,
+                  },
+                ]}
+                onPress={() => {
+                  setFilterMonth('all');
+                  setFilterMemberId('all');
+                  setDuplicateSubFilter('all');
+                }}
+              >
+                <Text style={[styles.filterEmptyResetText, { color: colors.brand.primaryText }]}>👨‍👩‍👧 改看全部成員</Text>
               </TouchableOpacity>
             )}
             {cloudSyncViewMode !== 'off' && filterMonth !== 'all' && memberScopedAllCloudCount > 0 && (
