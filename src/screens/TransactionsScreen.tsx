@@ -2089,6 +2089,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               style={styles.summaryTitle}
               numberOfLines={1}
               ellipsizeMode="tail"
+              adjustsFontSizeToFit
+              minimumFontScale={0.9}
               maxFontSizeMultiplier={1.2}
             >
               {summaryCardTitle}
@@ -2114,23 +2116,27 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               onPress={() => setIsSummaryExpanded(prev => !prev)}
               activeOpacity={0.7}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel={isSummaryExpanded ? '收合收支總覽' : '展開收支總覽'}
             >
               <Text style={styles.summaryCollapseBtnText} numberOfLines={1} maxFontSizeMultiplier={1.08}>
-                {isSummaryExpanded ? '收合 ▴' : '展開 ▾'}
+                {isSummaryExpanded ? '▴' : '▾'}
               </Text>
             </TouchableOpacity>
           </View>
         </View>
 
         {!isSummaryExpanded ? (
-          /* 緊湊單行摘要 (收折時) */
+          /* 緊湊單行摘要 (收折時：左右對稱顯示結餘與淨值) */
           <TouchableOpacity
             style={styles.summaryCollapsedBar}
             onPress={() => setIsSummaryExpanded(true)}
             activeOpacity={0.7}
           >
-            <Text style={styles.summaryCollapsedText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
-              結餘{' '}
+            <View style={styles.summaryCollapsedGroup}>
+              <Text style={styles.summaryCollapsedLabel} numberOfLines={1} maxFontSizeMultiplier={1.1}>
+                結餘
+              </Text>
               <Text
                 style={[
                   styles.summaryCollapsedVal,
@@ -2138,17 +2144,31 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                     ? styles.incomeVal
                     : displaySummary.netBalance < 0
                     ? styles.expenseVal
-                    : null,
+                    : styles.summaryCollapsedNeutralVal,
                 ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
+                maxFontSizeMultiplier={1.1}
               >
-                {displaySummary.netBalance > 0 ? '+' : displaySummary.netBalance < 0 ? '-' : ''}{isLargeFont ? '$' : 'NT$ '}{Math.abs(displaySummary.netBalance).toLocaleString()}
+                {displaySummary.netBalance > 0 ? '+' : displaySummary.netBalance < 0 ? '-' : ''}${Math.abs(displaySummary.netBalance).toLocaleString()}
               </Text>
-              {'  '}支 -{isLargeFont ? '$' : 'NT$ '}{displaySummary.effectiveExpense.toLocaleString()}
-              {!isLargeFont && `  收 +NT$ ${displaySummary.effectiveIncome.toLocaleString()}`}
-            </Text>
-            <Text style={styles.summaryCollapsedHint} maxFontSizeMultiplier={1.08}>
-              💎 {maskedNetWorth}
-            </Text>
+            </View>
+
+            <View style={[styles.summaryCollapsedGroup, styles.summaryCollapsedGroupRight]}>
+              <Text style={styles.summaryCollapsedLabel} numberOfLines={1} maxFontSizeMultiplier={1.1}>
+                💎 淨值
+              </Text>
+              <Text
+                style={[styles.summaryCollapsedVal, styles.summaryCollapsedNeutralVal]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
+                maxFontSizeMultiplier={1.1}
+              >
+                {compactMaskedNetWorth}
+              </Text>
+            </View>
           </TouchableOpacity>
         ) : (
           /* 展開時完整內容 */
@@ -3563,14 +3583,17 @@ const getStyles = (isDark: boolean, colors: ThemeColors, fontScale: number) => {
     },
     summaryCollapseBtn: {
       backgroundColor: 'rgba(255, 255, 255, 0.2)',
+      width: summaryHeaderBtnHeight + 4,
       height: summaryHeaderBtnHeight,
+      alignItems: 'center',
       justifyContent: 'center',
-      paddingHorizontal: 8,
+      paddingHorizontal: 0,
       paddingVertical: 0,
-      borderRadius: 8,
+      borderRadius: 999,
     },
     summaryCollapseBtnText: {
-      fontSize: 11,
+      fontSize: 13,
+      lineHeight: 15,
       color: colors.brand.onPrimary,
       fontWeight: '700',
       includeFontPadding: false,
@@ -3579,25 +3602,35 @@ const getStyles = (isDark: boolean, colors: ThemeColors, fontScale: number) => {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      gap: 12,
       marginTop: 2,
     },
-    summaryCollapsedText: {
+    summaryCollapsedGroup: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      flexShrink: 1,
+      minWidth: 0,
+    },
+    summaryCollapsedGroupRight: {
+      justifyContent: 'flex-end',
+    },
+    summaryCollapsedLabel: {
       fontSize: 12,
       color: colors.brand.heroSubtext,
       fontWeight: '600',
-      flex: 1,
-      minWidth: 0,
+      includeFontPadding: false,
+      flexShrink: 0,
     },
     summaryCollapsedVal: {
-      fontSize: 13,
+      fontSize: 14,
       fontWeight: '800',
+      fontVariant: ['tabular-nums'],
+      includeFontPadding: false,
+      flexShrink: 1,
     },
-    summaryCollapsedHint: {
-      fontSize: 11,
-      color: colors.brand.heroSubtext,
-      fontWeight: '600',
-      flexShrink: 0,
-      marginLeft: 6,
+    summaryCollapsedNeutralVal: {
+      color: colors.brand.onPrimary,
     },
     summaryTitle: {
       fontSize: 15,
