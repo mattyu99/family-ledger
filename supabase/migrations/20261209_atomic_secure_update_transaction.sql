@@ -175,3 +175,11 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_te
 
 REVOKE ALL ON FUNCTION public.secure_update_transaction(UUID, JSONB) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.secure_update_transaction(UUID, JSONB) TO authenticated, service_role;
+
+-- 登記版本遷移履歷 (public.schema_migrations)
+INSERT INTO public.schema_migrations (version, description)
+VALUES (
+    '20261209_atomic_secure_update_transaction',
+    '重構 secure_update_transaction 為單一次原子 UPDATE，避免多欄位更新造成 Realtime 推送半更新舊狀態'
+)
+ON CONFLICT (version) DO UPDATE SET applied_at = NOW(), description = EXCLUDED.description;

@@ -243,3 +243,13 @@ BEGIN
         END;
     END IF;
 END $$;
+
+-- ----------------------------------------------------------------------------
+-- 4. 登記版本遷移履歷 (public.schema_migrations)
+-- ----------------------------------------------------------------------------
+INSERT INTO public.schema_migrations (version, description)
+VALUES (
+    '20261218_add_ledger_timetables',
+    '新增家庭學校與課後課表系統資料表 (ledger_timetables)、RLS、Zero-Token 安全預存程序與 Realtime 訂閱支援'
+)
+ON CONFLICT (version) DO UPDATE SET applied_at = NOW(), description = EXCLUDED.description;
