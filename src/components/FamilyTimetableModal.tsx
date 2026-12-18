@@ -18,7 +18,11 @@ import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
 import { showAlert, showConfirm } from '../lib/alert';
 import { isDemoLedgerId } from '../constants/sweethomeDemo';
-import { recognizeTimetableWithGemini, isGeminiAIAvailable } from '../lib/geminiTimetable';
+import {
+  isGeminiAIAvailable,
+  recognizeTimetablesWithGemini,
+} from '../lib/geminiTimetable';
+import { GeminiVisionErrorCode } from '../lib/geminiInvoice';
 import { sendFamilyPushNotification } from '../lib/pushDispatcher';
 import { buildPickupReassignmentPushPayload } from '../lib/timetableNotifications';
 import {
@@ -29,11 +33,64 @@ import {
   getTargetDisplayDate,
   getTimetableDayKeyForDate,
   isEveningPreviewTime,
+  matchMemberIdByHint,
+  NormalizedAiTimetableResult,
   resolveDayScheduleSummary,
   TIMETABLE_DAY_KEYS,
   TIMETABLE_DAY_LABELS,
 } from '../lib/timetable';
 import { LedgerTimetable } from '../types/database';
+
+interface AiImportDraft {
+  id: string;
+  selected: boolean;
+  result: NormalizedAiTimetableResult;
+  memberId: string;
+  title: string;
+  targetMode: 'create' | 'merge';
+  targetTimetableId?: string;
+}
+
+const getAiErrorAlertContent = (
+  errorCode?: GeminiVisionErrorCode
+): { title: string; message: string } => {
+  switch (errorCode) {
+    case 'auth_invalid':
+      return {
+        title: 'AI 金鑰未設定或已失效',
+        message:
+          '雲端辨識服務使用的 Gemini 金鑰無效或綁定專案已停用，請於雲端後台更新有效的 API 金鑰後再試。',
+      };
+    case 'edge_outdated':
+      return {
+        title: '雲端課表辨識尚未更新',
+        message:
+          '目前雲端代理服務仍是舊版（僅支援發票格式），請重新部署最新的雲端課表辨識服務後再試。',
+      };
+    case 'quota_exceeded':
+      return {
+        title: 'AI 辨識額度暫時用盡',
+        message: '目前免費額度已達上限，請稍候幾分鐘再試，或先手動點擊格子填寫。',
+      };
+    case 'timeout':
+      return {
+        title: '課表辨識逾時',
+        message:
+          '這張課表資訊較豐富導致分析時間過長，建議將圖片裁切至主要課表範圍後再試一次。',
+      };
+    case 'network':
+      return {
+        title: '無法連線至 AI 服務',
+        message: '請確認目前網路連線穩定後再試一次，或改用手動點擊格子填寫。',
+      };
+    default:
+      return {
+        title: '未能辨識課表',
+        message:
+          'AI 暫時無法從這張圖片解析出星期與科目，建議改用光線充足、正面清晰的課表圖片，或直接手動點擊格子填寫。',
+      };
+  }
+};
 
 let ImagePickerModule: any = null;
 try {
@@ -117,6 +174,8 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
   const [showAiSourceSheet, setShowAiSourceSheet] = useState(false);
   const [aiTargetTimetable, setAiTargetTimetable] = useState<LedgerTimetable | null>(null);
   const [isAiProcessing, setIsAiProcessing] = useState(false);
+  const [aiImportDrafts, setAiImportDrafts] = useState<AiImportDraft[]>([]);
+  const [isApplyingAiImport, setIsApplyingAiImport] = useState(false);
 
   const entryAnim = useRef(new Animated.Value(0)).current;
 
@@ -163,20 +222,21 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
   const handleExplicitClose = useCallback(() => {
     setEditorRequest(null);
     setShowAiSourceSheet(false);
+    setAiImportDrafts([]);
     onClose();
   }, [onClose]);
 
   useEffect(() => {
     if (!visible) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!isCovered && !editorRequest && !showAiSourceSheet) {
+      if (!isCovered && !editorRequest && !showAiSourceSheet && aiImportDrafts.length === 0) {
         handleExplicitClose();
         return true;
       }
       return false;
     });
     return () => sub.remove();
-  }, [visible, isCovered, editorRequest, showAiSourceSheet, handleExplicitClose]);
+  }, [visible, isCovered, editorRequest, showAiSourceSheet, aiImportDrafts.length, handleExplicitClose]);
 
   const targetDate = useMemo(
     () => getTargetDisplayDate(new Date(), dayToggle === 'tomorrow'),
@@ -259,75 +319,167 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
 
       setIsAiProcessing(true);
       const presetHint = aiTargetTimetable?.preset || 'junior_high';
-      const recognized = await recognizeTimetableWithGemini(
+      const outcome = await recognizeTimetablesWithGemini(
         extracted.base64,
         extracted.mimeType,
-        presetHint
+        presetHint,
+        25000
       );
       setIsAiProcessing(false);
 
-      if (!recognized) {
-        showAlert(
-          '未能辨識課表',
-          'AI 暫時無法從這張圖片解析出星期與科目，建議改用光線充足、正面拍攝的課表圖片，或直接手動點擊格子填寫。'
-        );
+      if (outcome.timetables.length === 0) {
+        const errInfo = getAiErrorAlertContent(outcome.errorCode);
+        showAlert(errInfo.title, errInfo.message);
         return;
       }
 
-      const summaryMsg = `辨識出 ${recognized.recognizedClassCount} 堂學校課程${
-        recognized.recognizedEventCount > 0 ? `與 ${recognized.recognizedEventCount} 項課後行程` : ''
-      }。\n\n是否直接套用至「${
-        aiTargetTimetable ? aiTargetTimetable.title : recognized.title || '新課表'
-      }」？`;
+      const fallbackMemberId = aiTargetTimetable?.member_id || currentUser?.id || members[0]?.id || '';
+      const drafts: AiImportDraft[] = outcome.timetables.map((res, idx) => {
+        const isSingleTargeted = Boolean(aiTargetTimetable && outcome.timetables.length === 1);
+        const matchedMemberId = isSingleTargeted && aiTargetTimetable
+          ? aiTargetTimetable.member_id
+          : matchMemberIdByHint(res.memberHint, members, fallbackMemberId);
+        const existingForMember = isSingleTargeted
+          ? aiTargetTimetable
+          : activeTimetables.find((t) => t.member_id === matchedMemberId && t.mode === 'school') || null;
+        return {
+          id: `ai-draft-${idx}-${Date.now()}`,
+          selected: true,
+          result: res,
+          memberId: matchedMemberId,
+          title:
+            (isSingleTargeted && aiTargetTimetable?.title) ||
+            res.title ||
+            (res.memberHint ? `${res.memberHint} 課表` : `AI 匯入課表 ${idx + 1}`),
+          targetMode: isSingleTargeted && existingForMember ? 'merge' : 'create',
+          targetTimetableId: existingForMember?.id,
+        };
+      });
 
-      showConfirm('📸 課表辨識完成', summaryMsg, async () => {
-        if (aiTargetTimetable) {
-          const mergedGrid = { ...(aiTargetTimetable.school_grid || {}) };
+      setAiImportDrafts(drafts);
+    } catch (err: any) {
+      setIsAiProcessing(false);
+      showAlert('匯入失敗', err?.message || '課表圖片辨識發生異常');
+    }
+  };
+
+  const handleConfirmAiImport = async () => {
+    const selectedDrafts = aiImportDrafts.filter((d) => d.selected);
+    if (selectedDrafts.length === 0) {
+      showAlert('請至少勾選一份課表', '請選擇要匯入的課表項目再按確認。');
+      return;
+    }
+
+    setIsApplyingAiImport(true);
+    try {
+      let lastSavedId = '';
+      for (let i = 0; i < selectedDrafts.length; i += 1) {
+        const draft = selectedDrafts[i];
+        const res = draft.result;
+        const mergeTarget =
+          draft.targetMode === 'merge' && draft.targetTimetableId
+            ? timetables.find((t) => t.id === draft.targetTimetableId)
+            : undefined;
+
+        const basePeriods = mergeTarget?.periods?.length
+          ? mergeTarget.periods
+          : buildPeriodsForPreset(res.preset === 'adult_schedule' ? 'junior_high' : res.preset);
+        const mergedPeriods = (() => {
+          if (!res.periods || res.periods.length === 0) return basePeriods;
+          const aiByKey = new Map(res.periods.map((p) => [p.key, p]));
+          const updatedExisting = basePeriods.map((p) => aiByKey.get(p.key) || p);
+          const extraAi = res.periods.filter((p) => !basePeriods.some((b) => b.key === p.key));
+          return [...updatedExisting, ...extraAi];
+        })();
+
+        if (mergeTarget) {
+          const mergedGrid = { ...(mergeTarget.school_grid || {}) };
           TIMETABLE_DAY_KEYS.forEach((d) => {
-            if (recognized.school_grid[d]) {
+            if (res.school_grid[d]) {
               mergedGrid[d] = {
                 ...(mergedGrid[d] || {}),
-                ...recognized.school_grid[d],
+                ...res.school_grid[d],
               };
             }
           });
-          const mergedPeriods =
-            aiTargetTimetable.periods?.length > 0
-              ? aiTargetTimetable.periods
-              : buildPeriodsForPreset(recognized.preset);
+
+          const existingEventKeys = new Set(
+            (mergeTarget.after_school_events || []).map(
+              (ev) => `${ev.day}|${ev.startTime}|${ev.title}`
+            )
+          );
+          const dedupedNewEvents = res.after_school_events.filter(
+            (ev) => !existingEventKeys.has(`${ev.day}|${ev.startTime}|${ev.title}`)
+          );
+
+          const existingExamKeys = new Set(
+            (mergeTarget.exam_countdowns || []).map((ex) => `${ex.date}|${ex.title}`)
+          );
+          const dedupedExams = (res.exam_countdowns || []).filter(
+            (ex) => !existingExamKeys.has(`${ex.date}|${ex.title}`)
+          );
+
+          const existingRuleKeywords = new Set(
+            (mergeTarget.subject_rules || []).map((r) => r.keyword)
+          );
+          const dedupedRules = (res.subject_rules || []).filter(
+            (r) => !existingRuleKeywords.has(r.keyword)
+          );
+
           const updated = await upsertTimetable({
-            ...aiTargetTimetable,
+            ...mergeTarget,
+            title: draft.title.trim() || mergeTarget.title,
             mode: 'school',
             periods: mergedPeriods,
             school_grid: mergedGrid,
             after_school_events: [
-              ...(aiTargetTimetable.after_school_events || []),
-              ...recognized.after_school_events,
+              ...(mergeTarget.after_school_events || []),
+              ...dedupedNewEvents,
             ],
+            exam_countdowns: [...(mergeTarget.exam_countdowns || []), ...dedupedExams],
+            subject_rules: [...(mergeTarget.subject_rules || []), ...dedupedRules],
           });
-          setSelectedTimetableId(updated.id);
-          setViewMode('weekly');
+          lastSavedId = updated.id;
         } else {
           const createdBase = createEmptyTimetable({
             ledgerId: currentLedger.id,
-            memberId: currentUser?.id || members[0]?.id || '',
-            title: recognized.title || 'AI 匯入課表',
-            preset: recognized.preset === 'adult_schedule' ? 'junior_high' : recognized.preset,
+            memberId: draft.memberId || currentUser?.id || members[0]?.id || '',
+            title: draft.title.trim() || res.title || 'AI 匯入課表',
+            preset: res.preset === 'adult_schedule' ? 'junior_high' : res.preset,
             mode: 'school',
-            sortOrder: timetables.length + 1,
+            sortOrder: timetables.length + i + 1,
           });
+          const existingRuleKeywords = new Set(
+            createdBase.subject_rules.map((r) => r.keyword)
+          );
+          const extraRules = (res.subject_rules || []).filter(
+            (r) => !existingRuleKeywords.has(r.keyword)
+          );
           const created = await upsertTimetable({
             ...createdBase,
-            school_grid: recognized.school_grid,
-            after_school_events: recognized.after_school_events,
+            periods: mergedPeriods,
+            school_grid: res.school_grid,
+            after_school_events: res.after_school_events,
+            subject_rules: [...createdBase.subject_rules, ...extraRules],
+            exam_countdowns: res.exam_countdowns || [],
           });
-          setSelectedTimetableId(created.id);
-          setViewMode('weekly');
+          lastSavedId = created.id;
         }
-      });
+      }
+
+      setAiImportDrafts([]);
+      if (lastSavedId) {
+        setSelectedTimetableId(lastSavedId);
+      }
+      setViewMode('weekly');
+      showAlert(
+        '📸 課表匯入成功',
+        `已成功匯入 ${selectedDrafts.length} 份課表，您可直接在週課表中點格子微調或補充接送人！`
+      );
     } catch (err: any) {
-      setIsAiProcessing(false);
-      showAlert('匯入失敗', err?.message || '課表圖片辨識發生異常');
+      showAlert('寫入課表失敗', err?.message || '儲存課表資料時發生異常');
+    } finally {
+      setIsApplyingAiImport(false);
     }
   };
 
@@ -339,11 +491,17 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
         <Animated.View style={styles.modalCard}>
           {/* ==================== 頂部標題列 ==================== */}
           <View style={styles.header}>
-            <View style={{ flex: 1, marginRight: 8 }}>
-              <Text style={styles.title} maxFontSizeMultiplier={1.15}>
+            <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
+              <Text
+                style={styles.title}
+                maxFontSizeMultiplier={1.1}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+              >
                 🎒 家庭課表與作息
               </Text>
-              <Text style={styles.subtitle} maxFontSizeMultiplier={1.08} numberOfLines={1}>
+              <Text style={styles.subtitle} maxFontSizeMultiplier={1.06} numberOfLines={1}>
                 學校節次、課後補習接送與運動排程
               </Text>
             </View>
@@ -358,7 +516,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                 }
                 activeOpacity={0.75}
               >
-                <Text style={styles.addHeaderBtnText} maxFontSizeMultiplier={1.1}>
+                <Text style={styles.addHeaderBtnText} maxFontSizeMultiplier={1.08} numberOfLines={1}>
                   ＋ 新增
                 </Text>
               </TouchableOpacity>
@@ -386,7 +544,10 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                   styles.mainSwitchText,
                   viewMode === 'overview' && styles.mainSwitchTextActive,
                 ]}
-                maxFontSizeMultiplier={1.1}
+                maxFontSizeMultiplier={1.06}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
               >
                 📅 今日／明日總覽
               </Text>
@@ -401,7 +562,10 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                   styles.mainSwitchText,
                   viewMode === 'weekly' && styles.mainSwitchTextActive,
                 ]}
-                maxFontSizeMultiplier={1.1}
+                maxFontSizeMultiplier={1.06}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
               >
                 🗓️ 週課表網格
               </Text>
@@ -1200,7 +1364,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
           <View style={styles.aiSheetCard}>
             <Text style={styles.aiSheetTitle}>📸 AI 課表圖片辨識</Text>
             <Text style={styles.aiSheetDesc}>
-              拍攝紙本課表或從相簿挑選班群課表圖片，AI 會自動整理出星期與每節科目。
+              拍攝紙本課表或挑選班群／Excel 合併課表圖片，AI 會自動整理星期、科目與補習時段（支援單張多人合併課表一次拆出多份）。
             </Text>
             <TouchableOpacity
               style={styles.aiSheetPrimaryBtn}
@@ -1232,7 +1396,200 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
           <View style={styles.aiLoadingBox}>
             <ActivityIndicator size="large" color={colors.brand.primary} />
             <Text style={styles.aiLoadingTitle}>🤖 AI 正在辨識課表格子...</Text>
-            <Text style={styles.aiLoadingDesc}>請稍候 3~8 秒，自動解析星期與各節次科目</Text>
+            <Text style={styles.aiLoadingDesc}>請稍候 5~18 秒，自動解析星期、科目與課後補習</Text>
+          </View>
+        </View>
+      </Modal>
+
+      {/* AI 課表辨識結果預覽與成員對應彈窗（支援多人合併課表一次匯入） */}
+      <Modal
+        visible={aiImportDrafts.length > 0}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !isApplyingAiImport && setAiImportDrafts([])}
+      >
+        <View style={styles.aiSheetOverlay}>
+          <View style={styles.aiPreviewCard}>
+            <Text style={styles.aiSheetTitle}>📸 AI 課表辨識完成</Text>
+            <Text style={styles.aiSheetDesc}>
+              {aiImportDrafts.length > 1
+                ? `一次偵測到 ${aiImportDrafts.length} 份並排課表！請確認各自歸屬的家庭成員後一鍵匯入。`
+                : '請確認課表名稱與歸屬成員後匯入：'}
+            </Text>
+
+            <ScrollView
+              style={styles.aiPreviewScroll}
+              contentContainerStyle={{ gap: 10 }}
+              showsVerticalScrollIndicator={false}
+            >
+              {aiImportDrafts.map((draft) => {
+                const sameMemberExisting = activeTimetables.find(
+                  (t) => t.member_id === draft.memberId && t.mode === 'school'
+                );
+                const effectiveMergeTargetId = draft.targetTimetableId || sameMemberExisting?.id;
+                return (
+                  <View
+                    key={draft.id}
+                    style={[
+                      styles.aiDraftCard,
+                      !draft.selected && styles.aiDraftCardUnselected,
+                    ]}
+                  >
+                    <TouchableOpacity
+                      style={styles.aiDraftHeader}
+                      activeOpacity={0.75}
+                      onPress={() =>
+                        setAiImportDrafts((prev) =>
+                          prev.map((x) =>
+                            x.id === draft.id ? { ...x, selected: !x.selected } : x
+                          )
+                        )
+                      }
+                    >
+                      <Text style={styles.aiDraftCheckbox}>
+                        {draft.selected ? '☑️' : '⬜'}
+                      </Text>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={styles.aiDraftTitle} numberOfLines={1}>
+                          {draft.title}
+                        </Text>
+                        <Text style={styles.aiDraftMeta}>
+                          {draft.result.recognizedClassCount} 堂正課
+                          {draft.result.recognizedEventCount > 0
+                            ? ` · ${draft.result.recognizedEventCount} 項補習/課後`
+                            : ''}
+                          {(draft.result.recognizedExamCount || 0) > 0
+                            ? ` · ${draft.result.recognizedExamCount} 筆考試日期`
+                            : ''}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+
+                    {draft.selected && (
+                      <>
+                        <Text style={styles.aiDraftLabel}>歸屬成員：</Text>
+                        <View style={styles.aiMemberChipsRow}>
+                          {members.map((m) => {
+                            const isActive = m.id === draft.memberId;
+                            return (
+                              <TouchableOpacity
+                                key={m.id}
+                                style={[
+                                  styles.aiMemberChip,
+                                  isActive && styles.aiMemberChipActive,
+                                ]}
+                                onPress={() =>
+                                  setAiImportDrafts((prev) =>
+                                    prev.map((x) => {
+                                      if (x.id !== draft.id) return x;
+                                      const targetMatch = activeTimetables.find(
+                                        (t) => t.member_id === m.id && t.mode === 'school'
+                                      );
+                                      return {
+                                        ...x,
+                                        memberId: m.id,
+                                        targetTimetableId: targetMatch?.id,
+                                        targetMode:
+                                          x.targetMode === 'merge' && targetMatch ? 'merge' : 'create',
+                                      };
+                                    })
+                                  )
+                                }
+                              >
+                                <Text
+                                  style={[
+                                    styles.aiMemberChipText,
+                                    isActive && styles.aiMemberChipTextActive,
+                                  ]}
+                                >
+                                  {getMemberShortLabel(m.id)}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+
+                        {effectiveMergeTargetId && (
+                          <View style={styles.aiModeSwitchRow}>
+                            <TouchableOpacity
+                              style={[
+                                styles.aiModeBtn,
+                                draft.targetMode === 'create' && styles.aiModeBtnActive,
+                              ]}
+                              onPress={() =>
+                                setAiImportDrafts((prev) =>
+                                  prev.map((x) =>
+                                    x.id === draft.id ? { ...x, targetMode: 'create' } : x
+                                  )
+                                )
+                              }
+                            >
+                              <Text
+                                style={[
+                                  styles.aiModeBtnText,
+                                  draft.targetMode === 'create' && styles.aiModeBtnTextActive,
+                                ]}
+                              >
+                                ✨ 建立新課表
+                              </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[
+                                styles.aiModeBtn,
+                                draft.targetMode === 'merge' && styles.aiModeBtnActive,
+                              ]}
+                              onPress={() =>
+                                setAiImportDrafts((prev) =>
+                                  prev.map((x) =>
+                                    x.id === draft.id
+                                      ? {
+                                          ...x,
+                                          targetMode: 'merge',
+                                          targetTimetableId: effectiveMergeTargetId,
+                                        }
+                                      : x
+                                  )
+                                )
+                              }
+                            >
+                              <Text
+                                style={[
+                                  styles.aiModeBtnText,
+                                  draft.targetMode === 'merge' && styles.aiModeBtnTextActive,
+                                ]}
+                              >
+                                🔄 合併覆寫既有課表
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                        )}
+                      </>
+                    )}
+                  </View>
+                );
+              })}
+            </ScrollView>
+
+            <View style={styles.aiPreviewFooter}>
+              <TouchableOpacity
+                style={styles.aiSheetCancelBtn}
+                disabled={isApplyingAiImport}
+                onPress={() => setAiImportDrafts([])}
+              >
+                <Text style={styles.aiSheetCancelBtnText}>取消</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.aiSheetPrimaryBtn, { flex: 1 }]}
+                disabled={isApplyingAiImport}
+                onPress={handleConfirmAiImport}
+              >
+                <Text style={styles.aiSheetPrimaryBtnText}>
+                  {isApplyingAiImport
+                    ? '匯入中...'
+                    : `確認匯入 (${aiImportDrafts.filter((d) => d.selected).length} 份)`}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
@@ -1360,7 +1717,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginBottom: 10,
     },
     title: {
-      fontSize: 18,
+      fontSize: 16.5,
       fontWeight: '800',
       color: colors.text.primary,
     },
@@ -1372,15 +1729,17 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     headerActions: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 8,
+      gap: 6,
+      flexShrink: 0,
     },
     addHeaderBtn: {
-      paddingHorizontal: 11,
+      paddingHorizontal: 10,
       paddingVertical: 6,
       borderRadius: 16,
       backgroundColor: colors.brand.primary,
       alignItems: 'center',
       justifyContent: 'center',
+      flexShrink: 0,
     },
     addHeaderBtnText: {
       fontSize: 12.5,
@@ -1408,7 +1767,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     mainSwitchBtn: {
       flex: 1,
       paddingVertical: 9,
-      paddingHorizontal: 10,
+      paddingHorizontal: 6,
       borderRadius: 12,
       backgroundColor: colors.background.cardSubtle,
       borderWidth: 1,
@@ -1421,7 +1780,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderColor: colors.brand.primary,
     },
     mainSwitchText: {
-      fontSize: 13.5,
+      fontSize: 12.5,
       fontWeight: '700',
       color: colors.text.secondary,
     },
@@ -2138,5 +2497,112 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontSize: 12.5,
       color: colors.text.muted,
       textAlign: 'center',
+    },
+    aiPreviewCard: {
+      width: '100%',
+      maxWidth: 400,
+      maxHeight: '86%',
+      backgroundColor: colors.background.modal,
+      borderRadius: 18,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: colors.border.default,
+      gap: 10,
+    },
+    aiPreviewScroll: {
+      maxHeight: 380,
+    },
+    aiDraftCard: {
+      padding: 12,
+      borderRadius: 12,
+      backgroundColor: colors.background.cardSubtle,
+      borderWidth: 1,
+      borderColor: colors.brand.primaryBorder,
+      gap: 8,
+    },
+    aiDraftCardUnselected: {
+      opacity: 0.55,
+      borderColor: colors.border.default,
+    },
+    aiDraftHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    aiDraftCheckbox: {
+      fontSize: 18,
+    },
+    aiDraftTitle: {
+      fontSize: 14,
+      fontWeight: '800',
+      color: colors.text.primary,
+    },
+    aiDraftMeta: {
+      fontSize: 12,
+      color: colors.text.secondary,
+      marginTop: 2,
+    },
+    aiDraftLabel: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.text.secondary,
+    },
+    aiMemberChipsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 6,
+    },
+    aiMemberChip: {
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 14,
+      backgroundColor: colors.background.card,
+      borderWidth: 1,
+      borderColor: colors.border.default,
+    },
+    aiMemberChipActive: {
+      backgroundColor: colors.brand.primary,
+      borderColor: colors.brand.primary,
+    },
+    aiMemberChipText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.text.secondary,
+    },
+    aiMemberChipTextActive: {
+      color: colors.brand.onPrimary,
+    },
+    aiModeSwitchRow: {
+      flexDirection: 'row',
+      gap: 6,
+      marginTop: 2,
+    },
+    aiModeBtn: {
+      flex: 1,
+      paddingVertical: 6,
+      paddingHorizontal: 8,
+      borderRadius: 8,
+      backgroundColor: colors.background.card,
+      borderWidth: 1,
+      borderColor: colors.border.default,
+      alignItems: 'center',
+    },
+    aiModeBtnActive: {
+      backgroundColor: colors.brand.primarySubtle,
+      borderColor: colors.brand.primary,
+    },
+    aiModeBtnText: {
+      fontSize: 11.5,
+      fontWeight: '700',
+      color: colors.text.secondary,
+    },
+    aiModeBtnTextActive: {
+      color: colors.brand.primaryText,
+    },
+    aiPreviewFooter: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginTop: 4,
     },
   });

@@ -726,16 +726,31 @@ function normalizePeriodKey(rawKey: unknown): string {
   return s;
 }
 
-export interface NormalizedAiTimetableResult {
-  title?: string;
-  preset: TimetablePreset;
-  school_grid: Partial<Record<TimetableDayKey, Record<string, TimetableSchoolCell>>>;
-  after_school_events: TimetableAfterSchoolEvent[];
-  recognizedClassCount: number;
-  recognizedEventCount: number;
+function normalizeTimeHm(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const m = raw.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return '';
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return '';
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
 }
 
-export function normalizeAiRecognizedTimetable(
+export interface NormalizedAiTimetableResult {
+  title?: string;
+  memberHint?: string;
+  preset: TimetablePreset;
+  periods?: TimetablePeriodSlot[];
+  school_grid: Partial<Record<TimetableDayKey, Record<string, TimetableSchoolCell>>>;
+  after_school_events: TimetableAfterSchoolEvent[];
+  subject_rules?: TimetableSubjectRule[];
+  exam_countdowns?: TimetableExamCountdown[];
+  recognizedClassCount: number;
+  recognizedEventCount: number;
+  recognizedExamCount?: number;
+}
+
+function normalizeSingleAiTimetable(
   raw: any,
   presetHint: TimetablePreset = 'junior_high'
 ): NormalizedAiTimetableResult | null {
@@ -795,23 +810,75 @@ export function normalizeAiRecognizedTimetable(
       if (!ev || typeof ev !== 'object') return;
       const dayKey = normalizeDayKey(ev.day);
       const title = typeof ev.title === 'string' ? ev.title.trim() : '';
-      const startTime = typeof ev.startTime === 'string' && /^\d{1,2}:\d{2}$/.test(ev.startTime.trim())
-        ? ev.startTime.trim().padStart(5, '0')
-        : '';
+      const startTime = normalizeTimeHm(ev.startTime);
       if (!dayKey || !title || !startTime) return;
-      const endTime = typeof ev.endTime === 'string' && /^\d{1,2}:\d{2}$/.test(ev.endTime.trim())
-        ? ev.endTime.trim().padStart(5, '0')
-        : undefined;
+      const endTime = normalizeTimeHm(ev.endTime) || undefined;
+      const bringItems = Array.isArray(ev.bringItems)
+        ? ev.bringItems
+            .map((x: unknown) => (typeof x === 'string' ? x.trim() : ''))
+            .filter((x: string) => Boolean(x) && x !== 'null')
+        : [];
       after_school_events.push({
         id: generateUUID(),
         day: dayKey,
         title,
         startTime,
         ...(endTime ? { endTime } : {}),
-        ...(typeof ev.location === 'string' && ev.location.trim()
+        ...(typeof ev.location === 'string' && ev.location.trim() && ev.location.trim() !== 'null'
           ? { location: ev.location.trim() }
           : {}),
+        ...(bringItems.length > 0 ? { bringItems } : {}),
         pickupMode: 'none',
+      });
+    });
+  }
+
+  const periods: TimetablePeriodSlot[] = [];
+  if (Array.isArray(raw.periods)) {
+    const seenKeys = new Set<string>();
+    raw.periods.forEach((p: any) => {
+      if (!p || typeof p !== 'object') return;
+      const key = normalizePeriodKey(p.key);
+      const startTime = normalizeTimeHm(p.startTime);
+      const endTime = normalizeTimeHm(p.endTime);
+      if (!key || !startTime || !endTime || seenKeys.has(key)) return;
+      seenKeys.add(key);
+      const label =
+        typeof p.label === 'string' && p.label.trim()
+          ? p.label.trim()
+          : key === 'early'
+          ? '早自習'
+          : `第${key}節`;
+      periods.push({ key, label, startTime, endTime });
+    });
+  }
+
+  const subject_rules: TimetableSubjectRule[] = [];
+  if (Array.isArray(raw.subject_rules)) {
+    raw.subject_rules.forEach((r: any) => {
+      if (!r || typeof r !== 'object') return;
+      const keyword = typeof r.keyword === 'string' ? r.keyword.trim() : '';
+      const badge = typeof r.badge === 'string' ? r.badge.trim() : '';
+      if (!keyword || !badge) return;
+      subject_rules.push({
+        id: generateUUID(),
+        keyword,
+        badge,
+      });
+    });
+  }
+
+  const exam_countdowns: TimetableExamCountdown[] = [];
+  if (Array.isArray(raw.exam_countdowns)) {
+    raw.exam_countdowns.forEach((ex: any) => {
+      if (!ex || typeof ex !== 'object') return;
+      const title = typeof ex.title === 'string' ? ex.title.trim() : '';
+      const date = typeof ex.date === 'string' ? ex.date.trim() : '';
+      if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+      exam_countdowns.push({
+        id: generateUUID(),
+        title,
+        date,
       });
     });
   }
@@ -820,14 +887,105 @@ export function normalizeAiRecognizedTimetable(
     return null;
   }
 
+  const rawHint =
+    typeof raw.member_hint === 'string'
+      ? raw.member_hint.trim()
+      : typeof raw.memberHint === 'string'
+      ? raw.memberHint.trim()
+      : '';
+  const memberHint = rawHint && rawHint !== 'null' ? rawHint : undefined;
+
   return {
-    title: typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : undefined,
+    title:
+      typeof raw.title === 'string' && raw.title.trim() && raw.title.trim() !== 'null'
+        ? raw.title.trim()
+        : memberHint
+        ? `${memberHint} 課表`
+        : undefined,
+    ...(memberHint ? { memberHint } : {}),
     preset,
+    ...(periods.length > 0 ? { periods } : {}),
     school_grid,
     after_school_events,
+    ...(subject_rules.length > 0 ? { subject_rules } : {}),
+    ...(exam_countdowns.length > 0 ? { exam_countdowns } : {}),
     recognizedClassCount,
     recognizedEventCount: after_school_events.length,
+    recognizedExamCount: exam_countdowns.length,
   };
+}
+
+/**
+ * 解析 AI 回傳的單人或多人合併課表 JSON，統一正規化為陣列
+ */
+export function normalizeAiRecognizedTimetables(
+  raw: any,
+  presetHint: TimetablePreset = 'junior_high'
+): NormalizedAiTimetableResult[] {
+  if (!raw || typeof raw !== 'object') return [];
+
+  if (Array.isArray(raw.timetables)) {
+    const results: NormalizedAiTimetableResult[] = [];
+    raw.timetables.forEach((item: any) => {
+      const normalized = normalizeSingleAiTimetable(item, presetHint);
+      if (normalized) {
+        results.push(normalized);
+      }
+    });
+    if (results.length > 0) {
+      return results;
+    }
+  }
+
+  const single = normalizeSingleAiTimetable(raw, presetHint);
+  return single ? [single] : [];
+}
+
+export function normalizeAiRecognizedTimetable(
+  raw: any,
+  presetHint: TimetablePreset = 'junior_high'
+): NormalizedAiTimetableResult | null {
+  return normalizeAiRecognizedTimetables(raw, presetHint)[0] || null;
+}
+
+/**
+ * 依據 AI 辨識出的姓名／班級提示自動匹配最相符的家庭成員 ID
+ */
+export function matchMemberIdByHint(
+  hint: string | undefined,
+  members: Profile[],
+  fallbackMemberId: string
+): string {
+  if (!hint || !hint.trim() || !Array.isArray(members) || members.length === 0) {
+    return fallbackMemberId;
+  }
+  const cleanHint = hint.replace(/\s*\(.*?\)\s*|\s*（.*?）\s*/g, '').trim().toLowerCase();
+  if (!cleanHint) return fallbackMemberId;
+
+  const getCleanName = (m: Profile) =>
+    (m.custom_name || m.display_name || '')
+      .replace(/\s*\(.*?\)\s*|\s*（.*?）\s*/g, '')
+      .trim()
+      .toLowerCase();
+
+  // 1. 優先比對完全包含（如「子軒」配到「子軒」或「張子軒」）
+  const exactOrContain = members.find((m) => {
+    const name = getCleanName(m);
+    return Boolean(name) && (name === cleanHint || name.includes(cleanHint) || cleanHint.includes(name));
+  });
+  if (exactOrContain) return exactOrContain.id;
+
+  // 2. 其次比對名字最後一字相符（例如「子洋」配到「洋洋」）
+  const lastChar = cleanHint.slice(-1);
+  if (lastChar && lastChar.length === 1) {
+    const charMatch = members.find((m) => {
+      const name = getCleanName(m);
+      return Boolean(name) && name.includes(lastChar);
+    });
+    if (charMatch) return charMatch.id;
+  }
+
+  return fallbackMemberId;
 }
 
 export function serializeTimetableToCloudRow(tt: LedgerTimetable): Record<string, any> {

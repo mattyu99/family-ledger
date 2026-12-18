@@ -7,7 +7,9 @@ import {
   formatLocalYmd,
   getTimetableDayKeyForDate,
   hasWeekendSchedule,
+  matchMemberIdByHint,
   normalizeAiRecognizedTimetable,
+  normalizeAiRecognizedTimetables,
   resolveDayScheduleSummary,
   serializeTimetableToCloudRow,
 } from '../timetable';
@@ -388,5 +390,86 @@ describe('timetable 純邏輯與雙模式範本測試', () => {
     expect(restoredTimetables[0].after_school_events[0].pickupMemberId).toBe(newDadId);
     expect(restoredTimetables[0].day_overrides?.[0].pickupMemberIdOverride).toBe(newMomId);
     expect(restoredMembers.length).toBeGreaterThanOrEqual(3);
+  });
+
+  test('normalizeAiRecognizedTimetables 可正確拆解雙人並排合併課表並相容舊單人格式', () => {
+    const mergedAiResponse = {
+      timetables: [
+        {
+          member_hint: '子軒',
+          title: '115(上) 子軒 7年2班',
+          preset: 'junior_high',
+          periods: [
+            { key: 'early', label: '早自習', startTime: '7:20', endTime: '07:50' },
+            { key: '1', label: '第1節', startTime: '8:30', endTime: '9:15' },
+          ],
+          school_grid: {
+            mon: { early: { subject: '晨光序曲' }, '1': { subject: '視覺藝術' }, '8': { subject: '課輔' } },
+            tue: { '1': { subject: '生物' } },
+          },
+          after_school_events: [
+            {
+              day: 'tue',
+              title: '國一數學班',
+              startTime: '18:00',
+              endTime: '21:00',
+              bringItems: ['數學講義'],
+            },
+          ],
+          subject_rules: [{ keyword: '游泳', badge: '🏊 帶泳具' }],
+          exam_countdowns: [{ title: '第一次段考', date: '2026-10-14' }],
+        },
+        {
+          member_hint: '子洋',
+          title: '115(上) 子洋 9年15班',
+          preset: 'junior_high',
+          school_grid: {
+            mon: { '1': { subject: '綜合活動' }, '8': { subject: '數學' } },
+          },
+          after_school_events: [
+            { day: 'mon', title: '國三英文班', startTime: '18:00', endTime: '21:00' },
+          ],
+          exam_countdowns: [{ title: '第三次段考', date: '2027-01-19' }],
+        },
+      ],
+    };
+
+    const list = normalizeAiRecognizedTimetables(mergedAiResponse, 'junior_high');
+    expect(list).toHaveLength(2);
+    expect(list[0].memberHint).toBe('子軒');
+    expect(list[0].periods?.[0].startTime).toBe('07:20');
+    expect(list[0].recognizedClassCount).toBe(4);
+    expect(list[0].after_school_events[0].bringItems).toEqual(['數學講義']);
+    expect(list[0].subject_rules?.[0].badge).toBe('🏊 帶泳具');
+    expect(list[0].exam_countdowns?.[0].date).toBe('2026-10-14');
+
+    expect(list[1].memberHint).toBe('子洋');
+    expect(list[1].recognizedClassCount).toBe(2);
+    expect(list[1].after_school_events[0].title).toBe('國三英文班');
+    expect(list[1].recognizedExamCount).toBe(1);
+
+    // 相容舊版單一物件格式
+    const legacySingle = normalizeAiRecognizedTimetable(
+      {
+        title: '舊格式單人課表',
+        preset: 'junior_high',
+        school_grid: { wed: { '2': { subject: '數學' } } },
+        after_school_events: [],
+      },
+      'junior_high'
+    );
+    expect(legacySingle).not.toBeNull();
+    expect(legacySingle?.recognizedClassCount).toBe(1);
+  });
+
+  test('matchMemberIdByHint 能依成員名字與尾字自動匹配對應孩子', () => {
+    const customMembers: Profile[] = [
+      { id: DAD_ID, display_name: '智爸 (爸爸)', role: 'owner' },
+      { id: KID_3_ID, display_name: '洋洋 (國三)', role: 'member' },
+      { id: KID_1_ID, display_name: '子軒 (國一)', role: 'member' },
+    ];
+    expect(matchMemberIdByHint('子軒', customMembers, DAD_ID)).toBe(KID_1_ID);
+    expect(matchMemberIdByHint('子洋', customMembers, DAD_ID)).toBe(KID_3_ID);
+    expect(matchMemberIdByHint('未知學生', customMembers, DAD_ID)).toBe(DAD_ID);
   });
 });

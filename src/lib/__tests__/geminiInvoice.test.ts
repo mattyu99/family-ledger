@@ -1,6 +1,8 @@
 import {
   transformGeminiResultToInvoice,
   isGeminiAIAvailable,
+  classifyGeminiError,
+  GEMINI_VISION_CANDIDATE_MODELS,
 } from '../geminiInvoice';
 
 describe('geminiInvoice', () => {
@@ -78,5 +80,42 @@ describe('geminiInvoice', () => {
       itemsSummary: '95無鉛汽油 $550',
     });
     expect(noMerchantResult?.defaultCategoryName).toBe('交通出行');
+  });
+
+  it('classifies Gemini error codes accurately for user-facing alerts', () => {
+    expect(classifyGeminiError(401, 'The bound service account is deleted or disabled')).toBe('auth_invalid');
+    expect(classifyGeminiError(undefined, 'ACCOUNT_STATE_INVALID')).toBe('auth_invalid');
+    expect(classifyGeminiError(429, 'RESOURCE_EXHAUSTED')).toBe('quota_exceeded');
+    expect(classifyGeminiError(undefined, 'AbortError: 請求逾時')).toBe('timeout');
+    expect(classifyGeminiError(undefined, 'TypeError: Failed to fetch')).toBe('network');
+    expect(classifyGeminiError(500, 'Unexpected failure')).toBe('unknown');
+  });
+
+  it('does not embed any hardcoded legacy API key and lists stable candidate models', () => {
+    expect(GEMINI_VISION_CANDIDATE_MODELS).toContain('gemini-2.5-flash');
+    expect(GEMINI_VISION_CANDIDATE_MODELS).toContain('gemini-2.5-flash-lite');
+
+    const prevEnvKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY;
+    delete process.env.EXPO_PUBLIC_GEMINI_API_KEY;
+    try {
+      let availableWithoutEnvOrCloud = true;
+      jest.isolateModules(() => {
+        jest.doMock('../supabase', () => ({
+          supabase: {},
+          officialSupabase: {},
+          DEFAULT_IS_CONFIGURED: false,
+          isSupabaseConfigured: () => false,
+          isCustomSupabaseBackend: () => false,
+        }));
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const isolated = require('../geminiInvoice');
+        availableWithoutEnvOrCloud = isolated.isGeminiAIAvailable();
+      });
+      expect(availableWithoutEnvOrCloud).toBe(false);
+    } finally {
+      if (prevEnvKey !== undefined) {
+        process.env.EXPO_PUBLIC_GEMINI_API_KEY = prevEnvKey;
+      }
+    }
   });
 });
