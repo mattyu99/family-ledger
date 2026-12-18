@@ -8,9 +8,11 @@ import {
   getTimetableDayKeyForDate,
   hasWeekendSchedule,
   matchMemberIdByHint,
+  mergeTimetableSchoolGrid,
   normalizeAiRecognizedTimetable,
   normalizeAiRecognizedTimetables,
   resolveDayScheduleSummary,
+  sanitizePeriodSlots,
   serializeTimetableToCloudRow,
 } from '../timetable';
 import { LedgerTimetable, Profile } from '../../types/database';
@@ -471,5 +473,78 @@ describe('timetable 純邏輯與雙模式範本測試', () => {
     expect(matchMemberIdByHint('子軒', customMembers, DAD_ID)).toBe(KID_1_ID);
     expect(matchMemberIdByHint('子洋', customMembers, DAD_ID)).toBe(KID_3_ID);
     expect(matchMemberIdByHint('未知學生', customMembers, DAD_ID)).toBe(DAD_ID);
+  });
+
+  test('sanitizePeriodSlots 與 mergeTimetableSchoolGrid 能標準化節次時間並逐欄補齊老師教室', () => {
+    const sanitized = sanitizePeriodSlots([
+      { key: 'early', label: '朝會', startTime: '7:55', endTime: '8:20' },
+      { key: '1', label: ' ', startTime: '8:30', endTime: '9:15' },
+      { key: '1', label: '第二節', startTime: 'bad', endTime: '10:10' },
+    ]);
+    expect(sanitized[0]).toEqual({
+      key: 'early',
+      label: '朝會',
+      startTime: '07:55',
+      endTime: '08:20',
+    });
+    expect(sanitized[1].label).toBe('第2節');
+    expect(sanitized[1].startTime).toBe('08:30');
+    expect(sanitized[2].key).not.toBe('1');
+    expect(sanitized[2].startTime).toBe('08:00');
+
+    const existingGrid = {
+      thu: {
+        '1': { subject: '生活科技', note: '要帶工具箱' },
+        '8': { subject: '英語輔導' },
+      },
+    };
+    const incomingGrid = {
+      thu: {
+        early: { subject: '朝會' },
+        '1': { subject: '生活科技', teacher: '孫于傑', room: '生科3' },
+        '2': { subject: '天地(雙)/仁人(單)', teacher: '張順隆/林俊吉' },
+      },
+    };
+    const merged = mergeTimetableSchoolGrid(existingGrid, incomingGrid);
+    expect(merged.thu?.early?.subject).toBe('朝會');
+    expect(merged.thu?.['1']).toEqual({
+      subject: '生活科技',
+      teacher: '孫于傑',
+      room: '生科3',
+      note: '要帶工具箱',
+    });
+    expect(merged.thu?.['2']?.teacher).toBe('張順隆/林俊吉');
+    expect(merged.thu?.['8']?.subject).toBe('英語輔導');
+  });
+
+  test('normalizeAiRecognizedTimetables 能正確過濾 teacher/room 的無效字串並保留標準單人課表欄位', () => {
+    const parsed = normalizeAiRecognizedTimetables({
+      timetables: [
+        {
+          member_hint: '九年15班',
+          title: '九年15班課表',
+          preset: 'junior_high',
+          periods: [{ key: 'early', label: '朝會/英聽', startTime: '7:55', endTime: '8:20' }],
+          school_grid: {
+            tue: { early: { subject: '朝會', teacher: 'null', room: '-' } },
+            thu: {
+              '1': { subject: '生活科技', teacher: '孫于傑', room: '生科3' },
+              '7': { subject: '音樂', teacher: '楊欣恩', room: '音教2' },
+            },
+          },
+          after_school_events: [],
+        },
+      ],
+    });
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].periods?.[0].startTime).toBe('07:55');
+    expect(parsed[0].school_grid.tue?.early?.teacher).toBeUndefined();
+    expect(parsed[0].school_grid.tue?.early?.room).toBeUndefined();
+    expect(parsed[0].school_grid.thu?.['1']).toEqual({
+      subject: '生活科技',
+      teacher: '孫于傑',
+      room: '生科3',
+    });
+    expect(parsed[0].school_grid.thu?.['7']?.room).toBe('音教2');
   });
 });

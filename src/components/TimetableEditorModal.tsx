@@ -32,7 +32,9 @@ import {
   createEmptyTimetable,
   DEFAULT_SUBJECT_RULES,
   formatLocalYmd,
+  normalizeTimeHm,
   parseLocalYmd,
+  sanitizePeriodSlots,
   TIMETABLE_DAY_KEYS,
   TIMETABLE_DAY_LABELS,
   TIMETABLE_DAY_SHORT_LABELS,
@@ -45,6 +47,11 @@ export type TimetableEditorRequest =
       kind: 'timetable';
       timetable?: LedgerTimetable;
       defaultMemberId?: string;
+    }
+  | {
+      kind: 'periods';
+      timetable: LedgerTimetable;
+      focusPeriodKey?: string;
     }
   | {
       kind: 'cell';
@@ -75,6 +82,8 @@ interface TimetableEditorModalProps {
   ledgerId: string;
   members: Profile[];
   timetablesCount: number;
+  allTimetables?: LedgerTimetable[];
+  onOpenPeriodsEditor?: (timetable: LedgerTimetable) => void;
   onClose: () => void;
   onSaveTimetable: (tt: LedgerTimetable) => Promise<void>;
   onSaveOverride: (
@@ -125,6 +134,8 @@ export const TimetableEditorModal: React.FC<TimetableEditorModalProps> = ({
   ledgerId,
   members,
   timetablesCount,
+  allTimetables = [],
+  onOpenPeriodsEditor,
   onClose,
   onSaveTimetable,
   onSaveOverride,
@@ -176,6 +187,9 @@ export const TimetableEditorModal: React.FC<TimetableEditorModalProps> = ({
   const [cloneKeepRules, setCloneKeepRules] = useState(true);
   const [cloneClearGrid, setCloneClearGrid] = useState(true);
 
+  // 6. periods 節次與上下課時間編輯狀態
+  const [periodDrafts, setPeriodDrafts] = useState<TimetablePeriodSlot[]>([]);
+
   // 共用日期選擇器
   const [datePickerTarget, setDatePickerTarget] = useState<'exam' | 'override' | null>(null);
   const [saving, setSaving] = useState(false);
@@ -207,6 +221,12 @@ export const TimetableEditorModal: React.FC<TimetableEditorModalProps> = ({
       const nextMonth = new Date();
       nextMonth.setDate(nextMonth.getDate() + 30);
       setNewExamDate(formatLocalYmd(nextMonth));
+    } else if (request.kind === 'periods') {
+      const baseList =
+        request.timetable.periods?.length > 0
+          ? request.timetable.periods
+          : buildPeriodsForPreset(request.timetable.preset || 'junior_high');
+      setPeriodDrafts(baseList.map((p) => ({ ...p })));
     } else if (request.kind === 'cell') {
       const existingCell = request.timetable.school_grid?.[request.day]?.[request.period.key];
       setCellSubject(existingCell?.subject || '');
@@ -323,6 +343,30 @@ export const TimetableEditorModal: React.FC<TimetableEditorModalProps> = ({
           periods: nextPeriods,
           subject_rules: meta.mode === 'school' ? subjectRules : [],
           exam_countdowns: examCountdowns,
+        });
+        onClose();
+      } else if (request.kind === 'periods') {
+        if (periodDrafts.length === 0) {
+          showAlert('至少需保留 1 個節次', '請保留或新增至少一個上課節次。');
+          setSaving(false);
+          return;
+        }
+        const invalidIdx = periodDrafts.findIndex(
+          (p) => !normalizeTimeHm(p.startTime) || !normalizeTimeHm(p.endTime)
+        );
+        if (invalidIdx >= 0) {
+          const targetLabel = periodDrafts[invalidIdx].label.trim() || `第 ${invalidIdx + 1} 列`;
+          showAlert(
+            '時間格式有誤',
+            `「${targetLabel}」的時間請以 24 小時制 HH:mm 填寫，例如 08:30 與 09:15。`
+          );
+          setSaving(false);
+          return;
+        }
+        const sanitizedPeriods = sanitizePeriodSlots(periodDrafts);
+        await onSaveTimetable({
+          ...request.timetable,
+          periods: sanitizedPeriods,
         });
         onClose();
       } else if (request.kind === 'cell') {
@@ -468,11 +512,63 @@ export const TimetableEditorModal: React.FC<TimetableEditorModalProps> = ({
     });
   };
 
+  const handleAddPeriodRow = () => {
+    setPeriodDrafts((prev) => {
+      const numericKeys = prev
+        .map((p) => parseInt(p.key, 10))
+        .filter((n) => !isNaN(n) && n > 0);
+      const nextNum = numericKeys.length > 0 ? Math.max(...numericKeys) + 1 : prev.length + 1;
+      const last = prev[prev.length - 1];
+      let nextStart = '16:10';
+      let nextEnd = '16:55';
+      const lastEndHm = normalizeTimeHm(last?.endTime);
+      if (lastEndHm) {
+        const [hh, mm] = lastEndHm.split(':').map(Number);
+        const startMins = Math.min(22 * 60 + 30, hh * 60 + mm + 10);
+        const endMins = Math.min(23 * 60 + 50, startMins + 45);
+        const fmt = (m: number) =>
+          `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+        nextStart = fmt(startMins);
+        nextEnd = fmt(endMins);
+      }
+      return [
+        ...prev,
+        {
+          key: String(nextNum),
+          label: `第${nextNum}節`,
+          startTime: nextStart,
+          endTime: nextEnd,
+        },
+      ];
+    });
+  };
+
+  const handleMovePeriodRow = (idx: number, dir: -1 | 1) => {
+    setPeriodDrafts((prev) => {
+      const targetIdx = idx + dir;
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+      const next = [...prev];
+      const [item] = next.splice(idx, 1);
+      next.splice(targetIdx, 0, item);
+      return next;
+    });
+  };
+
+  const handleDeletePeriodRow = (idx: number) => {
+    if (periodDrafts.length <= 1) {
+      showAlert('不可全刪', '學校課表至少需要保留 1 個節次。');
+      return;
+    }
+    setPeriodDrafts((prev) => prev.filter((_, i) => i !== idx));
+  };
+
   const headerTitle =
     request.kind === 'timetable'
       ? request.timetable
         ? '⚙️ 編輯課表設定'
         : '➕ 新增家庭課表'
+      : request.kind === 'periods'
+      ? '⏰ 編輯節次與上／下課時間'
       : request.kind === 'cell'
       ? `✏️ ${TIMETABLE_DAY_LABELS[request.day]} · ${request.period.label}`
       : request.kind === 'event'
@@ -568,6 +664,17 @@ export const TimetableEditorModal: React.FC<TimetableEditorModalProps> = ({
                   />
                 </View>
 
+                {request.timetable && preset !== 'adult_schedule' && onOpenPeriodsEditor && (
+                  <TouchableOpacity
+                    style={styles.periodShortcutBtn}
+                    onPress={() => onOpenPeriodsEditor(request.timetable!)}
+                  >
+                    <Text style={styles.periodShortcutBtnText} maxFontSizeMultiplier={1.1}>
+                      ⏰ 修改節次名稱與上／下課時間（目前 {request.timetable.periods?.length || 0} 節）
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
                 {preset !== 'adult_schedule' && (
                   <>
                     <Text style={styles.label}>👕 服裝與必帶物品自動規則</Text>
@@ -644,6 +751,162 @@ export const TimetableEditorModal: React.FC<TimetableEditorModalProps> = ({
                     </TouchableOpacity>
                   </View>
                 </View>
+              </View>
+            )}
+
+            {/* ==================== 1.5. 節次與上下課時間編輯 ==================== */}
+            {request.kind === 'periods' && (
+              <View style={styles.formGroup}>
+                <Text style={styles.helperHint} maxFontSizeMultiplier={1.1}>
+                  自訂學校真實的節次名稱與鐘點（24 小時制如 07:55、08:30）。修改「最後一節下課時間」後，首頁放學時間也會自動跟著更新！
+                </Text>
+
+                {(() => {
+                  const otherSchoolTimetables = allTimetables.filter(
+                    (t) =>
+                      t.id !== request.timetable.id &&
+                      t.mode === 'school' &&
+                      (t.periods?.length || 0) > 0
+                  );
+                  if (otherSchoolTimetables.length === 0) return null;
+                  return (
+                    <>
+                      <Text style={styles.label}>🔄 套用其他課表的節次時間（同校免重打）</Text>
+                      <View style={styles.chipWrap}>
+                        {otherSchoolTimetables.map((other) => {
+                          const owner = members.find((m) => m.id === other.member_id);
+                          const ownerName = owner
+                            ? (owner.custom_name || owner.display_name || '').replace(/\s*\(.*?\)\s*/g, '').trim()
+                            : '';
+                          return (
+                            <TouchableOpacity
+                              key={other.id}
+                              style={styles.chip}
+                              onPress={() => {
+                                setPeriodDrafts((other.periods || []).map((p) => ({ ...p })));
+                              }}
+                            >
+                              <Text style={styles.chipText} maxFontSizeMultiplier={1.08}>
+                                {ownerName ? `${ownerName} · ` : ''}
+                                {other.title} ({other.periods.length}節)
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    </>
+                  );
+                })()}
+
+                <Text style={styles.label}>📋 重設為學制預設範本</Text>
+                <View style={styles.chipWrap}>
+                  {(['junior_high', 'high_school', 'elementary', 'university'] as TimetablePreset[]).map(
+                    (pk) => (
+                      <TouchableOpacity
+                        key={pk}
+                        style={styles.chip}
+                        onPress={() => setPeriodDrafts(buildPeriodsForPreset(pk))}
+                      >
+                        <Text style={styles.chipText} maxFontSizeMultiplier={1.08}>
+                          {TIMETABLE_PRESET_META[pk].label}
+                        </Text>
+                      </TouchableOpacity>
+                    )
+                  )}
+                </View>
+
+                <Text style={styles.label}>節次清單 ({periodDrafts.length} 節)</Text>
+                <View style={{ gap: 8 }}>
+                  {periodDrafts.map((slot, idx) => {
+                    const isFocused = Boolean(
+                      request.focusPeriodKey && slot.key === request.focusPeriodKey
+                    );
+                    return (
+                      <View
+                        key={`${slot.key}-${idx}`}
+                        style={[styles.periodRowCard, isFocused && styles.periodRowCardFocused]}
+                      >
+                        <View style={styles.periodCardTopRow}>
+                          <TextInput
+                            style={[styles.input, styles.periodLabelInput]}
+                            value={slot.label}
+                            onChangeText={(txt) =>
+                              setPeriodDrafts((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, label: txt } : item))
+                              )
+                            }
+                            placeholder={`第${idx + 1}節`}
+                            placeholderTextColor={colors.text.muted}
+                          />
+                          <View style={styles.periodRowActions}>
+                            <TouchableOpacity
+                              style={[styles.miniOrderBtn, idx === 0 && styles.miniOrderBtnDisabled]}
+                              disabled={idx === 0}
+                              onPress={() => handleMovePeriodRow(idx, -1)}
+                            >
+                              <Text style={styles.miniOrderBtnText}>↑</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[
+                                styles.miniOrderBtn,
+                                idx === periodDrafts.length - 1 && styles.miniOrderBtnDisabled,
+                              ]}
+                              disabled={idx === periodDrafts.length - 1}
+                              onPress={() => handleMovePeriodRow(idx, 1)}
+                            >
+                              <Text style={styles.miniOrderBtnText}>↓</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={styles.miniDeleteBtn}
+                              onPress={() => handleDeletePeriodRow(idx)}
+                            >
+                              <Text style={styles.miniDeleteBtnText}>刪</Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                        <View style={styles.periodTimeRow}>
+                          <Text style={styles.periodTimeLabel}>上課</Text>
+                          <TextInput
+                            style={[styles.input, styles.periodTimeInput]}
+                            value={slot.startTime}
+                            onChangeText={(txt) =>
+                              setPeriodDrafts((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, startTime: txt } : item
+                                )
+                              )
+                            }
+                            placeholder="08:30"
+                            placeholderTextColor={colors.text.muted}
+                            keyboardType="numbers-and-punctuation"
+                          />
+                          <Text style={styles.periodTimeSep}>~</Text>
+                          <Text style={styles.periodTimeLabel}>下課</Text>
+                          <TextInput
+                            style={[styles.input, styles.periodTimeInput]}
+                            value={slot.endTime}
+                            onChangeText={(txt) =>
+                              setPeriodDrafts((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, endTime: txt } : item
+                                )
+                              )
+                            }
+                            placeholder="09:15"
+                            placeholderTextColor={colors.text.muted}
+                            keyboardType="numbers-and-punctuation"
+                          />
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+
+                <TouchableOpacity style={styles.addPeriodRowBtn} onPress={handleAddPeriodRow}>
+                  <Text style={styles.addPeriodRowBtnText} maxFontSizeMultiplier={1.1}>
+                    ＋ 新增一個節次
+                  </Text>
+                </TouchableOpacity>
               </View>
             )}
 
@@ -1407,5 +1670,123 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontSize: 14,
       fontWeight: '800',
       color: colors.brand.onPrimary,
+    },
+    periodShortcutBtn: {
+      marginTop: 8,
+      paddingVertical: 10,
+      paddingHorizontal: 12,
+      borderRadius: 12,
+      backgroundColor: colors.brand.primarySubtle,
+      borderWidth: 1,
+      borderColor: colors.brand.primaryBorder,
+      alignItems: 'center',
+    },
+    periodShortcutBtnText: {
+      fontSize: 13,
+      fontWeight: '800',
+      color: colors.brand.primaryText,
+      textAlign: 'center',
+    },
+    periodRowCard: {
+      backgroundColor: colors.background.cardSubtle,
+      borderRadius: 12,
+      padding: 10,
+      borderWidth: 1,
+      borderColor: colors.border.default,
+      gap: 6,
+    },
+    periodRowCardFocused: {
+      borderColor: colors.brand.primary,
+      backgroundColor: colors.brand.primarySubtle,
+    },
+    periodCardTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    periodLabelInput: {
+      flex: 1,
+      minWidth: 0,
+      marginBottom: 0,
+      paddingVertical: 7,
+      fontWeight: '700',
+    },
+    periodRowActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      flexShrink: 0,
+    },
+    miniOrderBtn: {
+      width: 30,
+      height: 32,
+      borderRadius: 8,
+      backgroundColor: colors.background.card,
+      borderWidth: 1,
+      borderColor: colors.border.default,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    miniOrderBtnDisabled: {
+      opacity: 0.35,
+    },
+    miniOrderBtnText: {
+      fontSize: 13,
+      fontWeight: '800',
+      color: colors.text.primary,
+    },
+    miniDeleteBtn: {
+      paddingHorizontal: 9,
+      height: 32,
+      borderRadius: 8,
+      backgroundColor: isDark ? 'rgba(239, 68, 68, 0.16)' : '#FEF2F2',
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(248, 113, 113, 0.4)' : '#FCA5A5',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    miniDeleteBtnText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: isDark ? '#FCA5A5' : '#DC2626',
+    },
+    periodTimeRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    periodTimeLabel: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.text.secondary,
+    },
+    periodTimeInput: {
+      flex: 1,
+      minWidth: 68,
+      marginBottom: 0,
+      paddingVertical: 6,
+      paddingHorizontal: 8,
+      textAlign: 'center',
+      fontSize: 13.5,
+      fontWeight: '700',
+    },
+    periodTimeSep: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.text.muted,
+    },
+    addPeriodRowBtn: {
+      marginTop: 8,
+      paddingVertical: 11,
+      borderRadius: 12,
+      backgroundColor: colors.brand.primarySubtle,
+      borderWidth: 1,
+      borderColor: colors.brand.primaryBorder,
+      alignItems: 'center',
+    },
+    addPeriodRowBtnText: {
+      fontSize: 13.5,
+      fontWeight: '800',
+      color: colors.brand.primaryText,
     },
   });

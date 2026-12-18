@@ -34,6 +34,7 @@ import {
   getTimetableDayKeyForDate,
   isEveningPreviewTime,
   matchMemberIdByHint,
+  mergeTimetableSchoolGrid,
   NormalizedAiTimetableResult,
   resolveDayScheduleSummary,
   TIMETABLE_DAY_KEYS,
@@ -393,15 +394,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
         })();
 
         if (mergeTarget) {
-          const mergedGrid = { ...(mergeTarget.school_grid || {}) };
-          TIMETABLE_DAY_KEYS.forEach((d) => {
-            if (res.school_grid[d]) {
-              mergedGrid[d] = {
-                ...(mergedGrid[d] || {}),
-                ...res.school_grid[d],
-              };
-            }
-          });
+          const mergedGrid = mergeTimetableSchoolGrid(mergeTarget.school_grid, res.school_grid);
 
           const existingEventKeys = new Set(
             (mergeTarget.after_school_events || []).map(
@@ -428,7 +421,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
 
           const updated = await upsertTimetable({
             ...mergeTarget,
-            title: draft.title.trim() || mergeTarget.title,
+            title: mergeTarget.title,
             mode: 'school',
             periods: mergedPeriods,
             school_grid: mergedGrid,
@@ -768,16 +761,26 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                             </View>
                             {isSchoolExpanded ? (
                               <View style={styles.schoolDetailGrid}>
-                                {sum.schoolClasses.map((sc) => (
-                                  <View key={sc.periodKey} style={styles.schoolDetailChip}>
-                                    <Text style={styles.schoolDetailPeriod} maxFontSizeMultiplier={1.05}>
-                                      {sc.periodLabel}
-                                    </Text>
-                                    <Text style={styles.schoolDetailSubject} maxFontSizeMultiplier={1.1}>
-                                      {sc.cell.subject}
-                                    </Text>
-                                  </View>
-                                ))}
+                                {sum.schoolClasses.map((sc) => {
+                                  const metaText = [sc.cell.teacher, sc.cell.room]
+                                    .filter(Boolean)
+                                    .join(' · ');
+                                  return (
+                                    <View key={sc.periodKey} style={styles.schoolDetailChip}>
+                                      <Text style={styles.schoolDetailPeriod} maxFontSizeMultiplier={1.05}>
+                                        {sc.periodLabel}
+                                      </Text>
+                                      <Text style={styles.schoolDetailSubject} maxFontSizeMultiplier={1.1}>
+                                        {sc.cell.subject}
+                                      </Text>
+                                      {metaText ? (
+                                        <Text style={styles.schoolDetailMeta} maxFontSizeMultiplier={1.0}>
+                                          ({metaText})
+                                        </Text>
+                                      ) : null}
+                                    </View>
+                                  );
+                                })}
                               </View>
                             ) : (
                               <Text style={styles.schoolCompactText} maxFontSizeMultiplier={1.1} numberOfLines={2}>
@@ -1087,17 +1090,26 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                     <>
                       {/* 學校週課表彩色格子 */}
                       <Text style={styles.sectionHint} maxFontSizeMultiplier={1.08}>
-                        💡 點擊任一節次格子即可快速修改科目或老師（左右滑動看週一～{getDisplayDayKeysForTimetable(selectedTimetable).length > 5 ? '週日' : '週五'}）
+                        💡 點左側節次可改上／下課時間、點格子可改科目或老師（左右滑動看週一～{getDisplayDayKeysForTimetable(selectedTimetable).length > 5 ? '週日' : '週五'}）
                       </Text>
                       <HorizontalScrollView showsHorizontalScrollIndicator style={styles.gridScrollBox}>
                         <View>
                           {/* 表頭 */}
                           <View style={styles.gridRow}>
-                            <View style={[styles.periodHeaderCell, styles.gridHeaderCell]}>
+                            <TouchableOpacity
+                              style={[styles.periodHeaderCell, styles.gridHeaderCell]}
+                              activeOpacity={0.7}
+                              onPress={() =>
+                                setEditorRequest({
+                                  kind: 'periods',
+                                  timetable: selectedTimetable,
+                                })
+                              }
+                            >
                               <Text style={styles.gridHeaderText} maxFontSizeMultiplier={1.05}>
-                                節次
+                                節次 ✎
                               </Text>
-                            </View>
+                            </TouchableOpacity>
                             {getDisplayDayKeysForTimetable(selectedTimetable).map((dayKey) => {
                               const isToday = dayKey === todayDayKey;
                               return (
@@ -1127,17 +1139,34 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                           {/* 各節次列 */}
                           {(selectedTimetable.periods || []).map((period) => (
                             <View key={period.key} style={styles.gridRow}>
-                              <View style={styles.periodHeaderCell}>
-                                <Text style={styles.periodLabelText} maxFontSizeMultiplier={1.05}>
+                              <TouchableOpacity
+                                style={styles.periodHeaderCell}
+                                activeOpacity={0.7}
+                                onPress={() =>
+                                  setEditorRequest({
+                                    kind: 'periods',
+                                    timetable: selectedTimetable,
+                                    focusPeriodKey: period.key,
+                                  })
+                                }
+                              >
+                                <Text
+                                  style={styles.periodLabelText}
+                                  maxFontSizeMultiplier={1.05}
+                                  numberOfLines={1}
+                                  adjustsFontSizeToFit
+                                  minimumFontScale={0.78}
+                                >
                                   {period.label}
                                 </Text>
                                 <Text style={styles.periodTimeText} maxFontSizeMultiplier={1.0}>
                                   {period.startTime}
                                 </Text>
-                              </View>
+                              </TouchableOpacity>
                               {getDisplayDayKeysForTimetable(selectedTimetable).map((dayKey) => {
                                 const cell = selectedTimetable.school_grid?.[dayKey]?.[period.key];
                                 const isToday = dayKey === todayDayKey;
+                                const subMeta = [cell?.teacher, cell?.room].filter(Boolean).join(' · ');
                                 return (
                                   <TouchableOpacity
                                     key={`${dayKey}-${period.key}`}
@@ -1166,13 +1195,13 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                                     >
                                       {cell?.subject || '+'}
                                     </Text>
-                                    {cell?.teacher ? (
+                                    {subMeta ? (
                                       <Text
                                         style={styles.subjectCellSubText}
                                         maxFontSizeMultiplier={1.0}
                                         numberOfLines={1}
                                       >
-                                        {cell.teacher}
+                                        {subMeta}
                                       </Text>
                                     ) : null}
                                   </TouchableOpacity>
@@ -1423,10 +1452,17 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
               showsVerticalScrollIndicator={false}
             >
               {aiImportDrafts.map((draft) => {
-                const sameMemberExisting = activeTimetables.find(
+                const memberSchoolList = activeTimetables.filter(
                   (t) => t.member_id === draft.memberId && t.mode === 'school'
                 );
-                const effectiveMergeTargetId = draft.targetTimetableId || sameMemberExisting?.id;
+                const mergeCandidates =
+                  memberSchoolList.length > 0
+                    ? memberSchoolList
+                    : activeTimetables.filter((t) => t.mode === 'school');
+                const effectiveMergeTargetId =
+                  draft.targetTimetableId && mergeCandidates.some((t) => t.id === draft.targetTimetableId)
+                    ? draft.targetTimetableId
+                    : mergeCandidates[0]?.id;
                 return (
                   <View
                     key={draft.id}
@@ -1510,58 +1546,98 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                         </View>
 
                         {effectiveMergeTargetId && (
-                          <View style={styles.aiModeSwitchRow}>
-                            <TouchableOpacity
-                              style={[
-                                styles.aiModeBtn,
-                                draft.targetMode === 'create' && styles.aiModeBtnActive,
-                              ]}
-                              onPress={() =>
-                                setAiImportDrafts((prev) =>
-                                  prev.map((x) =>
-                                    x.id === draft.id ? { ...x, targetMode: 'create' } : x
-                                  )
-                                )
-                              }
-                            >
-                              <Text
+                          <>
+                            <View style={styles.aiModeSwitchRow}>
+                              <TouchableOpacity
                                 style={[
-                                  styles.aiModeBtnText,
-                                  draft.targetMode === 'create' && styles.aiModeBtnTextActive,
+                                  styles.aiModeBtn,
+                                  draft.targetMode === 'create' && styles.aiModeBtnActive,
                                 ]}
+                                onPress={() =>
+                                  setAiImportDrafts((prev) =>
+                                    prev.map((x) =>
+                                      x.id === draft.id ? { ...x, targetMode: 'create' } : x
+                                    )
+                                  )
+                                }
                               >
-                                ✨ 建立新課表
-                              </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              style={[
-                                styles.aiModeBtn,
-                                draft.targetMode === 'merge' && styles.aiModeBtnActive,
-                              ]}
-                              onPress={() =>
-                                setAiImportDrafts((prev) =>
-                                  prev.map((x) =>
-                                    x.id === draft.id
-                                      ? {
-                                          ...x,
-                                          targetMode: 'merge',
-                                          targetTimetableId: effectiveMergeTargetId,
+                                <Text
+                                  style={[
+                                    styles.aiModeBtnText,
+                                    draft.targetMode === 'create' && styles.aiModeBtnTextActive,
+                                  ]}
+                                >
+                                  ✨ 建立新課表
+                                </Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                style={[
+                                  styles.aiModeBtn,
+                                  draft.targetMode === 'merge' && styles.aiModeBtnActive,
+                                ]}
+                                onPress={() =>
+                                  setAiImportDrafts((prev) =>
+                                    prev.map((x) =>
+                                      x.id === draft.id
+                                        ? {
+                                            ...x,
+                                            targetMode: 'merge',
+                                            targetTimetableId: effectiveMergeTargetId,
+                                          }
+                                        : x
+                                    )
+                                  )
+                                }
+                              >
+                                <Text
+                                  style={[
+                                    styles.aiModeBtnText,
+                                    draft.targetMode === 'merge' && styles.aiModeBtnTextActive,
+                                  ]}
+                                >
+                                  🔄 合併補齊既有課表
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
+
+                            {draft.targetMode === 'merge' && mergeCandidates.length > 0 && (
+                              <View style={{ gap: 4 }}>
+                                <Text style={styles.aiDraftLabel}>合併至目標課表（將自動補齊老師與教室並保留原標題與第8節）：</Text>
+                                <View style={styles.aiMemberChipsRow}>
+                                  {mergeCandidates.map((cand) => {
+                                    const active = effectiveMergeTargetId === cand.id;
+                                    return (
+                                      <TouchableOpacity
+                                        key={cand.id}
+                                        style={[
+                                          styles.aiMemberChip,
+                                          active && styles.aiMemberChipActive,
+                                        ]}
+                                        onPress={() =>
+                                          setAiImportDrafts((prev) =>
+                                            prev.map((x) =>
+                                              x.id === draft.id
+                                                ? { ...x, targetTimetableId: cand.id }
+                                                : x
+                                            )
+                                          )
                                         }
-                                      : x
-                                  )
-                                )
-                              }
-                            >
-                              <Text
-                                style={[
-                                  styles.aiModeBtnText,
-                                  draft.targetMode === 'merge' && styles.aiModeBtnTextActive,
-                                ]}
-                              >
-                                🔄 合併覆寫既有課表
-                              </Text>
-                            </TouchableOpacity>
-                          </View>
+                                      >
+                                        <Text
+                                          style={[
+                                            styles.aiMemberChipText,
+                                            active && styles.aiMemberChipTextActive,
+                                          ]}
+                                        >
+                                          {cand.title}
+                                        </Text>
+                                      </TouchableOpacity>
+                                    );
+                                  })}
+                                </View>
+                              </View>
+                            )}
+                          </>
                         )}
                       </>
                     )}
@@ -1601,6 +1677,10 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
         ledgerId={currentLedger.id}
         members={members}
         timetablesCount={timetables.length}
+        allTimetables={timetables}
+        onOpenPeriodsEditor={(tt) =>
+          setEditorRequest({ kind: 'periods', timetable: tt })
+        }
         onClose={() => setEditorRequest(null)}
         onSaveTimetable={async (tt) => {
           const prevTimetable = timetables.find((t) => t.id === tt.id);
@@ -2029,6 +2109,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontSize: 12.5,
       color: colors.text.primary,
       fontWeight: '700',
+    },
+    schoolDetailMeta: {
+      fontSize: 10.5,
+      color: colors.text.muted,
     },
     timelineSection: {
       gap: 6,

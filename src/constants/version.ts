@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.20';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.20 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 6;
+export const APP_BUILD_REVISION = 7;
 
-// 完整版本字串 (例如 "1.0.20.6")
+// 完整版本字串 (例如 "1.0.20.7")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,7 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-16 ~ 2026-12-18',
     title: '家庭學校與課後課表管家、分角色推播提醒、拍照雲端防護與 LINE 明日上學快報',
     highlights: [
-      '🎒 家庭學校與課後課表管家：支援各學制週課表、放學接送與大人運動排程，可一次拍照拆解多人合併課表並一鍵對應成員匯入，特大字標題列也維持單行不折行。',
+      '🎒 家庭學校與課後課表管家：支援各學制週課表、自訂節次上下課時間與同校一鍵套用，可一次拍照拆解多人合併課表並逐欄補齊老師教室。',
       '🛡️ 拍照智慧辨識雲端防護升級：發票與課表辨識全面改採雲端安全代理不外露金鑰，並提供清楚的設定與額度異常提示，使用更安心省心。',
       '🔔 課表分角色推播、換手通知與 LINE 快報：前一晚自動依孩子整理書包或家長接送推播提醒，改派接送人即時通知對方，並整合進每日 LINE 收支日報。',
       '📅 日曆選取器星期對齊修正：修復部分手機開啟選擇日期月曆時每列僅排六天、週六留白錯位的顯示問題，確保日期與星期日到週六精準對齊。',

@@ -164,7 +164,7 @@ export function buildPeriodsForPreset(preset: TimetablePreset): TimetablePeriodS
         { key: '5', label: '第5節', startTime: '13:20', endTime: '14:05' },
         { key: '6', label: '第6節', startTime: '14:15', endTime: '15:00' },
         { key: '7', label: '第7節', startTime: '15:15', endTime: '16:00' },
-        { key: '8', label: '第8節輔導', startTime: '16:10', endTime: '16:55' },
+        { key: '8', label: '第8節', startTime: '16:10', endTime: '16:55' },
       ];
   }
 }
@@ -726,7 +726,7 @@ function normalizePeriodKey(rawKey: unknown): string {
   return s;
 }
 
-function normalizeTimeHm(raw: unknown): string {
+export function normalizeTimeHm(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   const m = raw.trim().match(/^(\d{1,2}):(\d{2})$/);
   if (!m) return '';
@@ -734,6 +734,78 @@ function normalizeTimeHm(raw: unknown): string {
   const min = Number(m[2]);
   if (h < 0 || h > 23 || min < 0 || min > 59) return '';
   return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+
+/**
+ * 清理並正規化節次與上下課時間設定（自動補齊 HH:mm、補齊空標籤與避免 key 重複）
+ */
+export function sanitizePeriodSlots(slots: TimetablePeriodSlot[]): TimetablePeriodSlot[] {
+  if (!Array.isArray(slots)) return [];
+  const usedKeys = new Set<string>();
+  return slots.map((slot, idx) => {
+    let key = String(slot.key || '').trim();
+    if (!key || usedKeys.has(key)) {
+      key = `custom_${idx + 1}`;
+      while (usedKeys.has(key)) {
+        key = `${key}_x`;
+      }
+    }
+    usedKeys.add(key);
+
+    const rawLabel = typeof slot.label === 'string' ? slot.label.trim() : '';
+    const label = rawLabel || (key === 'early' ? '早自習' : `第${idx + 1}節`);
+    const startTime = normalizeTimeHm(slot.startTime) || '08:00';
+    const endTime = normalizeTimeHm(slot.endTime) || '08:45';
+    return { key, label, startTime, endTime };
+  });
+}
+
+/**
+ * 逐欄智慧合併新舊課表格子：保留既有手寫備註與新圖未涵蓋的節次（如第8節），同時補齊科目、老師與專科教室
+ */
+export function mergeTimetableSchoolGrid(
+  existingGrid: Partial<Record<TimetableDayKey, Record<string, TimetableSchoolCell>>> = {},
+  incomingGrid: Partial<Record<TimetableDayKey, Record<string, TimetableSchoolCell>>> = {}
+): Partial<Record<TimetableDayKey, Record<string, TimetableSchoolCell>>> {
+  const merged: Partial<Record<TimetableDayKey, Record<string, TimetableSchoolCell>>> = {};
+
+  TIMETABLE_DAY_KEYS.forEach((day) => {
+    const prevDay = existingGrid?.[day];
+    const nextDay = incomingGrid?.[day];
+    if (!prevDay && !nextDay) return;
+
+    const dayMerged: Record<string, TimetableSchoolCell> = {};
+    if (prevDay) {
+      Object.entries(prevDay).forEach(([pk, cell]) => {
+        if (cell) dayMerged[pk] = { ...cell };
+      });
+    }
+    if (nextDay) {
+      Object.entries(nextDay).forEach(([pk, inc]) => {
+        if (!inc || !inc.subject?.trim()) return;
+        const prev = dayMerged[pk];
+        if (!prev) {
+          dayMerged[pk] = { ...inc };
+          return;
+        }
+        const subject = inc.subject.trim() || prev.subject;
+        const teacher = inc.teacher?.trim() || prev.teacher;
+        const room = inc.room?.trim() || prev.room;
+        const note = inc.note?.trim() || prev.note;
+        dayMerged[pk] = {
+          subject,
+          ...(teacher ? { teacher } : {}),
+          ...(room ? { room } : {}),
+          ...(note ? { note } : {}),
+        };
+      });
+    }
+    if (Object.keys(dayMerged).length > 0) {
+      merged[day] = dayMerged;
+    }
+  });
+
+  return merged;
 }
 
 export interface NormalizedAiTimetableResult {
@@ -786,8 +858,16 @@ function normalizeSingleAiTimetable(
           subject = cellVal.trim();
         } else if (cellVal && typeof cellVal === 'object') {
           subject = typeof cellVal.subject === 'string' ? cellVal.subject.trim() : '';
-          teacher = typeof cellVal.teacher === 'string' && cellVal.teacher.trim() ? cellVal.teacher.trim() : undefined;
-          room = typeof cellVal.room === 'string' && cellVal.room.trim() ? cellVal.room.trim() : undefined;
+          const rawTeacher = typeof cellVal.teacher === 'string' ? cellVal.teacher.trim() : '';
+          const rawRoom = typeof cellVal.room === 'string' ? cellVal.room.trim() : '';
+          teacher =
+            rawTeacher && rawTeacher !== 'null' && rawTeacher !== '無' && rawTeacher !== '-'
+              ? rawTeacher
+              : undefined;
+          room =
+            rawRoom && rawRoom !== 'null' && rawRoom !== '無' && rawRoom !== '-'
+              ? rawRoom
+              : undefined;
         }
         if (subject && subject !== 'null' && subject !== '-' && subject !== '無') {
           dayResult[periodKey] = {
