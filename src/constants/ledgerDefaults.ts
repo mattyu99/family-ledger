@@ -230,6 +230,7 @@ export const STORAGE_KEYS = {
   CARRIER_RULES: '@family_ledger_carrier_rules',
   DISMISSED_RELAY_PROMPTS: '@family_ledger_dismissed_relay_prompts',
   DISMISSED_DUPLICATE_PAIRS: '@family_ledger_dismissed_duplicate_pairs',
+  TIMETABLES: '@family_ledger_timetables',
 };
 
 // 預設常用店家快捷建議清單（涵蓋台灣家庭最普遍的日常採買店家）

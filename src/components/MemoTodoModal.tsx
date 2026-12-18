@@ -54,6 +54,7 @@ interface MemoTodoModalProps {
   onEditMemo: (tx: Transaction) => void;
   onAddMemo: () => void;
   onCompleteMemo?: (tx: Transaction) => void;
+  onOpenTimetable?: () => void;
   focusMemoId?: string | null;
 }
 
@@ -64,6 +65,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
   onEditMemo,
   onAddMemo,
   onCompleteMemo,
+  onOpenTimetable,
   focusMemoId,
 }) => {
   const { isDark, colors } = useTheme();
@@ -508,11 +510,25 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
           {/* 頂部標題列 */}
           <View style={styles.header}>
             <View style={{ flex: 1, marginRight: 8 }}>
-              <Text style={styles.title} maxFontSizeMultiplier={1.15}>📋 生活備忘與待辦總覽</Text>
+              <Text style={styles.title} maxFontSizeMultiplier={1.12}>📋 生活備忘與待辦總覽</Text>
             </View>
-            <TouchableOpacity onPress={handleExplicitClose} style={styles.closeBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <Text style={styles.closeText} maxFontSizeMultiplier={1.15}>✕</Text>
-            </TouchableOpacity>
+            <View style={styles.headerRightActions}>
+              {onOpenTimetable && (
+                <TouchableOpacity
+                  onPress={onOpenTimetable}
+                  style={styles.timetableShortcutBtn}
+                  activeOpacity={0.75}
+                  hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                >
+                  <Text style={styles.timetableShortcutText} maxFontSizeMultiplier={1.08}>
+                    🎒 課表
+                  </Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity onPress={handleExplicitClose} style={styles.closeBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <Text style={styles.closeText} maxFontSizeMultiplier={1.15}>✕</Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
           {/* 指標區頂部：副標題與視角切換開關 (配置 1) */}
@@ -1814,6 +1830,27 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  headerRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
+  timetableShortcutBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: colors.brand.primarySubtle,
+    borderWidth: 1,
+    borderColor: colors.brand.primaryBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  timetableShortcutText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.brand.primaryText,
   },
   closeText: {
     fontSize: 16,

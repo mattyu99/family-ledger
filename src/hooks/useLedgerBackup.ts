@@ -11,6 +11,7 @@ import {
   CustomPaymentMethod,
   LedgerBudget,
   CarrierRule,
+  LedgerTimetable,
 } from '../types/database';
 import { generateUUID } from '../lib/uuid';
 import { APP_FULL_VERSION } from '../constants/version';
@@ -20,6 +21,7 @@ import { hydrateTransactionWithInvoice, deduplicateMembers, buildMemberAliasMap 
 import { deduplicateCategories, normalizeCategoryKey } from '../lib/categoryUtils';
 import { encodeMemoMerchantTag, decodeMemoMerchantTag, isMemoRelayEnabled, getMemoRelayOffsetDays } from '../lib/memo';
 import { loadCarrierRules, persistCarrierRules } from '../lib/carrierRules';
+import { serializeTimetableToCloudRow } from '../lib/timetable';
 import { DEFAULT_PAYMENT_METHODS } from '../lib/payment';
 import { decodeInvoiceTag, encodeInvoiceTag, formatInvoiceNumber, stripInvoiceTag } from '../lib/invoice';
 import {
@@ -286,6 +288,7 @@ export interface BuildBackupPayloadInput {
   recurringStatements: StatementFile[];
   budget: LedgerBudget | null;
   carrierRules: CarrierRule[];
+  timetables?: LedgerTimetable[];
 }
 
 /**
@@ -303,6 +306,7 @@ export const buildBackupPayload = ({
   recurringStatements,
   budget,
   carrierRules,
+  timetables,
 }: BuildBackupPayloadInput) => ({
   app: '甜心記帳本',
   version: APP_FULL_VERSION,
@@ -479,6 +483,9 @@ export const buildBackupPayload = ({
   })),
   budget: budget || undefined,
   carrier_rules: (carrierRules && carrierRules.length > 0) ? carrierRules : undefined,
+  timetables: (timetables && timetables.length > 0)
+    ? timetables.filter(t => !t.ledger_id || t.ledger_id === currentLedger.id)
+    : undefined,
 });
 
 export interface ExecuteLedgerRestoreContext {
@@ -515,6 +522,8 @@ export interface ExecuteLedgerRestoreContext {
   cachedBudgetRef: React.MutableRefObject<LedgerBudget | null>;
   cachedCarrierRulesRef: React.MutableRefObject<CarrierRule[]>;
   setCurrentBudget?: React.Dispatch<React.SetStateAction<LedgerBudget | null>>;
+  timetables?: LedgerTimetable[];
+  replaceTimetablesLocally?: (targetLedgerId: string, nextList: LedgerTimetable[]) => Promise<void>;
 }
 
 /**
@@ -554,6 +563,8 @@ export const executeLedgerRestore = async ({
   cachedBudgetRef,
   cachedCarrierRulesRef,
   setCurrentBudget,
+  timetables = [],
+  replaceTimetablesLocally,
 }: ExecuteLedgerRestoreContext): Promise<{ success: boolean; message: string; restoredCount?: number }> => {
   if (!effectiveIsOwner) {
     return { success: false, message: '權限不足：只有帳本管理員才能回復帳本資料' };
@@ -1723,6 +1734,102 @@ export const executeLedgerRestore = async ({
       }
     }
 
+    // 7.5 還原/合併 家庭課表與作息 (Timetables)
+    let nextTimetablesCount = 0;
+    if (Array.isArray(backup.timetables) && backup.timetables.length > 0) {
+      try {
+        const mappedRestoredTimetables: LedgerTimetable[] = backup.timetables
+          .filter((bt: any) => bt && bt.title)
+          .map((bt: any, idx: number) => {
+            const targetId =
+              !isCrossLedgerRestore && bt.id && isValidUUID(bt.id) ? bt.id : generateUUID();
+            const mappedMemberId =
+              bt.member_id && memberIdMap[bt.member_id]
+                ? memberIdMap[bt.member_id]
+                : bt.member_id || fallbackPayerId;
+            const mappedEvents = Array.isArray(bt.after_school_events)
+              ? bt.after_school_events.map((ev: any) => ({
+                  ...ev,
+                  id: !isCrossLedgerRestore && ev.id ? ev.id : generateUUID(),
+                  pickupMemberId: ev.pickupMemberId
+                    ? memberIdMap[ev.pickupMemberId] || ev.pickupMemberId
+                    : undefined,
+                }))
+              : [];
+            const mappedOverrides = Array.isArray(bt.day_overrides)
+              ? bt.day_overrides.map((ov: any) => ({
+                  ...ov,
+                  id: !isCrossLedgerRestore && ov.id ? ov.id : generateUUID(),
+                  pickupMemberIdOverride: ov.pickupMemberIdOverride
+                    ? memberIdMap[ov.pickupMemberIdOverride] || ov.pickupMemberIdOverride
+                    : undefined,
+                }))
+              : [];
+            return {
+              ...bt,
+              id: targetId,
+              ledger_id: currentLedger.id,
+              member_id: mappedMemberId,
+              mode: bt.mode === 'schedule' ? 'schedule' : 'school',
+              is_archived: Boolean(bt.is_archived),
+              sort_order: Number(bt.sort_order ?? idx),
+              after_school_events: mappedEvents,
+              day_overrides: mappedOverrides,
+              created_at: bt.created_at || new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            } as LedgerTimetable;
+          });
+
+        let finalTimetables: LedgerTimetable[];
+        if (mode === 'overwrite') {
+          finalTimetables = mappedRestoredTimetables;
+        } else {
+          finalTimetables = [...timetables];
+          mappedRestoredTimetables.forEach((rt) => {
+            const idx = finalTimetables.findIndex(
+              (et) =>
+                et.id === rt.id ||
+                (et.member_id === rt.member_id && et.title === rt.title)
+            );
+            if (idx >= 0) {
+              finalTimetables[idx] = { ...rt, id: finalTimetables[idx].id };
+            } else {
+              finalTimetables.push(rt);
+            }
+          });
+        }
+        nextTimetablesCount = mappedRestoredTimetables.length;
+
+        if (replaceTimetablesLocally) {
+          await replaceTimetablesLocally(currentLedger.id, finalTimetables);
+        } else {
+          await AsyncStorage.setItem(
+            `${STORAGE_KEYS.TIMETABLES}_${currentLedger.id}`,
+            JSON.stringify(finalTimetables)
+          );
+        }
+
+        if (isRealCloud && finalTimetables.length > 0) {
+          for (const tt of finalTimetables) {
+            try {
+              const cloudRow = serializeTimetableToCloudRow(tt);
+              const { data: rpcRes, error: rpcErr } = await supabase.rpc(
+                'secure_upsert_ledger_timetable',
+                { p_payload: cloudRow }
+              );
+              if (rpcErr || rpcRes?.success === false) {
+                await supabase
+                  .from('ledger_timetables')
+                  .upsert(cloudRow, { onConflict: 'id' });
+              }
+            } catch {}
+          }
+        }
+      } catch (ttErr) {
+        console.warn('還原家庭課表失敗:', ttErr);
+      }
+    }
+
     // 8. 還原/更新 帳本非機密安全保護設定 (僅同帳本還原時同步 is_read_only、allow_new_members 與 description；嚴格不覆寫 admin_pin)
     if (backup.ledger && !isCrossLedgerRestore) {
       try {
@@ -1803,6 +1910,9 @@ export const executeLedgerRestore = async ({
     if (Array.isArray(backup.carrier_rules) && backup.carrier_rules.length > 0) {
       parts.push(`${backup.carrier_rules.length} 條載具規則`);
     }
+    if (nextTimetablesCount > 0) {
+      parts.push(`${nextTimetablesCount} 份家庭課表`);
+    }
 
     return {
       success: true,
@@ -1848,14 +1958,13 @@ export interface UseLedgerBackupProps {
   getPaymentMethodById?: (id?: string) => CustomPaymentMethod | undefined;
   getAccountById?: (id?: string) => PaymentAccount | undefined;
   setCurrentBudget?: React.Dispatch<React.SetStateAction<LedgerBudget | null>>;
+  timetables?: LedgerTimetable[];
+  replaceTimetablesLocally?: (targetLedgerId: string, nextList: LedgerTimetable[]) => Promise<void>;
 }
 
 export function useLedgerBackup({
   currentLedger,
   setCurrentLedger,
-  currentUser,
-  memberAliasMap,
-  deletedTxIdsRef,
   setLedgers,
   members,
   setMembers,
@@ -1874,6 +1983,7 @@ export function useLedgerBackup({
   paymentMethods,
   setPaymentMethods,
   savePaymentMethodsToStorage,
+  inviteCode,
   effectiveIsOwner,
   isConfigured,
   supabase,
@@ -1882,6 +1992,11 @@ export function useLedgerBackup({
   getPaymentMethodById,
   getAccountById,
   setCurrentBudget,
+  currentUser,
+  memberAliasMap,
+  deletedTxIdsRef,
+  timetables = [],
+  replaceTimetablesLocally,
 }: UseLedgerBackupProps) {
   const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
   const [autoBackupEnabled, setAutoBackupEnabled] = useState<boolean>(true);
@@ -1994,6 +2109,7 @@ export function useLedgerBackup({
       recurringStatements: cachedRecurringStatementsRef.current,
       budget: cachedBudgetRef.current,
       carrierRules: cachedCarrierRulesRef.current,
+      timetables,
     });
     return JSON.stringify(backupData, null, 2);
   };
@@ -2036,6 +2152,8 @@ export function useLedgerBackup({
       cachedBudgetRef,
       cachedCarrierRulesRef,
       setCurrentBudget,
+      timetables,
+      replaceTimetablesLocally,
     });
   };
 

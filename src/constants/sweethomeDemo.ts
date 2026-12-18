@@ -1,6 +1,15 @@
-import { Category, Profile, Ledger, RecurringRule, Transaction, PaymentAccount } from '../types/database';
+import {
+  Category,
+  Profile,
+  Ledger,
+  RecurringRule,
+  Transaction,
+  PaymentAccount,
+  LedgerTimetable,
+} from '../types/database';
 import { getInvoicePeriodKey, getLatestDrawnPeriodKey } from '../lib/invoice';
 import { getOfficialLotteryDraws } from '../lib/lottery';
+import { buildPeriodsForPreset, DEFAULT_SUBJECT_RULES, formatLocalYmd } from '../lib/timetable';
 import { DEMO_LEDGER_ID } from './ledgerDefaults';
 
 export const SWEETHOME_LEDGER_ID = 'ee100000-0000-4000-8000-000000000001';
@@ -1042,4 +1051,343 @@ export const upgradeLegacyDemoVoteMemo = <T extends { id?: string; note?: string
     return t;
   });
   return changed ? next : txs;
+};
+
+/**
+ * SWEETHOME 官方示範家庭課表（含國三衝刺課表、國一課表、家長每週運動課表）
+ */
+export const getSweethomeTimetables = (): LedgerTimetable[] => {
+  const now = new Date();
+  const todayYmd = formatLocalYmd(now);
+  const examDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 148);
+  const quizDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 12);
+  const nowIso = now.toISOString();
+
+  const dadId = 'ee200000-0000-4000-8000-000000000001';
+  const momId = 'ee200000-0000-4000-8000-000000000002';
+  const kid3Id = 'ee200000-0000-4000-8000-000000000003';
+  const kid1Id = 'ee200000-0000-4000-8000-000000000004';
+
+  const jhPeriods = buildPeriodsForPreset('junior_high');
+
+  return [
+    {
+      id: 'ee600000-0000-4000-8000-000000000001',
+      ledger_id: SWEETHOME_LEDGER_ID,
+      member_id: kid3Id,
+      title: '115上 · 國三衝刺課表',
+      mode: 'school',
+      preset: 'junior_high',
+      is_archived: false,
+      show_weekend: true,
+      sort_order: 1,
+      periods: jhPeriods,
+      school_grid: {
+        mon: {
+          early: { subject: '班會晨考' },
+          '1': { subject: '國文' },
+          '2': { subject: '英文' },
+          '3': { subject: '數學' },
+          '4': { subject: '理化實驗' },
+          '5': { subject: '歷史' },
+          '6': { subject: '體育' },
+          '7': { subject: '公民' },
+          '8': { subject: '數學輔導' },
+        },
+        tue: {
+          early: { subject: '英聽早讀' },
+          '1': { subject: '數學' },
+          '2': { subject: '國文' },
+          '3': { subject: '地理' },
+          '4': { subject: '英文' },
+          '5': { subject: '理化' },
+          '6': { subject: '音樂' },
+          '7': { subject: '資訊' },
+          '8': { subject: '英文輔導' },
+        },
+        wed: {
+          early: { subject: '國文小考' },
+          '1': { subject: '理化' },
+          '2': { subject: '數學' },
+          '3': { subject: '體育' },
+          '4': { subject: '國文' },
+          '5': { subject: '生物複習' },
+          '6': { subject: '輔導' },
+          '7': { subject: '自習' },
+          '8': { subject: '理化輔導' },
+        },
+        thu: {
+          early: { subject: '數學晨測' },
+          '1': { subject: '英文' },
+          '2': { subject: '歷史' },
+          '3': { subject: '理化實驗' },
+          '4': { subject: '國文' },
+          '5': { subject: '數學' },
+          '6': { subject: '美術' },
+          '7': { subject: '地理' },
+          '8': { subject: '國文輔導' },
+        },
+        fri: {
+          early: { subject: '全科模考' },
+          '1': { subject: '數學' },
+          '2': { subject: '英文' },
+          '3': { subject: '國文' },
+          '4': { subject: '公民' },
+          '5': { subject: '地球科學' },
+          '6': { subject: '社團' },
+          '7': { subject: '自習' },
+          '8': { subject: '數學輔導' },
+        },
+      },
+      after_school_events: [
+        {
+          id: 'ee610000-0000-4000-8000-000000000001',
+          day: 'mon',
+          title: '數學會考衝刺班',
+          startTime: '18:30',
+          endTime: '21:15',
+          location: '陳立數學',
+          pickupMode: 'member',
+          pickupMemberId: dadId,
+          bringItems: ['數學講義'],
+          needsDinnerFee: true,
+        },
+        {
+          id: 'ee610000-0000-4000-8000-000000000002',
+          day: 'tue',
+          title: '學校晚自習',
+          startTime: '18:00',
+          endTime: '20:30',
+          location: '九年一班教室',
+          pickupMode: 'member',
+          pickupMemberId: momId,
+          needsDinnerFee: true,
+        },
+        {
+          id: 'ee610000-0000-4000-8000-000000000003',
+          day: 'wed',
+          title: '自然理化加強班',
+          startTime: '18:30',
+          endTime: '21:00',
+          location: '拓人教室',
+          pickupMode: 'member',
+          pickupMemberId: dadId,
+          bringItems: ['理化筆記本'],
+          needsDinnerFee: true,
+        },
+        {
+          id: 'ee610000-0000-4000-8000-000000000004',
+          day: 'thu',
+          title: '學校晚自習',
+          startTime: '18:00',
+          endTime: '20:30',
+          location: '圖書館自習室',
+          pickupMode: 'member',
+          pickupMemberId: momId,
+          needsDinnerFee: true,
+        },
+        {
+          id: 'ee610000-0000-4000-8000-000000000005',
+          day: 'fri',
+          title: '英文寫作模擬考',
+          startTime: '18:30',
+          endTime: '21:00',
+          location: '飛哥英文',
+          pickupMode: 'member',
+          pickupMemberId: dadId,
+          needsDinnerFee: true,
+        },
+        {
+          id: 'ee610000-0000-4000-8000-000000000006',
+          day: 'sat',
+          title: '會考全真模擬衝刺班',
+          startTime: '09:00',
+          endTime: '12:30',
+          location: '補習班大教室',
+          pickupMode: 'self',
+          bringItems: ['2B鉛筆與橡皮擦'],
+        },
+      ],
+      subject_rules: DEFAULT_SUBJECT_RULES.map((r) => ({ ...r })),
+      exam_countdowns: [
+        {
+          id: 'ee620000-0000-4000-8000-000000000001',
+          title: '國中教育會考',
+          date: formatLocalYmd(examDate),
+        },
+        {
+          id: 'ee620000-0000-4000-8000-000000000002',
+          title: '第三次段考',
+          date: formatLocalYmd(quizDate),
+        },
+      ],
+      day_overrides: [
+        {
+          id: 'ee630000-0000-4000-8000-000000000001',
+          date: todayYmd,
+          note: '記得帶 100 元訂班上合購晚餐便當',
+          extraBringItems: ['訂晚餐 100 元'],
+        },
+      ],
+      created_at: nowIso,
+      updated_at: nowIso,
+    },
+    {
+      id: 'ee600000-0000-4000-8000-000000000002',
+      ledger_id: SWEETHOME_LEDGER_ID,
+      member_id: kid1Id,
+      title: '115上 · 國一課表',
+      mode: 'school',
+      preset: 'junior_high',
+      is_archived: false,
+      show_weekend: false,
+      sort_order: 2,
+      periods: jhPeriods,
+      school_grid: {
+        mon: {
+          early: { subject: '英語晨讀' },
+          '1': { subject: '英文' },
+          '2': { subject: '國文' },
+          '3': { subject: '數學' },
+          '4': { subject: '生物' },
+          '5': { subject: '音樂' },
+          '6': { subject: '地理' },
+          '7': { subject: '自習' },
+        },
+        tue: {
+          early: { subject: '班會' },
+          '1': { subject: '數學' },
+          '2': { subject: '體育' },
+          '3': { subject: '國文' },
+          '4': { subject: '歷史' },
+          '5': { subject: '英文' },
+          '6': { subject: '美術' },
+          '7': { subject: '童軍' },
+        },
+        wed: {
+          early: { subject: '閱讀時間' },
+          '1': { subject: '國文' },
+          '2': { subject: '數學' },
+          '3': { subject: '英文' },
+          '4': { subject: '生物實驗' },
+          '5': { subject: '公民' },
+          '6': { subject: '資訊' },
+          '7': { subject: '自習' },
+        },
+        thu: {
+          early: { subject: '單字小考' },
+          '1': { subject: '生物' },
+          '2': { subject: '英文' },
+          '3': { subject: '國文' },
+          '4': { subject: '體育' },
+          '5': { subject: '數學' },
+          '6': { subject: '家政' },
+          '7': { subject: '輔導' },
+        },
+        fri: {
+          early: { subject: '週記分享' },
+          '1': { subject: '國文' },
+          '2': { subject: '數學' },
+          '3': { subject: '歷史' },
+          '4': { subject: '地理' },
+          '5': { subject: '英文' },
+          '6': { subject: '社團' },
+          '7': { subject: '班週會' },
+        },
+      },
+      after_school_events: [
+        {
+          id: 'ee610000-0000-4000-8000-000000000011',
+          day: 'mon',
+          title: '佳音美語進階班',
+          startTime: '17:30',
+          endTime: '19:30',
+          location: '站前分校',
+          pickupMode: 'member',
+          pickupMemberId: momId,
+        },
+        {
+          id: 'ee610000-0000-4000-8000-000000000012',
+          day: 'wed',
+          title: '鋼琴一對一練習',
+          startTime: '18:00',
+          endTime: '19:00',
+          location: '雅音教室',
+          pickupMode: 'member',
+          pickupMemberId: momId,
+          bringItems: ['鋼琴檢定譜'],
+        },
+        {
+          id: 'ee610000-0000-4000-8000-000000000013',
+          day: 'thu',
+          title: '佳音美語進階班',
+          startTime: '17:30',
+          endTime: '19:30',
+          location: '站前分校',
+          pickupMode: 'member',
+          pickupMemberId: dadId,
+        },
+      ],
+      subject_rules: DEFAULT_SUBJECT_RULES.map((r) => ({ ...r })),
+      exam_countdowns: [
+        {
+          id: 'ee620000-0000-4000-8000-000000000011',
+          title: '國一第三次段考',
+          date: formatLocalYmd(quizDate),
+        },
+      ],
+      day_overrides: [],
+      created_at: nowIso,
+      updated_at: nowIso,
+    },
+    {
+      id: 'ee600000-0000-4000-8000-000000000003',
+      ledger_id: SWEETHOME_LEDGER_ID,
+      member_id: dadId,
+      title: '爸爸每週運動排程',
+      mode: 'schedule',
+      preset: 'adult_schedule',
+      is_archived: false,
+      show_weekend: true,
+      sort_order: 3,
+      periods: [],
+      school_grid: {},
+      after_school_events: [
+        {
+          id: 'ee610000-0000-4000-8000-000000000021',
+          day: 'tue',
+          title: '健身房核心重訓',
+          startTime: '19:30',
+          endTime: '20:45',
+          location: '國民運動中心',
+          pickupMode: 'none',
+          bringItems: ['運動鞋、毛巾、水壺'],
+        },
+        {
+          id: 'ee610000-0000-4000-8000-000000000022',
+          day: 'thu',
+          title: '社區羽球社團',
+          startTime: '20:00',
+          endTime: '21:30',
+          location: '活動中心羽球場',
+          pickupMode: 'none',
+          bringItems: ['羽球拍、替換上衣'],
+        },
+        {
+          id: 'ee610000-0000-4000-8000-000000000023',
+          day: 'sun',
+          title: '親子慢跑與伸展',
+          startTime: '08:00',
+          endTime: '09:30',
+          location: '河濱公園',
+          pickupMode: 'none',
+        },
+      ],
+      subject_rules: [],
+      exam_countdowns: [],
+      day_overrides: [],
+      created_at: nowIso,
+      updated_at: nowIso,
+    },
+  ];
 };

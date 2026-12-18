@@ -77,6 +77,7 @@ import {
 import { AddTransactionModal } from './src/components/AddTransactionModal';
 import { EditTransactionModal } from './src/components/EditTransactionModal';
 import { MemoTodoModal } from './src/components/MemoTodoModal';
+import { FamilyTimetableModal } from './src/components/FamilyTimetableModal';
 import { MemoCompletionModal } from './src/components/MemoCompletionModal';
 import { CategoryManageModal } from './src/components/CategoryManageModal';
 import { InvoiceLotteryModal } from './src/components/InvoiceLotteryModal';
@@ -440,8 +441,9 @@ const AppContent: React.FC = () => {
     };
   }, [dispatchQuickAction]);
 
-  // 生活記事待辦狀態
+  // 生活記事待辦與家庭課表狀態
   const [memoTodoModalVisible, setMemoTodoModalVisible] = useState(false);
+  const [timetableModalVisible, setTimetableModalVisible] = useState(false);
   const [memoTodoFocusMemoId, setMemoTodoFocusMemoId] = useState<string | null>(null);
   const [completedDemoQuestIds, setCompletedDemoQuestIds] = useState<string[]>([]);
   const [completingMemo, setCompletingMemo] = useState<Transaction | null>(null);
@@ -1220,6 +1222,7 @@ const AppContent: React.FC = () => {
               setRecurringModalVisible(true);
             }}
             onOpenMemoTodoModal={() => setMemoTodoModalVisible(true)}
+            onOpenTimetableModal={() => setTimetableModalVisible(true)}
             onOpenInvoiceLotteryModal={() => {
               setInvoiceLotteryTargetPeriod(undefined);
               setInvoiceLotteryModalVisible(true);
@@ -1331,6 +1334,7 @@ const AppContent: React.FC = () => {
             onCheckForUpdates={handleCheckForUpdates}
             isCheckingUpdate={isCheckingUpdate}
             onOpenCloudInvoiceModal={() => setCloudInvoiceModalVisible(true)}
+            onOpenTimetableModal={() => setTimetableModalVisible(true)}
             onTriggerLiveToastDemo={() => {
               triggerLiveToast({
                 id: `demo-${Date.now()}`,
@@ -1926,6 +1930,39 @@ const AppContent: React.FC = () => {
           setModalVisible(true);
         }}
         onCompleteMemo={handleOpenMemoCompletion}
+        onOpenTimetable={() => {
+          setMemoTodoModalVisible(false);
+          setMemoTodoFocusMemoId(null);
+          setTimetableModalVisible(true);
+        }}
+      />
+
+      <FamilyTimetableModal
+        visible={timetableModalVisible}
+        isCovered={Boolean(modalVisible || editingTransaction)}
+        onClose={() => setTimetableModalVisible(false)}
+        onQuickAddExpense={({ payerId, note, merchant }) => {
+          setModalDefaultPayerId(payerId);
+          setModalDefaultNote(note);
+          setModalDefaultMerchant(merchant);
+          setModalLinkedMemoId(undefined);
+          setModalLinkedCompletionNote(undefined);
+          setModalResetKey(prev => prev + 1);
+          setModalMode('expense');
+          setModalRecipientId(undefined);
+          setModalVisible(true);
+        }}
+        onQuickAddMemo={({ payerId, note }) => {
+          setModalDefaultPayerId(payerId);
+          setModalDefaultNote(note);
+          setModalDefaultMerchant(undefined);
+          setModalLinkedMemoId(undefined);
+          setModalLinkedCompletionNote(undefined);
+          setModalResetKey(prev => prev + 1);
+          setModalMode('memo');
+          setModalRecipientId(undefined);
+          setModalVisible(true);
+        }}
       />
 
       {/* App 內即時溫馨動態泡泡（置於覆蓋層之上） */}

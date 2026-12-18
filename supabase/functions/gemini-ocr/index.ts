@@ -24,7 +24,7 @@ serve(async (req) => {
   }
 
   try {
-    const { base64Data, mimeType = "image/jpeg" } = await req.json();
+    const { base64Data, mimeType = "image/jpeg", mode = "invoice" } = await req.json();
     if (!base64Data) {
       return new Response(JSON.stringify({ error: "Missing base64Data" }), {
         status: 400,
@@ -42,9 +42,9 @@ serve(async (req) => {
       });
     }
 
-    const cleanBase64 = base64Data.replace(/^data:image\/[a-zA-Z]+;base64,/, "").trim();
+    const cleanBase64 = base64Data.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, "").trim();
 
-    const prompt = `你是一個專業的台灣統一發票、傳統二聯式收銀機發票與收據光學辨識專家。請從這張發票或收據圖片中精確提取以下資訊，並只以乾淨的 JSON 格式回傳：
+    const invoicePrompt = `你是一個專業的台灣統一發票、傳統二聯式收銀機發票與收據光學辨識專家。請從這張發票或收據圖片中精確提取以下資訊，並只以乾淨的 JSON 格式回傳：
 {
   "invoiceNumber": "發票號碼，必須為 2 碼大寫英文字軌 + 8 碼數字，例如 EF21608064，若發票上無字軌號碼則填 null",
   "invoiceDate": "開立日期，格式為 YYYY-MM-DD，若發票上標示為民國年（例如 115年10月14日）請自動轉換為西元年（如 2026-10-14），若完全無法辨識日期則填 null",
@@ -52,6 +52,27 @@ serve(async (req) => {
   "merchantName": "店家名稱、商號、品牌招牌或營業人名稱（例如 米老鼠牛排館、國際企業有限公司，優先提取最上方最顯眼的店名）；若無明確店名但有地址（如 桃園市中壢區實踐路227號1樓），可填入該地址，若皆無則填 null",
   "itemsSummary": "購買的商品品名、數量與單價/小計簡述，多項以頓號分隔，若無品項明細則填 null"
 }`;
+
+    const timetablePrompt = `你是一個專業的台灣學校（國小、國中、高中、大學）與補習班課表光學辨識專家。請從這張課表圖片精確辨識各星期與節次的科目，並只以乾淨的 JSON 格式回傳：
+{
+  "title": "若圖片上方有標題（如 115上 九年一班課表）請擷取，否則填 null",
+  "preset": "判斷學制：junior_high | high_school | elementary | university | adult_schedule",
+  "school_grid": {
+    "mon": { "early": { "subject": "早自習/班會等，若無勿填" }, "1": { "subject": "國文", "teacher": "選填" } },
+    "tue": {},
+    "wed": {},
+    "thu": {},
+    "fri": {},
+    "sat": {},
+    "sun": {}
+  },
+  "after_school_events": [
+    { "day": "mon", "title": "補習或課後活動名稱", "startTime": "18:30", "endTime": "21:00", "location": "選填" }
+  ]
+}
+注意：節次 key 請使用 "early"（早自習）與 "1" 到 "10" 的純數字字串；空堂或午休請省略不要填入。`;
+
+    const prompt = mode === "timetable" ? timetablePrompt : invoicePrompt;
 
     // 優先使用 Google 最新支援的輕量視覺模型 gemini-3.1-flash-lite / gemini-3.5-flash-lite，遇例外自動依序回退備援
     const candidateModels = [

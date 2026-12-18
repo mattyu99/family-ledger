@@ -1,0 +1,901 @@
+import {
+  LedgerTimetable,
+  Profile,
+  TimetableAfterSchoolEvent,
+  TimetableDayKey,
+  TimetableDayOverride,
+  TimetableExamCountdown,
+  TimetableMode,
+  TimetablePeriodSlot,
+  TimetablePreset,
+  TimetableSchoolCell,
+  TimetableSubjectRule,
+} from '../types/database';
+import { generateUUID, isValidUUID } from './uuid';
+
+export const TIMETABLE_DAY_KEYS: TimetableDayKey[] = [
+  'mon',
+  'tue',
+  'wed',
+  'thu',
+  'fri',
+  'sat',
+  'sun',
+];
+
+export const TIMETABLE_WEEKDAY_KEYS: TimetableDayKey[] = [
+  'mon',
+  'tue',
+  'wed',
+  'thu',
+  'fri',
+];
+
+export const TIMETABLE_DAY_LABELS: Record<TimetableDayKey, string> = {
+  mon: '週一',
+  tue: '週二',
+  wed: '週三',
+  thu: '週四',
+  fri: '週五',
+  sat: '週六',
+  sun: '週日',
+};
+
+export const TIMETABLE_DAY_SHORT_LABELS: Record<TimetableDayKey, string> = {
+  mon: '一',
+  tue: '二',
+  wed: '三',
+  thu: '四',
+  fri: '五',
+  sat: '六',
+  sun: '日',
+};
+
+export const TIMETABLE_PRESET_META: Record<
+  TimetablePreset,
+  { label: string; mode: TimetableMode; description: string }
+> = {
+  junior_high: {
+    label: '🏫 國中課表',
+    mode: 'school',
+    description: '早自習 ＋ 第 1~7 節 ＋ 第 8 節輔導課 ＋ 放學補習/晚自習',
+  },
+  high_school: {
+    label: '🎓 高中課表',
+    mode: 'school',
+    description: '早自習 ＋ 第 1~8 節 ＋ 第 9 節選修 ＋ 晚自習/補習',
+  },
+  elementary: {
+    label: '🎒 國小課表',
+    mode: 'school',
+    description: '第 1~7 節（支援半天/全天）＋ 安親班與才藝課',
+  },
+  university: {
+    label: '🏛️ 大學課表',
+    mode: 'school',
+    description: '第 1~10 節彈性空堂 ＋ 教室/社團排程',
+  },
+  adult_schedule: {
+    label: '🗓️ 純時段運動／進修',
+    mode: 'schedule',
+    description: '適合家長健身、羽球、瑜珈、進修課或寒暑假營隊',
+  },
+};
+
+export const COMMON_SCHOOL_SUBJECTS = [
+  '國文',
+  '英文',
+  '數學',
+  '理化',
+  '自然',
+  '生物',
+  '歷史',
+  '地理',
+  '公民',
+  '體育',
+  '音樂',
+  '美術',
+  '資訊',
+  '輔導',
+  '自習',
+  '社團',
+  '班會',
+  '童軍',
+  '家政',
+];
+
+export const DEFAULT_SUBJECT_RULES: TimetableSubjectRule[] = [
+  { id: 'rule-pe', keyword: '體育|運動', badge: '👕 穿運動服', isOutfit: true },
+  { id: 'rule-swim', keyword: '游泳', badge: '🏊 帶泳具', isOutfit: true },
+  { id: 'rule-music', keyword: '音樂|直笛', badge: '🪈 帶樂器/直笛' },
+  { id: 'rule-art', keyword: '美勞|美術|視覺藝術', badge: '✂️ 帶美勞用具' },
+  { id: 'rule-lab', keyword: '實驗|理化|自然', badge: '🧪 帶實驗本' },
+  { id: 'rule-scout', keyword: '童軍|家政', badge: '🎒 帶實作材料' },
+];
+
+export function buildPeriodsForPreset(preset: TimetablePreset): TimetablePeriodSlot[] {
+  switch (preset) {
+    case 'adult_schedule':
+      return [];
+    case 'elementary':
+      return [
+        { key: '1', label: '第1節', startTime: '08:40', endTime: '09:20' },
+        { key: '2', label: '第2節', startTime: '09:30', endTime: '10:10' },
+        { key: '3', label: '第3節', startTime: '10:30', endTime: '11:10' },
+        { key: '4', label: '第4節', startTime: '11:20', endTime: '12:00' },
+        { key: '5', label: '第5節', startTime: '13:30', endTime: '14:10' },
+        { key: '6', label: '第6節', startTime: '14:20', endTime: '15:00' },
+        { key: '7', label: '第7節', startTime: '15:10', endTime: '15:50' },
+      ];
+    case 'high_school':
+      return [
+        { key: 'early', label: '早自習', startTime: '07:30', endTime: '08:05' },
+        { key: '1', label: '第1節', startTime: '08:10', endTime: '09:00' },
+        { key: '2', label: '第2節', startTime: '09:10', endTime: '10:00' },
+        { key: '3', label: '第3節', startTime: '10:10', endTime: '11:00' },
+        { key: '4', label: '第4節', startTime: '11:10', endTime: '12:00' },
+        { key: '5', label: '第5節', startTime: '13:10', endTime: '14:00' },
+        { key: '6', label: '第6節', startTime: '14:10', endTime: '15:00' },
+        { key: '7', label: '第7節', startTime: '15:10', endTime: '16:00' },
+        { key: '8', label: '第8節', startTime: '16:10', endTime: '17:00' },
+        { key: '9', label: '第9節', startTime: '17:10', endTime: '17:55' },
+      ];
+    case 'university':
+      return [
+        { key: '1', label: '第1節', startTime: '08:10', endTime: '09:00' },
+        { key: '2', label: '第2節', startTime: '09:10', endTime: '10:00' },
+        { key: '3', label: '第3節', startTime: '10:10', endTime: '11:00' },
+        { key: '4', label: '第4節', startTime: '11:10', endTime: '12:00' },
+        { key: '5', label: '第5節', startTime: '13:10', endTime: '14:00' },
+        { key: '6', label: '第6節', startTime: '14:10', endTime: '15:00' },
+        { key: '7', label: '第7節', startTime: '15:10', endTime: '16:00' },
+        { key: '8', label: '第8節', startTime: '16:10', endTime: '17:00' },
+        { key: '9', label: '第9節', startTime: '17:10', endTime: '18:00' },
+        { key: '10', label: '第10節', startTime: '18:20', endTime: '19:10' },
+      ];
+    case 'junior_high':
+    default:
+      return [
+        { key: 'early', label: '早自習', startTime: '07:30', endTime: '08:15' },
+        { key: '1', label: '第1節', startTime: '08:20', endTime: '09:05' },
+        { key: '2', label: '第2節', startTime: '09:15', endTime: '10:00' },
+        { key: '3', label: '第3節', startTime: '10:15', endTime: '11:00' },
+        { key: '4', label: '第4節', startTime: '11:10', endTime: '11:55' },
+        { key: '5', label: '第5節', startTime: '13:20', endTime: '14:05' },
+        { key: '6', label: '第6節', startTime: '14:15', endTime: '15:00' },
+        { key: '7', label: '第7節', startTime: '15:15', endTime: '16:00' },
+        { key: '8', label: '第8節輔導', startTime: '16:10', endTime: '16:55' },
+      ];
+  }
+}
+
+export function getTimetableDayKeyForDate(date: Date): TimetableDayKey {
+  const map: TimetableDayKey[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+  return map[date.getDay()] || 'mon';
+}
+
+export function formatLocalYmd(date: Date): string {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function parseLocalYmd(ymd?: string | null): Date | null {
+  if (!ymd || typeof ymd !== 'string') return null;
+  const match = ymd.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const year = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10) - 1;
+  const day = parseInt(match[3], 10);
+  const dt = new Date(year, month, day, 0, 0, 0, 0);
+  if (dt.getFullYear() !== year || dt.getMonth() !== month || dt.getDate() !== day) {
+    return null;
+  }
+  return dt;
+}
+
+export function getTargetDisplayDate(now: Date = new Date(), useTomorrow: boolean = false): Date {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+  if (useTomorrow) {
+    d.setDate(d.getDate() + 1);
+  }
+  return d;
+}
+
+export function isEveningPreviewTime(now: Date = new Date()): boolean {
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  return minutes >= 19 * 60 + 30;
+}
+
+export function createEmptyTimetable(params: {
+  ledgerId: string;
+  memberId: string;
+  title: string;
+  preset?: TimetablePreset;
+  mode?: TimetableMode;
+  sortOrder?: number;
+}): LedgerTimetable {
+  const preset: TimetablePreset = params.preset || 'junior_high';
+  const mode: TimetableMode =
+    params.mode || (preset === 'adult_schedule' ? 'schedule' : 'school');
+  const nowIso = new Date().toISOString();
+
+  return {
+    id: generateUUID(),
+    ledger_id: params.ledgerId,
+    member_id: params.memberId,
+    title: params.title.trim() || (mode === 'schedule' ? '每週運動與進修' : '我的學校課表'),
+    mode,
+    preset,
+    is_archived: false,
+    show_weekend: mode === 'schedule',
+    sort_order: params.sortOrder ?? 0,
+    periods: mode === 'school' ? buildPeriodsForPreset(preset) : [],
+    school_grid: {},
+    daily_dismissal: {},
+    after_school_events: [],
+    subject_rules: mode === 'school' ? DEFAULT_SUBJECT_RULES.map((r) => ({ ...r })) : [],
+    exam_countdowns: [],
+    day_overrides: [],
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+}
+
+export function cloneTimetableForNewTerm(
+  source: LedgerTimetable,
+  options: {
+    newTitle: string;
+    keepAfterSchoolEvents?: boolean;
+    clearSchoolGrid?: boolean;
+    keepSubjectRules?: boolean;
+    memberId?: string;
+    sortOrder?: number;
+  }
+): LedgerTimetable {
+  const nowIso = new Date().toISOString();
+  const clonedGrid: LedgerTimetable['school_grid'] = {};
+  if (!options.clearSchoolGrid && source.school_grid) {
+    TIMETABLE_DAY_KEYS.forEach((day) => {
+      const col = source.school_grid[day];
+      if (!col) return;
+      clonedGrid[day] = {};
+      Object.entries(col).forEach(([k, cell]) => {
+        if (cell && cell.subject) {
+          clonedGrid[day]![k] = { ...cell };
+        }
+      });
+    });
+  }
+
+  return {
+    ...source,
+    id: generateUUID(),
+    member_id: options.memberId || source.member_id,
+    title: options.newTitle.trim() || `${source.title} (新學期)`,
+    is_archived: false,
+    sort_order: options.sortOrder ?? source.sort_order,
+    periods: (source.periods || []).map((p) => ({ ...p })),
+    school_grid: clonedGrid,
+    daily_dismissal: source.daily_dismissal ? { ...source.daily_dismissal } : {},
+    after_school_events:
+      options.keepAfterSchoolEvents !== false
+        ? (source.after_school_events || []).map((ev) => ({
+            ...ev,
+            id: generateUUID(),
+            bringItems: ev.bringItems ? [...ev.bringItems] : undefined,
+          }))
+        : [],
+    subject_rules:
+      options.keepSubjectRules !== false
+        ? (source.subject_rules || []).map((r) => ({ ...r }))
+        : [],
+    exam_countdowns: [],
+    day_overrides: [],
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+}
+
+export function hasWeekendSchedule(timetable: LedgerTimetable): boolean {
+  if (timetable.show_weekend) return true;
+  const satHasSchool = Boolean(
+    timetable.school_grid?.sat &&
+      Object.values(timetable.school_grid.sat).some((c) => Boolean(c?.subject?.trim()))
+  );
+  const sunHasSchool = Boolean(
+    timetable.school_grid?.sun &&
+      Object.values(timetable.school_grid.sun).some((c) => Boolean(c?.subject?.trim()))
+  );
+  if (satHasSchool || sunHasSchool) return true;
+  return (timetable.after_school_events || []).some(
+    (ev) => ev.day === 'sat' || ev.day === 'sun'
+  );
+}
+
+export function getDisplayDayKeysForTimetable(timetable: LedgerTimetable): TimetableDayKey[] {
+  if (timetable.mode === 'schedule' || hasWeekendSchedule(timetable)) {
+    return TIMETABLE_DAY_KEYS;
+  }
+  return TIMETABLE_WEEKDAY_KEYS;
+}
+
+function getRuleKeywords(keyword: string): string[] {
+  return keyword
+    .split(/[|｜,，、/]+/)
+    .map((k) => k.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+export function matchSubjectRules(
+  subjects: string[],
+  rules: TimetableSubjectRule[]
+): string[] {
+  const badges: string[] = [];
+  const seen = new Set<string>();
+  const normalizedSubjects = subjects.map((s) => s.trim().toLowerCase()).filter(Boolean);
+  if (normalizedSubjects.length === 0 || !Array.isArray(rules)) return badges;
+
+  rules.forEach((rule) => {
+    const kws = getRuleKeywords(rule.keyword || '');
+    if (kws.length === 0 || !rule.badge?.trim()) return;
+    const hit = normalizedSubjects.some((subj) => kws.some((kw) => subj.includes(kw)));
+    if (hit && !seen.has(rule.badge.trim())) {
+      seen.add(rule.badge.trim());
+      badges.push(rule.badge.trim());
+    }
+  });
+  return badges;
+}
+
+export function getMemberDisplayNameSafe(
+  members: Profile[],
+  memberId?: string | null
+): string | undefined {
+  if (!memberId) return undefined;
+  const matched = members.find((m) => m.id === memberId);
+  if (!matched) return undefined;
+  return (matched.custom_name || matched.display_name || '').trim() || undefined;
+}
+
+export interface ResolvedSchoolClass {
+  periodKey: string;
+  periodLabel: string;
+  startTime: string;
+  endTime: string;
+  cell: TimetableSchoolCell;
+}
+
+export interface ResolvedAfterSchoolEvent extends TimetableAfterSchoolEvent {
+  pickupMemberName?: string;
+  pickupDisplayText: string;
+  isPickupByCurrentUser: boolean;
+  isOverriddenPickup: boolean;
+}
+
+export interface ResolvedExamCountdown extends TimetableExamCountdown {
+  daysRemaining: number;
+}
+
+export interface ResolvedDayScheduleSummary {
+  timetable: LedgerTimetable;
+  member?: Profile;
+  memberName: string;
+  memberAvatar: string;
+  dayKey: TimetableDayKey;
+  dayLabel: string;
+  dateYmd: string;
+  schoolClasses: ResolvedSchoolClass[];
+  dismissalInfo: {
+    time?: string;
+    label?: string;
+    source: 'override' | 'daily' | 'auto' | 'none';
+  };
+  bringReminders: string[];
+  events: ResolvedAfterSchoolEvent[];
+  dayOverrides: TimetableDayOverride[];
+  nearestExam: ResolvedExamCountdown | null;
+}
+
+function compareTimeStrings(a?: string, b?: string): number {
+  const ta = (a || '99:99').trim();
+  const tb = (b || '99:99').trim();
+  return ta.localeCompare(tb);
+}
+
+export function resolveNearestExam(
+  exams: TimetableExamCountdown[] | undefined,
+  baseDate: Date
+): ResolvedExamCountdown | null {
+  if (!Array.isArray(exams) || exams.length === 0) return null;
+  const baseMid = new Date(
+    baseDate.getFullYear(),
+    baseDate.getMonth(),
+    baseDate.getDate(),
+    0,
+    0,
+    0,
+    0
+  ).getTime();
+
+  let best: ResolvedExamCountdown | null = null;
+  exams.forEach((ex) => {
+    const dt = parseLocalYmd(ex.date);
+    if (!dt || !ex.title?.trim()) return;
+    const diffDays = Math.round((dt.getTime() - baseMid) / 86400000);
+    if (diffDays < 0) return;
+    if (!best || diffDays < best.daysRemaining) {
+      best = {
+        ...ex,
+        daysRemaining: diffDays,
+      };
+    }
+  });
+  return best;
+}
+
+export function resolveDayScheduleSummary(
+  timetable: LedgerTimetable,
+  date: Date,
+  members: Profile[],
+  currentUserId?: string | null
+): ResolvedDayScheduleSummary {
+  const dayKey = getTimetableDayKeyForDate(date);
+  const dateYmd = formatLocalYmd(date);
+  const member = members.find((m) => m.id === timetable.member_id);
+  const memberName =
+    (member?.custom_name || member?.display_name || '家庭成員').trim() || '家庭成員';
+  const memberAvatar = (member?.custom_avatar || member?.avatar_url || '👤').trim() || '👤';
+
+  const dayOverrides = (timetable.day_overrides || []).filter((ov) => ov.date === dateYmd);
+
+  // 1. 解析學校課表節次
+  const dayCells = timetable.school_grid?.[dayKey] || {};
+  const schoolClasses: ResolvedSchoolClass[] = [];
+  if (timetable.mode === 'school') {
+    (timetable.periods || []).forEach((slot) => {
+      const cell = dayCells[slot.key];
+      if (cell && cell.subject?.trim()) {
+        schoolClasses.push({
+          periodKey: slot.key,
+          periodLabel: slot.label,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+          cell: {
+            ...cell,
+            subject: cell.subject.trim(),
+          },
+        });
+      }
+    });
+  }
+
+  // 2. 放學時間推算：單日覆寫 > 每日設定 > 最後一節自動推算
+  let dismissalInfo: ResolvedDayScheduleSummary['dismissalInfo'] = { source: 'none' };
+  const overrideDismissal = dayOverrides.find((ov) => ov.dismissalTimeOverride?.trim());
+  const dailySetting = timetable.daily_dismissal?.[dayKey];
+
+  if (overrideDismissal?.dismissalTimeOverride?.trim()) {
+    dismissalInfo = {
+      time: overrideDismissal.dismissalTimeOverride.trim(),
+      label: '今日調整',
+      source: 'override',
+    };
+  } else if (dailySetting && (dailySetting.time?.trim() || dailySetting.label?.trim())) {
+    dismissalInfo = {
+      time: dailySetting.time?.trim(),
+      label: dailySetting.label?.trim(),
+      source: 'daily',
+    };
+  } else if (timetable.mode === 'school' && schoolClasses.length > 0) {
+    const lastClass = schoolClasses[schoolClasses.length - 1];
+    const hasPeriod8 = schoolClasses.some((c) => c.periodKey === '8');
+    const hasPeriod9 = schoolClasses.some((c) => c.periodKey === '9');
+    const isHalfDay =
+      schoolClasses.every((c) => ['early', '1', '2', '3', '4'].includes(c.periodKey)) &&
+      schoolClasses.length >= 3;
+    dismissalInfo = {
+      time: lastClass.endTime,
+      label: hasPeriod9
+        ? '含第9節'
+        : hasPeriod8
+        ? '含第8節'
+        : isHalfDay
+        ? '半天放學'
+        : `${schoolClasses.filter((c) => c.periodKey !== 'early').length} 節`,
+      source: 'auto',
+    };
+  }
+
+  // 3. 服裝與必帶提醒（科目規則 ＋ 課後活動 ＋ 單日異動）
+  const subjects = schoolClasses.map((c) => c.cell.subject);
+  const bringSet = new Set<string>(matchSubjectRules(subjects, timetable.subject_rules || []));
+
+  const overridePickup = dayOverrides.find((ov) => ov.pickupMemberIdOverride)?.pickupMemberIdOverride;
+  dayOverrides.forEach((ov) => {
+    (ov.extraBringItems || []).forEach((item) => {
+      if (item.trim()) bringSet.add(item.trim());
+    });
+  });
+
+  // 4. 當日課後行程 / 純時段排程
+  const rawEvents = (timetable.after_school_events || [])
+    .filter((ev) => ev.day === dayKey)
+    .sort((a, b) => compareTimeStrings(a.startTime, b.startTime));
+
+  const events: ResolvedAfterSchoolEvent[] = rawEvents.map((ev) => {
+    (ev.bringItems || []).forEach((item) => {
+      if (item.trim()) bringSet.add(item.trim());
+    });
+
+    const effectivePickupId =
+      overridePickup && ev.pickupMode !== 'none' ? overridePickup : ev.pickupMemberId;
+    const effectiveMode =
+      overridePickup && ev.pickupMode !== 'none' ? 'member' : ev.pickupMode;
+
+    if (effectiveMode === 'member' && effectivePickupId) {
+      const rawPickupName = getMemberDisplayNameSafe(members, effectivePickupId) || '家人';
+      const pickupName = rawPickupName.replace(/\s*\(.*?\)\s*/g, '').trim() || rawPickupName;
+      const isMe = Boolean(currentUserId && effectivePickupId === currentUserId);
+      return {
+        ...ev,
+        pickupMemberId: effectivePickupId,
+        pickupMemberName: pickupName,
+        pickupDisplayText: isMe ? '🚗 輪到你接' : `🚗 ${pickupName}接`,
+        isPickupByCurrentUser: isMe,
+        isOverriddenPickup: Boolean(overridePickup && overridePickup !== ev.pickupMemberId),
+      };
+    }
+
+    if (effectiveMode === 'self') {
+      return {
+        ...ev,
+        pickupDisplayText: '🚌 自行返家',
+        isPickupByCurrentUser: false,
+        isOverriddenPickup: false,
+      };
+    }
+
+    return {
+      ...ev,
+      pickupDisplayText: '',
+      isPickupByCurrentUser: false,
+      isOverriddenPickup: false,
+    };
+  });
+
+  return {
+    timetable,
+    member,
+    memberName,
+    memberAvatar,
+    dayKey,
+    dayLabel: TIMETABLE_DAY_LABELS[dayKey],
+    dateYmd,
+    schoolClasses,
+    dismissalInfo,
+    bringReminders: Array.from(bringSet),
+    events,
+    dayOverrides,
+    nearestExam: resolveNearestExam(timetable.exam_countdowns, date),
+  };
+}
+
+export interface SmartNoticeTimetableSummary {
+  isTomorrow: boolean;
+  dayLabel: string;
+  tickerText: string;
+  expandedTitle: string;
+  expandedSubtext: string | null;
+  trailingBadge: string | null;
+}
+
+export function buildSmartNoticeTimetableSummary(
+  timetables: LedgerTimetable[],
+  members: Profile[],
+  currentUser?: Profile | null,
+  now: Date = new Date()
+): SmartNoticeTimetableSummary | null {
+  const active = (timetables || [])
+    .filter((t) => !t.is_archived)
+    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+  if (active.length === 0) return null;
+
+  const isTomorrow = isEveningPreviewTime(now);
+  const targetDate = getTargetDisplayDate(now, isTomorrow);
+  const dayLabel = TIMETABLE_DAY_LABELS[getTimetableDayKeyForDate(targetDate)];
+  const prefix = isTomorrow ? '明日' : '今日';
+
+  const currentUserId = currentUser?.id;
+  const isAdmin = currentUser?.role === 'owner' || currentUser?.role === 'admin';
+  const myActiveSchoolTimetables = currentUserId
+    ? active.filter((t) => t.member_id === currentUserId && t.mode === 'school')
+    : [];
+
+  // 若是一般成員（非家長管理員）且有自己的學校課表，優先專注於自己的書包與接送提醒
+  const targetTimetables =
+    !isAdmin && myActiveSchoolTimetables.length > 0 ? myActiveSchoolTimetables : active;
+
+  const summaries = targetTimetables.map((tt) =>
+    resolveDayScheduleSummary(tt, targetDate, members, currentUserId)
+  );
+
+  // 挑出有實質內容的成員摘要
+  const meaningful = summaries.filter(
+    (s) =>
+      s.schoolClasses.length > 0 ||
+      s.events.length > 0 ||
+      s.bringReminders.length > 0 ||
+      s.dayOverrides.length > 0
+  );
+
+  if (meaningful.length === 0) {
+    return {
+      isTomorrow,
+      dayLabel,
+      tickerText: `${prefix}課表(${dayLabel})：無排定課程 · 點擊檢視週課表`,
+      expandedTitle: `${prefix}家庭課表 (${dayLabel})`,
+      expandedSubtext: `${dayLabel}無排定學校或課後行程，可點擊查看完整週課表`,
+      trailingBadge: `${active.length} 份課表`,
+    };
+  }
+
+  // 計算當前使用者需要接送的次數
+  const myPickups = meaningful.flatMap((s) =>
+    s.events
+      .filter((ev) => ev.isPickupByCurrentUser)
+      .map((ev) => ({
+        memberName: s.memberName.replace(/\s*\(.*?\)\s*/g, ''),
+        title: ev.title,
+        time: ev.endTime || ev.startTime,
+      }))
+  );
+
+  const compactSegments = meaningful.map((s) => {
+    const shortName = s.memberName.replace(/\s*\(.*?\)\s*/g, '');
+    const parts: string[] = [];
+    if (s.events.length > 0) {
+      const lastEv = s.events[s.events.length - 1];
+      const pickupTag = lastEv.isPickupByCurrentUser
+        ? '(你接)'
+        : lastEv.pickupMemberName
+        ? `(${lastEv.pickupMemberName.replace(/\s*\(.*?\)\s*/g, '')}接)`
+        : '';
+      parts.push(`${lastEv.endTime || lastEv.startTime} ${lastEv.title}${pickupTag}`);
+    } else if (s.dismissalInfo.time) {
+      parts.push(
+        `${s.dismissalInfo.time} 放學${s.dismissalInfo.label ? `(${s.dismissalInfo.label})` : ''}`
+      );
+    } else if (s.dayOverrides.length > 0) {
+      parts.push(s.dayOverrides[0].note);
+    }
+    if (s.bringReminders.length > 0) {
+      parts.push(s.bringReminders[0]);
+    }
+
+    const body = parts.join(' · ') || '有排程';
+    return !isAdmin && myActiveSchoolTimetables.length > 0 ? body : `${shortName} ${body}`;
+  });
+
+  const tickerText = `${prefix}${isTomorrow ? '上學' : '課表'}(${dayLabel})：${compactSegments
+    .slice(0, 2)
+    .join(' ｜ ')}`;
+
+  const expandedTitle =
+    !isAdmin && myActiveSchoolTimetables.length > 0
+      ? `${prefix}上學與課後提醒（${dayLabel}）`
+      : `${prefix}家庭課表與接送（${dayLabel}）`;
+
+  const expandedSubtext = compactSegments.join(' · ');
+  const trailingBadge =
+    myPickups.length > 0
+      ? `🚗 需接送 ${myPickups.length} 趟`
+      : `${meaningful.length} 位有行程`;
+
+  return {
+    isTomorrow,
+    dayLabel,
+    tickerText,
+    expandedTitle,
+    expandedSubtext,
+    trailingBadge,
+  };
+}
+
+function normalizeDayKey(rawDay: unknown): TimetableDayKey | null {
+  if (typeof rawDay !== 'string') return null;
+  const s = rawDay.trim().toLowerCase();
+  if (s === 'mon' || s.includes('一') || s === 'monday' || s === '1') return 'mon';
+  if (s === 'tue' || s.includes('二') || s === 'tuesday' || s === '2') return 'tue';
+  if (s === 'wed' || s.includes('三') || s === 'wednesday' || s === '3') return 'wed';
+  if (s === 'thu' || s.includes('四') || s === 'thursday' || s === '4') return 'thu';
+  if (s === 'fri' || s.includes('五') || s === 'friday' || s === '5') return 'fri';
+  if (s === 'sat' || s.includes('六') || s === 'saturday' || s === '6') return 'sat';
+  if (s === 'sun' || s.includes('日') || s.includes('天') || s === 'sunday' || s === '7' || s === '0')
+    return 'sun';
+  return null;
+}
+
+function normalizePeriodKey(rawKey: unknown): string {
+  const s = String(rawKey ?? '').trim().toLowerCase();
+  if (!s) return '';
+  if (s === 'early' || s.includes('早')) return 'early';
+  const numMatch = s.match(/(\d+)/);
+  if (numMatch) return numMatch[1];
+  return s;
+}
+
+export interface NormalizedAiTimetableResult {
+  title?: string;
+  preset: TimetablePreset;
+  school_grid: Partial<Record<TimetableDayKey, Record<string, TimetableSchoolCell>>>;
+  after_school_events: TimetableAfterSchoolEvent[];
+  recognizedClassCount: number;
+  recognizedEventCount: number;
+}
+
+export function normalizeAiRecognizedTimetable(
+  raw: any,
+  presetHint: TimetablePreset = 'junior_high'
+): NormalizedAiTimetableResult | null {
+  if (!raw || typeof raw !== 'object') return null;
+
+  const rawPreset = typeof raw.preset === 'string' ? raw.preset : '';
+  const validPresets: TimetablePreset[] = [
+    'junior_high',
+    'high_school',
+    'elementary',
+    'university',
+    'adult_schedule',
+  ];
+  const preset: TimetablePreset = validPresets.includes(rawPreset as TimetablePreset)
+    ? (rawPreset as TimetablePreset)
+    : presetHint;
+
+  const school_grid: Partial<Record<TimetableDayKey, Record<string, TimetableSchoolCell>>> = {};
+  let recognizedClassCount = 0;
+
+  if (raw.school_grid && typeof raw.school_grid === 'object') {
+    Object.entries(raw.school_grid).forEach(([rawDay, dayObj]) => {
+      const dayKey = normalizeDayKey(rawDay);
+      if (!dayKey || !dayObj || typeof dayObj !== 'object') return;
+      const dayResult: Record<string, TimetableSchoolCell> = {};
+      Object.entries(dayObj as Record<string, any>).forEach(([rawPeriod, cellVal]) => {
+        const periodKey = normalizePeriodKey(rawPeriod);
+        if (!periodKey) return;
+        let subject = '';
+        let teacher: string | undefined;
+        let room: string | undefined;
+        if (typeof cellVal === 'string') {
+          subject = cellVal.trim();
+        } else if (cellVal && typeof cellVal === 'object') {
+          subject = typeof cellVal.subject === 'string' ? cellVal.subject.trim() : '';
+          teacher = typeof cellVal.teacher === 'string' && cellVal.teacher.trim() ? cellVal.teacher.trim() : undefined;
+          room = typeof cellVal.room === 'string' && cellVal.room.trim() ? cellVal.room.trim() : undefined;
+        }
+        if (subject && subject !== 'null' && subject !== '-' && subject !== '無') {
+          dayResult[periodKey] = {
+            subject,
+            ...(teacher ? { teacher } : {}),
+            ...(room ? { room } : {}),
+          };
+          recognizedClassCount += 1;
+        }
+      });
+      if (Object.keys(dayResult).length > 0) {
+        school_grid[dayKey] = dayResult;
+      }
+    });
+  }
+
+  const after_school_events: TimetableAfterSchoolEvent[] = [];
+  if (Array.isArray(raw.after_school_events)) {
+    raw.after_school_events.forEach((ev: any) => {
+      if (!ev || typeof ev !== 'object') return;
+      const dayKey = normalizeDayKey(ev.day);
+      const title = typeof ev.title === 'string' ? ev.title.trim() : '';
+      const startTime = typeof ev.startTime === 'string' && /^\d{1,2}:\d{2}$/.test(ev.startTime.trim())
+        ? ev.startTime.trim().padStart(5, '0')
+        : '';
+      if (!dayKey || !title || !startTime) return;
+      const endTime = typeof ev.endTime === 'string' && /^\d{1,2}:\d{2}$/.test(ev.endTime.trim())
+        ? ev.endTime.trim().padStart(5, '0')
+        : undefined;
+      after_school_events.push({
+        id: generateUUID(),
+        day: dayKey,
+        title,
+        startTime,
+        ...(endTime ? { endTime } : {}),
+        ...(typeof ev.location === 'string' && ev.location.trim()
+          ? { location: ev.location.trim() }
+          : {}),
+        pickupMode: 'none',
+      });
+    });
+  }
+
+  if (recognizedClassCount === 0 && after_school_events.length === 0) {
+    return null;
+  }
+
+  return {
+    title: typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : undefined,
+    preset,
+    school_grid,
+    after_school_events,
+    recognizedClassCount,
+    recognizedEventCount: after_school_events.length,
+  };
+}
+
+export function serializeTimetableToCloudRow(tt: LedgerTimetable): Record<string, any> {
+  return {
+    id: tt.id,
+    ledger_id: tt.ledger_id,
+    member_id: tt.member_id,
+    title: tt.title,
+    mode: tt.mode,
+    is_archived: Boolean(tt.is_archived),
+    sort_order: Number(tt.sort_order ?? 0),
+    payload: {
+      preset: tt.preset || (tt.mode === 'schedule' ? 'adult_schedule' : 'junior_high'),
+      show_weekend: Boolean(tt.show_weekend),
+      periods: tt.periods || [],
+      school_grid: tt.school_grid || {},
+      daily_dismissal: tt.daily_dismissal || {},
+      after_school_events: tt.after_school_events || [],
+      subject_rules: tt.subject_rules || [],
+      exam_countdowns: tt.exam_countdowns || [],
+      day_overrides: tt.day_overrides || [],
+    },
+    created_at: tt.created_at || new Date().toISOString(),
+    updated_at: tt.updated_at || new Date().toISOString(),
+  };
+}
+
+export function deserializeTimetableFromCloudRow(row: any): LedgerTimetable | null {
+  if (!row || !isValidUUID(row.id) || !isValidUUID(row.ledger_id) || !isValidUUID(row.member_id)) {
+    return null;
+  }
+  const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+  const mode: TimetableMode = row.mode === 'schedule' ? 'schedule' : 'school';
+  const preset: TimetablePreset =
+    payload.preset || (mode === 'schedule' ? 'adult_schedule' : 'junior_high');
+
+  return {
+    id: row.id,
+    ledger_id: row.ledger_id,
+    member_id: row.member_id,
+    title: typeof row.title === 'string' && row.title.trim() ? row.title.trim() : '我的課表',
+    mode,
+    preset,
+    is_archived: Boolean(row.is_archived),
+    show_weekend: Boolean(payload.show_weekend ?? mode === 'schedule'),
+    sort_order: Number(row.sort_order ?? 0),
+    periods: Array.isArray(payload.periods)
+      ? payload.periods
+      : mode === 'school'
+      ? buildPeriodsForPreset(preset)
+      : [],
+    school_grid:
+      payload.school_grid && typeof payload.school_grid === 'object' ? payload.school_grid : {},
+    daily_dismissal:
+      payload.daily_dismissal && typeof payload.daily_dismissal === 'object'
+        ? payload.daily_dismissal
+        : {},
+    after_school_events: Array.isArray(payload.after_school_events)
+      ? payload.after_school_events
+      : [],
+    subject_rules: Array.isArray(payload.subject_rules)
+      ? payload.subject_rules
+      : mode === 'school'
+      ? DEFAULT_SUBJECT_RULES.map((r) => ({ ...r }))
+      : [],
+    exam_countdowns: Array.isArray(payload.exam_countdowns) ? payload.exam_countdowns : [],
+    day_overrides: Array.isArray(payload.day_overrides) ? payload.day_overrides : [],
+    created_at: row.created_at || new Date().toISOString(),
+    updated_at: row.updated_at || new Date().toISOString(),
+  };
+}

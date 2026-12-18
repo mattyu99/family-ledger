@@ -29,6 +29,7 @@ import { getRollingPendingBills } from '../lib/recurring';
 import { getLocalDateYmd, isMemoPinned, checkMemoPinQuota, isValidMerchantName, parseMemoNote, getEffectiveMemoReminderDate } from '../lib/memo';
 import { isGroupOrderMemo } from '../lib/groupOrder';
 import { buildHeaderNoticeInfo } from '../lib/headerNotice';
+import { buildSmartNoticeTimetableSummary } from '../lib/timetable';
 import { checkInvoiceWinning, isInvoiceClaimExpired } from '../lib/lottery';
 import { getInvoicePeriodKey } from '../lib/invoice';
 import {
@@ -109,6 +110,7 @@ export interface TransactionsScreenProps {
   onOpenAccountsManageModal: (scope?: 'all' | 'my', initialTab?: AccountsManageTab, targetMemberId?: string) => void;
   onOpenRecurringModal: (scope: 'all' | 'my', targetMemberId?: string, initialTab?: 'bills' | 'pending' | 'installments') => void;
   onOpenMemoTodoModal: () => void;
+  onOpenTimetableModal?: () => void;
   onOpenInvoiceLotteryModal: () => void;
   onOpenCloudInvoiceModal?: () => void;
   onOpenDuplicateMergeModal?: () => void;
@@ -136,6 +138,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   onOpenAccountsManageModal,
   onOpenRecurringModal,
   onOpenMemoTodoModal,
+  onOpenTimetableModal,
   onOpenInvoiceLotteryModal,
   onOpenCloudInvoiceModal,
   onOpenDuplicateMergeModal,
@@ -175,6 +178,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     getBudgetProgress,
     isBudgetWidgetVisibleOnDevice,
     getNetWorthSummary,
+    timetables,
   } = useLedger();
 
   const { isPrivacyMaskActive } = usePrivacy();
@@ -1293,6 +1297,21 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       });
     }
 
+    const timetableNotice = buildSmartNoticeTimetableSummary(timetables, members, currentUser);
+    if (timetableNotice && onOpenTimetableModal) {
+      list.push({
+        id: 'timetable',
+        icon: '🎒',
+        tone: 'info',
+        tickerText: timetableNotice.tickerText,
+        expandedTitle: timetableNotice.expandedTitle,
+        expandedSubtext: timetableNotice.expandedSubtext,
+        trailingBadge: timetableNotice.trailingBadge,
+        actionLabel: '看課表',
+        onPress: onOpenTimetableModal,
+      });
+    }
+
     if (memberScopedUnreviewedStats.total > 0) {
       const { total, matchedCount, importedCount } = memberScopedUnreviewedStats;
       const tickerDetail =
@@ -1378,6 +1397,10 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     filterMemberId,
     onOpenRecurringModal,
     onOpenMemoTodoModal,
+    timetables,
+    members,
+    currentUser,
+    onOpenTimetableModal,
     cloudSyncViewMode,
     memberScopedUnreviewedStats,
     setFilterMonth,

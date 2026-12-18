@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useMemo } from 'react';
 import { Platform, AppState, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Transaction, Category, Ledger, Profile, TransactionType, CategoryType, PaymentMethod, PaymentAccount, AccountType, CustomPaymentMethod, RecurringRule, MemberDevice, LedgerBudget } from '../types/database';
+import { Transaction, Category, Ledger, Profile, TransactionType, CategoryType, PaymentMethod, PaymentAccount, AccountType, CustomPaymentMethod, RecurringRule, MemberDevice, LedgerBudget, LedgerTimetable, TimetableDayOverride } from '../types/database';
 import {
   supabase,
   ActiveEndpointInfo,
@@ -96,6 +96,7 @@ import {
   SWEETHOME_ACCOUNTS,
   getSweethomeInitialTransactions,
   getSweethomeRecurringRules,
+  getSweethomeTimetables,
   isDemoLedgerId,
   isDemoPublicVisitorMemo,
   sanitizeSweethomeMembers,
@@ -157,6 +158,7 @@ import { usePaymentAccounts } from '../hooks/usePaymentAccounts';
 import { useRecurringRules } from '../hooks/useRecurringRules';
 import { useDeviceAuth } from '../hooks/useDeviceAuth';
 import { useLedgerBackup } from '../hooks/useLedgerBackup';
+import { useLedgerTimetables } from '../hooks/useLedgerTimetables';
 import { syncWidgetData } from '../lib/widgetSync';
 import { sendFamilyPushNotification } from '../lib/pushDispatcher';
 import {
@@ -701,6 +703,24 @@ interface LedgerContextType {
     url?: string,
     anonKey?: string,
   ) => Promise<{ success: boolean; message?: string }>;
+  timetables: LedgerTimetable[];
+  upsertTimetable: (item: LedgerTimetable) => Promise<LedgerTimetable>;
+  deleteTimetable: (timetableId: string) => Promise<boolean>;
+  toggleArchiveTimetable: (timetableId: string, archived: boolean) => Promise<boolean>;
+  duplicateTimetableToNewTerm: (
+    sourceId: string,
+    options: {
+      newTitle: string;
+      keepAfterSchoolEvents?: boolean;
+      clearSchoolGrid?: boolean;
+      keepSubjectRules?: boolean;
+    }
+  ) => Promise<LedgerTimetable | null>;
+  upsertDayOverride: (
+    timetableId: string,
+    override: Omit<TimetableDayOverride, 'id'> & { id?: string }
+  ) => Promise<boolean>;
+  removeDayOverride: (timetableId: string, overrideId: string) => Promise<boolean>;
 }
 
 const LedgerContext = createContext<LedgerContextType | null>(null);
@@ -1043,6 +1063,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const channelRef = useRef<any>(null);
   const loadBudgetRef = useRef<((id: string) => Promise<void>) | null>(null);
+  const loadTimetablesRef = useRef<((id: string) => Promise<void>) | null>(null);
   const initLedgerRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const refreshLedgerRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const triggerLiveToastRef = useRef<(toast: any) => void>(() => {});
@@ -1311,6 +1332,28 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   });
   loadBudgetRef.current = loadBudget;
 
+  // 4.5 家庭學校與課後課表模組
+  const {
+    timetables,
+    setTimetables,
+    loadTimetables,
+    loadTimetablesRef: timetableLoaderRef,
+    upsertTimetable,
+    deleteTimetable,
+    toggleArchiveTimetable,
+    duplicateTimetableToNewTerm,
+    upsertDayOverride,
+    removeDayOverride,
+    replaceTimetablesLocally,
+  } = useLedgerTimetables({
+    ledgerId: currentLedger.id,
+    isConfigured,
+    supabase,
+    isLocalHydrated,
+  });
+  loadTimetablesRef.current = loadTimetables;
+  void timetableLoaderRef;
+
   // 5. 備份排程、JSON/CSV 匯出與整本還原模組
   const {
     lastBackupAt,
@@ -1358,6 +1401,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     currentUser,
     memberAliasMap,
     deletedTxIdsRef,
+    timetables,
+    replaceTimetablesLocally,
   });
 
   const loadLocalCacheInternal = async (): Promise<boolean> => {
@@ -3016,6 +3061,24 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
           } catch (err) {
             console.warn('Realtime 刷新預算失敗:', err);
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'ledger_timetables',
+          filter: `ledger_id=eq.${ledgerId}`,
+        },
+        async () => {
+          try {
+            if (loadTimetablesRef.current) {
+              await loadTimetablesRef.current(ledgerId);
+            }
+          } catch (err) {
+            console.warn('Realtime 刷新課表失敗:', err);
           }
         }
       )
@@ -5322,10 +5385,12 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const demoTxs = getSweethomeInitialTransactions().map(hydrateTransactionWithInvoice);
       const demoAccounts = SWEETHOME_ACCOUNTS;
       const demoRules = getSweethomeRecurringRules();
+      const demoTimetables = getSweethomeTimetables();
 
       setTransactions(demoTxs);
       setPaymentAccounts(demoAccounts);
       setRecurringRules(demoRules);
+      setTimetables(demoTimetables);
       setMembers(SWEETHOME_MEMBERS);
       setCurrentUser(SWEETHOME_MEMBERS[0]);
       setInviteCode(SWEETHOME_INVITE_CODE);
@@ -5335,6 +5400,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.INVITE_CODE), SWEETHOME_INVITE_CODE);
       await AsyncStorage.setItem(`${STORAGE_KEYS.PAYMENT_ACCOUNTS}_${SWEETHOME_LEDGER_ID}`, JSON.stringify(demoAccounts));
       await AsyncStorage.setItem(`${STORAGE_KEYS.RECURRING_RULES}_${SWEETHOME_LEDGER_ID}`, JSON.stringify(demoRules));
+      await AsyncStorage.setItem(scopedKey(`${STORAGE_KEYS.TIMETABLES}_${SWEETHOME_LEDGER_ID}`), JSON.stringify(demoTimetables));
       await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${SWEETHOME_LEDGER_ID}`, JSON.stringify(SWEETHOME_MEMBERS));
       await AsyncStorage.setItem(`${STORAGE_KEYS.CURRENT_USER}_${SWEETHOME_LEDGER_ID}`, JSON.stringify(SWEETHOME_MEMBERS[0]));
 
@@ -6436,6 +6502,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           loadLedgerData(currentLedger, authUserId),
           (!isDemoLedgerId(currentLedger.id) && loadBudgetRef.current && currentLedger?.id)
             ? loadBudgetRef.current(currentLedger.id)
+            : Promise.resolve(),
+          (!isDemoLedgerId(currentLedger.id) && loadTimetablesRef.current && currentLedger?.id)
+            ? loadTimetablesRef.current(currentLedger.id)
             : Promise.resolve(),
         ]);
       } catch (err) {
@@ -11149,6 +11218,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         activeEndpoint,
         isCustomBackend,
         switchCloudBackend,
+        timetables,
+        upsertTimetable,
+        deleteTimetable,
+        toggleArchiveTimetable,
+        duplicateTimetableToNewTerm,
+        upsertDayOverride,
+        removeDayOverride,
       }}
     >
       {children}

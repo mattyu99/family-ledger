@@ -106,6 +106,7 @@ interface FamilySettingsScreenProps {
   isCheckingUpdate: boolean;
   onTriggerLiveToastDemo?: () => void;
   onOpenCloudInvoiceModal?: () => void;
+  onOpenTimetableModal?: () => void;
 }
 
 export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
@@ -128,6 +129,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
   isCheckingUpdate,
   onTriggerLiveToastDemo,
   onOpenCloudInvoiceModal,
+  onOpenTimetableModal,
 }) => {
   const { colors, isDark, themeMode, themePresetOption } = useTheme();
   const { fontSizeLevel, fontScale, followSystemFont } = useFontSize();
@@ -143,6 +145,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
     memberDevices,
     currentDeviceId,
     getMemberById,
+    timetables,
     inviteCode,
     inviteMeta,
     getInviteLink,
@@ -1199,9 +1202,24 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
             icon="🎯"
             title="預算控管與成員額度"
             subtitle="設定每月公帳預算、個人專屬上限與首頁顯隱偏好"
-            isLast={!onOpenCloudInvoiceModal}
+            isLast={!onOpenCloudInvoiceModal && !onOpenTimetableModal}
             onPress={onOpenBudgetManageModal}
           />
+          {onOpenTimetableModal && (
+            <SettingsRowItem
+              icon="🎒"
+              title="家庭課表與作息"
+              subtitle="孩子學校節次、放學補習接送與大人運動排程"
+              badgeText={
+                timetables.filter((t) => !t.is_archived).length > 0
+                  ? `${timetables.filter((t) => !t.is_archived).length} 份`
+                  : undefined
+              }
+              badgeTone="brand"
+              isLast={!onOpenCloudInvoiceModal}
+              onPress={onOpenTimetableModal}
+            />
+          )}
           {onOpenCloudInvoiceModal && (
             <SettingsRowItem
               icon="☁️"

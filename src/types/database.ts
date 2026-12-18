@@ -256,3 +256,94 @@ export interface CarrierRule {
   created_at: string;
   updated_at?: string;
 }
+
+// ----------------------------------------------------------------------------
+// 🎒 家庭學校與課後課表系統 (Timetable & Family Schedule)
+// ----------------------------------------------------------------------------
+
+export type TimetableMode = 'school' | 'schedule';
+export type TimetablePreset =
+  | 'junior_high'
+  | 'high_school'
+  | 'elementary'
+  | 'university'
+  | 'adult_schedule';
+export type TimetableDayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+
+export interface TimetablePeriodSlot {
+  key: string; // 例如 'early', '1'..'10'
+  label: string; // 例如 '早自習', '第1節'..'第8節'
+  startTime: string; // 'HH:mm'
+  endTime: string; // 'HH:mm'
+}
+
+export interface TimetableSchoolCell {
+  subject: string;
+  teacher?: string;
+  room?: string;
+  note?: string;
+}
+
+export type TimetablePickupMode = 'member' | 'self' | 'none';
+
+export interface TimetableAfterSchoolEvent {
+  id: string;
+  day: TimetableDayKey;
+  title: string;
+  startTime: string; // 'HH:mm'
+  endTime?: string; // 'HH:mm'
+  location?: string;
+  pickupMode: TimetablePickupMode;
+  pickupMemberId?: string;
+  bringItems?: string[];
+  needsDinnerFee?: boolean;
+  note?: string;
+}
+
+export interface TimetableSubjectRule {
+  id: string;
+  keyword: string; // 比對科目關鍵字，如 '體育', '游泳', '音樂', '實驗'
+  badge: string; // 例如 '👕 穿運動服'
+  isOutfit?: boolean;
+}
+
+export interface TimetableExamCountdown {
+  id: string;
+  title: string; // 例如 '國中教育會考' 或 '第三次段考'
+  date: string; // 'YYYY-MM-DD'
+}
+
+export interface TimetableDayOverride {
+  id: string;
+  date: string; // 'YYYY-MM-DD'
+  note: string; // 例如 '第8節停課'、'模擬考提早放學'
+  dismissalTimeOverride?: string; // 'HH:mm'
+  pickupMemberIdOverride?: string; // 臨時改派接送人
+  extraBringItems?: string[];
+}
+
+export interface TimetableDailyDismissal {
+  time?: string; // 'HH:mm'
+  label?: string; // 例如 '含第8節', '半天', '晚自習'
+}
+
+export interface LedgerTimetable {
+  id: string;
+  ledger_id: string;
+  member_id: string; // 關聯家庭成員 ID
+  title: string; // 例如 '115上 · 國三衝刺課表'
+  mode: TimetableMode; // 'school' 學校節次＋課後 | 'schedule' 純時段運動進修
+  preset?: TimetablePreset;
+  is_archived: boolean;
+  show_weekend?: boolean;
+  sort_order: number;
+  periods: TimetablePeriodSlot[];
+  school_grid: Partial<Record<TimetableDayKey, Record<string, TimetableSchoolCell>>>;
+  daily_dismissal?: Partial<Record<TimetableDayKey, TimetableDailyDismissal>>;
+  after_school_events: TimetableAfterSchoolEvent[];
+  subject_rules: TimetableSubjectRule[];
+  exam_countdowns?: TimetableExamCountdown[];
+  day_overrides?: TimetableDayOverride[];
+  created_at: string;
+  updated_at?: string;
+}

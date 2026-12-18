@@ -110,37 +110,34 @@ export const transformGeminiResultToInvoice = (
 };
 
 /**
- * 透過 Google Gemini 視覺模型
- * 進行傳統長條發票、收據與手開發票之高精度光學文字與結構化欄位辨識
- * 
- * 優先順序：
- * 1. 本機直接呼叫 Google Gemini API（延遲最低，僅需 1~2 秒，支援高解析發票影像）
- * 2. Supabase Edge Function 雲端代理（作為本機連線異常時之備援）
+ * 共用 Gemini 多模態視覺 JSON 解析核心（先直連 Google Gemini API，失敗時備援走 Supabase Edge Function）
  */
-export const recognizeInvoiceWithGemini = async (
-  base64Data: string,
-  mimeType = 'image/jpeg',
-  timeoutMs = 12000
-): Promise<ParsedInvoiceData | null> => {
+export const callGeminiVisionJson = async <T = any>(options: {
+  base64Data: string;
+  mimeType?: string;
+  prompt: string;
+  edgeMode?: 'invoice' | 'timetable';
+  timeoutMs?: number;
+  transform?: (raw: any) => T | null;
+}): Promise<T | null> => {
   if (!isGeminiAIAvailable()) {
-    console.warn('[GeminiInvoice] 未設定 Gemini API Key 且未連接 Supabase，略過 AI 辨識');
+    console.warn('[GeminiVision] 未設定 Gemini API Key 且未連接 Supabase，略過 AI 辨識');
     return null;
   }
 
-  // 清理 base64 字串中可能帶有的 data:image/...;base64, 前綴與原生換行空白字元
+  const {
+    base64Data,
+    mimeType = 'image/jpeg',
+    prompt,
+    edgeMode = 'invoice',
+    timeoutMs = 12000,
+    transform,
+  } = options;
+
   const cleanBase64 = base64Data
     .replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '')
     .replace(/\s+/g, '');
   if (!cleanBase64) return null;
-
-  const prompt = `你是一個專業的台灣統一發票、傳統二聯式收銀機發票與收據光學辨識專家。請從這張發票或收據圖片中精確提取以下資訊，並只以乾淨的 JSON 格式回傳：
-{
-  "invoiceNumber": "發票號碼，必須為 2 碼大寫英文字軌 + 8 碼數字，例如 EF21608064，若發票上無字軌號碼則填 null",
-  "invoiceDate": "開立日期，格式為 YYYY-MM-DD，若發票上標示為民國年（例如 115年10月14日）請自動轉換為西元年（如 2026-10-14），若完全無法辨識日期則填 null",
-  "totalAmount": "總計、合計、應收金額、實收金額或現盈，純整數數字，例如 440，若無則填 null",
-  "merchantName": "店家名稱、商號、品牌招牌或營業人名稱（例如 米老鼠牛排館、國際企業有限公司，優先提取最上方最顯眼的店名）；若無明確店名但有地址（如 桃園市中壢區實踐路227號1樓），可填入該地址，若皆無則填 null",
-  "itemsSummary": "購買的商品品名、數量與單價/小計簡述，多項以頓號分隔，若無品項明細則填 null"
-}`;
 
   // 1. 優先直接使用 Google Gemini API（延遲極低、支援完整大圖）
   if (GEMINI_API_KEY && GEMINI_API_KEY.trim().length > 10) {
@@ -151,7 +148,7 @@ export const recognizeInvoiceWithGemini = async (
 
     for (const model of candidateModels) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12000);
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
 
       try {
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY.trim()}`;
@@ -184,7 +181,7 @@ export const recognizeInvoiceWithGemini = async (
 
         if (!response.ok) {
           const errJson = await response.json().catch(() => null);
-          console.warn(`[GeminiInvoice] 模型 ${model} 請求失敗 (${response.status}):`, errJson?.error?.message);
+          console.warn(`[GeminiVision] 模型 ${model} 請求失敗 (${response.status}):`, errJson?.error?.message);
           continue;
         }
 
@@ -192,7 +189,7 @@ export const recognizeInvoiceWithGemini = async (
         const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text;
         if (!rawText) continue;
 
-        let parsedAI: GeminiInvoiceResult;
+        let parsedAI: any;
         try {
           parsedAI = JSON.parse(rawText);
         } catch {
@@ -204,49 +201,75 @@ export const recognizeInvoiceWithGemini = async (
           }
         }
 
-        const transformed = transformGeminiResultToInvoice(parsedAI);
-        if (transformed) {
-          console.log(`[GeminiInvoice] 成功透過模型 ${model} 辨識發票:`, transformed.invoiceNumber, transformed.totalAmount);
-          return transformed;
+        const result = transform ? transform(parsedAI) : (parsedAI as T);
+        if (result) {
+          return result;
         }
       } catch (err: any) {
         clearTimeout(timer);
         if (err.name === 'AbortError') {
-          console.warn(`[GeminiInvoice] 模型 ${model} 請求逾時`);
+          console.warn(`[GeminiVision] 模型 ${model} 請求逾時`);
           continue;
         }
-        console.warn(`[GeminiInvoice] 模型 ${model} 執行例外:`, err);
+        console.warn(`[GeminiVision] 模型 ${model} 執行例外:`, err);
       }
     }
   }
 
-  // 2. 備援機制：若前端直接請求未成功，嘗試透過後端 Edge Function 代理辨識（自建庫自動沿用官方主專案無狀態 OCR 服務）
+  // 2. 備援機制：透過後端 Edge Function 代理辨識
   const useOfficialOcr = isCustomSupabaseBackend();
   const canInvokeOcr = useOfficialOcr ? DEFAULT_IS_CONFIGURED : isSupabaseConfigured();
   if (canInvokeOcr) {
     try {
       const ocrClient = useOfficialOcr ? officialSupabase : supabase;
       const edgePromise = ocrClient.functions.invoke('gemini-ocr', {
-        body: { base64Data: cleanBase64, mimeType },
+        body: { base64Data: cleanBase64, mimeType, mode: edgeMode },
       });
       const timeoutPromise = new Promise<{ data: null; error: { message: string } }>((resolve) =>
-        setTimeout(() => resolve({ data: null, error: { message: 'Edge Function 請求逾時' } }), 4000)
+        setTimeout(() => resolve({ data: null, error: { message: 'Edge Function 請求逾時' } }), Math.max(4000, Math.min(timeoutMs, 10000)))
       );
       const { data: edgeData, error: edgeError } = await Promise.race([edgePromise, timeoutPromise]);
 
       if (!edgeError && edgeData) {
-        const transformed = transformGeminiResultToInvoice(edgeData);
-        if (transformed) {
-          console.log('[GeminiInvoice] 成功透過 Supabase Edge Function 代理辨識發票');
-          return transformed;
+        const result = transform ? transform(edgeData) : (edgeData as T);
+        if (result) {
+          return result;
         }
       } else if (edgeError) {
-        console.warn('[GeminiInvoice] Edge Function 呼叫回應:', edgeError.message);
+        console.warn('[GeminiVision] Edge Function 呼叫回應:', edgeError.message);
       }
     } catch (edgeCatchErr) {
-      console.warn('[GeminiInvoice] Edge Function 通道未連通，啟動備援連線:', edgeCatchErr);
+      console.warn('[GeminiVision] Edge Function 通道未連通，啟動備援連線:', edgeCatchErr);
     }
   }
 
   return null;
+};
+
+/**
+ * 透過 Google Gemini 視覺模型
+ * 進行傳統長條發票、收據與手開發票之高精度光學文字與結構化欄位辨識
+ */
+export const recognizeInvoiceWithGemini = async (
+  base64Data: string,
+  mimeType = 'image/jpeg',
+  timeoutMs = 12000
+): Promise<ParsedInvoiceData | null> => {
+  const prompt = `你是一個專業的台灣統一發票、傳統二聯式收銀機發票與收據光學辨識專家。請從這張發票或收據圖片中精確提取以下資訊，並只以乾淨的 JSON 格式回傳：
+{
+  "invoiceNumber": "發票號碼，必須為 2 碼大寫英文字軌 + 8 碼數字，例如 EF21608064，若發票上無字軌號碼則填 null",
+  "invoiceDate": "開立日期，格式為 YYYY-MM-DD，若發票上標示為民國年（例如 115年10月14日）請自動轉換為西元年（如 2026-10-14），若完全無法辨識日期則填 null",
+  "totalAmount": "總計、合計、應收金額、實收金額或現盈，純整數數字，例如 440，若無則填 null",
+  "merchantName": "店家名稱、商號、品牌招牌或營業人名稱（例如 米老鼠牛排館、國際企業有限公司，優先提取最上方最顯眼的店名）；若無明確店名但有地址（如 桃園市中壢區實踐路227號1樓），可填入該地址，若皆無則填 null",
+  "itemsSummary": "購買的商品品名、數量與單價/小計簡述，多項以頓號分隔，若無品項明細則填 null"
+}`;
+
+  return callGeminiVisionJson<ParsedInvoiceData>({
+    base64Data,
+    mimeType,
+    prompt,
+    edgeMode: 'invoice',
+    timeoutMs,
+    transform: transformGeminiResultToInvoice,
+  });
 };

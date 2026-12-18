@@ -1,0 +1,392 @@
+import {
+  buildPeriodsForPreset,
+  buildSmartNoticeTimetableSummary,
+  cloneTimetableForNewTerm,
+  createEmptyTimetable,
+  deserializeTimetableFromCloudRow,
+  formatLocalYmd,
+  getTimetableDayKeyForDate,
+  hasWeekendSchedule,
+  normalizeAiRecognizedTimetable,
+  resolveDayScheduleSummary,
+  serializeTimetableToCloudRow,
+} from '../timetable';
+import { LedgerTimetable, Profile } from '../../types/database';
+import { isValidUUID } from '../uuid';
+import { buildBackupPayload, executeLedgerRestore } from '../../hooks/useLedgerBackup';
+
+const LEDGER_ID = '11111111-1111-4111-8111-111111111111';
+const DAD_ID = '22222222-2222-4222-8222-222222222221';
+const MOM_ID = '22222222-2222-4222-8222-222222222222';
+const KID_3_ID = '22222222-2222-4222-8222-222222222223';
+const KID_1_ID = '22222222-2222-4222-8222-222222222224';
+
+const MEMBERS: Profile[] = [
+  { id: DAD_ID, display_name: '智爸 (爸爸)', avatar_url: '👨', role: 'owner' },
+  { id: MOM_ID, display_name: '瑩媽 (媽媽)', avatar_url: '👩', role: 'member' },
+  { id: KID_3_ID, display_name: '洋洋 (國三)', avatar_url: '👦', role: 'member' },
+  { id: KID_1_ID, display_name: '豆豆 (國一)', avatar_url: '👧', role: 'member' },
+];
+
+describe('timetable 純邏輯與雙模式範本測試', () => {
+  test('預設範本能產生對應年級節次與成人純時段模式', () => {
+    const jh = buildPeriodsForPreset('junior_high');
+    expect(jh.map((p) => p.key)).toEqual(['early', '1', '2', '3', '4', '5', '6', '7', '8']);
+    expect(jh[jh.length - 1].endTime).toBe('16:55');
+
+    const hs = buildPeriodsForPreset('high_school');
+    expect(hs.some((p) => p.key === '9')).toBe(true);
+
+    const adult = buildPeriodsForPreset('adult_schedule');
+    expect(adult).toEqual([]);
+
+    const tt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: DAD_ID,
+      title: '羽球重訓',
+      preset: 'adult_schedule',
+    });
+    expect(tt.mode).toBe('schedule');
+    expect(isValidUUID(tt.id)).toBe(true);
+    expect(tt.periods).toEqual([]);
+    expect(tt.subject_rules).toEqual([]);
+  });
+
+  test('能正確推算星期鍵值、第 8 節放學時間、服裝必帶規則與去重', () => {
+    const wed = new Date(2026, 11, 16, 10, 0, 0); // 2026-12-16 週三
+    expect(getTimetableDayKeyForDate(wed)).toBe('wed');
+    expect(formatLocalYmd(wed)).toBe('2026-12-16');
+
+    const tt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_3_ID,
+      title: '115上 · 國三課表',
+      preset: 'junior_high',
+    });
+    tt.school_grid.wed = {
+      '1': { subject: '國文' },
+      '3': { subject: '體育' },
+      '5': { subject: '理化實驗' },
+      '8': { subject: '數學輔導' },
+    };
+    tt.after_school_events = [
+      {
+        id: 'ev-1',
+        day: 'wed',
+        title: '數學衝刺班',
+        startTime: '18:30',
+        endTime: '21:00',
+        pickupMode: 'member',
+        pickupMemberId: DAD_ID,
+        bringItems: ['計算紙', '👕 穿運動服'],
+      },
+    ];
+
+    const summary = resolveDayScheduleSummary(tt, wed, MEMBERS, DAD_ID);
+    expect(summary.dismissalInfo.time).toBe('16:55');
+    expect(summary.dismissalInfo.label).toBe('含第8節');
+    expect(summary.bringReminders).toContain('👕 穿運動服');
+    expect(summary.bringReminders).toContain('🧪 帶實驗本');
+    expect(summary.bringReminders).toContain('計算紙');
+    expect(summary.bringReminders.filter((x) => x === '👕 穿運動服')).toHaveLength(1);
+    expect(summary.events[0].isPickupByCurrentUser).toBe(true);
+    expect(summary.events[0].pickupDisplayText).toContain('輪到你接');
+  });
+
+  test('單日臨時異動可覆寫放學時間、臨時改派接送人與額外攜帶物', () => {
+    const thu = new Date(2026, 11, 17, 10, 0, 0); // 2026-12-17 週四
+    const tt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_1_ID,
+      title: '115上 · 國一課表',
+      preset: 'junior_high',
+    });
+    tt.school_grid.thu = {
+      '1': { subject: '英文' },
+      '7': { subject: '自習' },
+    };
+    tt.after_school_events = [
+      {
+        id: 'ev-eng',
+        day: 'thu',
+        title: '英文補習班',
+        startTime: '18:00',
+        endTime: '20:00',
+        pickupMode: 'member',
+        pickupMemberId: DAD_ID,
+      },
+    ];
+    tt.day_overrides = [
+      {
+        id: 'ov-1',
+        date: '2026-12-17',
+        note: '段考提早放學、爸爸加班改媽媽接',
+        dismissalTimeOverride: '15:00',
+        pickupMemberIdOverride: MOM_ID,
+        extraBringItems: ['2B鉛筆'],
+      },
+    ];
+
+    const summary = resolveDayScheduleSummary(tt, thu, MEMBERS, MOM_ID);
+    expect(summary.dismissalInfo.time).toBe('15:00');
+    expect(summary.dismissalInfo.source).toBe('override');
+    expect(summary.events[0].pickupMemberId).toBe(MOM_ID);
+    expect(summary.events[0].isPickupByCurrentUser).toBe(true);
+    expect(summary.events[0].isOverriddenPickup).toBe(true);
+    expect(summary.bringReminders).toContain('2B鉛筆');
+  });
+
+  test('首頁摘要會依 19:30 前後自動切換今日／明日，並區分家長全家視角與孩子個人視角', () => {
+    const kid3Tt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_3_ID,
+      title: '115上 · 國三課表',
+      preset: 'junior_high',
+    });
+    kid3Tt.school_grid.thu = { '2': { subject: '體育' }, '7': { subject: '數學' } };
+    kid3Tt.school_grid.fri = { '1': { subject: '音樂' }, '8': { subject: '理化輔導' } };
+    kid3Tt.after_school_events = [
+      {
+        id: 'ev-fri',
+        day: 'fri',
+        title: '理化班',
+        startTime: '18:30',
+        endTime: '21:00',
+        pickupMode: 'member',
+        pickupMemberId: DAD_ID,
+      },
+    ];
+
+    const kid1Tt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_1_ID,
+      title: '115上 · 國一課表',
+      preset: 'junior_high',
+    });
+    kid1Tt.school_grid.fri = { '4': { subject: '美術' }, '7': { subject: '國文' } };
+
+    // 尚未建立課表或全數封存時回傳 null
+    expect(buildSmartNoticeTimetableSummary([], MEMBERS, MEMBERS[0])).toBeNull();
+    expect(
+      buildSmartNoticeTimetableSummary([{ ...kid3Tt, is_archived: true }], MEMBERS, MEMBERS[0])
+    ).toBeNull();
+
+    // 週四晚上 20:00（19:30 後）自動切換為「明日（週五）」預告
+    const thuNight = new Date(2026, 11, 17, 20, 0, 0);
+    const parentNotice = buildSmartNoticeTimetableSummary(
+      [kid3Tt, kid1Tt],
+      MEMBERS,
+      MEMBERS[0], // 智爸 (owner)
+      thuNight
+    );
+    expect(parentNotice?.isTomorrow).toBe(true);
+    expect(parentNotice?.dayLabel).toBe('週五');
+    expect(parentNotice?.tickerText).toContain('明日上學(週五)');
+    expect(parentNotice?.tickerText).toContain('洋洋');
+    expect(parentNotice?.tickerText).toContain('豆豆');
+    expect(parentNotice?.trailingBadge).toContain('需接送 1 趟');
+
+    // 同一時間點，國三孩子自己手機只會看到自己的提醒，不被妹妹洗版
+    const kidNotice = buildSmartNoticeTimetableSummary(
+      [kid3Tt, kid1Tt],
+      MEMBERS,
+      MEMBERS[2], // 洋洋 (member)
+      thuNight
+    );
+    expect(kidNotice?.isTomorrow).toBe(true);
+    expect(kidNotice?.tickerText).toContain('帶樂器/直笛');
+    expect(kidNotice?.tickerText).not.toContain('豆豆');
+  });
+
+  test('複製新學期會保留課後行程與規則並清除單日異動，同時能偵測週末與序列化還原', () => {
+    const src = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_3_ID,
+      title: '115上 · 國三課表',
+      preset: 'junior_high',
+    });
+    src.school_grid.mon = { '1': { subject: '國文' } };
+    src.after_school_events = [
+      {
+        id: 'ev-sat',
+        day: 'sat',
+        title: '週六模考衝刺',
+        startTime: '09:00',
+        endTime: '12:00',
+        pickupMode: 'self',
+      },
+    ];
+    src.day_overrides = [{ id: 'ov-old', date: '2026-12-18', note: '舊異動' }];
+    expect(hasWeekendSchedule(src)).toBe(true);
+
+    const cloned = cloneTimetableForNewTerm(src, {
+      newTitle: '116上 · 高一課表',
+      keepAfterSchoolEvents: true,
+      clearSchoolGrid: true,
+    });
+    expect(cloned.id).not.toBe(src.id);
+    expect(cloned.title).toBe('116上 · 高一課表');
+    expect(cloned.school_grid.mon).toBeUndefined();
+    expect(cloned.after_school_events).toHaveLength(1);
+    expect(cloned.after_school_events[0].id).not.toBe('ev-sat');
+    expect(cloned.day_overrides).toEqual([]);
+
+    const cloudRow = serializeTimetableToCloudRow(src);
+    const restored = deserializeTimetableFromCloudRow(cloudRow) as LedgerTimetable;
+    expect(restored.id).toBe(src.id);
+    expect(restored.school_grid.mon?.['1']?.subject).toBe('國文');
+    expect(restored.after_school_events).toHaveLength(1);
+  });
+
+  test('能正確正規化 Gemini AI 課表辨識 JSON 結果', () => {
+    const normalized = normalizeAiRecognizedTimetable({
+      title: '115學年度第一學期 九年一班課表',
+      preset: 'junior_high',
+      school_grid: {
+        週一: {
+          早自習: { subject: '班會' },
+          第1節: '國文',
+          第8節: { subject: '數學輔導', teacher: '王老師' },
+        },
+        tue: {
+          '2': { subject: '體育' },
+          '3': { subject: '-' },
+        },
+      },
+      after_school_events: [
+        { day: '週三', title: '英文補習班', startTime: '18:30', endTime: '20:30' },
+        { day: 'bad', title: '', startTime: 'invalid' },
+      ],
+    });
+
+    expect(normalized).not.toBeNull();
+    expect(normalized?.recognizedClassCount).toBe(4);
+    expect(normalized?.school_grid.mon?.early?.subject).toBe('班會');
+    expect(normalized?.school_grid.mon?.['1']?.subject).toBe('國文');
+    expect(normalized?.school_grid.mon?.['8']?.teacher).toBe('王老師');
+    expect(normalized?.school_grid.tue?.['2']?.subject).toBe('體育');
+    expect(normalized?.school_grid.tue?.['3']).toBeUndefined();
+    expect(normalized?.recognizedEventCount).toBe(1);
+    expect(normalized?.after_school_events[0].day).toBe('wed');
+  });
+
+  test('備份與跨帳本還原應完整保存課表並正確重映射成員與接送人 ID', async () => {
+    const srcTt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_3_ID,
+      title: '115上 · 國三衝刺課表',
+      preset: 'junior_high',
+    });
+    srcTt.after_school_events = [
+      {
+        id: '33333333-3333-4333-8333-333333333331',
+        day: 'mon',
+        title: '數學補習班',
+        startTime: '18:30',
+        endTime: '21:00',
+        pickupMode: 'member',
+        pickupMemberId: DAD_ID,
+      },
+    ];
+    srcTt.day_overrides = [
+      {
+        id: '44444444-4444-4444-8444-444444444441',
+        date: '2026-12-18',
+        note: '改媽媽接',
+        pickupMemberIdOverride: MOM_ID,
+      },
+    ];
+
+    const payload = buildBackupPayload({
+      currentLedger: {
+        id: LEDGER_ID,
+        name: '原帳本',
+        currency: 'TWD',
+        created_by: DAD_ID,
+        created_at: '2026-01-01T00:00:00.000Z',
+      },
+      members: MEMBERS,
+      categories: [],
+      paymentAccounts: [],
+      transactions: [],
+      recurringRules: [],
+      paymentMethods: [],
+      statements: [],
+      recurringStatements: [],
+      budget: null,
+      carrierRules: [],
+      timetables: [srcTt],
+    });
+
+    expect(payload.timetables).toHaveLength(1);
+
+    const newLedgerId = '99999999-9999-4999-8999-999999999999';
+    const newDadId = '88888888-8888-4888-8888-888888888881';
+    const newMomId = '88888888-8888-4888-8888-888888888882';
+    const newKid3Id = '88888888-8888-4888-8888-888888888883';
+    const targetMembers: Profile[] = [
+      { id: newDadId, display_name: '智爸 (爸爸)', avatar_url: '👨', role: 'owner' },
+      { id: newMomId, display_name: '瑩媽 (媽媽)', avatar_url: '👩', role: 'member' },
+      { id: newKid3Id, display_name: '洋洋 (國三)', avatar_url: '👦', role: 'member' },
+    ];
+
+    let restoredTimetables: LedgerTimetable[] = [];
+    let restoredMembers: Profile[] = [];
+    const res = await executeLedgerRestore({
+      jsonStr: JSON.stringify(payload),
+      options: { mode: 'merge' },
+      currentLedger: {
+        id: newLedgerId,
+        name: '新帳本',
+        currency: 'TWD',
+        created_by: newDadId,
+        created_at: '2026-01-01T00:00:00.000Z',
+      },
+      setCurrentLedger: jest.fn(),
+      currentUser: targetMembers[0],
+      memberAliasMap: {},
+      deletedTxIdsRef: { current: new Set() },
+      setLedgers: jest.fn(),
+      members: targetMembers,
+      setMembers: (updater: any) => {
+        restoredMembers = typeof updater === 'function' ? updater(targetMembers) : updater;
+      },
+      setMemberAliasMap: jest.fn(),
+      categories: [],
+      setCategories: jest.fn(),
+      paymentAccounts: [],
+      setPaymentAccounts: jest.fn(),
+      savePaymentAccountsToStorage: jest.fn(async () => {}),
+      transactions: [],
+      setTransactions: jest.fn(),
+      saveTransactionsToStorage: jest.fn(async () => {}),
+      recurringRules: [],
+      setRecurringRules: jest.fn(),
+      saveRecurringRulesToStorage: jest.fn(async () => {}),
+      paymentMethods: [],
+      setPaymentMethods: jest.fn(),
+      savePaymentMethodsToStorage: jest.fn(async () => {}),
+      effectiveIsOwner: true,
+      isConfigured: false,
+      supabase: null,
+      cachedStatementsRef: { current: [] },
+      cachedRecurringStatementsRef: { current: [] },
+      cachedBudgetRef: { current: null },
+      cachedCarrierRulesRef: { current: [] },
+      timetables: [],
+      replaceTimetablesLocally: async (_lid, nextList) => {
+        restoredTimetables = nextList;
+      },
+    });
+
+    expect(res.success).toBe(true);
+    expect(res.message).toContain('1 份家庭課表');
+    expect(restoredTimetables).toHaveLength(1);
+    expect(restoredTimetables[0].ledger_id).toBe(newLedgerId);
+    expect(restoredTimetables[0].id).not.toBe(srcTt.id);
+    expect(restoredTimetables[0].member_id).toBe(newKid3Id);
+    expect(restoredTimetables[0].after_school_events[0].pickupMemberId).toBe(newDadId);
+    expect(restoredTimetables[0].day_overrides?.[0].pickupMemberIdOverride).toBe(newMomId);
+    expect(restoredMembers.length).toBeGreaterThanOrEqual(3);
+  });
+});
