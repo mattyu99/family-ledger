@@ -635,7 +635,7 @@ export function buildSmartNoticeTimetableSummary(
       isTomorrow,
       dayLabel,
       tickerText: `${prefix}課表(${dayLabel})：無排定課程 · 點擊檢視週課表`,
-      expandedTitle: `${prefix}家庭課表 (${dayLabel})`,
+      expandedTitle: `${prefix}課表 (${dayLabel})`,
       expandedSubtext: `${dayLabel}無排定學校或課後行程，可點擊查看完整週課表`,
       trailingBadge: `${active.length} 份課表`,
     };
@@ -684,8 +684,8 @@ export function buildSmartNoticeTimetableSummary(
 
   const expandedTitle =
     !isAdmin && myActiveSchoolTimetables.length > 0
-      ? `${prefix}上學與課後提醒（${dayLabel}）`
-      : `${prefix}家庭課表與接送（${dayLabel}）`;
+      ? `${prefix}上學 (${dayLabel})`
+      : `${prefix}課表 (${dayLabel})`;
 
   const expandedSubtext = compactSegments.join(' · ');
   const trailingBadge =

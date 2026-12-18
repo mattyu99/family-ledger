@@ -1302,7 +1302,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       list.push({
         id: 'timetable',
         icon: '🎒',
-        tone: 'info',
+        tone: 'teal',
         tickerText: timetableNotice.tickerText,
         expandedTitle: timetableNotice.expandedTitle,
         expandedSubtext: timetableNotice.expandedSubtext,

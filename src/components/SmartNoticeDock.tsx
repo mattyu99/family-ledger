@@ -13,7 +13,7 @@ import { Text } from './common/Text';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
 
-export type SmartNoticeTone = 'danger' | 'warning' | 'info' | 'primary' | 'success';
+export type SmartNoticeTone = 'danger' | 'warning' | 'teal' | 'info' | 'primary' | 'success';
 
 export interface SmartNoticeItem {
   id: string;
@@ -81,6 +81,19 @@ function getTonePalette(tone: SmartNoticeTone, isDark: boolean, colors: ThemeCol
         badgeBorder: isDark ? 'rgba(251, 191, 36, 0.38)' : 'rgba(217, 119, 6, 0.26)',
         badgeText: isDark ? '#FCD34D' : '#B45309',
         dot: isDark ? '#FBBF24' : '#F59E0B',
+      };
+    case 'teal':
+      return {
+        bg: isDark ? 'rgba(20, 184, 166, 0.14)' : '#F0FDFA',
+        border: isDark ? 'rgba(45, 212, 191, 0.36)' : '#99F6E4',
+        text: isDark ? '#5EEAD4' : '#0F766E',
+        iconBg: isDark ? 'rgba(20, 184, 166, 0.24)' : 'rgba(13, 148, 136, 0.12)',
+        pillBg: isDark ? 'rgba(20, 184, 166, 0.28)' : '#0D9488',
+        pillText: isDark ? '#CCFBF1' : '#FFFFFF',
+        badgeBg: isDark ? 'rgba(45, 212, 191, 0.2)' : 'rgba(13, 148, 136, 0.12)',
+        badgeBorder: isDark ? 'rgba(45, 212, 191, 0.38)' : 'rgba(13, 148, 136, 0.25)',
+        badgeText: isDark ? '#5EEAD4' : '#0F766E',
+        dot: isDark ? '#2DD4BF' : '#0D9488',
       };
     case 'info':
       return {
