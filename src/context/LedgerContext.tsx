@@ -48,6 +48,7 @@ import {
   cancelBillingScheduledNotifications,
   cancelMemoScheduledNotifications,
 } from '../lib/billingNotifications';
+import { scheduleTimetableReminderNotifications } from '../lib/timetableNotifications';
 import {
   LEGACY_GLOBAL_TRANSACTIONS_KEY,
   persistTransactionsSafely,
@@ -11011,6 +11012,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           getMemberById,
         ).catch(() => {}),
         scheduleMemoReminderNotifications(transactions, members, currentUser?.id).catch(() => {}),
+        scheduleTimetableReminderNotifications(timetables, members, currentUser).catch(() => {}),
       ]).finally(() => {
         if (syncedAtSchedule || !isSupabaseConfigured()) {
           pendingBackendRescheduleRef.current = false;
@@ -11032,8 +11034,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     isCloudSynced,
     scopedPaymentAccounts,
     transactions,
+    timetables,
     members,
-    currentUser?.id,
+    currentUser,
     getMemberById,
   ]);
 

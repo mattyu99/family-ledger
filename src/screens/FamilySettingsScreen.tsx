@@ -41,6 +41,14 @@ import {
   formatBillingAdvanceLabel,
   formatMemoAdvanceLabel,
 } from '../lib/billingNotifications';
+import {
+  TimetableNotificationPreferences,
+  DEFAULT_TIMETABLE_NOTIFICATION_PREFS,
+  getTimetableNotificationPrefs,
+  saveTimetableNotificationPrefs,
+  scheduleTimetableReminderNotifications,
+  sendTestTimetableNotification,
+} from '../lib/timetableNotifications';
 import { QuickActionKind } from '../lib/quickActions';
 import {
   getWidgetSnapshot,
@@ -213,6 +221,10 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
   const [memoNoticeEnabled, setMemoNoticeEnabled] = useState(false);
   const [isSchedulingMemoNotice, setIsSchedulingMemoNotice] = useState(false);
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
+  const [timetableNotifPrefs, setTimetableNotifPrefs] = useState<TimetableNotificationPreferences>(
+    DEFAULT_TIMETABLE_NOTIFICATION_PREFS
+  );
+  const [isSchedulingTimetableNotice, setIsSchedulingTimetableNotice] = useState(false);
   const [widgetSnapshot, setWidgetSnapshot] = useState<WidgetSnapshotData | null>(null);
   const [isSyncingWidget, setIsSyncingWidget] = useState(false);
   const [widgetSyncMessage, setWidgetSyncMessage] = useState<string | null>(null);
@@ -243,6 +255,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
     getBillingNotificationsEnabled().then(setBillingNoticeEnabled);
     getMemoNotificationsEnabled().then(setMemoNoticeEnabled);
     getNotificationPreferences().then(setNotifPrefs);
+    getTimetableNotificationPrefs().then(setTimetableNotifPrefs);
     getWidgetSnapshot().then(setWidgetSnapshot);
   }, []);
 
@@ -504,6 +517,74 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
     }
   };
 
+  const handleUpdateTimetableNotifPrefs = async (
+    partial: Partial<TimetableNotificationPreferences>
+  ) => {
+    const nextPrefs = await saveTimetableNotificationPrefs(partial);
+    setTimetableNotifPrefs(nextPrefs);
+    if (nextPrefs.enabled) {
+      scheduleTimetableReminderNotifications(timetables, members, currentUser, nextPrefs).catch(() => {});
+    }
+  };
+
+  const handleToggleTimetableNotice = async () => {
+    const nextState = !timetableNotifPrefs.enabled;
+    if (nextState) {
+      if (!isNotificationSupported()) {
+        showAlert(
+          '平台提示',
+          'Web 網頁環境暫不支援原生本機推播，請在手機 App 開啟；每天 21:18 的 LINE 收支日報也會自動附上明日上學與接送快報！'
+        );
+        return;
+      }
+      const granted = await requestNotificationPermission();
+      if (!granted) {
+        showAlert(
+          '請允許通知權限',
+          `甜心記帳本需要通知權限，才能於前一晚 ${timetableNotifPrefs.reminderTime} 發送明日上學與接送提醒！`
+        );
+        return;
+      }
+    }
+
+    const nextPrefs = await saveTimetableNotificationPrefs({ enabled: nextState });
+    setTimetableNotifPrefs(nextPrefs);
+
+    if (nextState) {
+      setIsSchedulingTimetableNotice(true);
+      const count = await scheduleTimetableReminderNotifications(
+        timetables,
+        members,
+        currentUser,
+        nextPrefs
+      );
+      setIsSchedulingTimetableNotice(false);
+      showAlert(
+        '🎒 課表與接送提醒已開啟',
+        `已為您排程未來 7 天共 ${count} 則前一晚提醒（${nextPrefs.reminderTime}）！\n系統會自動依您的身分區分個人書包準備與全家接送排班。`
+      );
+    } else {
+      await scheduleTimetableReminderNotifications(timetables, members, currentUser, nextPrefs);
+      showAlert('課表提醒已關閉', '已取消所有前一晚課表本機推播排程。');
+    }
+  };
+
+  const handleSendTestTimetableNotice = async () => {
+    const res = await sendTestTimetableNotification(
+      timetables,
+      members,
+      currentUser,
+      timetableNotifPrefs
+    );
+    if (res.sent) {
+      showAlert('測試通知已發送', `已發送「${res.previewTitle}」測試通知！\n\n${res.previewBody}`);
+    } else if (!isNotificationSupported()) {
+      showAlert(`👁️ ${res.previewTitle}`, `${res.previewBody}\n\n（Web 端僅預覽內容，手機 App 可直接響鈴推播）`);
+    } else {
+      showAlert('發送失敗', '請確認手機系統已允許「甜心記帳本」發送通知。');
+    }
+  };
+
   // ==================== LINE 雙軌每日收支日報設定 ====================
   const canManageGroupLine = Boolean(!isDemoLedger && (isOwner || realIsOwner || isAdminMode));
 
@@ -741,17 +822,31 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
 
   // ==================== 目錄摘要徽章計算 ====================
   const pushSummaryBadge = useMemo<{ text: string; tone: SettingsBadgeTone }>(() => {
-    if (billingNoticeEnabled && memoNoticeEnabled) {
+    const ttEnabled = timetableNotifPrefs.enabled;
+    if (billingNoticeEnabled && memoNoticeEnabled && ttEnabled) {
       return { text: `${notifPrefs.dailyReminderTime} · 全開啟`, tone: 'success' };
     }
-    if (billingNoticeEnabled) {
-      return { text: `${notifPrefs.dailyReminderTime} · 僅信用卡`, tone: 'info' };
+    if (billingNoticeEnabled && memoNoticeEnabled) {
+      return { text: `${notifPrefs.dailyReminderTime} · 帳單＋記事`, tone: 'success' };
     }
-    if (memoNoticeEnabled) {
-      return { text: `${notifPrefs.dailyReminderTime} · 僅記事`, tone: 'info' };
+    if (ttEnabled && !billingNoticeEnabled && !memoNoticeEnabled) {
+      return { text: `${timetableNotifPrefs.reminderTime} · 僅課表`, tone: 'info' };
+    }
+    if (billingNoticeEnabled || memoNoticeEnabled || ttEnabled) {
+      const activeLabels: string[] = [];
+      if (billingNoticeEnabled) activeLabels.push('帳單');
+      if (memoNoticeEnabled) activeLabels.push('記事');
+      if (ttEnabled) activeLabels.push('課表');
+      return { text: `已開 ${activeLabels.join('·')}`, tone: 'info' };
     }
     return { text: '已關閉', tone: 'neutral' };
-  }, [billingNoticeEnabled, memoNoticeEnabled, notifPrefs.dailyReminderTime]);
+  }, [
+    billingNoticeEnabled,
+    memoNoticeEnabled,
+    timetableNotifPrefs.enabled,
+    timetableNotifPrefs.reminderTime,
+    notifPrefs.dailyReminderTime,
+  ]);
 
   const lineSummaryBadge = useMemo<{ text: string; tone: SettingsBadgeTone }>(() => {
     if (isDemoLedger) {
@@ -1381,6 +1476,14 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
         onSendTestBillingNotice={handleSendTestBillingNotice}
         onToggleMemoNotice={handleToggleMemoNotice}
         onSendTestMemoNotice={handleSendTestMemoNotice}
+        timetableNotifPrefs={timetableNotifPrefs}
+        isSchedulingTimetableNotice={isSchedulingTimetableNotice}
+        timetables={timetables}
+        members={members}
+        currentUser={currentUser}
+        onToggleTimetableNotice={handleToggleTimetableNotice}
+        onUpdateTimetableNotifPrefs={handleUpdateTimetableNotifPrefs}
+        onSendTestTimetableNotice={handleSendTestTimetableNotice}
       />
 
       <LineDailyReportModal

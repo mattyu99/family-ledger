@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, TouchableOpacity, StyleSheet } from 'react-native';
 import { Text } from '../common/Text';
 import { useTheme } from '../../theme/ThemeContext';
-import { Profile, Transaction } from '../../types';
+import { Profile, Transaction, LedgerTimetable } from '../../types';
 import { parseMemoNote } from '../../lib/memo';
 import {
   BillingReminderGroup,
@@ -12,6 +12,12 @@ import {
   MEMO_ADVANCE_OPTIONS,
   computeMemoNotificationTriggers,
 } from '../../lib/billingNotifications';
+import {
+  TimetableNotificationPreferences,
+  TIMETABLE_REMINDER_TIME_OPTIONS,
+  buildTimetableEveNotificationPayload,
+} from '../../lib/timetableNotifications';
+import { getTargetDisplayDate } from '../../lib/timetable';
 import { SettingsSheetModal } from './SettingsSheetModal';
 
 export interface LocalNotificationsModalProps {
@@ -30,6 +36,15 @@ export interface LocalNotificationsModalProps {
   onSendTestBillingNotice: () => void;
   onToggleMemoNotice: () => void;
   onSendTestMemoNotice: () => void;
+  // 🎒 課表與接送提醒（第二階段）
+  timetableNotifPrefs?: TimetableNotificationPreferences;
+  isSchedulingTimetableNotice?: boolean;
+  timetables?: LedgerTimetable[];
+  members?: Profile[];
+  currentUser?: Profile | null;
+  onToggleTimetableNotice?: () => void;
+  onUpdateTimetableNotifPrefs?: (partial: Partial<TimetableNotificationPreferences>) => void;
+  onSendTestTimetableNotice?: () => void;
 }
 
 export const LocalNotificationsModal: React.FC<LocalNotificationsModalProps> = ({
@@ -48,10 +63,39 @@ export const LocalNotificationsModal: React.FC<LocalNotificationsModalProps> = (
   onSendTestBillingNotice,
   onToggleMemoNotice,
   onSendTestMemoNotice,
+  timetableNotifPrefs,
+  isSchedulingTimetableNotice = false,
+  timetables = [],
+  members = [],
+  currentUser,
+  onToggleTimetableNotice,
+  onUpdateTimetableNotifPrefs,
+  onSendTestTimetableNotice,
 }) => {
   const { colors, isDark } = useTheme();
   const [isCreditCardsExpanded, setIsCreditCardsExpanded] = useState(false);
   const [isMemosExpanded, setIsMemosExpanded] = useState(false);
+
+  const activeTimetables = timetables.filter((t) => !t.is_archived);
+  const timetablePreview = React.useMemo(() => {
+    if (!timetableNotifPrefs || activeTimetables.length === 0) return null;
+    const now = new Date();
+    for (let offset = 1; offset <= 7; offset++) {
+      const targetDate = getTargetDisplayDate(
+        new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset - 1),
+        true
+      );
+      const p = buildTimetableEveNotificationPayload({
+        timetables: activeTimetables,
+        members,
+        currentUser,
+        targetDate,
+        followedMemberIds: timetableNotifPrefs.followedMemberIds,
+      });
+      if (p) return p;
+    }
+    return null;
+  }, [activeTimetables, members, currentUser, timetableNotifPrefs]);
 
   return (
     <SettingsSheetModal
@@ -684,6 +728,233 @@ export const LocalNotificationsModal: React.FC<LocalNotificationsModalProps> = (
           💡 貼心聯防：除了手機本機推播之外，每日收支日報中也會同步整理今日待辦與未來 3 天預告，讓家人互相溫馨提醒！
         </Text>
       </View>
+
+      {/* 🎒 前一晚課表與接送提醒卡片 */}
+      {timetableNotifPrefs && onToggleTimetableNotice && onUpdateTimetableNotifPrefs && (
+        <View
+          style={[
+            styles.sectionCard,
+            {
+              backgroundColor: colors.background.cardSubtle,
+              borderColor: colors.border.default,
+              marginTop: 12,
+            },
+          ]}
+        >
+          <View style={styles.sectionHeaderRow}>
+            <Text
+              style={[styles.cardSectionTitle, { color: colors.text.primary }]}
+              allowFontScaling={false}
+              maxFontSizeMultiplier={1.08}
+            >
+              🎒 前一晚課表與接送提醒
+            </Text>
+            <TouchableOpacity
+              style={[
+                styles.backupToggleBtn,
+                timetableNotifPrefs.enabled ? styles.backupToggleBtnActive : styles.backupToggleBtnInactive,
+                isDark && {
+                  backgroundColor: timetableNotifPrefs.enabled
+                    ? 'rgba(16, 185, 129, 0.2)'
+                    : colors.background.cardSubtle,
+                },
+              ]}
+              onPress={onToggleTimetableNotice}
+              activeOpacity={0.8}
+              disabled={isSchedulingTimetableNotice}
+            >
+              <Text
+                style={[
+                  styles.backupToggleText,
+                  timetableNotifPrefs.enabled ? styles.backupToggleTextActive : styles.backupToggleTextInactive,
+                  isDark && {
+                    color: timetableNotifPrefs.enabled ? '#6EE7B7' : colors.text.muted,
+                  },
+                ]}
+                allowFontScaling={false}
+                maxFontSizeMultiplier={1.08}
+              >
+                {timetableNotifPrefs.enabled ? '已開啟提醒' : '已關閉提醒'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <Text
+            style={[styles.sectionHeaderDesc, { color: colors.text.secondary }]}
+            allowFontScaling={false}
+            maxFontSizeMultiplier={1.08}
+          >
+            孩子手機自動專注於自己整理書包；家長手機自動彙整全家放學、補習與接送排班
+          </Text>
+
+          <View style={styles.reminderSubSection}>
+            <Text style={[styles.reminderSubLabel, { color: colors.text.secondary }]}>
+              前一晚提醒時間（整理書包／確認隔天接送）
+            </Text>
+            <View style={styles.reminderOptionsWrapRow}>
+              {TIMETABLE_REMINDER_TIME_OPTIONS.map((tOpt) => {
+                const isSelected = timetableNotifPrefs.reminderTime === tOpt;
+                return (
+                  <TouchableOpacity
+                    key={tOpt}
+                    style={[
+                      styles.reminderChoicePill,
+                      {
+                        backgroundColor: isSelected ? colors.brand.primarySubtle : colors.background.modal,
+                        borderColor: isSelected ? colors.brand.primary : colors.border.default,
+                      },
+                    ]}
+                    onPress={() => onUpdateTimetableNotifPrefs({ reminderTime: tOpt })}
+                    activeOpacity={0.75}
+                  >
+                    <Text
+                      style={[
+                        styles.reminderChoicePillText,
+                        {
+                          color: isSelected ? colors.brand.primaryText : colors.text.secondary,
+                          fontWeight: isSelected ? '700' : '500',
+                        },
+                      ]}
+                    >
+                      {tOpt}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+
+          {activeTimetables.length > 0 && (
+            <View style={[styles.reminderSubSection, { marginTop: 10 }]}>
+              <Text style={[styles.reminderSubLabel, { color: colors.text.secondary }]}>
+                這支手機要提醒誰的課表
+              </Text>
+              <View style={styles.reminderOptionsWrapRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.reminderChoicePill,
+                    {
+                      backgroundColor:
+                        timetableNotifPrefs.followedMemberIds.length === 0
+                          ? colors.brand.primarySubtle
+                          : colors.background.modal,
+                      borderColor:
+                        timetableNotifPrefs.followedMemberIds.length === 0
+                          ? colors.brand.primary
+                          : colors.border.default,
+                    },
+                  ]}
+                  onPress={() => onUpdateTimetableNotifPrefs({ followedMemberIds: [] })}
+                  activeOpacity={0.75}
+                >
+                  <Text
+                    style={[
+                      styles.reminderChoicePillText,
+                      {
+                        color:
+                          timetableNotifPrefs.followedMemberIds.length === 0
+                            ? colors.brand.primaryText
+                            : colors.text.secondary,
+                        fontWeight: timetableNotifPrefs.followedMemberIds.length === 0 ? '700' : '500',
+                      },
+                    ]}
+                  >
+                    ✨ 智慧自動
+                  </Text>
+                </TouchableOpacity>
+
+                {Array.from(new Set(activeTimetables.map((t) => t.member_id))).map((mid) => {
+                  const prof = getMemberById(mid);
+                  const shortName = (prof?.custom_name || prof?.display_name || '成員')
+                    .replace(/\s*\(.*?\)\s*/g, '')
+                    .trim();
+                  const avatar = (prof?.custom_avatar || prof?.avatar_url || '👤').trim();
+                  const isPicked = timetableNotifPrefs.followedMemberIds.includes(mid);
+                  return (
+                    <TouchableOpacity
+                      key={mid}
+                      style={[
+                        styles.reminderChoicePill,
+                        {
+                          backgroundColor: isPicked ? colors.brand.primarySubtle : colors.background.modal,
+                          borderColor: isPicked ? colors.brand.primary : colors.border.default,
+                        },
+                      ]}
+                      onPress={() => {
+                        const prev = timetableNotifPrefs.followedMemberIds;
+                        const nextIds = prev.includes(mid)
+                          ? prev.filter((id) => id !== mid)
+                          : [...prev, mid];
+                        onUpdateTimetableNotifPrefs({ followedMemberIds: nextIds });
+                      }}
+                      activeOpacity={0.75}
+                    >
+                      <Text
+                        style={[
+                          styles.reminderChoicePillText,
+                          {
+                            color: isPicked ? colors.brand.primaryText : colors.text.secondary,
+                            fontWeight: isPicked ? '700' : '500',
+                          },
+                        ]}
+                      >
+                        {avatar} {shortName}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
+          {/* 即時明日推播文案預覽 */}
+          <View
+            style={[
+              styles.timetablePreviewBox,
+              {
+                backgroundColor: colors.background.modal,
+                borderColor: colors.border.default,
+              },
+            ]}
+          >
+            <Text style={[styles.timetablePreviewLabel, { color: colors.brand.primaryText }]}>
+              {timetablePreview
+                ? `👁️ 推播內容預覽（${timetablePreview.title}）`
+                : '👁️ 推播內容預覽'}
+            </Text>
+            <Text style={[styles.timetablePreviewBody, { color: colors.text.secondary }]}>
+              {timetablePreview
+                ? timetablePreview.body
+                : '尚未建立有課程的課表，建立後此處會即時預覽本機收到的通知內容。'}
+            </Text>
+          </View>
+
+          {onSendTestTimetableNotice && (
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 10, alignItems: 'center' }}>
+              <TouchableOpacity
+                style={[
+                  styles.testNoticeBtn,
+                  { backgroundColor: colors.background.modal, borderColor: colors.border.default },
+                ]}
+                onPress={onSendTestTimetableNotice}
+                activeOpacity={0.7}
+              >
+                <Text style={[styles.testNoticeBtnText, { color: colors.text.primary }]}>
+                  🔔 發送課表測試提醒
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          <Text
+            style={[styles.backupPrivacyNote, { color: colors.text.muted, marginTop: 8 }]}
+            allowFontScaling={false}
+            maxFontSizeMultiplier={1.08}
+          >
+            💡 臨時換手即時推播：當家人修改單日接送人或課後行程時，被指派接送的家人手機也會立即收到跨裝置通知！
+          </Text>
+        </View>
+      )}
     </SettingsSheetModal>
   );
 };
@@ -864,5 +1135,20 @@ const styles = StyleSheet.create({
   backupPrivacyNote: {
     fontSize: 10.5,
     lineHeight: 15,
+  },
+  timetablePreviewBox: {
+    marginTop: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 10,
+    gap: 4,
+  },
+  timetablePreviewLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  timetablePreviewBody: {
+    fontSize: 12,
+    lineHeight: 17,
   },
 });

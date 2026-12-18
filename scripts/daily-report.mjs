@@ -696,6 +696,219 @@ export async function checkMemoAlerts(
   }
 }
 
+const TIMETABLE_DAY_MAP = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const TIMETABLE_DAY_LABEL_MAP = {
+  mon: '週一',
+  tue: '週二',
+  wed: '週三',
+  thu: '週四',
+  fri: '週五',
+  sat: '週六',
+  sun: '週日',
+};
+
+/**
+ * 運算指定日期「明天」的家庭課表與接送快報（支援個人學生專注 vs 家長全家接送 vs 家庭群組）
+ */
+export function buildTomorrowTimetableAlerts(
+  rawTimetables,
+  targetTwDate,
+  profileMap,
+  filterOpts = { mode: 'legacy' },
+  ledgerCreatedBy = null
+) {
+  if (!Array.isArray(rawTimetables) || rawTimetables.length === 0) return null;
+  if (filterOpts?.includeMemos === false) return null;
+
+  const active = rawTimetables
+    .filter(t => t && !t.is_archived)
+    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+  if (active.length === 0) return null;
+
+  const tomorrowDate = new Date(
+    targetTwDate.getFullYear(),
+    targetTwDate.getMonth(),
+    targetTwDate.getDate() + 1,
+    0,
+    0,
+    0,
+    0
+  );
+  const dayKey = TIMETABLE_DAY_MAP[tomorrowDate.getDay()] || 'mon';
+  const dayLabel = TIMETABLE_DAY_LABEL_MAP[dayKey] || '明日';
+  const tomorrowYmd = `${tomorrowDate.getFullYear()}-${String(tomorrowDate.getMonth() + 1).padStart(
+    2,
+    '0'
+  )}-${String(tomorrowDate.getDate()).padStart(2, '0')}`;
+
+  const recipientIds = new Set(filterOpts?.recipientUserIds || []);
+  const isUserMode = filterOpts?.mode === 'user' && recipientIds.size > 0;
+  const isCreator = ledgerCreatedBy && recipientIds.has(ledgerCreatedBy);
+  const mySchoolTables = isUserMode
+    ? active.filter(t => recipientIds.has(t.member_id) && t.mode === 'school')
+    : [];
+  const isStudentOnlyView = isUserMode && !isCreator && mySchoolTables.length > 0;
+
+  const scopedTables = isStudentOnlyView
+    ? active.filter(t => recipientIds.has(t.member_id))
+    : active;
+
+  const items = [];
+  for (const tt of scopedTables) {
+    const payload = tt.payload && typeof tt.payload === 'object' ? tt.payload : tt;
+    const mode = tt.mode === 'schedule' ? 'schedule' : 'school';
+    const periods = Array.isArray(payload.periods) ? payload.periods : [];
+    const schoolGrid = payload.school_grid || {};
+    const dayCells = schoolGrid[dayKey] || {};
+    const afterEvents = Array.isArray(payload.after_school_events) ? payload.after_school_events : [];
+    const subjectRules = Array.isArray(payload.subject_rules) ? payload.subject_rules : [];
+    const dayOverrides = (Array.isArray(payload.day_overrides) ? payload.day_overrides : []).filter(
+      ov => ov && ov.date === tomorrowYmd
+    );
+
+    const schoolClasses = [];
+    if (mode === 'school') {
+      for (const slot of periods) {
+        const cell = dayCells[slot.key];
+        if (cell && typeof cell.subject === 'string' && cell.subject.trim()) {
+          schoolClasses.push({
+            periodKey: slot.key,
+            endTime: slot.endTime,
+            subject: cell.subject.trim(),
+          });
+        }
+      }
+    }
+
+    const dayEvents = afterEvents
+      .filter(ev => ev && ev.day === dayKey)
+      .sort((a, b) => String(a.startTime || '').localeCompare(String(b.startTime || '')));
+
+    if (schoolClasses.length === 0 && dayEvents.length === 0 && dayOverrides.length === 0) {
+      continue;
+    }
+
+    // 服裝與必帶提醒
+    const bringSet = new Set();
+    const subjectsLower = schoolClasses.map(c => c.subject.toLowerCase());
+    for (const rule of subjectRules) {
+      const kws = String(rule.keyword || '')
+        .split(/[|｜,，、/]+/)
+        .map(k => k.trim().toLowerCase())
+        .filter(Boolean);
+      if (kws.length > 0 && rule.badge && subjectsLower.some(s => kws.some(kw => s.includes(kw)))) {
+        bringSet.add(String(rule.badge).trim());
+      }
+    }
+    for (const ov of dayOverrides) {
+      if (Array.isArray(ov.extraBringItems)) {
+        ov.extraBringItems.forEach(x => {
+          if (x && String(x).trim()) bringSet.add(String(x).trim());
+        });
+      }
+    }
+    for (const ev of dayEvents) {
+      if (Array.isArray(ev.bringItems)) {
+        ev.bringItems.forEach(x => {
+          if (x && String(x).trim()) bringSet.add(String(x).trim());
+        });
+      }
+    }
+
+    // 放學時間
+    const overrideDismissal = dayOverrides.find(ov => ov.dismissalTimeOverride)?.dismissalTimeOverride;
+    let dismissalText = '';
+    if (overrideDismissal) {
+      dismissalText = `${overrideDismissal} 放學(臨調)`;
+    } else if (mode === 'school' && schoolClasses.length > 0) {
+      const last = schoolClasses[schoolClasses.length - 1];
+      const has8 = schoolClasses.some(c => c.periodKey === '8');
+      dismissalText = `${last.endTime} 放學${has8 ? '(含第8節)' : ''}`;
+    }
+
+    const overridePickupId = dayOverrides.find(ov => ov.pickupMemberIdOverride)?.pickupMemberIdOverride;
+    const eventTexts = dayEvents.map(ev => {
+      const effectivePickupId =
+        overridePickupId && ev.pickupMode !== 'none' ? overridePickupId : ev.pickupMemberId;
+      const effectiveMode =
+        overridePickupId && ev.pickupMode !== 'none' ? 'member' : ev.pickupMode;
+      const timeStr = ev.endTime || ev.startTime || '';
+      let pickupTag = '';
+      if (effectiveMode === 'member' && effectivePickupId) {
+        const pName = (profileMap?.get(effectivePickupId)?.display_name || '家人')
+          .replace(/\s*\(.*?\)\s*/g, '')
+          .trim();
+        if (isUserMode && recipientIds.has(effectivePickupId)) {
+          pickupTag = '(🚗 輪到您接)';
+        } else {
+          pickupTag = `(${pName}接)`;
+        }
+      } else if (effectiveMode === 'self') {
+        pickupTag = '(自返)';
+      }
+      return `${timeStr} ${ev.title}${pickupTag}`.trim();
+    });
+
+    const memberNameRaw = profileMap?.get(tt.member_id)?.display_name || tt.title || '成員';
+    const memberName = memberNameRaw.replace(/\s*\(.*?\)\s*/g, '').trim() || memberNameRaw;
+    const parts = [];
+    if (bringSet.size > 0) parts.push(Array.from(bringSet).slice(0, 2).join('、'));
+    if (dismissalText) parts.push(dismissalText);
+    if (eventTexts.length > 0) parts.push(eventTexts.join('、'));
+    if (dayOverrides.length > 0) parts.push(`📌 ${dayOverrides[0].note}`);
+
+    items.push({
+      memberId: tt.member_id,
+      memberName,
+      summaryLine: isStudentOnlyView ? parts.join(' · ') : `• ${memberName}：${parts.join(' · ')}`,
+    });
+  }
+
+  if (items.length === 0) return null;
+
+  return {
+    dayLabel,
+    tomorrowYmd,
+    isStudentOnlyView,
+    items,
+  };
+}
+
+/**
+ * 查詢明日家庭課表提醒（資料表尚未建立時安全靜默降級回傳 null）
+ */
+export async function checkTomorrowTimetableAlerts(
+  supabase,
+  ledgerId,
+  targetTwDate,
+  profileMap,
+  filterOpts = { mode: 'legacy' },
+  ledgerCreatedBy = null
+) {
+  try {
+    if (filterOpts?.includeMemos === false) return null;
+    const { data, error } = await supabase
+      .from('ledger_timetables')
+      .select('*')
+      .eq('ledger_id', ledgerId)
+      .eq('is_archived', false);
+
+    if (error || !Array.isArray(data) || data.length === 0) {
+      return null;
+    }
+
+    return buildTomorrowTimetableAlerts(
+      data,
+      targetTwDate,
+      profileMap,
+      filterOpts,
+      ledgerCreatedBy
+    );
+  } catch {
+    return null;
+  }
+}
+
 /**
  * 建立單本帳簿的 LINE Flex Bubble（支援單張與 Carousel 多帳簿合併共用）
  */
@@ -714,6 +927,7 @@ export function buildFlexBubble({
   monthBalance,
   billingAlerts = [],
   memoAlerts = null,
+  timetableAlerts = null,
   audienceLabel = '',
   omitSummary = false,
 }) {
@@ -956,6 +1170,48 @@ export function buildFlexBubble({
           margin: 'xs',
         },
         ...memoRows,
+      ],
+    });
+  }
+
+  // 0.8 明日上學與接送快報卡片
+  if (timetableAlerts && Array.isArray(timetableAlerts.items) && timetableAlerts.items.length > 0) {
+    const ttRows = timetableAlerts.items.slice(0, 6).map(item => ({
+      type: 'text',
+      text: item.summaryLine,
+      size: 'xs',
+      color: '#0C4A6E',
+      weight: 'bold',
+      wrap: true,
+      margin: 'xs',
+    }));
+
+    bodyContents.push({
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: '#F0F9FF',
+      cornerRadius: '12px',
+      paddingAll: '12px',
+      borderWidth: '1px',
+      borderColor: '#BAE6FD',
+      margin: 'sm',
+      contents: [
+        {
+          type: 'text',
+          text: timetableAlerts.isStudentOnlyView
+            ? `🎒 明日上學提醒（${timetableAlerts.dayLabel}）`
+            : `🎒 明日上學與接送快報（${timetableAlerts.dayLabel}）`,
+          weight: 'bold',
+          size: 'xs',
+          color: '#0369A1',
+          margin: 'none',
+        },
+        {
+          type: 'separator',
+          color: '#BAE6FD',
+          margin: 'xs',
+        },
+        ...ttRows,
       ],
     });
   }
@@ -1339,6 +1595,7 @@ export function buildTextMessage({
   monthBalance,
   billingAlerts = [],
   memoAlerts = null,
+  timetableAlerts = null,
   audienceLabel = '',
   omitSummary = false,
 }) {
@@ -1392,6 +1649,18 @@ export function buildTextMessage({
     });
     memoAlerts.upcomingMemos.slice(0, 3).forEach(m => {
       lines.push(`• ${m.formattedText || `預告：【${m.title}】${m.content}`}`);
+    });
+    lines.push('───────────────');
+  }
+
+  if (timetableAlerts && Array.isArray(timetableAlerts.items) && timetableAlerts.items.length > 0) {
+    lines.push(
+      timetableAlerts.isStudentOnlyView
+        ? `🎒 明日上學提醒（${timetableAlerts.dayLabel}）：`
+        : `🎒 明日上學與接送快報（${timetableAlerts.dayLabel}）：`
+    );
+    timetableAlerts.items.slice(0, 6).forEach(item => {
+      lines.push(item.summaryLine);
     });
     lines.push('───────────────');
   }
@@ -1673,9 +1942,17 @@ function createLedgerReportBuilder({
       includeMemos: opts.includeMemos,
     };
 
-    const [billingAlerts, memoAlerts] = await Promise.all([
+    const [billingAlerts, memoAlerts, timetableAlerts] = await Promise.all([
       checkCreditCardAlerts(supabase, ledger.id, timeRange.targetTwDate, profileMap, filterOpts),
       checkMemoAlerts(supabase, ledger.id, timeRange.targetTwDate, profileMap, filterOpts),
+      checkTomorrowTimetableAlerts(
+        supabase,
+        ledger.id,
+        timeRange.targetTwDate,
+        profileMap,
+        filterOpts,
+        ledger.created_by || null
+      ),
     ]);
 
     const memoCount =
@@ -1701,6 +1978,7 @@ function createLedgerReportBuilder({
       ...snapshot,
       billingAlerts,
       memoAlerts,
+      timetableAlerts,
       audienceLabel: opts.audienceLabel || '',
       omitSummary,
     };

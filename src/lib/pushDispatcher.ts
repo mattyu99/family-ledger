@@ -120,7 +120,13 @@ export interface PushNotificationPayload {
   senderName: string;
   title: string;
   body: string;
-  type: 'memo_added' | 'memo_completed' | 'memo_updated' | 'transaction_added' | 'widget_sync';
+  type:
+    | 'memo_added'
+    | 'memo_completed'
+    | 'memo_updated'
+    | 'transaction_added'
+    | 'widget_sync'
+    | 'timetable_pickup_changed';
   data?: Record<string, any>;
   isSilent?: boolean; // 若為 true 則不發出鈴聲，專用於靜默喚醒更新小工具
   targetMemberId?: string; // 🎯 精準推播：僅投遞給特定成員名下之連線裝置 (例如生活待辦辦妥僅通知紀錄者)

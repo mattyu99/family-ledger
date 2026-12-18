@@ -17,7 +17,10 @@ import { useLedger } from '../context/LedgerContext';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
 import { showAlert, showConfirm } from '../lib/alert';
+import { isDemoLedgerId } from '../constants/sweethomeDemo';
 import { recognizeTimetableWithGemini, isGeminiAIAvailable } from '../lib/geminiTimetable';
+import { sendFamilyPushNotification } from '../lib/pushDispatcher';
+import { buildPickupReassignmentPushPayload } from '../lib/timetableNotifications';
 import {
   buildPeriodsForPreset,
   createEmptyTimetable,
@@ -1243,11 +1246,71 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
         timetablesCount={timetables.length}
         onClose={() => setEditorRequest(null)}
         onSaveTimetable={async (tt) => {
+          const prevTimetable = timetables.find((t) => t.id === tt.id);
           const saved = await upsertTimetable(tt);
           setSelectedTimetableId(saved.id);
+
+          if (!isDemoLedgerId(currentLedger.id) && currentUser?.id) {
+            const studentName = getMemberShortLabel(saved.member_id).replace(/^[^\s]+\s*/, '');
+            const actorName = currentUser.custom_name || currentUser.display_name || '家人';
+            const prevEventsMap = new Map(
+              (prevTimetable?.after_school_events || []).map((ev) => [ev.id, ev])
+            );
+            for (const ev of saved.after_school_events || []) {
+              const prevEv = prevEventsMap.get(ev.id);
+              const nextPickup = ev.pickupMode === 'member' ? ev.pickupMemberId : undefined;
+              const prevPickup =
+                prevEv && prevEv.pickupMode === 'member' ? prevEv.pickupMemberId : undefined;
+              if (nextPickup && nextPickup !== prevPickup) {
+                const pushPayload = buildPickupReassignmentPushPayload({
+                  ledgerId: currentLedger.id,
+                  actorName,
+                  actorMemberId: currentUser.id,
+                  studentName,
+                  dateLabel: `每${TIMETABLE_DAY_LABELS[ev.day]}`,
+                  eventTitle: ev.title,
+                  eventTime: ev.endTime || ev.startTime,
+                  newPickupMemberId: nextPickup,
+                  previousPickupMemberId: prevPickup,
+                });
+                if (pushPayload) {
+                  sendFamilyPushNotification(pushPayload).catch(() => {});
+                }
+              }
+            }
+          }
         }}
         onSaveOverride={async (ttId, ov) => {
+          const prevOv =
+            editorRequest?.kind === 'override' ? editorRequest.override : undefined;
           await upsertDayOverride(ttId, ov);
+
+          if (
+            !isDemoLedgerId(currentLedger.id) &&
+            currentUser?.id &&
+            ov.pickupMemberIdOverride &&
+            ov.pickupMemberIdOverride !== prevOv?.pickupMemberIdOverride
+          ) {
+            const targetTt = timetables.find((t) => t.id === ttId);
+            const studentName = targetTt
+              ? getMemberShortLabel(targetTt.member_id).replace(/^[^\s]+\s*/, '')
+              : '孩子';
+            const actorName = currentUser.custom_name || currentUser.display_name || '家人';
+            const pushPayload = buildPickupReassignmentPushPayload({
+              ledgerId: currentLedger.id,
+              actorName,
+              actorMemberId: currentUser.id,
+              studentName,
+              dateLabel: ov.date.slice(5),
+              eventTitle: ov.note || '當日放學接送',
+              eventTime: ov.dismissalTimeOverride,
+              newPickupMemberId: ov.pickupMemberIdOverride,
+              previousPickupMemberId: prevOv?.pickupMemberIdOverride,
+            });
+            if (pushPayload) {
+              sendFamilyPushNotification(pushPayload).catch(() => {});
+            }
+          }
         }}
         onDeleteOverride={async (ttId, ovId) => {
           await removeDayOverride(ttId, ovId);
