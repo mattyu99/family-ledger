@@ -405,6 +405,72 @@ const SmartNoticeDockComponent: React.FC<SmartNoticeDockProps> = ({
                 );
               }
 
+              if (item.trailingBadge) {
+                return (
+                  <TouchableOpacity
+                    key={item.id}
+                    activeOpacity={0.8}
+                    onPress={() => {
+                      onCollapse();
+                      item.onPress();
+                    }}
+                    style={[
+                      styles.expandedRowCardStacked,
+                      { backgroundColor: palette.bg, borderColor: palette.border },
+                    ]}
+                  >
+                    <View style={styles.expandedRowTopSection}>
+                      <Text style={styles.expandedRowTopIcon}>{item.icon}</Text>
+                      <View style={styles.expandedRowTextWrap}>
+                        <Text
+                          style={[styles.expandedRowText, { color: palette.text }]}
+                          numberOfLines={2}
+                          maxFontSizeMultiplier={1.1}
+                        >
+                          {item.expandedTitle}
+                        </Text>
+                        {!!item.expandedSubtext && (
+                          <Text
+                            style={[styles.expandedRowSubtext, { color: palette.text }]}
+                            numberOfLines={2}
+                            maxFontSizeMultiplier={1.08}
+                          >
+                            {item.expandedSubtext}
+                          </Text>
+                        )}
+                      </View>
+                    </View>
+                    <View style={styles.expandedRowFooter}>
+                      <View
+                        style={[
+                          styles.expandedRowBadge,
+                          styles.expandedRowFooterBadge,
+                          { backgroundColor: palette.badgeBg, borderColor: palette.badgeBorder },
+                        ]}
+                      >
+                        <Text
+                          style={[styles.expandedRowBadgeText, { color: palette.badgeText }]}
+                          numberOfLines={1}
+                          ellipsizeMode="tail"
+                          maxFontSizeMultiplier={1.08}
+                        >
+                          {item.trailingBadge}
+                        </Text>
+                      </View>
+                      <View style={[styles.expandedRowPill, { backgroundColor: palette.pillBg }]}>
+                        <Text
+                          style={[styles.expandedRowPillText, { color: palette.pillText }]}
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={1.08}
+                        >
+                          {item.actionLabel ? `${item.actionLabel} ›` : '查看 ›'}
+                        </Text>
+                      </View>
+                    </View>
+                  </TouchableOpacity>
+                );
+              }
+
               return (
                 <TouchableOpacity
                   key={item.id}
@@ -437,22 +503,6 @@ const SmartNoticeDockComponent: React.FC<SmartNoticeDockProps> = ({
                       </Text>
                     )}
                   </View>
-                  {!!item.trailingBadge && (
-                    <View
-                      style={[
-                        styles.expandedRowBadge,
-                        { backgroundColor: palette.badgeBg, borderColor: palette.badgeBorder },
-                      ]}
-                    >
-                      <Text
-                        style={[styles.expandedRowBadgeText, { color: palette.badgeText }]}
-                        numberOfLines={1}
-                        maxFontSizeMultiplier={1.08}
-                      >
-                        {item.trailingBadge}
-                      </Text>
-                    </View>
-                  )}
                   <View style={[styles.expandedRowPill, { backgroundColor: palette.pillBg }]}>
                     <Text
                       style={[styles.expandedRowPillText, { color: palette.pillText }]}
@@ -625,6 +675,35 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingVertical: 8,
       paddingHorizontal: 10,
       gap: 6,
+    },
+    expandedRowCardStacked: {
+      borderRadius: 12,
+      borderWidth: 1,
+      paddingVertical: 8.5,
+      paddingHorizontal: 10,
+      gap: 7,
+    },
+    expandedRowTopSection: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 7,
+    },
+    expandedRowTopIcon: {
+      fontSize: 14,
+      lineHeight: 18,
+      marginTop: 0.5,
+      flexShrink: 0,
+    },
+    expandedRowFooter: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      paddingTop: 1,
+    },
+    expandedRowFooterBadge: {
+      flexShrink: 1,
+      minWidth: 0,
     },
     expandedRowIcon: {
       fontSize: 14,
