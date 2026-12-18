@@ -419,52 +419,63 @@ const SmartNoticeDockComponent: React.FC<SmartNoticeDockProps> = ({
                       { backgroundColor: palette.bg, borderColor: palette.border },
                     ]}
                   >
-                    <View style={styles.expandedRowTopSection}>
-                      <Text style={styles.expandedRowTopIcon}>{item.icon}</Text>
-                      <View style={styles.expandedRowTextWrap}>
+                    <Text style={styles.expandedRowIcon}>{item.icon}</Text>
+                    <View style={styles.expandedRowStackedBody}>
+                      <View style={styles.expandedRowTopLine}>
                         <Text
-                          style={[styles.expandedRowText, { color: palette.text }]}
+                          style={[
+                            styles.expandedRowText,
+                            styles.expandedRowTitleFlex,
+                            { color: palette.text },
+                          ]}
                           numberOfLines={2}
                           maxFontSizeMultiplier={1.1}
                         >
                           {item.expandedTitle}
                         </Text>
-                        {!!item.expandedSubtext && (
+                        <View style={[styles.expandedRowPill, { backgroundColor: palette.pillBg }]}>
                           <Text
-                            style={[styles.expandedRowSubtext, { color: palette.text }]}
+                            style={[styles.expandedRowPillText, { color: palette.pillText }]}
+                            numberOfLines={1}
+                            maxFontSizeMultiplier={1.08}
+                          >
+                            {item.actionLabel ? `${item.actionLabel} ›` : '查看 ›'}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.expandedRowBottomLine}>
+                        {item.expandedSubtext ? (
+                          <Text
+                            style={[
+                              styles.expandedRowSubtext,
+                              styles.expandedRowSubtextFlex,
+                              { color: palette.text },
+                            ]}
                             numberOfLines={2}
                             maxFontSizeMultiplier={1.08}
                           >
                             {item.expandedSubtext}
                           </Text>
+                        ) : (
+                          <View style={styles.expandedRowSubtextSpacer} />
                         )}
-                      </View>
-                    </View>
-                    <View style={styles.expandedRowFooter}>
-                      <View
-                        style={[
-                          styles.expandedRowBadge,
-                          styles.expandedRowFooterBadge,
-                          { backgroundColor: palette.badgeBg, borderColor: palette.badgeBorder },
-                        ]}
-                      >
-                        <Text
-                          style={[styles.expandedRowBadgeText, { color: palette.badgeText }]}
-                          numberOfLines={1}
-                          ellipsizeMode="tail"
-                          maxFontSizeMultiplier={1.08}
+                        <View
+                          style={[
+                            styles.expandedRowBadge,
+                            styles.expandedRowBottomBadge,
+                            { backgroundColor: palette.badgeBg, borderColor: palette.badgeBorder },
+                          ]}
                         >
-                          {item.trailingBadge}
-                        </Text>
-                      </View>
-                      <View style={[styles.expandedRowPill, { backgroundColor: palette.pillBg }]}>
-                        <Text
-                          style={[styles.expandedRowPillText, { color: palette.pillText }]}
-                          numberOfLines={1}
-                          maxFontSizeMultiplier={1.08}
-                        >
-                          {item.actionLabel ? `${item.actionLabel} ›` : '查看 ›'}
-                        </Text>
+                          <Text
+                            style={[styles.expandedRowBadgeText, { color: palette.badgeText }]}
+                            numberOfLines={1}
+                            ellipsizeMode="tail"
+                            maxFontSizeMultiplier={1.08}
+                          >
+                            {item.trailingBadge}
+                          </Text>
+                        </View>
                       </View>
                     </View>
                   </TouchableOpacity>
@@ -674,36 +685,47 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderWidth: 1,
       paddingVertical: 8,
       paddingHorizontal: 10,
-      gap: 6,
+      gap: 7,
     },
     expandedRowCardStacked: {
+      flexDirection: 'row',
+      alignItems: 'center',
       borderRadius: 12,
       borderWidth: 1,
-      paddingVertical: 8.5,
+      paddingVertical: 8,
       paddingHorizontal: 10,
       gap: 7,
     },
-    expandedRowTopSection: {
+    expandedRowStackedBody: {
+      flex: 1,
+      minWidth: 0,
+      gap: 4,
+    },
+    expandedRowTopLine: {
       flexDirection: 'row',
-      alignItems: 'flex-start',
-      gap: 7,
+      alignItems: 'center',
+      gap: 8,
     },
-    expandedRowTopIcon: {
-      fontSize: 14,
-      lineHeight: 18,
-      marginTop: 0.5,
-      flexShrink: 0,
+    expandedRowTitleFlex: {
+      flex: 1,
+      minWidth: 0,
     },
-    expandedRowFooter: {
+    expandedRowBottomLine: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: 8,
-      paddingTop: 1,
     },
-    expandedRowFooterBadge: {
-      flexShrink: 1,
+    expandedRowSubtextFlex: {
+      flex: 1,
       minWidth: 0,
+    },
+    expandedRowSubtextSpacer: {
+      flex: 1,
+    },
+    expandedRowBottomBadge: {
+      maxWidth: '55%',
+      flexShrink: 1,
     },
     expandedRowIcon: {
       fontSize: 14,
