@@ -76,7 +76,7 @@ describe('首頁待辦與待繳橫條文案計算 (headerNotice.ts)', () => {
   });
 
   describe('單獨待繳帳單橫條', () => {
-    it('1 筆固定金額帳單應顯示帳單名、到期狀態與金額尾標', () => {
+    it('1 筆固定金額帳單應顯示帳單名與到期狀態，且不顯示金額或逾期尾標', () => {
       const bill = getBillDueInfoForPeriod(makeRule({ name: '中華電信月租', due_day: 30, default_amount: 599 }), NOW, NOW);
       const info = buildHeaderNoticeInfo({
         transactions: [],
@@ -90,10 +90,31 @@ describe('首頁待辦與待繳橫條文案計算 (headerNotice.ts)', () => {
 
       expect(info.isSingleBillRow).toBe(true);
       expect(info.billSingleTitle).toBe('待繳 · 中華電信月租（明日扣款）');
-      expect(info.billTrailingBadge).toBe('$599');
+      expect(info.billTrailingBadge).toBeNull();
+      expect(info.billFullBadge).toBeNull();
+      expect(info.billOverdueCount).toBe(0);
+
+      const overdueSingle = getBillDueInfoForPeriod(
+        makeRule({ id: 'b-overdue-1', name: '筆電', due_day: 26, default_amount: 2500 }),
+        NOW,
+        NOW
+      );
+      const overdueInfo = buildHeaderNoticeInfo({
+        transactions: [],
+        pendingMemos: [],
+        pendingBills: [overdueSingle],
+        filterMemberId: USER_DAD.id,
+        currentUser: USER_DAD,
+        members: [USER_DAD],
+        now: NOW,
+      });
+      expect(overdueInfo.billSingleTitle).toBe('待繳 · 筆電（逾期 3 天）');
+      expect(overdueInfo.billTrailingBadge).toBeNull();
+      expect(overdueInfo.billFullBadge).toBeNull();
+      expect(overdueInfo.billOverdueCount).toBe(1);
     });
 
-    it('1 筆浮動金額帳單應標註約估金額尾標', () => {
+    it('1 筆浮動金額帳單同樣不顯示金額尾標', () => {
       const bill = getBillDueInfoForPeriod(
         makeRule({ name: '電費', amount_type: 'variable', default_amount: 1800, due_day: 29 }),
         NOW,
@@ -110,10 +131,12 @@ describe('首頁待辦與待繳橫條文案計算 (headerNotice.ts)', () => {
       });
 
       expect(info.billSingleTitle).toBe('待繳 · 電費（今日扣款）');
-      expect(info.billTrailingBadge).toBe('約 $1,800');
+      expect(info.billTrailingBadge).toBeNull();
+      expect(info.billFullBadge).toBeNull();
+      expect(info.billOverdueCount).toBe(0);
     });
 
-    it('無預估金額或開啟隱私遮罩時，尾標改顯示到期狀態', () => {
+    it('無預估金額或開啟隱私遮罩時，顯示一致且不顯示尾標', () => {
       const zeroBill = getBillDueInfoForPeriod(
         makeRule({ name: '天然瓦斯費', amount_type: 'variable', default_amount: 0, due_day: 29 }),
         NOW,
@@ -128,8 +151,9 @@ describe('首頁待辦與待繳橫條文案計算 (headerNotice.ts)', () => {
         members: [USER_DAD],
         now: NOW,
       });
-      expect(infoZero.billSingleTitle).toBe('待繳 · 天然瓦斯費');
-      expect(infoZero.billTrailingBadge).toBe('今日扣款');
+      expect(infoZero.billSingleTitle).toBe('待繳 · 天然瓦斯費（今日扣款）');
+      expect(infoZero.billTrailingBadge).toBeNull();
+      expect(infoZero.billFullBadge).toBeNull();
 
       const pricedBill = getBillDueInfoForPeriod(makeRule({ default_amount: 1200, due_day: 29 }), NOW, NOW);
       const infoMasked = buildHeaderNoticeInfo({
@@ -142,11 +166,12 @@ describe('首頁待辦與待繳橫條文案計算 (headerNotice.ts)', () => {
         isPrivacyMaskActive: true,
         now: NOW,
       });
-      expect(infoMasked.billSingleTitle).toBe('待繳 · 中華電信月租');
-      expect(infoMasked.billTrailingBadge).toBe('今日扣款');
+      expect(infoMasked.billSingleTitle).toBe('待繳 · 中華電信月租（今日扣款）');
+      expect(infoMasked.billTrailingBadge).toBeNull();
+      expect(infoMasked.billFullBadge).toBeNull();
     });
 
-    it('多筆待繳含逾期與浮動金額時應顯示總筆數、最急帳單與共約總額', () => {
+    it('多筆待繳含逾期與浮動金額時應計算逾期筆數並省略右下金額與狀態膠囊（遮罩內外一致）', () => {
       const overdueBill = getBillDueInfoForPeriod(
         makeRule({ id: 'b1', name: '水費', amount_type: 'variable', default_amount: 650, due_day: 27 }),
         NOW,
@@ -168,7 +193,9 @@ describe('首頁待辦與待繳橫條文案計算 (headerNotice.ts)', () => {
       });
 
       expect(info.billSingleTitle).toBe('待繳(2) · 水費（逾期 2 天）等');
-      expect(info.billTrailingBadge).toBe('共約 $2,450');
+      expect(info.billTrailingBadge).toBeNull();
+      expect(info.billFullBadge).toBeNull();
+      expect(info.billOverdueCount).toBe(1);
 
       const masked = buildHeaderNoticeInfo({
         transactions: [],
@@ -180,7 +207,10 @@ describe('首頁待辦與待繳橫條文案計算 (headerNotice.ts)', () => {
         isPrivacyMaskActive: true,
         now: NOW,
       });
-      expect(masked.billTrailingBadge).toBe('逾期 1 筆');
+      expect(masked.billSingleTitle).toBe(info.billSingleTitle);
+      expect(masked.billTrailingBadge).toBeNull();
+      expect(masked.billFullBadge).toBeNull();
+      expect(masked.billOverdueCount).toBe(1);
     });
   });
 
@@ -297,7 +327,7 @@ describe('首頁待辦與待繳橫條文案計算 (headerNotice.ts)', () => {
       expect(info.memoTrailingBadge).toBe('3票');
     });
 
-    it('無協作時：今日單筆、逾期＋今日多筆與未來 7 天近期待辦皆應展開標題與尾標', () => {
+    it('無協作時：今日單筆、逾期＋今日多筆與未來 7 天近期待辦皆應展開標題並省略重複尾標', () => {
       const todayMemo = makeMemo({ id: 't1', reminder_date: TODAY_YMD, note: '帶小孩打預防針' });
       const singleToday = buildHeaderNoticeInfo({
         transactions: [todayMemo],
@@ -309,7 +339,8 @@ describe('首頁待辦與待繳橫條文案計算 (headerNotice.ts)', () => {
         now: NOW,
       });
       expect(singleToday.memoSingleTitle).toBe('今日待辦 · 帶小孩打預防針');
-      expect(singleToday.memoTrailingBadge).toBe('今天');
+      expect(singleToday.memoTrailingBadge).toBeNull();
+      expect(singleToday.memoFullBadge).toBeNull();
 
       const overdueMemo = makeMemo({
         id: 'o1',
@@ -326,7 +357,8 @@ describe('首頁待辦與待繳橫條文案計算 (headerNotice.ts)', () => {
         now: NOW,
       });
       expect(multiUrgent.memoSingleTitle).toBe('待辦/逾期 · 繳幼稚園費用、帶小孩打預防針');
-      expect(multiUrgent.memoTrailingBadge).toBe('共 2 項');
+      expect(multiUrgent.memoTrailingBadge).toBeNull();
+      expect(multiUrgent.memoFullBadge).toBeNull();
 
       const tomorrowMemo = makeMemo({
         id: 'u1',
@@ -344,7 +376,8 @@ describe('首頁待辦與待繳橫條文案計算 (headerNotice.ts)', () => {
       });
       expect(singleUpcoming.isUrgentMemo).toBe(true);
       expect(singleUpcoming.memoSingleTitle).toBe('近期待辦 · 領包裹');
-      expect(singleUpcoming.memoTrailingBadge).toBe('明日待辦');
+      expect(singleUpcoming.memoTrailingBadge).toBeNull();
+      expect(singleUpcoming.memoFullBadge).toBeNull();
 
       const laterMemo = makeMemo({
         id: 'u2',
@@ -361,7 +394,8 @@ describe('首頁待辦與待繳橫條文案計算 (headerNotice.ts)', () => {
         now: NOW,
       });
       expect(multiUpcoming.memoSingleTitle).toBe('近期待辦 · 領包裹（明日待辦）等');
-      expect(multiUpcoming.memoTrailingBadge).toBe('共 2 項');
+      expect(multiUpcoming.memoTrailingBadge).toBeNull();
+      expect(multiUpcoming.memoFullBadge).toBeNull();
     });
 
     it('extractMemoPreviewText 不應外洩內部中繼標籤或編碼 merchant', () => {
@@ -378,7 +412,7 @@ describe('首頁待辦與待繳橫條文案計算 (headerNotice.ts)', () => {
   });
 
   describe('智慧底座整行摘要欄位 (Full 欄位)', () => {
-    it('同時有待繳帳單與待辦時，memoFull 欄位仍應保留緊急內容與到期標籤', () => {
+    it('同時有待繳帳單與待辦時，單筆逾期待辦應將逾期天數併入副文字並省略尾標', () => {
       const upcomingBill = getBillDueInfoForPeriod(
         makeRule({ id: 'b1', name: '筆電分期', amount_type: 'fixed', default_amount: 0, due_day: 30 }),
         NOW,
@@ -408,12 +442,12 @@ describe('首頁待辦與待繳橫條文案計算 (headerNotice.ts)', () => {
 
       expect(info.billFullTitle).toBe('待繳(2) · 筆電分期（明日扣款）等');
       expect(info.billFullSubtext).toBe('最近：筆電分期（明日扣款）、電話費 等');
-      // 未逾期且隱私遮罩開啟時不應顯示重複的「共 2 筆」
       expect(info.billFullBadge).toBeNull();
+      expect(info.billOverdueCount).toBe(0);
 
       expect(info.memoFullTitle).toBe('逾期待辦 · 醫院回診拿藥');
-      expect(info.memoFullSubtext).toBe('醫院回診拿藥');
-      expect(info.memoFullBadge).toBe('逾期 1 天');
+      expect(info.memoFullSubtext).toBe('醫院回診拿藥（逾期 1 天）');
+      expect(info.memoFullBadge).toBeNull();
     });
   });
 });

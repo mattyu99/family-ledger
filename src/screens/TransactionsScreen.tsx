@@ -1282,12 +1282,21 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
     if (headerNoticeInfo.hasPendingBills && currentFilterPendingBills.length > 0) {
       const billCount = currentFilterPendingBills.length;
+      const billOverdueCount = headerNoticeInfo.billOverdueCount;
+      const billExpandedTitle =
+        billCount === 1
+          ? billOverdueCount > 0
+            ? '1 筆帳單待繳 (已逾期)'
+            : '1 筆帳單待繳'
+          : billOverdueCount > 0
+            ? `${billCount} 筆帳單待繳 (逾期${billOverdueCount}筆)`
+            : `${billCount} 筆帳單待繳`;
       list.push({
         id: 'bill',
         icon: '🗓️',
         tone: 'danger',
         tickerText: headerNoticeInfo.billFullTitle,
-        expandedTitle: billCount === 1 ? '1 筆帳單待繳' : `${billCount} 筆帳單待繳`,
+        expandedTitle: billExpandedTitle,
         expandedSubtext: headerNoticeInfo.billFullSubtext,
         trailingBadge: headerNoticeInfo.billFullBadge,
         actionLabel: '去繳費',

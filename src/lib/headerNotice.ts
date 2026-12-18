@@ -23,6 +23,7 @@ export interface HeaderNoticeInput {
 export interface HeaderNoticeInfo {
   hasPendingBills: boolean;
   billTitle: string;
+  billOverdueCount: number;
   isMe: boolean;
   hasMemoNotice: boolean;
   hasInteractiveOrder: boolean;
@@ -208,6 +209,7 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
   const isSingleMemoRow = hasMemoNotice && !hasPendingBills;
 
   // 計算完整整行：待繳帳單摘要、副說明與尾標（無論是否與待辦並存皆產出）
+  let billOverdueCount = 0;
   let billSingleTitle = billTitle;
   let billTrailingBadge: string | null = null;
   let billFullTitle = billTitle;
@@ -218,29 +220,16 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
     const first = pendingBills[0];
     const firstName = (first.rule.name || first.rule.merchant || '固定帳單').trim();
     const secondName = (pendingBills[1]?.rule.name || pendingBills[1]?.rule.merchant || '').trim();
-    const totalAmount = pendingBills.reduce(
-      (sum, item) => sum + (Number(item.rule.default_amount) || 0),
-      0
-    );
-    const hasVariable = pendingBills.some((item) => item.rule.amount_type === 'variable');
-    const canShowAmount = !isPrivacyMaskActive && totalAmount > 0;
-    const overdueCount = pendingBills.filter((b) => b.isOverdue).length;
+    billOverdueCount = pendingBills.filter((b) => b.isOverdue).length;
 
     if (pendingBills.length === 1) {
       billFullTitle = `待繳 · ${firstName}（${first.badgeText}）`;
       billFullSubtext = `${firstName}（${first.badgeText}）`;
-      billFullBadge = canShowAmount
-        ? `${first.rule.amount_type === 'variable' ? '約 ' : ''}$${Math.round(totalAmount).toLocaleString()}`
-        : first.badgeText;
+      billFullBadge = null;
 
       if (isSingleBillRow) {
-        if (canShowAmount) {
-          billSingleTitle = `待繳 · ${firstName}（${first.badgeText}）`;
-          billTrailingBadge = billFullBadge;
-        } else {
-          billSingleTitle = `待繳 · ${firstName}`;
-          billTrailingBadge = first.badgeText;
-        }
+        billSingleTitle = billFullTitle;
+        billTrailingBadge = null;
       }
     } else {
       billFullTitle = `待繳(${pendingBills.length}) · ${firstName}（${first.badgeText}）等`;
@@ -248,18 +237,11 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
         secondName && secondName !== firstName
           ? `最近：${firstName}（${first.badgeText}）、${secondName} 等`
           : `最近：${firstName}（${first.badgeText}）等`;
-
-      if (canShowAmount) {
-        billFullBadge = `${hasVariable ? '共約 ' : '共 '}$${Math.round(totalAmount).toLocaleString()}`;
-      } else if (overdueCount > 0) {
-        billFullBadge = `逾期 ${overdueCount} 筆`;
-      } else {
-        billFullBadge = null;
-      }
+      billFullBadge = null;
 
       if (isSingleBillRow) {
         billSingleTitle = billFullTitle;
-        billTrailingBadge = billFullBadge ?? `共 ${pendingBills.length} 筆`;
+        billTrailingBadge = null;
       }
     }
   }
@@ -396,8 +378,8 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
 
       if (pendingMemos.length === 1) {
         computedTitle = `${firstDue?.isOverdue ? '逾期待辦' : '今日待辦'} · ${firstTitle}`;
-        computedSubtext = firstTitle;
-        computedBadge = firstDue?.isOverdue ? firstDue.badgeText : '今天';
+        computedSubtext = firstDue?.isOverdue ? `${firstTitle}（${firstDue.badgeText}）` : firstTitle;
+        computedBadge = null;
       } else {
         const secondTitle = extractMemoPreviewText(pendingMemos[1]);
         const secondSuffix =
@@ -405,7 +387,7 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
         const moreSuffix = pendingMemos.length > 2 && secondTitle !== firstTitle ? ' 等' : '';
         computedTitle = `${hasOverdueMemo ? '待辦/逾期' : '今日待辦'} · ${firstTitle}${secondSuffix}`;
         computedSubtext = `${firstTitle}${secondSuffix}${moreSuffix}`;
-        computedBadge = `共 ${pendingMemos.length} 項`;
+        computedBadge = null;
       }
     } else if (upcoming7DaysMemos.length > 0) {
       const first = upcoming7DaysMemos[0];
@@ -416,11 +398,11 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
       if (upcoming7DaysMemos.length === 1) {
         computedTitle = `近期待辦 · ${firstTitle}`;
         computedSubtext = firstTitle;
-        computedBadge = dueBadge;
+        computedBadge = null;
       } else {
         computedTitle = `近期待辦 · ${firstTitle}（${dueBadge}）等`;
         computedSubtext = `${firstTitle}（${dueBadge}）等`;
-        computedBadge = `共 ${upcoming7DaysMemos.length} 項`;
+        computedBadge = null;
       }
     }
 
@@ -437,6 +419,7 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
   return {
     hasPendingBills,
     billTitle,
+    billOverdueCount,
     isMe,
     hasMemoNotice,
     hasInteractiveOrder,
