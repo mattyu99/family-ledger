@@ -203,9 +203,94 @@ export function getTargetDisplayDate(now: Date = new Date(), useTomorrow: boolea
   return d;
 }
 
+export const TIMETABLE_EVENING_PREVIEW_MINUTES = 19 * 60 + 30;
+export const TIMETABLE_PICKUP_GRACE_MINUTES = 30;
+
+export function parseTimeHmToMinutes(raw?: string | null): number | null {
+  if (typeof raw !== 'string') return null;
+  const match = raw.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const h = Number(match[1]);
+  const min = Number(match[2]);
+  if (h === 24 && min === 0) return 24 * 60;
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
 export function isEveningPreviewTime(now: Date = new Date()): boolean {
   const minutes = now.getHours() * 60 + now.getMinutes();
-  return minutes >= 19 * 60 + 30;
+  return minutes >= TIMETABLE_EVENING_PREVIEW_MINUTES;
+}
+
+function resolveScopedTimetables(
+  timetables: LedgerTimetable[],
+  currentUser?: Profile | null
+): {
+  active: LedgerTimetable[];
+  targetTimetables: LedgerTimetable[];
+  isPersonalSchoolScope: boolean;
+} {
+  const active = (timetables || [])
+    .filter((t) => !t.is_archived)
+    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+  if (active.length === 0) {
+    return { active: [], targetTimetables: [], isPersonalSchoolScope: false };
+  }
+
+  const currentUserId = currentUser?.id;
+  const isAdmin = currentUser?.role === 'owner' || currentUser?.role === 'admin';
+  const myActiveSchoolTimetables = currentUserId
+    ? active.filter((t) => t.member_id === currentUserId && t.mode === 'school')
+    : [];
+  const isPersonalSchoolScope = !isAdmin && myActiveSchoolTimetables.length > 0;
+  return {
+    active,
+    targetTimetables: isPersonalSchoolScope ? myActiveSchoolTimetables : active,
+    isPersonalSchoolScope,
+  };
+}
+
+function hasPendingScheduleForDate(
+  summary: ResolvedDayScheduleSummary,
+  nowMinutes: number,
+  graceMinutes: number = TIMETABLE_PICKUP_GRACE_MINUTES
+): boolean {
+  const hasPendingEvent = summary.events.some((ev) => {
+    const endMin = parseTimeHmToMinutes(ev.endTime || ev.startTime);
+    return endMin !== null && nowMinutes < endMin + graceMinutes;
+  });
+  if (hasPendingEvent) return true;
+
+  const dismissMin = parseTimeHmToMinutes(summary.dismissalInfo.time);
+  return dismissMin !== null && nowMinutes < dismissMin + graceMinutes;
+}
+
+/**
+ * 判斷目前是否應自動切換為「明日課表」預告：
+ * 需同時滿足已達晚間預告門檻（19:30），且今日所有行程與放學時間均已超過接送緩衝（預設 30 分鐘）。
+ */
+export function shouldShowTomorrowTimetable(
+  timetables: LedgerTimetable[],
+  members: Profile[],
+  currentUser?: Profile | null,
+  now: Date = new Date(),
+  graceMinutes: number = TIMETABLE_PICKUP_GRACE_MINUTES
+): boolean {
+  if (!isEveningPreviewTime(now)) return false;
+
+  const { targetTimetables } = resolveScopedTimetables(timetables, currentUser);
+  if (targetTimetables.length === 0) return true;
+
+  const todayDate = getTargetDisplayDate(now, false);
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  for (const tt of targetTimetables) {
+    const summary = resolveDayScheduleSummary(tt, todayDate, members, currentUser?.id);
+    if (hasPendingScheduleForDate(summary, nowMinutes, graceMinutes)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function createEmptyTimetable(params: {
@@ -597,25 +682,23 @@ export function buildSmartNoticeTimetableSummary(
   currentUser?: Profile | null,
   now: Date = new Date()
 ): SmartNoticeTimetableSummary | null {
-  const active = (timetables || [])
-    .filter((t) => !t.is_archived)
-    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+  const { active, targetTimetables, isPersonalSchoolScope } = resolveScopedTimetables(
+    timetables,
+    currentUser
+  );
   if (active.length === 0) return null;
 
-  const isTomorrow = isEveningPreviewTime(now);
+  const isTomorrow = shouldShowTomorrowTimetable(
+    timetables,
+    members,
+    currentUser,
+    now,
+    TIMETABLE_PICKUP_GRACE_MINUTES
+  );
   const targetDate = getTargetDisplayDate(now, isTomorrow);
   const dayLabel = TIMETABLE_DAY_LABELS[getTimetableDayKeyForDate(targetDate)];
   const prefix = isTomorrow ? '明日' : '今日';
-
   const currentUserId = currentUser?.id;
-  const isAdmin = currentUser?.role === 'owner' || currentUser?.role === 'admin';
-  const myActiveSchoolTimetables = currentUserId
-    ? active.filter((t) => t.member_id === currentUserId && t.mode === 'school')
-    : [];
-
-  // 若是一般成員（非家長管理員）且有自己的學校課表，優先專注於自己的書包與接送提醒
-  const targetTimetables =
-    !isAdmin && myActiveSchoolTimetables.length > 0 ? myActiveSchoolTimetables : active;
 
   const summaries = targetTimetables.map((tt) =>
     resolveDayScheduleSummary(tt, targetDate, members, currentUserId)
@@ -630,21 +713,29 @@ export function buildSmartNoticeTimetableSummary(
       s.dayOverrides.length > 0
   );
 
-  if (meaningful.length === 0) {
-    return {
-      isTomorrow,
-      dayLabel,
-      tickerText: `${prefix}課表(${dayLabel})：無排定課程 · 點擊檢視週課表`,
-      expandedTitle: `${prefix}課表 (${dayLabel})`,
-      expandedSubtext: `${dayLabel}無排定學校或課後行程，可點擊查看完整週課表`,
-      trailingBadge: `${active.length} 份課表`,
-    };
-  }
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const isEveningCarryOver = !isTomorrow && isEveningPreviewTime(now);
+  const pendingEveningSummaries = isEveningCarryOver
+    ? meaningful.filter((s) =>
+        hasPendingScheduleForDate(s, nowMinutes, TIMETABLE_PICKUP_GRACE_MINUTES)
+      )
+    : [];
+  const displaySummaries =
+    pendingEveningSummaries.length > 0 ? pendingEveningSummaries : meaningful;
+
+  // 目標日無任何課程、課後行程、攜帶提醒或異動時，首頁隱藏課表提醒卡
+  if (displaySummaries.length === 0) return null;
+
+  const isEventActiveForNotice = (ev: ResolvedAfterSchoolEvent): boolean => {
+    if (isTomorrow) return true;
+    const endMin = parseTimeHmToMinutes(ev.endTime || ev.startTime);
+    return endMin === null || nowMinutes < endMin + TIMETABLE_PICKUP_GRACE_MINUTES;
+  };
 
   // 計算當前使用者需要接送的次數
-  const myPickups = meaningful.flatMap((s) =>
+  const myPickups = displaySummaries.flatMap((s) =>
     s.events
-      .filter((ev) => ev.isPickupByCurrentUser)
+      .filter((ev) => ev.isPickupByCurrentUser && isEventActiveForNotice(ev))
       .map((ev) => ({
         memberName: s.memberName.replace(/\s*\(.*?\)\s*/g, ''),
         title: ev.title,
@@ -652,17 +743,19 @@ export function buildSmartNoticeTimetableSummary(
       }))
   );
 
-  const compactSegments = meaningful.map((s) => {
+  const compactSegments = displaySummaries.map((s) => {
     const shortName = s.memberName.replace(/\s*\(.*?\)\s*/g, '');
     const parts: string[] = [];
+    const upcomingEvents = s.events.filter(isEventActiveForNotice);
     if (s.events.length > 0) {
-      const lastEv = s.events[s.events.length - 1];
-      const pickupTag = lastEv.isPickupByCurrentUser
+      const chosenEv =
+        upcomingEvents.length > 0 ? upcomingEvents[0] : s.events[s.events.length - 1];
+      const pickupTag = chosenEv.isPickupByCurrentUser
         ? '(你接)'
-        : lastEv.pickupMemberName
-        ? `(${lastEv.pickupMemberName.replace(/\s*\(.*?\)\s*/g, '')}接)`
+        : chosenEv.pickupMemberName
+        ? `(${chosenEv.pickupMemberName.replace(/\s*\(.*?\)\s*/g, '')}接)`
         : '';
-      parts.push(`${lastEv.endTime || lastEv.startTime} ${lastEv.title}${pickupTag}`);
+      parts.push(`${chosenEv.endTime || chosenEv.startTime} ${chosenEv.title}${pickupTag}`);
     } else if (s.dismissalInfo.time) {
       parts.push(
         `${s.dismissalInfo.time} 放學${s.dismissalInfo.label ? `(${s.dismissalInfo.label})` : ''}`
@@ -670,28 +763,27 @@ export function buildSmartNoticeTimetableSummary(
     } else if (s.dayOverrides.length > 0) {
       parts.push(s.dayOverrides[0].note);
     }
-    if (s.bringReminders.length > 0) {
+    if (s.bringReminders.length > 0 && !(isEveningCarryOver && upcomingEvents.length > 0)) {
       parts.push(s.bringReminders[0]);
     }
 
     const body = parts.join(' · ') || '有排程';
-    return !isAdmin && myActiveSchoolTimetables.length > 0 ? body : `${shortName} ${body}`;
+    return isPersonalSchoolScope ? body : `${shortName} ${body}`;
   });
 
   const tickerText = `${prefix}${isTomorrow ? '上學' : '課表'}(${dayLabel})：${compactSegments
     .slice(0, 2)
     .join(' ｜ ')}`;
 
-  const expandedTitle =
-    !isAdmin && myActiveSchoolTimetables.length > 0
-      ? `${prefix}上學 (${dayLabel})`
-      : `${prefix}課表 (${dayLabel})`;
+  const expandedTitle = isPersonalSchoolScope
+    ? `${prefix}上學 (${dayLabel})`
+    : `${prefix}課表 (${dayLabel})`;
 
   const expandedSubtext = compactSegments.join(' · ');
   const trailingBadge =
     myPickups.length > 0
       ? `🚗 需接送 ${myPickups.length} 趟`
-      : `${meaningful.length} 位有行程`;
+      : `${displaySummaries.length} 位有行程`;
 
   return {
     isTomorrow,

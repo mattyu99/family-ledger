@@ -32,11 +32,11 @@ import {
   getDisplayDayKeysForTimetable,
   getTargetDisplayDate,
   getTimetableDayKeyForDate,
-  isEveningPreviewTime,
   matchMemberIdByHint,
   mergeTimetableSchoolGrid,
   NormalizedAiTimetableResult,
   resolveDayScheduleSummary,
+  shouldShowTomorrowTimetable,
   TIMETABLE_DAY_KEYS,
   TIMETABLE_DAY_LABELS,
 } from '../lib/timetable';
@@ -165,8 +165,9 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
 
   const [viewMode, setViewMode] = useState<'overview' | 'weekly'>('overview');
   const [dayToggle, setDayToggle] = useState<'today' | 'tomorrow'>(() =>
-    isEveningPreviewTime() ? 'tomorrow' : 'today'
+    shouldShowTomorrowTimetable(timetables, members, currentUser) ? 'tomorrow' : 'today'
   );
+  const wasVisibleRef = useRef(false);
   const [scopeFilter, setScopeFilter] = useState<'all' | 'mine'>('all');
   const [showArchived, setShowArchived] = useState(false);
   const [selectedTimetableId, setSelectedTimetableId] = useState<string>('');
@@ -179,6 +180,15 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
   const [isApplyingAiImport, setIsApplyingAiImport] = useState(false);
 
   const entryAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (visible && !wasVisibleRef.current) {
+      setDayToggle(
+        shouldShowTomorrowTimetable(timetables, members, currentUser) ? 'tomorrow' : 'today'
+      );
+    }
+    wasVisibleRef.current = visible;
+  }, [visible, timetables, members, currentUser]);
 
   useEffect(() => {
     if (visible) {

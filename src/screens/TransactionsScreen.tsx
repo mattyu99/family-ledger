@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import {
+  AppState,
   View,
   TouchableOpacity,
   ScrollView,
@@ -1256,6 +1257,25 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     setIsNoticeDockExpanded(false);
   }, []);
 
+  // 每分鐘與 App 回到前景時推進時鐘刻度，讓課表提醒能於接送緩衝結束後即時自動切換
+  const [noticeClockMinute, setNoticeClockMinute] = useState(() =>
+    Math.floor(Date.now() / 60000)
+  );
+  useEffect(() => {
+    const syncClockMinute = () => {
+      const next = Math.floor(Date.now() / 60000);
+      setNoticeClockMinute((prev) => (prev === next ? prev : next));
+    };
+    const intervalId = setInterval(syncClockMinute, 30000);
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') syncClockMinute();
+    });
+    return () => {
+      clearInterval(intervalId);
+      appStateSub.remove();
+    };
+  }, []);
+
   // 整合式智慧提醒底座資料清單（依急迫度排序：帳單 -> 待辦/協作 -> 發票核對 -> 重複整理 -> 定期備份）
   const smartNoticeItems = useMemo<SmartNoticeItem[]>(() => {
     const list: SmartNoticeItem[] = [];
@@ -1297,7 +1317,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       });
     }
 
-    const timetableNotice = buildSmartNoticeTimetableSummary(timetables, members, currentUser);
+    const timetableNotice = buildSmartNoticeTimetableSummary(
+      timetables,
+      members,
+      currentUser,
+      new Date(noticeClockMinute * 60000)
+    );
     if (timetableNotice && onOpenTimetableModal) {
       list.push({
         id: 'timetable',
@@ -1400,6 +1425,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     timetables,
     members,
     currentUser,
+    noticeClockMinute,
     onOpenTimetableModal,
     cloudSyncViewMode,
     memberScopedUnreviewedStats,

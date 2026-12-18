@@ -14,6 +14,8 @@ import {
   resolveDayScheduleSummary,
   sanitizePeriodSlots,
   serializeTimetableToCloudRow,
+  shouldShowTomorrowTimetable,
+  TIMETABLE_PICKUP_GRACE_MINUTES,
 } from '../timetable';
 import { LedgerTimetable, Profile } from '../../types/database';
 import { isValidUUID } from '../uuid';
@@ -200,6 +202,116 @@ describe('timetable 純邏輯與雙模式範本測試', () => {
     expect(kidNotice?.isTomorrow).toBe(true);
     expect(kidNotice?.tickerText).toContain('帶樂器/直笛');
     expect(kidNotice?.tickerText).not.toContain('豆豆');
+  });
+
+  test('晚間仍有未下課或 30 分鐘接送緩衝內之行程時維持今日課表，結束並無明日行程時隱藏空卡', () => {
+    expect(TIMETABLE_PICKUP_GRACE_MINUTES).toBe(30);
+
+    const kid1Tt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_1_ID,
+      title: '115上 · 國一課表',
+      preset: 'junior_high',
+    });
+    kid1Tt.after_school_events = [
+      {
+        id: 'ev-kid1-fri',
+        day: 'fri',
+        title: '國一文科班',
+        startTime: '18:00',
+        endTime: '20:30',
+        pickupMode: 'member',
+        pickupMemberId: MOM_ID,
+      },
+    ];
+
+    const kid3Tt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_3_ID,
+      title: '115上 · 國三915課表',
+      preset: 'junior_high',
+    });
+    kid3Tt.school_grid.fri = {
+      '1': { subject: '國文' },
+      '5': { subject: '體育' },
+      '8': { subject: '輔導' },
+    };
+    kid3Tt.after_school_events = [
+      {
+        id: 'ev-kid3-fri',
+        day: 'fri',
+        title: '國三理化班',
+        startTime: '18:00',
+        endTime: '21:00',
+        pickupMode: 'member',
+        pickupMemberId: DAD_ID,
+      },
+    ];
+
+    const momScheduleTt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: MOM_ID,
+      title: '家庭運動課表',
+      preset: 'adult_schedule',
+      mode: 'schedule',
+    });
+    momScheduleTt.after_school_events = [
+      {
+        id: 'ev-mom-fri',
+        day: 'fri',
+        title: '午間瑜珈',
+        startTime: '12:00',
+        endTime: '13:00',
+        pickupMode: 'none',
+      },
+    ];
+
+    const allTimetables = [kid1Tt, kid3Tt, momScheduleTt];
+
+    // 週五 20:10：超過 19:30 但 20:30 與 21:00 補習班尚未結束，必須維持今日（週五）提醒
+    const fri2010 = new Date(2026, 11, 18, 20, 10, 0);
+    expect(shouldShowTomorrowTimetable(allTimetables, MEMBERS, MEMBERS[0], fri2010)).toBe(false);
+    const notice2010 = buildSmartNoticeTimetableSummary(allTimetables, MEMBERS, MEMBERS[0], fri2010);
+    expect(notice2010).not.toBeNull();
+    expect(notice2010?.isTomorrow).toBe(false);
+    expect(notice2010?.dayLabel).toBe('週五');
+    expect(notice2010?.expandedTitle).toBe('今日課表 (週五)');
+    expect(notice2010?.expandedSubtext).toContain('20:30 國一文科班(瑩媽接)');
+    expect(notice2010?.expandedSubtext).toContain('21:00 國三理化班(你接)');
+    expect(notice2010?.expandedSubtext).not.toContain('午間瑜珈');
+    expect(notice2010?.trailingBadge).toBe('🚗 需接送 1 趟');
+
+    // 週五 21:15：20:30 已過 30 分鐘緩衝（21:00），21:00 理化班仍在 30 分鐘接送緩衝內（到 21:30）
+    const fri2115 = new Date(2026, 11, 18, 21, 15, 0);
+    expect(shouldShowTomorrowTimetable(allTimetables, MEMBERS, MEMBERS[0], fri2115)).toBe(false);
+    const notice2115 = buildSmartNoticeTimetableSummary(allTimetables, MEMBERS, MEMBERS[0], fri2115);
+    expect(notice2115?.isTomorrow).toBe(false);
+    expect(notice2115?.expandedSubtext).not.toContain('國一文科班');
+    expect(notice2115?.expandedSubtext).toContain('21:00 國三理化班(你接)');
+    expect(notice2115?.trailingBadge).toBe('🚗 需接送 1 趟');
+
+    // 週五 21:30：21:00 + 30 分鐘緩衝到期，切為明日週六；週六無任何行程時直接隱藏（回傳 null）
+    const fri2130 = new Date(2026, 11, 18, 21, 30, 0);
+    expect(shouldShowTomorrowTimetable(allTimetables, MEMBERS, MEMBERS[0], fri2130)).toBe(true);
+    expect(buildSmartNoticeTimetableSummary(allTimetables, MEMBERS, MEMBERS[0], fri2130)).toBeNull();
+
+    // 週六白天 10:00 且週六無任何行程時同樣隱藏
+    const sat1000 = new Date(2026, 11, 19, 10, 0, 0);
+    expect(buildSmartNoticeTimetableSummary(allTimetables, MEMBERS, MEMBERS[0], sat1000)).toBeNull();
+
+    // 若週六有排定行程（例如 09:00 羽球課），週五 21:30 緩衝到期後正常切為明日週六預告
+    momScheduleTt.after_school_events.push({
+      id: 'ev-mom-sat',
+      day: 'sat',
+      title: '羽球課',
+      startTime: '09:00',
+      endTime: '11:00',
+      pickupMode: 'none',
+    });
+    const satPreview = buildSmartNoticeTimetableSummary(allTimetables, MEMBERS, MEMBERS[0], fri2130);
+    expect(satPreview?.isTomorrow).toBe(true);
+    expect(satPreview?.dayLabel).toBe('週六');
+    expect(satPreview?.expandedSubtext).toContain('11:00 羽球課');
   });
 
   test('複製新學期會保留課後行程與規則並清除單日異動，同時能偵測週末與序列化還原', () => {
