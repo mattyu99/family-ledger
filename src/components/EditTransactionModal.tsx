@@ -2117,10 +2117,18 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       !areInvoiceMerchantsEquivalent(manualTx.merchant, invoiceTx.merchant)
         ? `\n• 備註將自動附記開立抬頭（${cleanBusinessName(invoiceTx.merchant) || invoiceTx.merchant.trim()}）`
         : '';
+    const backfillMerchantName =
+      !manualTx.merchant?.trim() && invoiceTx.merchant?.trim()
+        ? invoiceTx.merchant.trim()
+        : '';
+    const backfillMerchantHint = backfillMerchantName
+      ? `\n• 原記帳未填店家，合併後將自動補填店家「${backfillMerchantName}」`
+      : '';
+    const mergedMerchant = manualTx.merchant?.trim() || invoiceTx.merchant?.trim() || '未填店家';
 
     showConfirm(
       '🔗 合併重複消費為同一筆',
-      `將保留以下原本記帳（完整保留分類、付款方式與個人備註）：\n✅ ${manualDate} · ${manualMerchant}（NT$ ${Number(manualTx.amount).toLocaleString()}）\n\n並補入這筆的發票（${invNo}）與商品明細，之後刪除重複紀錄：\n🗑️ ${invDate} · ${invMerchant}（NT$ ${Number(invoiceTx.amount).toLocaleString()}）${diffIssuerHint}\n\n確定要合併為同一筆嗎？`,
+      `將保留以下原本記帳（完整保留分類、付款方式與個人備註）：\n✅ ${manualDate} · ${manualMerchant}（NT$ ${Number(manualTx.amount).toLocaleString()}）\n\n並補入這筆的發票（${invNo}）與商品明細，之後刪除重複紀錄：\n🗑️ ${invDate} · ${invMerchant}（NT$ ${Number(invoiceTx.amount).toLocaleString()}）${diffIssuerHint}${backfillMerchantHint}\n\n確定要合併為同一筆嗎？`,
       async () => {
         setIsMergingDuplicate(true);
         try {
@@ -2137,7 +2145,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           onClose();
           safeAlert(
             '🔗 已合併為同一筆消費',
-            `已將發票（${invNo}）與商品明細補入「${manualMerchant}（NT$ ${Number(manualTx.amount).toLocaleString()}）」，並移除重複紀錄！`
+            `已將發票（${invNo}）與商品明細補入「${mergedMerchant}（NT$ ${Number(manualTx.amount).toLocaleString()}）」，並移除重複紀錄！`
           );
         } catch (err: any) {
           safeAlert('合併失敗', err?.message || '合併過程中發生未知錯誤');
@@ -3280,7 +3288,11 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                     ? getAccountById?.(partner.account_id) || paymentAccounts.find(a => a.id === partner.account_id)
                     : undefined;
                   const partnerPay = formatPaymentLabel(partner.payment_method, partnerAcc, paymentMethods);
-                  const manualMerchant = manualTx.merchant?.trim() || invoiceTx.merchant?.trim() || '未填店家';
+                  const manualMerchant = manualTx.merchant?.trim() || '未填店家';
+                  const backfillMerchantName =
+                    !manualTx.merchant?.trim() && invoiceTx.merchant?.trim()
+                      ? invoiceTx.merchant.trim()
+                      : '';
                   const cleanedIssuer = invoiceTx.merchant?.trim()
                     ? cleanBusinessName(invoiceTx.merchant) || invoiceTx.merchant.trim()
                     : '';
@@ -3326,7 +3338,10 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                       </View>
 
                       <Text style={styles.duplicatePairHint} maxFontSizeMultiplier={1.08}>
-                        合併後將保留「{manualMerchant}」的分類與付款方式，補入發票（{invoiceTx.invoice_number}）並移除重複紀錄
+                        合併後將保留「{manualMerchant}」的分類與付款方式，
+                        {backfillMerchantName
+                          ? `補入發票（${invoiceTx.invoice_number}）與店家「${backfillMerchantName}」並移除重複紀錄`
+                          : `補入發票（${invoiceTx.invoice_number}）並移除重複紀錄`}
                         {showDiffIssuerHint ? `；備註附記（${cleanedIssuer}）` : ''}。
                       </Text>
 

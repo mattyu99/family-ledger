@@ -319,9 +319,10 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
         silentSync: true,
       });
       await deleteTransaction(cloudTx.id);
+      const mergedMerchant = manualTx.merchant?.trim() || cloudTx.merchant?.trim() || '原手動記帳';
       setStatusBanner({
         type: 'success',
-        message: `✅ 已將發票合併至「${manualTx.merchant || '原手動記帳'}」，並移除重複的雲端新增！`,
+        message: `✅ 已將發票合併至「${mergedMerchant}」，並移除重複的雲端新增！`,
       });
     } catch (err: any) {
       showAlert('合併失敗', err?.message || '合併過程中發生未知錯誤');
@@ -333,9 +334,16 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
   const handleConfirmMergeDuplicateToManual = (cloudTx: Transaction, manualTx: Transaction) => {
     if (mergingTxId || isBatchReviewing || reviewingTxId) return;
     const manualDate = extractLocalYmdFromIso(manualTx.transacted_at);
+    const backfillMerchantName =
+      !manualTx.merchant?.trim() && cloudTx.merchant?.trim()
+        ? cloudTx.merchant.trim()
+        : '';
+    const keepNoteHint = backfillMerchantName
+      ? `（會完整保留您原本手動設定的分類、付款方式與個人備註，並自動補填店家「${backfillMerchantName}」）`
+      : '（會完整保留您原本手動設定的分類、付款方式與個人備註）';
     showConfirm(
       '🔗 合併雲端發票至原手動記帳',
-      `確定要將雲端新增的「${cloudTx.merchant || '未命名消費'}（NT$ ${Number(cloudTx.amount).toLocaleString()}）」之發票號碼與商品明細，合併補入 ${manualDate} 的手動記帳「${manualTx.merchant || '未命名消費'}」，並刪除這筆重複的雲端新增嗎？\n\n（會完整保留您原本手動設定的分類、付款方式與個人備註）`,
+      `確定要將雲端新增的「${cloudTx.merchant || '未命名消費'}（NT$ ${Number(cloudTx.amount).toLocaleString()}）」之發票號碼與商品明細，合併補入 ${manualDate} 的手動記帳「${manualTx.merchant || '未命名消費'}」，並刪除這筆重複的雲端新增嗎？\n\n${keepNoteHint}`,
       () => {
         executeMergeDuplicateToManual(cloudTx, manualTx);
       }

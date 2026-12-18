@@ -192,10 +192,17 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
       !areInvoiceMerchantsEquivalent(manualTx.merchant, invoiceTx.merchant)
         ? `\n• 備註將自動附記開立抬頭（${cleanBusinessName(invoiceTx.merchant) || invoiceTx.merchant.trim()}）`
         : '';
+    const backfillMerchantName =
+      !manualTx.merchant?.trim() && invoiceTx.merchant?.trim()
+        ? invoiceTx.merchant.trim()
+        : '';
+    const backfillMerchantHint = backfillMerchantName
+      ? `\n• 原記帳未填店家，合併後將自動補填店家「${backfillMerchantName}」`
+      : '';
 
     showConfirm(
       '🔗 合併為同一筆消費',
-      `將保留以下原本記帳（保留分類、付款方式與個人備註）：\n✅ ${manualDate} · ${manualMerchant}（NT$ ${Number(manualTx.amount).toLocaleString()}）\n\n並補入發票（${invNo}）與商品明細後刪除重複紀錄：\n🗑️ ${invDate} · ${invMerchant}（NT$ ${Number(invoiceTx.amount).toLocaleString()}）${diffIssuerHint}`,
+      `將保留以下原本記帳（保留分類、付款方式與個人備註）：\n✅ ${manualDate} · ${manualMerchant}（NT$ ${Number(manualTx.amount).toLocaleString()}）\n\n並補入發票（${invNo}）與商品明細後刪除重複紀錄：\n🗑️ ${invDate} · ${invMerchant}（NT$ ${Number(invoiceTx.amount).toLocaleString()}）${diffIssuerHint}${backfillMerchantHint}`,
       async () => {
         setMergingKey(pairKey);
         try {
@@ -337,6 +344,10 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
                   cleanedIssuer &&
                   !areInvoiceMerchantsEquivalent(manualTx.merchant, cleanedIssuer)
                 );
+                const backfillMerchantName =
+                  !manualTx.merchant?.trim() && invoiceTx.merchant?.trim()
+                    ? invoiceTx.merchant.trim()
+                    : '';
                 const itemSummary =
                   formatCloudInvoiceItemsToNote(invoiceTx.invoice_items) ||
                   stripInvoiceTag(invoiceTx.note).trim();
@@ -428,7 +439,10 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
 
                     {/* 合併預告 */}
                     <Text style={styles.mergePreviewHint} maxFontSizeMultiplier={1.08}>
-                      保留「{manualMerchant}」的分類與付款方式，補入發票並移除重複
+                      保留「{manualMerchant}」的分類與付款方式，
+                      {backfillMerchantName
+                        ? `補入發票與店家「${backfillMerchantName}」並移除重複`
+                        : '補入發票並移除重複'}
                       {showDiffIssuer ? `（備註附記 ${cleanedIssuer}）` : ''}
                     </Text>
 
