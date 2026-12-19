@@ -198,3 +198,32 @@ export async function clearOfflineQueue(): Promise<void> {
   await saveOfflineQueue([]);
 }
 
+/**
+ * 嚴格依「明確刪除名單」判定交易是否已被刪除（僅認記憶體 Set 與本機持久化刪除黑名單），
+ * 絕不因目前畫面清單尚未載入或過期閉包找不到該筆 ID 就誤判為已刪除。
+ */
+export function isTransactionExplicitlyDeleted(
+  txId: string,
+  memoryDeletedIds?: Set<string> | null,
+  persistedDeletedIdsList?: Array<string | string[] | null | undefined>
+): boolean {
+  if (!txId) return false;
+  if (memoryDeletedIds && memoryDeletedIds.has(txId)) return true;
+
+  if (Array.isArray(persistedDeletedIdsList)) {
+    for (const entry of persistedDeletedIdsList) {
+      if (!entry) continue;
+      if (Array.isArray(entry)) {
+        if (entry.includes(txId)) return true;
+      } else if (typeof entry === 'string') {
+        try {
+          const parsed = JSON.parse(entry);
+          if (Array.isArray(parsed) && parsed.includes(txId)) return true;
+        } catch {}
+      }
+    }
+  }
+
+  return false;
+}
+

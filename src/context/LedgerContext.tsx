@@ -66,6 +66,7 @@ import {
   subscribeOfflineQueue,
   cancelOfflineMutationByTxId,
   resetOfflineQueueMemoryCache,
+  isTransactionExplicitlyDeleted,
 } from '../lib/offlineQueue';
 
 
@@ -803,12 +804,18 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // 即時 App 內通知泡泡 (In-App Toast Notification)
   const [liveToast, setLiveToast] = useState<LiveToastNotification | null>(null);
   const currentUserRef = useRef<Profile>(currentUser);
+  const currentLedgerRef = useRef<Ledger>(currentLedger);
   const transactionsRef = useRef<Transaction[]>(transactions);
+  const isProcessingQueueRef = useRef<boolean>(false);
   const isMountedRef = useRef<boolean>(true);
 
   useEffect(() => {
     currentUserRef.current = currentUser;
   }, [currentUser]);
+
+  useEffect(() => {
+    currentLedgerRef.current = currentLedger;
+  }, [currentLedger]);
 
   useEffect(() => {
     transactionsRef.current = transactions;
@@ -1067,6 +1074,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const loadTimetablesRef = useRef<((id: string) => Promise<void>) | null>(null);
   const initLedgerRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const refreshLedgerRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  const processOfflineQueueRef = useRef<() => Promise<{ success: boolean; syncedCount: number; failedCount: number }>>(() =>
+    Promise.resolve({ success: true, syncedCount: 0, failedCount: 0 })
+  );
   const triggerLiveToastRef = useRef<(toast: any) => void>(() => {});
   const addTransactionRef = useRef<(data: any) => Promise<string>>(() => Promise.resolve(''));
   const saveTransactionsToStorageRef = useRef<(txs: Transaction[]) => Promise<void>>(async () => {});
@@ -6005,7 +6015,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             if (!isMountedRef.current) return;
 
             await loadLedgerData(activeLedger, authUser.id);
-            processOfflineQueue().catch(() => {});
+            processOfflineQueueRef.current().catch(() => {});
             setHasJoinedLedger(true);
             await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.HAS_JOINED), 'true');
           }
@@ -6135,38 +6145,19 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return clean;
   };
 
-  // 檢查特定交易在指定帳本中是否已在本地被刪除（支援跨帳本安全檢查，絕不與當前帳本混淆）
+  // 檢查特定交易在指定帳本中是否已明確被刪除（僅認明確刪除黑名單，絕不以畫面快取缺席誤判為已刪除）
   const isTransactionDeletedForLedger = async (txId: string, ledgerId: string): Promise<boolean> => {
     if (!txId) return false;
-    if (deletedTxIdsRef.current.has(txId)) return true;
+    if (isTransactionExplicitlyDeleted(txId, deletedTxIdsRef.current)) return true;
 
     try {
       const deletedKey = `${STORAGE_KEYS.DELETED_TX_IDS}_${ledgerId}`;
-      const savedDeletedStr = await AsyncStorage.getItem(deletedKey);
-      if (savedDeletedStr) {
-        const list = JSON.parse(savedDeletedStr);
-        if (Array.isArray(list) && list.includes(txId)) return true;
-      }
-    } catch {}
-
-    if (ledgerId === currentLedger?.id) {
-      return !transactions.some(t => t.id === txId);
-    }
-
-    // 若非當前帳本，檢查記憶體快取或該帳本專屬本機快取
-    const memList = inMemoryLedgerTxCacheRef.current.get(ledgerId);
-    if (memList && memList.length > 0) {
-      return !memList.some(t => t.id === txId);
-    }
-
-    try {
-      const savedTxStr = await AsyncStorage.getItem(`${STORAGE_KEYS.TRANSACTIONS}_${ledgerId}`);
-      if (savedTxStr) {
-        const parsed: any[] = JSON.parse(savedTxStr);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return !parsed.some((t: any) => t.id === txId);
-        }
-      }
+      const legacyDeletedKey = scopedKey(STORAGE_KEYS.DELETED_TX_IDS);
+      const [savedScopedStr, savedLegacyStr] = await Promise.all([
+        AsyncStorage.getItem(deletedKey),
+        legacyDeletedKey !== deletedKey ? AsyncStorage.getItem(legacyDeletedKey) : Promise.resolve(null),
+      ]);
+      return isTransactionExplicitlyDeleted(txId, deletedTxIdsRef.current, [savedScopedStr, savedLegacyStr]);
     } catch {}
 
     return false;
@@ -6201,7 +6192,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // 處理並批次上傳離線佇列中的待補變更 (支援跨帳本安全補同步與雙軌服務權杖穿透)
   const processOfflineQueue = async (): Promise<{ success: boolean; syncedCount: number; failedCount: number }> => {
-    if (isProcessingQueue) return { success: false, syncedCount: 0, failedCount: 0 };
+    if (isProcessingQueueRef.current) return { success: false, syncedCount: 0, failedCount: 0 };
     if (!isConfigured) return { success: false, syncedCount: 0, failedCount: 0 };
 
     const queue = await getOfflineQueue();
@@ -6209,43 +6200,42 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return { success: true, syncedCount: 0, failedCount: 0 };
     }
 
+    isProcessingQueueRef.current = true;
     setIsProcessingQueue(true);
     let synced = 0;
     let failed = 0;
     const syncedLedgerIds = new Set<string>();
 
-    for (const item of queue) {
-      const targetLedgerId = item.ledgerId || currentLedger?.id;
-      if (!targetLedgerId || isDemoLedgerId(targetLedgerId)) {
-        // 示範帳本之離線異動不向雲端上傳，直接出列
-        await dequeueOfflineMutation(item.id);
-        continue;
-      }
+    try {
+      for (const item of queue) {
+        const activeLedger = currentLedgerRef.current || currentLedger;
+        const activeUser = currentUserRef.current || currentUser;
+        const targetLedgerId = item.ledgerId || activeLedger?.id;
+        if (!targetLedgerId || isDemoLedgerId(targetLedgerId)) {
+          // 示範帳本之離線異動不向雲端上傳，直接出列
+          await dequeueOfflineMutation(item.id);
+          continue;
+        }
 
-      try {
-        if (item.type === 'insert_transaction') {
-          const raw = item.payload?.insertPayload || item.payload?.tx;
-          if (raw) {
-            const cleanPayload = cleanTransactionForSync(
-              raw,
-              currentLedger?.created_by || currentUser?.id,
-              targetLedgerId
-            );
+        try {
+          if (item.type === 'insert_transaction') {
+            const raw = item.payload?.insertPayload || item.payload?.tx;
+            if (raw) {
+              const cleanPayload = cleanTransactionForSync(
+                raw,
+                activeLedger?.created_by || activeUser?.id,
+                targetLedgerId
+              );
 
-            // 核心防護：跨帳本精準檢查此交易是否已在本地刪除，絕不誤傳上雲端！
-            const txId = cleanPayload.id;
-            const isDeletedLocally = await isTransactionDeletedForLedger(txId, targetLedgerId);
+              // 核心防護：僅依明確刪除黑名單檢查此交易是否已在本地刪除，絕不以畫面缺席誤判或主動寫入雲端墓碑
+              const txId = cleanPayload.id;
+              const isDeletedLocally = await isTransactionDeletedForLedger(txId, targetLedgerId);
 
-            if (isDeletedLocally) {
-              console.log(`[OfflineOutbox] 交易 ${txId} 已於本地刪除，取消補傳並自佇列剔除`);
-              await dequeueOfflineMutation(item.id);
-              // 同步確保雲端與墓碑無遺漏殘留
-              try {
-                await supabase.from('deleted_transactions').insert({ id: txId, ledger_id: targetLedgerId });
-                await supabase.from('transactions').delete().eq('id', txId);
-              } catch {}
-              continue;
-            }
+              if (isDeletedLocally) {
+                console.log(`[OfflineOutbox] 交易 ${txId} 已在明確刪除名單內，取消補傳並自佇列剔除`);
+                await dequeueOfflineMutation(item.id);
+                continue;
+              }
 
             // 雙軌穿透：標準與安全預存程序 / 服務權杖多重穿透
             let { error } = await supabase.from('transactions').upsert(cleanPayload);
@@ -6302,8 +6292,14 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
 
             // 本地快取解除 _isPendingSync 標記
-            if (targetLedgerId === currentLedger?.id) {
-              setTransactions(prev => prev.map(t => t.id === cleanPayload.id ? { ...t, _isPendingSync: false } : t));
+            if (targetLedgerId === activeLedger?.id) {
+              setTransactions(prev => {
+                const nextList = prev.map(t => (t.id === cleanPayload.id ? { ...t, _isPendingSync: false } : t));
+                transactionsRef.current = nextList;
+                inMemoryLedgerTxCacheRef.current.set(targetLedgerId, nextList);
+                persistTransactionsCache(nextList, targetLedgerId).catch(() => {});
+                return nextList;
+              });
             } else {
               const memList = inMemoryLedgerTxCacheRef.current.get(targetLedgerId);
               if (memList) {
@@ -6461,14 +6457,16 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           synced++;
           syncedLedgerIds.add(targetLedgerId);
         }
-      } catch (err: any) {
-        failed++;
-        console.warn(`[OfflineOutbox] 補同步失敗 [${item.id}]:`, err?.message || err);
-        await updateMutationFailure(item.id, err?.message);
+        } catch (err: any) {
+          failed++;
+          console.warn(`[OfflineOutbox] 補同步失敗 [${item.id}]:`, err?.message || err);
+          await updateMutationFailure(item.id, err?.message);
+        }
       }
+    } finally {
+      isProcessingQueueRef.current = false;
+      setIsProcessingQueue(false);
     }
-
-    setIsProcessingQueue(false);
 
     if (synced > 0) {
       setIsCloudSynced(true);
@@ -6493,7 +6491,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (!isDemoLedgerId(currentLedger.id)) {
           // 離線佇列掛載 3 秒超時防護，即使離線網路抖動亦絕不卡死下拉轉圈
           await Promise.race([
-            processOfflineQueue(),
+            processOfflineQueueRef.current(),
             new Promise(resolve => setTimeout(resolve, 3000)),
           ]);
         }
@@ -6726,7 +6724,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             const res = await claimGoogleIdentity(pendingSyncCode);
             if (res.success) {
               await AsyncStorage.removeItem(scopedKey('@family_ledger_pending_sync_code'));
-              await initLedger();
+              await initLedgerRef.current();
               triggerLiveToast({
                 id: `auth-sync-${Date.now()}`,
                 type: 'complete',
@@ -6742,15 +6740,19 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           console.warn('檢查待處理授權碼失敗:', e);
         }
 
-        if (currentLedger && !isDemoLedgerId(currentLedger.id)) {
-          refreshLedger();
+        const activeLedger = currentLedgerRef.current || currentLedger;
+        if (activeLedger && !isDemoLedgerId(activeLedger.id)) {
+          refreshLedgerRef.current();
         }
-      } else if ((nextAppState === 'background' || nextAppState === 'inactive') && currentLedger && !isDemoLedgerId(currentLedger.id)) {
-        const latestCurCreatedAt = getLatestCreatedAtForLedger(transactionsRef.current || [], currentLedger.id);
-        touchLedgerLastVisited(
-          currentLedger.id,
-          latestCurCreatedAt ? [latestCurCreatedAt] : undefined
-        ).catch(() => {});
+      } else if (nextAppState === 'background' || nextAppState === 'inactive') {
+        const activeLedger = currentLedgerRef.current || currentLedger;
+        if (activeLedger && !isDemoLedgerId(activeLedger.id)) {
+          const latestCurCreatedAt = getLatestCreatedAtForLedger(transactionsRef.current || [], activeLedger.id);
+          touchLedgerLastVisited(
+            activeLedger.id,
+            latestCurCreatedAt ? [latestCurCreatedAt] : undefined
+          ).catch(() => {});
+        }
       }
     });
 
@@ -8456,7 +8458,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         } catch {}
 
         await loadLedgerData(targetLedger, authUserId);
-        processOfflineQueue().catch(() => {});
+        processOfflineQueueRef.current().catch(() => {});
       }
     } catch (e) {
       console.warn('切換帳本失敗:', e);
@@ -8535,6 +8537,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   saveTransactionsToStorageRef.current = saveTransactionsToStorage;
   initLedgerRef.current = initLedger;
   refreshLedgerRef.current = refreshLedger;
+  processOfflineQueueRef.current = processOfflineQueue;
   triggerLiveToastRef.current = triggerLiveToast;
 
   const addTransaction = async (data: {
