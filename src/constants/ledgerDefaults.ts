@@ -209,6 +209,7 @@ export const STORAGE_KEYS = {
   ADMIN_PIN_HASH: '@family_ledger_admin_pin_hash',
   ALIAS_MAP: '@family_ledger_alias_map',
   DELETED_TX_IDS: '@family_ledger_deleted_tx_ids',
+  DELETED_TX_SNAPSHOTS: '@family_ledger_deleted_tx_snapshots',
   LAST_BACKUP_AT: '@family_ledger_last_backup_at',
   AUTO_BACKUP_CONFIG: '@family_ledger_auto_backup_config',
   RECENT_MERCHANTS: '@family_ledger_recent_merchants',

@@ -318,7 +318,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
         ...updates,
         silentSync: true,
       });
-      await deleteTransaction(cloudTx.id);
+      await deleteTransaction(cloudTx.id, { source: 'duplicate_merge' });
       const mergedMerchant = manualTx.merchant?.trim() || cloudTx.merchant?.trim() || '原手動記帳';
       setStatusBanner({
         type: 'success',

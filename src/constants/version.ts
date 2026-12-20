@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.20';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.20 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 16;
+export const APP_BUILD_REVISION = 17;
 
-// 完整版本字串 (例如 "1.0.20.16")
+// 完整版本字串 (例如 "1.0.20.17")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-16 ~ 2026-12-20',
     title: '家庭學校與課後課表管家、分角色推播提醒、拍照雲端防護與 LINE 明日上學快報',
     highlights: [
+      '🗑️ 交易回收桶與誤刪一鍵還原：設定頁新增交易回收桶，自動保留近 30 天刪除明細、操作人與刪除原因，支援一鍵還原並同步回復卡片餘額，永久清除限管理員模式守護帳本安全。',
       '🛡️ 離線記帳自動補傳穩定性修復：修正網路瞬斷或離線記帳後，重新開啟應用程式同步時可能誤將待補傳明細清除的問題，確保每一筆消費安全上傳雲端不漏失。',
       '📊 首頁總覽收合精簡排版：收支總覽收合後改為對稱雙欄直示結餘與淨值，右上展開收合鍵精簡為純三角圖示，大幅減少長標題截字、閱讀更俐落。',
       '🎒 家庭學校與課後課表管家：支援各學制週課表、自訂節次上下課時間與同校一鍵套用，可一次拍照拆解多人合併課表並逐欄補齊老師教室。',

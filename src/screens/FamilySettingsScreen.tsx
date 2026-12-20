@@ -77,6 +77,7 @@ import {
   DisplayFontModal,
   WidgetQuickActionsModal,
   BackupAndDataModal,
+  DeletedTransactionsModal,
   SystemMaintenanceModal,
   CloudBackendConfigModal,
 } from '../components/settings';
@@ -89,6 +90,7 @@ type SettingsSheetKey =
   | 'font'
   | 'widget'
   | 'backup'
+  | 'recycleBin'
   | 'system'
   | 'cloud'
   | null;
@@ -177,6 +179,9 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
     totalPendingOfflineCount,
     isProcessingQueue,
     processOfflineQueue,
+    fetchDeletedTransactions,
+    restoreDeletedTransaction,
+    purgeDeletedSnapshot,
     resetLocalCacheAndResync,
     isDemoLedger,
     activeEndpoint,
@@ -193,6 +198,25 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
   } = usePrivacy();
 
   const [activeSheet, setActiveSheet] = useState<SettingsSheetKey>(null);
+  const [recycleBinCount, setRecycleBinCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchDeletedTransactions()
+      .then((res) => {
+        if (cancelled) return;
+        const count = Array.isArray(res.items)
+          ? res.items.filter((it) => Boolean(it.snapshot)).length
+          : 0;
+        setRecycleBinCount(count);
+      })
+      .catch(() => {
+        if (!cancelled) setRecycleBinCount(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentLedger?.id, transactions.length]);
 
   // 先關閉內部設定視窗再開啟外層 App Modal，避免 iOS 雙重 Modal 轉場凍結
   const closeSheetThen = (action: () => void) => {
@@ -1402,6 +1426,20 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
             badgeTone={backupSummaryBadge.tone}
             onPress={() => setActiveSheet('backup')}
           />
+          <SettingsRowItem
+            icon="🗑️"
+            title="交易回收桶（最近刪除）"
+            subtitle="檢視近 30 天刪除紀錄、操作人並一鍵還原"
+            badgeText={
+              recycleBinCount === null
+                ? '近 30 天'
+                : recycleBinCount > 0
+                ? `${recycleBinCount} 筆`
+                : '0 筆'
+            }
+            badgeTone={recycleBinCount && recycleBinCount > 0 ? 'warning' : 'neutral'}
+            onPress={() => setActiveSheet('recycleBin')}
+          />
           {realIsOwner && (
             <SettingsRowItem
               icon="☁️"
@@ -1566,6 +1604,22 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
         realIsOwner={realIsOwner}
         isAdminMode={isAdminMode}
         onOpenExportModal={(tab) => closeSheetThen(() => onOpenExportModal(tab))}
+      />
+
+      <DeletedTransactionsModal
+        visible={activeSheet === 'recycleBin'}
+        onClose={() => setActiveSheet(null)}
+        ledgerName={currentLedger?.name || '家庭公帳'}
+        isReadOnly={Boolean(currentLedger?.is_read_only)}
+        isAdminMode={isAdminMode}
+        categories={categories}
+        paymentMethods={paymentMethods}
+        paymentAccounts={paymentAccounts}
+        getMemberById={getMemberById}
+        fetchDeletedTransactions={fetchDeletedTransactions}
+        restoreDeletedTransaction={restoreDeletedTransaction}
+        purgeDeletedSnapshot={purgeDeletedSnapshot}
+        onCountChange={setRecycleBinCount}
       />
 
       <SystemMaintenanceModal

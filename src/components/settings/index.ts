@@ -7,5 +7,6 @@ export * from './DisplayFontModal';
 export * from './AppearanceThemeModal';
 export * from './WidgetQuickActionsModal';
 export * from './BackupAndDataModal';
+export * from './DeletedTransactionsModal';
 export * from './SystemMaintenanceModal';
 export * from './CloudBackendConfigModal';

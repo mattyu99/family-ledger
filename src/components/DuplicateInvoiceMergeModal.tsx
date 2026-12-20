@@ -215,7 +215,7 @@ export const DuplicateInvoiceMergeModal: React.FC<DuplicateInvoiceMergeModalProp
             showAlert('合併失敗', '更新保留的記帳紀錄時發生錯誤，尚未刪除任何資料。');
             return;
           }
-          await deleteTransaction(invoiceTx.id);
+          await deleteTransaction(invoiceTx.id, { source: 'duplicate_merge' });
         } catch (err: any) {
           showAlert('合併失敗', err?.message || '合併過程中發生未知錯誤');
         } finally {

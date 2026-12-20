@@ -2033,6 +2033,18 @@ export async function main() {
     console.log(`✅ [Keep-Alive] 成功讀取 Supabase profiles (${pingProfiles?.length || 0} 筆)，防休眠存取已生效！`);
   }
 
+  // 1.5 【容量瘦身】自動清理超過 30 天的交易回收桶過期快照（保留墓碑 ID 防舊裝置復活）
+  try {
+    const { data: purgeRes, error: purgeErr } = await supabase.rpc('secure_purge_expired_deleted_snapshots', {
+      p_retention_days: 30,
+    });
+    if (purgeErr) {
+      console.log('ℹ️ 過期刪除快照清理略過（資料庫尚未套用回收桶遷移腳本）:', purgeErr.message);
+    } else if (purgeRes?.rows_affected > 0) {
+      console.log(`🧹 已自動清理 ${purgeRes.rows_affected} 筆超過 30 天之過期刪除快照`);
+    }
+  } catch {}
+
   // 2. 取得共用參考表（分類、成員名冊）與時間區間
   const [{ data: categories }, { data: allProfiles }] = await Promise.all([
     supabase.from('categories').select('*'),

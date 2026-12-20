@@ -347,3 +347,16 @@ export interface LedgerTimetable {
   created_at: string;
   updated_at?: string;
 }
+
+export type DeleteTransactionSource = 'manual' | 'duplicate_merge' | 'offline_sync';
+
+export interface DeletedTransactionRecord {
+  id: string;
+  ledger_id: string;
+  deleted_at: string;
+  snapshot?: Partial<Transaction> | null;
+  splits_snapshot?: TransactionSplit[] | null;
+  deleted_by?: string | null;
+  deleted_by_name?: string | null;
+  delete_source?: DeleteTransactionSource | string | null;
+}

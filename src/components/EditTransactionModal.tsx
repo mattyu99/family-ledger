@@ -2141,7 +2141,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
             safeAlert('合併失敗', '更新保留的記帳紀錄時發生錯誤，尚未刪除任何資料。');
             return;
           }
-          await deleteTransaction(invoiceTx.id);
+          await deleteTransaction(invoiceTx.id, { source: 'duplicate_merge' });
           onClose();
           safeAlert(
             '🔗 已合併為同一筆消費',

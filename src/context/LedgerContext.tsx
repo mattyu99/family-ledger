@@ -1,7 +1,13 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useMemo } from 'react';
 import { Platform, AppState, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Transaction, Category, Ledger, Profile, TransactionType, CategoryType, PaymentMethod, PaymentAccount, AccountType, CustomPaymentMethod, RecurringRule, MemberDevice, LedgerBudget, LedgerTimetable, TimetableDayOverride } from '../types/database';
+import { Transaction, Category, Ledger, Profile, TransactionType, CategoryType, PaymentMethod, PaymentAccount, AccountType, CustomPaymentMethod, RecurringRule, MemberDevice, LedgerBudget, LedgerTimetable, TimetableDayOverride, DeletedTransactionRecord, DeleteTransactionSource } from '../types/database';
+import {
+  RECYCLE_BIN_RETENTION_DAYS,
+  canViewDeletedTransactionRecord,
+  computeRestoreBalanceDeltas,
+  isWithinRecycleBinWindow,
+} from '../lib/recycleBin';
 import {
   supabase,
   ActiveEndpointInfo,
@@ -408,7 +414,10 @@ interface LedgerContextType {
   ) => Promise<boolean>;
   claimInvoicePrize: (transactionId: string) => Promise<boolean>;
   toggleMemoSettled: (id: string, completedByUserId?: string) => Promise<boolean>;
-  deleteTransaction: (id: string) => Promise<void>;
+  deleteTransaction: (id: string, options?: { source?: DeleteTransactionSource }) => Promise<void>;
+  fetchDeletedTransactions: () => Promise<{ items: DeletedTransactionRecord[]; schemaUpgraded: boolean; error?: string }>;
+  restoreDeletedTransaction: (record: DeletedTransactionRecord) => Promise<{ success: boolean; error?: string }>;
+  purgeDeletedSnapshot: (txId?: string) => Promise<{ success: boolean; purgedCount?: number; error?: string }>;
   transferAllowance: (data: {
     amount: number;
     fromMemberId: string;
@@ -2002,6 +2011,16 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           // 若此 ID 先前曾存在於本機刪除快取，由於雲端已確認寫入新交易/還原紀錄，解除本機刪除標記
           if (deletedTxIdsRef.current.has(newRow.id)) {
             deletedTxIdsRef.current.delete(newRow.id);
+            const deletedKey = `${STORAGE_KEYS.DELETED_TX_IDS}_${ledgerId}`;
+            AsyncStorage.getItem(deletedKey)
+              .then((raw) => {
+                if (!raw) return;
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed) && parsed.includes(newRow.id)) {
+                  AsyncStorage.setItem(deletedKey, JSON.stringify(parsed.filter((x: string) => x !== newRow.id))).catch(() => {});
+                }
+              })
+              .catch(() => {});
           }
           let { merchant: parsedMerchant, note: parsedNote } = extractLegacyBracketMerchant(
             newRow.merchant,
@@ -2617,6 +2636,57 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               avatar: '🗑️',
               title: `🗑️ ${actorName} 刪除了一筆記帳`,
               message: '該筆明細已從全體裝置同步移除',
+              createdAt: Date.now(),
+            });
+          }
+        }
+      )
+      .on(
+        'broadcast',
+        { event: 'TX_RESTORED' },
+        async (payload: any) => {
+          if (isDemoLedgerId(ledgerId)) return;
+          const restoredId = payload?.payload?.id;
+          const actorName = payload?.payload?.actorName || '家人';
+          if (!restoredId) return;
+
+          deletedTxIdsRef.current.delete(restoredId);
+          try {
+            const deletedKey = `${STORAGE_KEYS.DELETED_TX_IDS}_${ledgerId}`;
+            const savedDeletedStr = await AsyncStorage.getItem(deletedKey);
+            if (savedDeletedStr) {
+              const deletedList: string[] = JSON.parse(savedDeletedStr);
+              if (Array.isArray(deletedList) && deletedList.includes(restoredId)) {
+                await AsyncStorage.setItem(
+                  deletedKey,
+                  JSON.stringify(deletedList.filter((x) => x !== restoredId))
+                );
+              }
+            }
+          } catch {}
+          try {
+            const snapKey = `${STORAGE_KEYS.DELETED_TX_SNAPSHOTS}_${ledgerId}`;
+            const savedSnapStr = await AsyncStorage.getItem(snapKey);
+            if (savedSnapStr) {
+              const snaps: DeletedTransactionRecord[] = JSON.parse(savedSnapStr);
+              if (Array.isArray(snaps)) {
+                await AsyncStorage.setItem(
+                  snapKey,
+                  JSON.stringify(snaps.filter((s) => s.id !== restoredId))
+                );
+              }
+            }
+          } catch {}
+
+          refreshLedgerRef.current();
+          if (shouldShowToast(restoredId, 'insert')) {
+            setLiveToast({
+              id: `restore-${restoredId}-${Date.now()}`,
+              type: 'insert',
+              actorName,
+              avatar: '♻️',
+              title: `♻️ ${actorName} 還原了一筆已刪除明細`,
+              message: '正在同步最新帳本資料…',
               createdAt: Date.now(),
             });
           }
@@ -4019,9 +4089,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       } catch {}
     }
+    const cloudDeletedIdSet = new Set<string>();
     if (cloudDeletedRows && cloudDeletedRows.length > 0) {
       cloudDeletedRows.forEach((r: any) => {
         if (r.id) {
+          cloudDeletedIdSet.add(r.id);
           deletedList.push(r.id);
           deletedSet.add(r.id);
           deletedTxIdsRef.current.add(r.id);
@@ -4187,16 +4259,26 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           });
         }
 
-        // 讀取當前離線佇列中尚未送達雲端的更新操作，防止雲端尚未落盤的舊資料覆蓋本地最新修改
+        // 讀取當前離線佇列中尚未送達雲端的更新與刪除操作，防止雲端尚未落盤的舊資料覆蓋本地最新修改
         const pendingOfflineMutations = await getOfflineQueue().catch(() => []);
         const pendingUpdateMap = new Map<string, any>();
+        const pendingDeleteIdSet = new Set<string>();
         pendingOfflineMutations.forEach(m => {
           if (m.ledgerId === targetLedger.id && m.type === 'update_transaction' && m.payload?.id && m.payload?.data) {
             pendingUpdateMap.set(m.payload.id, m.payload.data);
+          } else if (m.ledgerId === targetLedger.id && m.type === 'delete_transaction' && m.payload?.id) {
+            pendingDeleteIdSet.add(m.payload.id);
           }
         });
 
+        let deletedIdsChanged = false;
         transformedFirst.forEach(t => {
+          // 跨裝置還原防二次誤濾：若交易已明確存在於雲端，且不在雲端墓碑表與本機待補刪佇列中，自動解除本機刪除黑名單
+          if (deletedSet.has(t.id) && !cloudDeletedIdSet.has(t.id) && !pendingDeleteIdSet.has(t.id)) {
+            deletedSet.delete(t.id);
+            deletedTxIdsRef.current.delete(t.id);
+            deletedIdsChanged = true;
+          }
           if (!deletedSet.has(t.id)) {
             const localTx = localTxById.get(t.id);
             const preservedCloudFields = resolvePreservedCloudFieldsOnFetch(t, localTx);
@@ -4208,6 +4290,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
           }
         });
+        if (deletedIdsChanged) {
+          AsyncStorage.setItem(deletedKey, JSON.stringify(Array.from(deletedSet).slice(-500))).catch(() => {});
+        }
         if (hasLocalCache && localCachedTransactions.length > 0) {
           // 嚴格保護：雲端已有權威明細時，本地只允許合併「真正帶有 _isPendingSync 標記之離線新記帳」
           // 或本工作階段記憶體快取已載入之全量海量歷史明細 (>1500 筆，避免切換帳本時反覆向雲端發送 2.6 萬筆重複網路請求)
@@ -6405,15 +6490,31 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           synced++;
           syncedLedgerIds.add(targetLedgerId);
         } else if (item.type === 'delete_transaction') {
-          const { id } = item.payload;
+          const { id, deletedBy, deletedByName, deleteSource } = item.payload;
           if (id) {
             let deletedOk = false;
-            // 優先嘗試資料庫安全預存程序 RPC (無需 service_role 金鑰，安全性最高)
+            // 優先嘗試資料庫安全預存程序 RPC (5 參數含快照與稽核資訊，遇舊版資料庫自動降級 2 參數)
             try {
-              const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_delete_transaction', {
+              let { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_delete_transaction', {
                 p_tx_id: id,
                 p_ledger_id: targetLedgerId,
+                p_deleted_by: deletedBy || null,
+                p_deleted_by_name: deletedByName || null,
+                p_delete_source: deleteSource || 'manual',
               });
+              if (
+                rpcErr &&
+                (rpcErr.code === 'PGRST202' ||
+                  String(rpcErr.message || '').toLowerCase().includes('function') ||
+                  String(rpcErr.message || '').toLowerCase().includes('parameter'))
+              ) {
+                const legacyRes = await supabase.rpc('secure_delete_transaction', {
+                  p_tx_id: id,
+                  p_ledger_id: targetLedgerId,
+                });
+                rpcRes = legacyRes.data;
+                rpcErr = legacyRes.error;
+              }
               if (!rpcErr && rpcRes && rpcRes.success !== false) {
                 deletedOk = true;
               }
@@ -9302,14 +9403,43 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   };
 
-  // 刪除交易
-  const deleteTransaction = async (id: string) => {
+  // 刪除交易（同步留存 30 天回收桶快照與操作稽核資訊）
+  const deleteTransaction = async (id: string, options?: { source?: DeleteTransactionSource }) => {
     if (currentLedger.is_read_only) {
       safeAlert('🔒 唯讀帳本保護中', `「${currentLedger.name}」已開啟唯讀封存保護，無法刪除記帳。\n若需刪除，請先至「切換帳本」解除唯讀鎖定。`);
       return;
     }
+    const deleteSource: DeleteTransactionSource = options?.source || 'manual';
+    const deletedById = effectiveCurrentUser?.id || currentUser?.id || null;
+    const deletedByName = effectiveCurrentUser?.display_name || currentUser?.display_name || '家人';
     deletedTxIdsRef.current.add(id);
-    const targetTx = transactions.find(t => t.id === id);
+    const targetTx = (transactionsRef.current && transactionsRef.current.length > 0 ? transactionsRef.current : transactions).find(t => t.id === id);
+
+    // 0. 本機暫存刪除快照（支援離線、示範帳本與回收桶即時檢視）
+    if (targetTx) {
+      try {
+        const snapKey = `${STORAGE_KEYS.DELETED_TX_SNAPSHOTS}_${currentLedger.id}`;
+        const savedSnapStr = await AsyncStorage.getItem(snapKey);
+        const existingSnaps: DeletedTransactionRecord[] = savedSnapStr ? JSON.parse(savedSnapStr) : [];
+        const newSnap: DeletedTransactionRecord = {
+          id: targetTx.id,
+          ledger_id: currentLedger.id,
+          deleted_at: new Date().toISOString(),
+          snapshot: cleanTransactionForSync(targetTx, currentLedger?.created_by || currentUser?.id, currentLedger.id),
+          splits_snapshot: Array.isArray(targetTx.splits) ? targetTx.splits : [],
+          deleted_by: deletedById,
+          deleted_by_name: deletedByName,
+          delete_source: deleteSource,
+        };
+        const mergedSnaps = [
+          newSnap,
+          ...(Array.isArray(existingSnaps) ? existingSnaps : []).filter(
+            (s) => s && s.id !== targetTx.id && isWithinRecycleBinWindow(s.deleted_at, RECYCLE_BIN_RETENTION_DAYS)
+          ),
+        ].slice(0, 100);
+        await AsyncStorage.setItem(snapKey, JSON.stringify(mergedSnaps));
+      } catch {}
+    }
 
     // 若為儲值卡消費、退款或轉帳，更新卡片餘額並同步雲端
     if (targetTx) {
@@ -9461,15 +9591,31 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     }
 
-    // 4. 雲端同步刪除 (優先透過資料庫 SECURITY DEFINER RPC 安全刪除，完全無需 service_role 金鑰即可穿透防死而復生)
+    // 4. 雲端同步刪除 (優先透過資料庫 SECURITY DEFINER RPC 安全刪除並保存快照，遇舊版資料庫自動降級 2 參數)
     if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
       try {
         let deletedOk = false;
         try {
-          const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_delete_transaction', {
+          let { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_delete_transaction', {
             p_tx_id: id,
             p_ledger_id: currentLedger.id,
+            p_deleted_by: deletedById,
+            p_deleted_by_name: deletedByName,
+            p_delete_source: deleteSource,
           });
+          if (
+            rpcErr &&
+            (rpcErr.code === 'PGRST202' ||
+              String(rpcErr.message || '').toLowerCase().includes('function') ||
+              String(rpcErr.message || '').toLowerCase().includes('parameter'))
+          ) {
+            const legacyRes = await supabase.rpc('secure_delete_transaction', {
+              p_tx_id: id,
+              p_ledger_id: currentLedger.id,
+            });
+            rpcRes = legacyRes.data;
+            rpcErr = legacyRes.error;
+          }
           if (!rpcErr && rpcRes && rpcRes.success !== false) {
             deletedOk = true;
           }
@@ -9512,7 +9658,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             enqueueOfflineMutation({
               type: 'delete_transaction',
               ledgerId: currentLedger.id,
-              payload: { id },
+              payload: { id, deletedBy: deletedById, deletedByName, deleteSource },
             }).catch(() => {});
           }
         }
@@ -9521,14 +9667,14 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         enqueueOfflineMutation({
           type: 'delete_transaction',
           ledgerId: currentLedger.id,
-          payload: { id },
+          payload: { id, deletedBy: deletedById, deletedByName, deleteSource },
         }).catch(() => {});
       }
     } else if (!isDemoLedgerId(currentLedger.id)) {
       enqueueOfflineMutation({
         type: 'delete_transaction',
         ledgerId: currentLedger.id,
-        payload: { id },
+        payload: { id, deletedBy: deletedById, deletedByName, deleteSource },
       }).catch(() => {});
     }
 
@@ -9544,6 +9690,312 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         data: { id, action: 'delete' },
       }).catch(() => {});
     }
+  };
+
+  // 讀取近 30 天交易回收桶刪除紀錄
+  const fetchDeletedTransactions = async (): Promise<{
+    items: DeletedTransactionRecord[];
+    schemaUpgraded: boolean;
+    error?: string;
+  }> => {
+    const activeLedger = currentLedgerRef.current || currentLedger;
+    const ledgerId = activeLedger?.id;
+    const viewerId = effectiveCurrentUser?.id || currentUser?.id;
+    if (!ledgerId) return { items: [], schemaUpgraded: true };
+
+    const snapKey = `${STORAGE_KEYS.DELETED_TX_SNAPSHOTS}_${ledgerId}`;
+    const readLocalSnaps = async (): Promise<DeletedTransactionRecord[]> => {
+      try {
+        const raw = await AsyncStorage.getItem(snapKey);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        return parsed
+          .filter((r: any) => r && r.id && isWithinRecycleBinWindow(r.deleted_at, RECYCLE_BIN_RETENTION_DAYS))
+          .filter((r: DeletedTransactionRecord) => canViewDeletedTransactionRecord(r, viewerId));
+      } catch {
+        return [];
+      }
+    };
+
+    if (!isConfigured || isDemoLedgerId(ledgerId)) {
+      const localItems = await readLocalSnaps();
+      return { items: localItems, schemaUpgraded: true };
+    }
+
+    const cutoffIso = new Date(Date.now() - RECYCLE_BIN_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    try {
+      const { data, error } = await supabase
+        .from('deleted_transactions')
+        .select('id, ledger_id, deleted_at, snapshot, splits_snapshot, deleted_by, deleted_by_name, delete_source')
+        .eq('ledger_id', ledgerId)
+        .gte('deleted_at', cutoffIso)
+        .order('deleted_at', { ascending: false })
+        .limit(200);
+
+      if (!error && Array.isArray(data)) {
+        const records = data as DeletedTransactionRecord[];
+        // 以雲端為準並保留僅在本地且尚未同步的極端快照
+        const localSnaps = await readLocalSnaps().catch(() => []);
+        const cloudById = new Map<string, DeletedTransactionRecord>(records.map((r) => [r.id, r]));
+        const mergedForCache = records.map((r) => {
+          if (!r.snapshot) {
+            const localMatch = localSnaps.find((ls) => ls.id === r.id && Boolean(ls.snapshot));
+            if (localMatch) return { ...r, ...localMatch, deleted_at: r.deleted_at };
+          }
+          return r;
+        });
+        AsyncStorage.setItem(snapKey, JSON.stringify(mergedForCache.slice(0, 200))).catch(() => {});
+        const visibleItems = mergedForCache.filter((r) => {
+          if (!cloudById.has(r.id)) return false;
+          return canViewDeletedTransactionRecord(r, viewerId);
+        });
+        return { items: visibleItems, schemaUpgraded: true };
+      }
+
+      // 尚未套用 20261220_transaction_recycle_bin.sql：優雅降級為基本欄位查詢
+      if (error && (error.code === '42703' || String(error.message || '').includes('does not exist'))) {
+        const { data: legacyRows, error: legacyErr } = await supabase
+          .from('deleted_transactions')
+          .select('id, ledger_id, deleted_at')
+          .eq('ledger_id', ledgerId)
+          .gte('deleted_at', cutoffIso)
+          .order('deleted_at', { ascending: false })
+          .limit(200);
+        if (!legacyErr && Array.isArray(legacyRows)) {
+          const localSnaps = await readLocalSnaps();
+          const localMap = new Map(localSnaps.map((s) => [s.id, s]));
+          const mapped = legacyRows.map((row: any) => {
+            const localHit = localMap.get(row.id);
+            return localHit ? { ...row, ...localHit, deleted_at: row.deleted_at } : row;
+          }) as DeletedTransactionRecord[];
+          return {
+            items: mapped.filter((r) => canViewDeletedTransactionRecord(r, viewerId)),
+            schemaUpgraded: false,
+          };
+        }
+      }
+
+      const fallbackLocal = await readLocalSnaps();
+      return {
+        items: fallbackLocal,
+        schemaUpgraded: true,
+        error: error?.message || '讀取雲端回收桶失敗，已暫時顯示本機紀錄',
+      };
+    } catch (err: any) {
+      const fallbackLocal = await readLocalSnaps();
+      return {
+        items: fallbackLocal,
+        schemaUpgraded: true,
+        error: err?.message || '目前為離線狀態，已顯示本機暫存刪除紀錄',
+      };
+    }
+  };
+
+  // 一鍵還原回收桶中的已刪除交易（含卡片／帳戶餘額同步回寫與即時廣播）
+  const restoreDeletedTransaction = async (
+    record: DeletedTransactionRecord
+  ): Promise<{ success: boolean; error?: string }> => {
+    const activeLedger = currentLedgerRef.current || currentLedger;
+    if (!activeLedger?.id) return { success: false, error: '找不到目前帳本' };
+    if (activeLedger.is_read_only) {
+      safeAlert('🔒 唯讀帳本保護中', `「${activeLedger.name}」已開啟唯讀封存保護，無法還原交易。`);
+      return { success: false, error: '唯讀帳本保護中，無法還原' };
+    }
+    if (!record?.snapshot) {
+      return { success: false, error: '此筆紀錄缺少內容快照，無法還原' };
+    }
+
+    let restoredRaw: any = { ...record.snapshot, id: record.id, ledger_id: activeLedger.id };
+    if (isConfigured && !isDemoLedgerId(activeLedger.id)) {
+      try {
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_restore_deleted_transaction', {
+          p_tx_id: record.id,
+          p_ledger_id: activeLedger.id,
+        });
+        if (rpcErr) {
+          const msg =
+            rpcErr.code === 'PGRST202' || String(rpcErr.message || '').includes('does not exist')
+              ? '雲端資料庫尚未套用交易回收桶遷移腳本（20261220_transaction_recycle_bin.sql），請先於 Supabase SQL Editor 執行後再試。'
+              : rpcErr.message || '雲端還原失敗';
+          return { success: false, error: msg };
+        }
+        if (!rpcRes || rpcRes.success === false) {
+          return { success: false, error: rpcRes?.message || rpcRes?.error || '雲端還原失敗' };
+        }
+        if (rpcRes.transaction) {
+          restoredRaw = rpcRes.transaction;
+        }
+      } catch (err: any) {
+        return { success: false, error: err?.message || '連線失敗，無法還原交易' };
+      }
+    }
+
+    // 1. 移除本機刪除黑名單與本機回收桶快照
+    deletedTxIdsRef.current.delete(record.id);
+    try {
+      const deletedKey = `${STORAGE_KEYS.DELETED_TX_IDS}_${activeLedger.id}`;
+      const savedDeletedStr = await AsyncStorage.getItem(deletedKey);
+      if (savedDeletedStr) {
+        const list = JSON.parse(savedDeletedStr);
+        if (Array.isArray(list)) {
+          await AsyncStorage.setItem(deletedKey, JSON.stringify(list.filter((x: string) => x !== record.id)));
+        }
+      }
+    } catch {}
+    try {
+      const snapKey = `${STORAGE_KEYS.DELETED_TX_SNAPSHOTS}_${activeLedger.id}`;
+      const savedSnapStr = await AsyncStorage.getItem(snapKey);
+      if (savedSnapStr) {
+        const list: DeletedTransactionRecord[] = JSON.parse(savedSnapStr);
+        if (Array.isArray(list)) {
+          await AsyncStorage.setItem(snapKey, JSON.stringify(list.filter((s) => s.id !== record.id)));
+        }
+      }
+    } catch {}
+
+    // 2. 正規化並合併回目前交易列表與快取
+    const decodedMemo = decodeMemoMerchantTag(restoredRaw.merchant);
+    const resolvedType: TransactionType =
+      decodedMemo.isMemo || (restoredRaw.type === 'transfer' && Number(restoredRaw.amount || 0) === 0)
+        ? 'memo'
+        : ((restoredRaw.type || 'expense') as TransactionType);
+    const normalizedTx: Transaction = hydrateTransactionWithInvoice({
+      ...restoredRaw,
+      id: record.id,
+      ledger_id: activeLedger.id,
+      type: resolvedType,
+      amount: Number(restoredRaw.amount || 0),
+      note: resolvedType === 'memo' ? stripMemoInternalTag(restoredRaw.note || '') : restoredRaw.note || '',
+      reminder_date: decodedMemo.reminderDate || restoredRaw.reminder_date,
+      reminder_calendar: decodedMemo.reminderCalendar || restoredRaw.reminder_calendar,
+      reminder_repeat: decodedMemo.reminderRepeat || restoredRaw.reminder_repeat,
+      reminder_target: decodedMemo.reminderTarget || restoredRaw.reminder_target || 'family',
+      reminder_relay: Boolean(decodedMemo.isRelay ?? restoredRaw.reminder_relay),
+      reminder_relay_offset: decodedMemo.relayOffsetDays ?? restoredRaw.reminder_relay_offset,
+      completed_by: decodedMemo.completedBy || restoredRaw.completed_by,
+      completed_at: decodedMemo.completedAt || restoredRaw.completed_at,
+      is_pinned: Boolean(decodedMemo.isPinned ?? restoredRaw.is_pinned),
+      splits: Array.isArray(record.splits_snapshot) ? record.splits_snapshot : restoredRaw.splits,
+      category: getCategoryById(restoredRaw.category_id),
+      payer_profile: getMemberById(restoredRaw.paid_by),
+      payment_account: restoredRaw.account_id ? getAccountById(restoredRaw.account_id) : undefined,
+    });
+
+    const baseList = transactionsRef.current && transactionsRef.current.length > 0 ? transactionsRef.current : transactions;
+    const nextList = upsertAndSortTransactionsByDate(baseList, normalizedTx, 'insert');
+    transactionsRef.current = nextList;
+    setTransactions(nextList);
+    await saveTransactionsToStorage(nextList);
+
+    // 3. 若為儲值卡消費／退款或帳戶轉帳，反向同步回復帳戶餘額
+    const deltaMap = computeRestoreBalanceDeltas(normalizedTx, paymentAccounts);
+    if (deltaMap.size > 0) {
+      const finalBalances = new Map<string, number>();
+      setPaymentAccounts((prev) => {
+        const updatedAccs = prev.map((acc) => {
+          const delta = deltaMap.get(acc.id);
+          if (delta !== undefined && delta !== 0) {
+            const newBal = Number((acc.balance + delta).toFixed(2));
+            finalBalances.set(acc.id, newBal);
+            return { ...acc, balance: newBal };
+          }
+          return acc;
+        });
+        savePaymentAccountsToStorage(updatedAccs).catch(() => {});
+        return updatedAccs;
+      });
+      if (isConfigured && !isDemoLedgerId(activeLedger.id)) {
+        deltaMap.forEach((delta, accId) => {
+          if (!accId.startsWith('50000000') && delta !== 0) {
+            const accObj = paymentAccounts.find((a) => a.id === accId);
+            const newBal =
+              finalBalances.get(accId) ??
+              (accObj ? Number((accObj.balance + delta).toFixed(2)) : undefined);
+            if (newBal !== undefined) {
+              syncAccountBalanceToCloud(accId, newBal);
+            }
+          }
+        });
+      }
+    }
+
+    // 4. 生活記事重排提醒與跨裝置即時廣播
+    if (normalizedTx.type === 'memo') {
+      scheduleMemoReminderNotifications(nextList, members, currentUser?.id).catch(() => {});
+    }
+    if (channelRef.current && !isDemoLedgerId(activeLedger.id)) {
+      try {
+        channelRef.current.send({
+          type: 'broadcast',
+          event: 'TX_RESTORED',
+          payload: {
+            id: record.id,
+            ledgerId: activeLedger.id,
+            actorName: effectiveCurrentUser?.display_name || '家人',
+          },
+        });
+      } catch {}
+    }
+
+    return { success: true };
+  };
+
+  // 永久清除單筆或整本帳本刪除快照（僅限管理員模式；保留墓碑 ID 防舊裝置復活）
+  const purgeDeletedSnapshot = async (
+    txId?: string
+  ): Promise<{ success: boolean; purgedCount?: number; error?: string }> => {
+    const activeLedger = currentLedgerRef.current || currentLedger;
+    if (!activeLedger?.id) return { success: false, error: '找不到目前帳本' };
+    if (!isAdminMode) {
+      return { success: false, error: '永久清除僅限管理員模式操作，請先至首頁切換為管理員模式。' };
+    }
+    if (activeLedger.is_read_only) {
+      return { success: false, error: '唯讀帳本保護中，無法清除快照。' };
+    }
+
+    let purgedCount = 0;
+    if (isConfigured && !isDemoLedgerId(activeLedger.id)) {
+      try {
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_purge_deleted_snapshot', {
+          p_ledger_id: activeLedger.id,
+          p_tx_id: txId ?? null,
+        });
+        if (rpcErr) {
+          const msg =
+            rpcErr.code === 'PGRST202' || String(rpcErr.message || '').includes('does not exist')
+              ? '雲端資料庫尚未套用交易回收桶遷移腳本（20261220_transaction_recycle_bin.sql），請先於 Supabase SQL Editor 執行後再試。'
+              : rpcErr.message || '清除快照失敗';
+          return { success: false, error: msg };
+        }
+        if (!rpcRes || rpcRes.success === false) {
+          return { success: false, error: rpcRes?.message || rpcRes?.error || '清除快照失敗' };
+        }
+        purgedCount = Number(rpcRes.rows_affected || 0);
+      } catch (err: any) {
+        return { success: false, error: err?.message || '連線失敗，無法清除快照' };
+      }
+    }
+
+    try {
+      const snapKey = `${STORAGE_KEYS.DELETED_TX_SNAPSHOTS}_${activeLedger.id}`;
+      const savedSnapStr = await AsyncStorage.getItem(snapKey);
+      if (savedSnapStr) {
+        const list: DeletedTransactionRecord[] = JSON.parse(savedSnapStr);
+        if (Array.isArray(list)) {
+          if (txId) {
+            const nextList = list.filter((s) => s.id !== txId);
+            if (!isConfigured || isDemoLedgerId(activeLedger.id)) purgedCount = list.length - nextList.length;
+            await AsyncStorage.setItem(snapKey, JSON.stringify(nextList));
+          } else {
+            if (!isConfigured || isDemoLedgerId(activeLedger.id)) purgedCount = list.length;
+            await AsyncStorage.setItem(snapKey, JSON.stringify([]));
+          }
+        }
+      }
+    } catch {}
+
+    return { success: true, purgedCount };
   };
 
   // 修改編輯既有交易明細
@@ -11067,6 +11519,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         claimInvoicePrize,
         toggleMemoSettled,
         deleteTransaction,
+        fetchDeletedTransactions,
+        restoreDeletedTransaction,
+        purgeDeletedSnapshot,
         transferAllowance,
         recentMerchants,
         recordMerchant,
