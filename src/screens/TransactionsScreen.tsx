@@ -2798,6 +2798,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       {/* 篩選工具列：單月前後箭頭快切 + 成員選擇 + 一鍵切全家/我 + 清除篩選 */}
       <HorizontalScrollView
         horizontal
+        showScrollHints
+        scrollHintBgColor={colors.background.card}
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.filterToolbarScroll}
         style={styles.filterToolbarWrapper}
@@ -4137,7 +4139,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors, fontScale: number) => {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-      paddingRight: 16,
+      paddingRight: 28,
     },
     monthStepperGroup: {
       flexDirection: 'row',

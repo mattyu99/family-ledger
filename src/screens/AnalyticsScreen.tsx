@@ -599,6 +599,8 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
         </View>
 
         <HorizontalScrollView
+          showScrollHints
+          scrollHintBgColor={colors.background.card}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.analyticsFilterScroll}
         >
@@ -1297,7 +1299,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flexDirection: 'row',
       gap: 8,
       alignItems: 'center',
-      paddingHorizontal: 2,
+      paddingLeft: 2,
+      paddingRight: 20,
     },
     analyticsFilterChip: {
       paddingHorizontal: 13,
