@@ -4,6 +4,7 @@ import {
   getReceiptExtension,
   resolveReceiptMimeType,
   extractReceiptFileName,
+  resolveUpdatedTransactionImageUrl,
   uploadReceiptPhoto,
 } from '../receiptStorage';
 import { toHexUtf8 } from '../statementStorage';
@@ -67,6 +68,61 @@ describe('📄 收據與 PDF 憑證儲存與附件匯出測試 (receiptStorage.t
     it('異常路徑或純預設檔名時安全降級', () => {
       expect(extractReceiptFileName('https://example.com/plain.pdf')).toBe('消費收據憑證.pdf');
       expect(extractReceiptFileName('https://example.com/plain.jpg')).toBe('消費收據憑證.jpg');
+    });
+  });
+
+  describe('resolveUpdatedTransactionImageUrl', () => {
+    it('incoming 為 undefined 時不異動並保留原收據網址', () => {
+      expect(
+        resolveUpdatedTransactionImageUrl(undefined, 'https://example.com/old.jpg')
+      ).toEqual({
+        hasUpdate: false,
+        localImageUrl: 'https://example.com/old.jpg',
+      });
+      expect(resolveUpdatedTransactionImageUrl(undefined, undefined)).toEqual({
+        hasUpdate: false,
+        localImageUrl: undefined,
+      });
+    });
+
+    it('原本無收據、補上新網址時正確去除空白並標記更新', () => {
+      expect(
+        resolveUpdatedTransactionImageUrl('  https://example.com/new.jpg  ', undefined)
+      ).toEqual({
+        hasUpdate: true,
+        localImageUrl: 'https://example.com/new.jpg',
+        cloudImageUrl: 'https://example.com/new.jpg',
+      });
+    });
+
+    it('原本有收據、傳入 null 或空白字串時標記清除（本機 undefined、雲端 null）', () => {
+      expect(
+        resolveUpdatedTransactionImageUrl(null, 'https://example.com/old.jpg')
+      ).toEqual({
+        hasUpdate: true,
+        localImageUrl: undefined,
+        cloudImageUrl: null,
+      });
+      expect(
+        resolveUpdatedTransactionImageUrl('   ', 'https://example.com/old.jpg')
+      ).toEqual({
+        hasUpdate: true,
+        localImageUrl: undefined,
+        cloudImageUrl: null,
+      });
+    });
+
+    it('更換為另一張收據網址時正確回傳新網址', () => {
+      expect(
+        resolveUpdatedTransactionImageUrl(
+          'https://example.com/replaced.pdf',
+          'https://example.com/old.jpg'
+        )
+      ).toEqual({
+        hasUpdate: true,
+        localImageUrl: 'https://example.com/replaced.pdf',
+        cloudImageUrl: 'https://example.com/replaced.pdf',
+      });
     });
   });
 

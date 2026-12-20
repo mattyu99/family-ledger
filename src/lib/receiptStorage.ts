@@ -4,6 +4,56 @@ import { STATEMENT_BUCKET, toHexUtf8, fromHexUtf8 } from './statementStorage';
 
 export const MAX_RECEIPT_FILE_BYTES = 20 * 1024 * 1024;
 
+export interface ResolvedImageUrlUpdate {
+  hasUpdate: boolean;
+  localImageUrl: string | undefined;
+  cloudImageUrl?: string | null;
+}
+
+/**
+ * 解析交易更新時的 image_url 三態語意：
+ * - undefined：未異動，保留原值且不寫入雲端 updatePayload
+ * - null 或空白字串：明確清除既有收據，本機正規化為 undefined、雲端寫入 null
+ * - 非空字串：補上或更換收據，本機與雲端皆寫入去除前後空白的網址
+ */
+export const resolveUpdatedTransactionImageUrl = (
+  incoming: string | null | undefined,
+  existing?: string | null
+): ResolvedImageUrlUpdate => {
+  const normalizedExisting =
+    typeof existing === 'string' && existing.trim() ? existing.trim() : undefined;
+
+  if (incoming === undefined) {
+    return {
+      hasUpdate: false,
+      localImageUrl: normalizedExisting,
+    };
+  }
+
+  if (incoming === null) {
+    return {
+      hasUpdate: true,
+      localImageUrl: undefined,
+      cloudImageUrl: null,
+    };
+  }
+
+  const trimmed = incoming.trim();
+  if (!trimmed) {
+    return {
+      hasUpdate: true,
+      localImageUrl: undefined,
+      cloudImageUrl: null,
+    };
+  }
+
+  return {
+    hasUpdate: true,
+    localImageUrl: trimmed,
+    cloudImageUrl: trimmed,
+  };
+};
+
 const stripQueryAndHash = (value: string): string => value.split('#')[0].split('?')[0].trim();
 
 /**

@@ -63,6 +63,7 @@ import {
   reclaimTransactionStorageSpaceWithStats,
   multiGetAsMap,
 } from '../lib/storageCache';
+import { resolveUpdatedTransactionImageUrl } from '../lib/receiptStorage';
 import {
   OfflineMutation,
   getOfflineQueue,
@@ -387,7 +388,7 @@ interface LedgerContextType {
       invoice_dismissed_dup_ids?: string[];
       invoice_items?: { name: string; quantity: number; unit_price: number; amount: number }[];
       cloud_carrier_name?: string;
-      image_url?: string;
+      image_url?: string | null;
       transacted_at?: string;
       payment_method?: PaymentMethod;
       account_id?: string;
@@ -10031,7 +10032,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       invoice_dismissed_dup_ids?: string[];
       invoice_items?: { name: string; quantity: number; unit_price: number; amount: number }[];
       cloud_carrier_name?: string;
-      image_url?: string;
+      image_url?: string | null;
       transacted_at?: string;
       payment_method?: PaymentMethod;
       account_id?: string;
@@ -10296,6 +10297,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             completion_note: data.completion_note !== undefined ? (data.completion_note || undefined) : t.completion_note,
             linked_transaction_id: data.linked_transaction_id !== undefined ? (data.linked_transaction_id || undefined) : t.linked_transaction_id,
             merchant: (data.merchant !== undefined || isTargetMemo) ? cleanMerchant : t.merchant,
+            image_url: resolveUpdatedTransactionImageUrl(data.image_url, t.image_url).localImageUrl,
             category: data.category_id ? getCategoryById(data.category_id, t.category) : t.category,
             payer_profile: canonicalPayer || t.payer_profile,
             payment_account: resolvedAccount || t.payment_account,
@@ -10472,6 +10474,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         if (data.merchant !== undefined || isTargetMemo) updatePayload.merchant = cleanMerchant || null;
         if (data.note !== undefined || invoiceState.hasFormattedInvoiceNumber || invoiceState.isClearingInvoice || data.cloud_reviewed_at !== undefined || data.invoice_dismissed_dup_ids !== undefined) updatePayload.note = effectiveNote;
+        const imageUrlUpdate = resolveUpdatedTransactionImageUrl(data.image_url, targetTx?.image_url);
+        if (imageUrlUpdate.hasUpdate) {
+          updatePayload.image_url = imageUrlUpdate.cloudImageUrl;
+        }
 
         // 1. 優先嘗試資料庫安全預存程序 RPC (完全無需 service_role 超管金鑰，安全穿透 RLS)
         let rowsAffected = 0;
@@ -10581,10 +10587,17 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       if (!isCloudSynced && !isDemoLedgerId(currentLedger.id)) {
+        const normalizedOfflineData =
+          data.image_url !== undefined
+            ? {
+                ...data,
+                image_url: resolveUpdatedTransactionImageUrl(data.image_url, targetTx?.image_url).cloudImageUrl,
+              }
+            : data;
         enqueueOfflineMutation({
           type: 'update_transaction',
           ledgerId: currentLedger.id,
-          payload: { id, data: cleanTransactionForSync(data) },
+          payload: { id, data: cleanTransactionForSync(normalizedOfflineData) },
         }).catch(() => {});
       }
 
@@ -10694,10 +10707,17 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return true;
     } catch (err) {
       console.warn('更新交易例外錯誤，排入離線隊列稍後重試:', err);
+      const normalizedCatchData =
+        data.image_url !== undefined
+          ? {
+              ...data,
+              image_url: resolveUpdatedTransactionImageUrl(data.image_url).cloudImageUrl,
+            }
+          : data;
       enqueueOfflineMutation({
         type: 'update_transaction',
         ledgerId: currentLedger.id,
-        payload: { id, data: cleanTransactionForSync(data) },
+        payload: { id, data: cleanTransactionForSync(normalizedCatchData) },
       }).catch(() => {});
       return true;
     }

@@ -1775,10 +1775,12 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         : (paidBy || canonicalPayer?.id || currentUser.id || members[0]?.id);
       setIsSubmitting(true);
       try {
-        let finalImageUrl: string | undefined = transaction.image_url;
-        if (receiptPhotoUri !== transaction.image_url) {
+        const existingImageUrl = transaction.image_url || '';
+        const hasImageChanged = receiptPhotoUri !== existingImageUrl;
+        let finalImageUrl: string | null | undefined = undefined;
+        if (hasImageChanged) {
           if (!receiptPhotoUri) {
-            finalImageUrl = undefined;
+            finalImageUrl = null;
           } else if (receiptPhotoUri.startsWith('http://') || receiptPhotoUri.startsWith('https://')) {
             finalImageUrl = receiptPhotoUri;
           } else {
@@ -1805,8 +1807,10 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         }
 
         const uploadedFallbackPdf =
+          hasImageChanged &&
           isPdfAttachment &&
-          finalImageUrl &&
+          typeof finalImageUrl === 'string' &&
+          finalImageUrl.length > 0 &&
           !finalImageUrl.startsWith('http://') &&
           !finalImageUrl.startsWith('https://') &&
           !isDemoLedgerId(currentLedger?.id);
@@ -1817,7 +1821,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           category_id: transaction.category_id || categories[0]?.id,
           paid_by: targetPayer,
           note: note.trim(),
-          image_url: finalImageUrl,
+          ...(hasImageChanged ? { image_url: finalImageUrl } : {}),
           reminder_date: memoReminderDate ? memoReminderDate.trim() : null,
           reminder_calendar: memoReminderDate ? memoReminderCalendar : null,
           reminder_repeat: memoReminderDate ? memoReminderRepeat : null,
@@ -1921,10 +1925,12 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       if (isSubmitting || isUploadingPhoto) return;
       setIsSubmitting(true);
       try {
-        let finalImageUrl: string | undefined = transaction.image_url;
-        if (receiptPhotoUri !== transaction.image_url) {
+        const existingImageUrl = transaction.image_url || '';
+        const hasImageChanged = receiptPhotoUri !== existingImageUrl;
+        let finalImageUrl: string | null | undefined = undefined;
+        if (hasImageChanged) {
           if (!receiptPhotoUri) {
-            finalImageUrl = undefined;
+            finalImageUrl = null;
           } else if (receiptPhotoUri.startsWith('http://') || receiptPhotoUri.startsWith('https://')) {
             finalImageUrl = receiptPhotoUri;
           } else {
@@ -1951,8 +1957,10 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         }
 
         const uploadedFallbackPdf =
+          hasImageChanged &&
           isPdfAttachment &&
-          finalImageUrl &&
+          typeof finalImageUrl === 'string' &&
+          finalImageUrl.length > 0 &&
           !finalImageUrl.startsWith('http://') &&
           !finalImageUrl.startsWith('https://') &&
           !isDemoLedgerId(currentLedger?.id);
@@ -1980,7 +1988,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           ...(hasKeptCloudInvoice
             ? { cloud_reviewed_at: localCloudReviewedAt || new Date().toISOString() }
             : {}),
-          image_url: finalImageUrl,
+          ...(hasImageChanged ? { image_url: finalImageUrl } : {}),
           transacted_at: transactedAt || transaction.transacted_at,
         });
 
