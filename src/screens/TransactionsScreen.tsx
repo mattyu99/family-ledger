@@ -2503,10 +2503,11 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
       {/* 頂部主標題：置頂領軍整張明細面板（依模式於右側呈現成對結束鈕或清除篩選） */}
       {(() => {
+        const displayedTitleCount = filteredTransactions.length;
         const titleText = historySyncProgress
           ? `明細 · 載入中 ${Math.max(historySyncProgress.loaded, transactions.length).toLocaleString()} / ${historySyncProgress.total.toLocaleString()} 筆`
-          : scopedTotalCount < transactions.length
-          ? `明細 · ${isScopeFiltered ? '篩選' : '本月'} ${scopedTotalCount.toLocaleString()} / 共 ${transactions.length.toLocaleString()} 筆`
+          : displayedTitleCount < transactions.length
+          ? `明細 · ${isFiltered ? '篩選' : '本月'} ${displayedTitleCount.toLocaleString()} / 共 ${transactions.length.toLocaleString()} 筆`
           : `明細 · 共 ${transactions.length.toLocaleString()} 筆`;
         return (
           <View style={styles.sectionHeaderTitleRow}>

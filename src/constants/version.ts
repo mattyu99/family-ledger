@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.20';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.20 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 18;
+export const APP_BUILD_REVISION = 19;
 
-// 完整版本字串 (例如 "1.0.20.18")
+// 完整版本字串 (例如 "1.0.20.19")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-16 ~ 2026-12-20',
     title: '家庭學校與課後課表管家、分角色推播提醒、拍照雲端防護與 LINE 明日上學快報',
     highlights: [
+      '🔢 明細標題筆數即時對齊：切換收支、記事、發票或疑似重複分類頁籤時，明細標題會同步更新為實際顯示筆數並標示篩選狀態，與右側清除按鈕一致不混淆。',
       '↔️ 篩選列左右滑動提示：明細與統計報表篩選列左右邊緣新增動態箭頭提示，有隱藏項目時自動浮現、滑到底即收起，點按箭頭也能輕鬆滑動切換。',
       '🗑️ 交易回收桶與誤刪一鍵還原：設定頁新增交易回收桶，自動保留近 30 天刪除明細、操作人與刪除原因，支援一鍵還原並同步回復卡片餘額，永久清除限管理員模式守護帳本安全。',
       '🛡️ 離線記帳自動補傳穩定性修復：修正網路瞬斷或離線記帳後，重新開啟應用程式同步時可能誤將待補傳明細清除的問題，確保每一筆消費安全上傳雲端不漏失。',
