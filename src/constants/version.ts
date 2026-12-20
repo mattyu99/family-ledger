@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.20';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.20 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 20;
+export const APP_BUILD_REVISION = 21;
 
-// 完整版本字串 (例如 "1.0.20.20")
+// 完整版本字串 (例如 "1.0.20.21")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-16 ~ 2026-12-20',
     title: '家庭學校與課後課表管家、分角色推播提醒、拍照雲端防護與 LINE 明日上學快報',
     highlights: [
+      '🔍 檢視收據避開狀態列與支援放大拖曳：修復收據照片上方與系統列重疊無法點選關閉或移除的問題，並新增雙指捏合、連點兩下與按鈕縮放功能，細看發票與單據小字更輕鬆。',
       '🧾 編輯明細補附與移除收據同步修復：修復編輯既有支出或生活記事時補上或刪除收據後無法保存的問題，確保憑證照片與檔案穩定同步至雲端不遺失。',
       '🔢 明細標題筆數即時對齊：切換收支、記事、發票或疑似重複分類頁籤時，明細標題會同步更新為實際顯示筆數並標示篩選狀態，與右側清除按鈕一致不混淆。',
       '↔️ 篩選列左右滑動提示：明細與統計報表篩選列左右邊緣新增動態箭頭提示，有隱藏項目時自動浮現、滑到底即收起，點按箭頭也能輕鬆滑動切換。',
