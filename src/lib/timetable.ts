@@ -1705,24 +1705,29 @@ export function computePosterSubjectFontLayout(
   let splitLines: [string, string] | undefined;
   if (numberOfLines === 2 && trimmed.includes('/')) {
     const slashIdx = trimmed.indexOf('/');
-    const line1 = trimmed.slice(0, slashIdx + 1).trim();
-    const line2 = trimmed.slice(slashIdx + 1).trim();
-    if (line1 && line2) {
-      splitLines = [line1, line2];
+    const rawBefore = trimmed.slice(0, slashIdx).trim();
+    const rawAfter = trimmed.slice(slashIdx + 1).trim();
+    if (rawBefore && rawAfter) {
+      const maxRawUnits = Math.max(
+        estimatePosterTextWidthUnits(rawBefore),
+        estimatePosterTextWidthUnits(rawAfter)
+      );
+      const line1 = maxRawUnits > 3.2 ? rawBefore : `${rawBefore}/`;
+      splitLines = [line1, rawAfter];
     }
   }
 
   let maxByWidth: number;
   if (splitLines) {
-    const innerWidth = Math.max(24, params.cellWidth - 7);
+    const innerWidth = Math.max(22, params.cellWidth - 8);
     const maxSegUnits = Math.max(
       estimatePosterTextWidthUnits(splitLines[0]),
       estimatePosterTextWidthUnits(splitLines[1])
     );
-    maxByWidth = innerWidth / Math.max(2.6, maxSegUnits * 1.12 + 0.25);
+    maxByWidth = innerWidth / Math.max(2.6, maxSegUnits * 1.2 + 0.25);
   } else if (numberOfLines === 2) {
-    const innerWidth = Math.max(24, params.cellWidth - 7);
-    maxByWidth = innerWidth / Math.max(3.6, (units / 2) * 1.12 + 0.45);
+    const innerWidth = Math.max(22, params.cellWidth - 8);
+    maxByWidth = innerWidth / Math.max(3.6, (units / 2) * 1.2 + 0.45);
   } else {
     const innerWidth = Math.max(24, params.cellWidth - 6);
     maxByWidth = innerWidth / Math.max(2.15, units + 0.18);
@@ -1741,10 +1746,10 @@ export function computePosterSubjectFontLayout(
     maxByPreset = params.hasSubMeta ? 11.8 : 12.8;
   }
 
-  const minFloor = params.isSevenDays ? 8.2 : 9.0;
+  const minFloor = numberOfLines === 2 ? 7.5 : params.isSevenDays ? 8.2 : 9.0;
   const finalSize =
     Math.round(Math.max(minFloor, Math.min(scaled, maxByWidth, maxByPreset)) * 10) / 10;
-  const lineHeight = Math.round((finalSize + (numberOfLines === 2 ? 1.8 : 2.2)) * 10) / 10;
+  const lineHeight = Math.round((finalSize + (numberOfLines === 2 ? 1.5 : 2.2)) * 10) / 10;
 
   return {
     fontSize: finalSize,

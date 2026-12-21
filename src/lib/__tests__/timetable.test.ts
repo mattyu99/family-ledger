@@ -883,17 +883,28 @@ describe('一頁式課表海報純邏輯工具', () => {
     expect(short100.splitLines).toBeUndefined();
     expect(short100.fontSize).toBeGreaterThan(four100.fontSize);
     expect(combo100.numberOfLines).toBe(2);
-    expect(combo100.splitLines).toEqual(['天地(雙)/', '仁人(單)']);
+    expect(combo100.splitLines).toEqual(['天地(雙)', '仁人(單)']);
 
-    // 關閉時間且關閉師室（寬欄 66px、125% 大字級）時，最長段落加粗體餘裕不得超過可用內寬
-    const comboWideNoTime = computePosterSubjectFontLayout({
-      subject: '天地(雙)/仁人(單)',
-      cellWidth: 66,
-      fontScale: 1.25,
+    // 短複合課名仍保留斜線（如 理化/地科）
+    const shortCombo = computePosterSubjectFontLayout({
+      subject: '理化/地科',
+      cellWidth: 64,
+      fontScale: 1.0,
       hasSubMeta: false,
     });
-    expect(comboWideNoTime.splitLines).toEqual(['天地(雙)/', '仁人(單)']);
-    expect(4.68 * 1.12 * comboWideNoTime.fontSize).toBeLessThanOrEqual(66 - 7 + 0.5);
+    expect(shortCombo.splitLines).toEqual(['理化/', '地科']);
+
+    // 最嚴苛情境（360dp 開啟時間＋開啟師室＋125% 大字級，cellWidth: 54）：
+    // 最長段落加上 Android 粗體餘裕（4.12 * 1.2 * fontSize）不得超過可用內寬（54 - 8）
+    const comboStrictNarrow = computePosterSubjectFontLayout({
+      subject: '天地(雙)/仁人(單)',
+      cellWidth: 54,
+      fontScale: 1.25,
+      hasSubMeta: true,
+    });
+    expect(comboStrictNarrow.splitLines).toEqual(['天地(雙)', '仁人(單)']);
+    expect(comboStrictNarrow.fontSize).toBeGreaterThanOrEqual(7.5);
+    expect(4.12 * 1.2 * comboStrictNarrow.fontSize).toBeLessThanOrEqual(54 - 8 + 0.5);
 
     // 125% 長輩字級比 100% 明顯放大
     const short125 = computePosterSubjectFontLayout({

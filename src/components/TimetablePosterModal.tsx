@@ -256,19 +256,19 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
     Math.round((isSevenDays ? 7.8 : isNarrowScreen ? 8.4 : 9.0) * metaScale * 10) / 10;
   const cardWidth = Math.min(460, Math.max(300, windowWidth - 16));
   const periodWidthScale = 1 + Math.max(0, fontScale - 1) * 0.35;
-  const hasMultiCharNoTimeLabel =
+  const hasWideNoTimeLabel =
     !showTimes &&
     periods.some((p) => {
       const lbl = p.key === 'early' ? '早' : p.label.replace(/^第/, '').replace(/節$/, '');
-      return lbl.length >= 2;
+      return lbl.length >= 3;
     });
   const periodColWidth = showTimes
     ? isSevenDays
       ? Math.round(35 * (1 + Math.max(0, fontScale - 1) * 0.25))
       : Math.round((isNarrowScreen ? 42 : 46) * periodWidthScale)
     : isSevenDays
-    ? 24
-    : Math.round((hasMultiCharNoTimeLabel ? 34 : 28) * periodWidthScale);
+    ? 22
+    : Math.round((hasWideNoTimeLabel ? 32 : 27) * periodWidthScale);
   const dayHeaderFontSize =
     Math.round((isSevenDays ? 11.5 : 12.5) * headerScale * 10) / 10;
   const periodHeaderFontSize =
@@ -427,6 +427,32 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                             ? '早自習'
                             : shortPeriodLabel
                           : shortPeriodLabel;
+                        const isVerticalTwoChar =
+                          !showTimes && /^[^\x00-\x7f]{2}$/.test(periodDisplayLabel);
+                        if (isVerticalTwoChar) {
+                          const vBase = isSevenDays ? 10.5 : 11.8;
+                          const vFontSize = Math.round(vBase * headerScale * 10) / 10;
+                          const vLineHeight = Math.round((vFontSize + 1.0) * 10) / 10;
+                          return [periodDisplayLabel[0], periodDisplayLabel[1]].map(
+                            (ch, cIdx) => (
+                              <Text
+                                key={`vch-${cIdx}`}
+                                style={[
+                                  styles.periodNumText,
+                                  {
+                                    fontSize: vFontSize,
+                                    lineHeight: vLineHeight,
+                                  },
+                                ]}
+                                disableScaling
+                                allowFontScaling={false}
+                                numberOfLines={1}
+                              >
+                                {ch}
+                              </Text>
+                            )
+                          );
+                        }
                         let periodLabelBase =
                           periodDisplayLabel.length <= 1
                             ? showTimes
