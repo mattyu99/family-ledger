@@ -27,10 +27,11 @@ import {
   TimetableSubjectRule,
 } from '../types/database';
 import {
+  areSubjectRuleListsEqual,
+  buildDefaultSubjectRulesForPreset,
   buildPeriodsForPreset,
   COMMON_SCHOOL_SUBJECTS,
   createEmptyTimetable,
-  DEFAULT_SUBJECT_RULES,
   formatLocalYmd,
   normalizeTimeHm,
   parseLocalYmd,
@@ -220,7 +221,7 @@ export const TimetableEditorModal: React.FC<TimetableEditorModalProps> = ({
         setTitle('');
         setPreset('junior_high');
         setShowWeekend(false);
-        setSubjectRules(DEFAULT_SUBJECT_RULES.map((r) => ({ ...r })));
+        setSubjectRules(buildDefaultSubjectRulesForPreset('junior_high'));
         setExamCountdowns([]);
       }
       setNewRuleKeyword('');
@@ -646,8 +647,20 @@ export const TimetableEditorModal: React.FC<TimetableEditorModalProps> = ({
                         key={key}
                         style={[styles.presetCard, active && styles.presetCardActive]}
                         onPress={() => {
+                          const prevPreset = preset;
                           setPreset(key);
-                          if (key === 'adult_schedule') setShowWeekend(true);
+                          if (key === 'adult_schedule') {
+                            setShowWeekend(true);
+                          } else {
+                            // 若目前規則仍為前一學制的預設內容或為空（例如由純時段切回學校課表），自動跟著切換為新學制預設規則
+                            const prevDefaults = buildDefaultSubjectRulesForPreset(prevPreset);
+                            if (
+                              subjectRules.length === 0 ||
+                              areSubjectRuleListsEqual(subjectRules, prevDefaults)
+                            ) {
+                              setSubjectRules(buildDefaultSubjectRulesForPreset(key));
+                            }
+                          }
                         }}
                       >
                         <Text style={[styles.presetTitle, active && styles.presetTitleActive]} maxFontSizeMultiplier={1.12}>
@@ -699,7 +712,24 @@ export const TimetableEditorModal: React.FC<TimetableEditorModalProps> = ({
 
                 {preset !== 'adult_schedule' && (
                   <>
-                    <Text style={styles.label}>👕 服裝與必帶物品自動規則</Text>
+                    <View style={styles.sectionLabelRow}>
+                      <Text style={[styles.label, { marginTop: 0, marginBottom: 0 }]}>
+                        👕 服裝與必帶物品自動規則
+                      </Text>
+                      {!areSubjectRuleListsEqual(
+                        subjectRules,
+                        buildDefaultSubjectRulesForPreset(preset)
+                      ) && (
+                        <TouchableOpacity
+                          onPress={() => setSubjectRules(buildDefaultSubjectRulesForPreset(preset))}
+                          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                        >
+                          <Text style={styles.resetRuleLink} maxFontSizeMultiplier={1.08}>
+                            重設為此學制預設
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
                     <View style={styles.subCard}>
                       {subjectRules.map((r) => (
                         <View key={r.id} style={styles.inlineItemRow}>
@@ -1462,6 +1492,19 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.text.secondary,
       marginTop: 8,
       marginBottom: 4,
+    },
+    sectionLabelRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: 8,
+      marginBottom: 4,
+      gap: 8,
+    },
+    resetRuleLink: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.brand.primaryText,
     },
     helperHint: {
       fontSize: 12.5,

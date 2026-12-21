@@ -38,6 +38,7 @@ import {
   getTimetableReadOnlyReason,
   matchMemberIdByHint,
   mergeTimetableSchoolGrid,
+  mergeUniqueSubjectRules,
   NormalizedAiTimetableResult,
   resolveDayScheduleSummary,
   shouldShowTomorrowTimetable,
@@ -467,11 +468,9 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
             (ex) => !existingExamKeys.has(`${ex.date}|${ex.title}`)
           );
 
-          const existingRuleKeywords = new Set(
-            (mergeTarget.subject_rules || []).map((r) => r.keyword)
-          );
-          const dedupedRules = (res.subject_rules || []).filter(
-            (r) => !existingRuleKeywords.has(r.keyword)
+          const mergedSubjectRules = mergeUniqueSubjectRules(
+            mergeTarget.subject_rules || [],
+            res.subject_rules || []
           );
 
           const updated = await upsertTimetable({
@@ -485,7 +484,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
               ...dedupedNewEvents,
             ],
             exam_countdowns: [...(mergeTarget.exam_countdowns || []), ...dedupedExams],
-            subject_rules: [...(mergeTarget.subject_rules || []), ...dedupedRules],
+            subject_rules: mergedSubjectRules,
           });
           lastSavedId = updated.id;
           importedCount += 1;
@@ -498,18 +497,16 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
             mode: 'school',
             sortOrder: timetables.length + i + 1,
           });
-          const existingRuleKeywords = new Set(
-            createdBase.subject_rules.map((r) => r.keyword)
-          );
-          const extraRules = (res.subject_rules || []).filter(
-            (r) => !existingRuleKeywords.has(r.keyword)
+          const mergedSubjectRules = mergeUniqueSubjectRules(
+            createdBase.subject_rules,
+            res.subject_rules || []
           );
           const created = await upsertTimetable({
             ...createdBase,
             periods: mergedPeriods,
             school_grid: res.school_grid,
             after_school_events: res.after_school_events,
-            subject_rules: [...createdBase.subject_rules, ...extraRules],
+            subject_rules: mergedSubjectRules,
             exam_countdowns: res.exam_countdowns || [],
           });
           lastSavedId = created.id;

@@ -113,6 +113,50 @@ export const DEFAULT_SUBJECT_RULES: TimetableSubjectRule[] = [
   { id: 'rule-scout', keyword: '童軍|家政', badge: '🎒 帶實作材料' },
 ];
 
+export function buildDefaultSubjectRulesForPreset(preset: TimetablePreset): TimetableSubjectRule[] {
+  switch (preset) {
+    case 'adult_schedule':
+      return [];
+    case 'elementary':
+      return [
+        { id: 'rule-pe', keyword: '體育|運動', badge: '👕 穿運動服', isOutfit: true },
+        { id: 'rule-swim', keyword: '游泳', badge: '🏊 帶泳具', isOutfit: true },
+        { id: 'rule-music', keyword: '音樂|直笛', badge: '🪈 帶直笛/樂器' },
+        { id: 'rule-art', keyword: '美勞|美術|視覺藝術', badge: '✂️ 帶美勞用具' },
+        { id: 'rule-lab', keyword: '自然|實驗', badge: '🧪 帶實驗本' },
+      ];
+    case 'high_school':
+      return [
+        { id: 'rule-pe', keyword: '體育|運動', badge: '👕 穿運動服', isOutfit: true },
+        { id: 'rule-swim', keyword: '游泳', badge: '🏊 帶泳具', isOutfit: true },
+        { id: 'rule-music', keyword: '音樂', badge: '🎵 帶樂譜/樂器' },
+        { id: 'rule-art', keyword: '美術|視覺藝術', badge: '✂️ 帶美術用具' },
+        { id: 'rule-lab', keyword: '實驗|物理|化學|生物', badge: '🧪 帶實驗衣/實驗本' },
+      ];
+    case 'university':
+      return [
+        { id: 'rule-pe', keyword: '體育|運動', badge: '👕 穿運動服', isOutfit: true },
+        { id: 'rule-swim', keyword: '游泳', badge: '🏊 帶泳具', isOutfit: true },
+        { id: 'rule-lab', keyword: '實驗', badge: '🧪 帶實驗衣/紀錄本' },
+      ];
+    case 'junior_high':
+    default:
+      return DEFAULT_SUBJECT_RULES.map((r) => ({ ...r }));
+  }
+}
+
+export function areSubjectRuleListsEqual(
+  a: TimetableSubjectRule[] = [],
+  b: TimetableSubjectRule[] = []
+): boolean {
+  if (a.length !== b.length) return false;
+  return a.every(
+    (item, idx) =>
+      item.keyword.trim() === (b[idx]?.keyword || '').trim() &&
+      item.badge.trim() === (b[idx]?.badge || '').trim()
+  );
+}
+
 export function buildPeriodsForPreset(preset: TimetablePreset): TimetablePeriodSlot[] {
   switch (preset) {
     case 'adult_schedule':
@@ -320,7 +364,7 @@ export function createEmptyTimetable(params: {
     school_grid: {},
     daily_dismissal: {},
     after_school_events: [],
-    subject_rules: mode === 'school' ? DEFAULT_SUBJECT_RULES.map((r) => ({ ...r })) : [],
+    subject_rules: mode === 'school' ? buildDefaultSubjectRulesForPreset(preset) : [],
     exam_countdowns: [],
     day_overrides: [],
     created_at: nowIso,
@@ -411,6 +455,43 @@ function getRuleKeywords(keyword: string): string[] {
     .split(/[|｜,，、/]+/)
     .map((k) => k.trim().toLowerCase())
     .filter(Boolean);
+}
+
+/**
+ * 合併服裝與必帶物品規則並去除重複：
+ * 若新規則的任一關鍵字已被既有規則包含，或提醒文字完全重複，即略過不重複加入。
+ */
+export function mergeUniqueSubjectRules(
+  existing: TimetableSubjectRule[] = [],
+  incoming: TimetableSubjectRule[] = []
+): TimetableSubjectRule[] {
+  const result = existing.map((r) => ({ ...r }));
+  const seenKeywords = new Set<string>();
+  const seenBadges = new Set<string>();
+
+  result.forEach((rule) => {
+    getRuleKeywords(rule.keyword || '').forEach((kw) => seenKeywords.add(kw));
+    const badge = (rule.badge || '').trim().toLowerCase();
+    if (badge) seenBadges.add(badge);
+  });
+
+  incoming.forEach((rule) => {
+    const rawKeyword = (rule.keyword || '').trim();
+    const rawBadge = (rule.badge || '').trim();
+    if (!rawKeyword || !rawBadge) return;
+    const kws = getRuleKeywords(rawKeyword);
+    if (kws.length === 0) return;
+    const normalizedBadge = rawBadge.toLowerCase();
+    const hasOverlap =
+      seenBadges.has(normalizedBadge) || kws.some((kw) => seenKeywords.has(kw));
+    if (hasOverlap) return;
+
+    result.push({ ...rule, keyword: rawKeyword, badge: rawBadge });
+    kws.forEach((kw) => seenKeywords.add(kw));
+    seenBadges.add(normalizedBadge);
+  });
+
+  return result;
 }
 
 export function matchSubjectRules(
@@ -1221,7 +1302,7 @@ export function deserializeTimetableFromCloudRow(row: any): LedgerTimetable | nu
     subject_rules: Array.isArray(payload.subject_rules)
       ? payload.subject_rules
       : mode === 'school'
-      ? DEFAULT_SUBJECT_RULES.map((r) => ({ ...r }))
+      ? buildDefaultSubjectRulesForPreset(preset)
       : [],
     exam_countdowns: Array.isArray(payload.exam_countdowns) ? payload.exam_countdowns : [],
     day_overrides: Array.isArray(payload.day_overrides) ? payload.day_overrides : [],

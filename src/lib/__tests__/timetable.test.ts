@@ -1,4 +1,6 @@
 import {
+  areSubjectRuleListsEqual,
+  buildDefaultSubjectRulesForPreset,
   buildPeriodsForPreset,
   buildSmartNoticeTimetableSummary,
   canDeleteTimetable,
@@ -17,6 +19,7 @@ import {
   isTimetableOwner,
   matchMemberIdByHint,
   mergeTimetableSchoolGrid,
+  mergeUniqueSubjectRules,
   normalizeAiRecognizedTimetable,
   normalizeAiRecognizedTimetables,
   resolveDayScheduleSummary,
@@ -717,5 +720,53 @@ describe('課表角色／本人權限控管（方案 B）', () => {
     expect(canDeleteTimetable(kidTimetable, momCtx)).toBe(false);
     expect(canManageTimetableOverrides(kidTimetable, momCtx)).toBe(true);
     expect(getTimetableReadOnlyReason(kidTimetable, momCtx)).toContain('單日臨時異動與接送換手');
+  });
+});
+
+describe('學制預設服裝必帶規則與關鍵字去重', () => {
+  test('不同學制範本會回傳各自對應的預設規則', () => {
+    const elem = buildDefaultSubjectRulesForPreset('elementary');
+    const jh = buildDefaultSubjectRulesForPreset('junior_high');
+    const hs = buildDefaultSubjectRulesForPreset('high_school');
+    const uni = buildDefaultSubjectRulesForPreset('university');
+    const adult = buildDefaultSubjectRulesForPreset('adult_schedule');
+
+    expect(elem.some((r) => r.keyword.includes('直笛'))).toBe(true);
+    expect(elem.some((r) => r.keyword.includes('童軍'))).toBe(false);
+
+    expect(jh.some((r) => r.keyword.includes('童軍'))).toBe(true);
+    expect(jh.some((r) => r.keyword.includes('直笛'))).toBe(true);
+
+    expect(hs.some((r) => r.keyword.includes('物理'))).toBe(true);
+    expect(hs.some((r) => r.keyword.includes('直笛'))).toBe(false);
+
+    expect(uni.map((r) => r.id)).toEqual(['rule-pe', 'rule-swim', 'rule-lab']);
+    expect(adult).toEqual([]);
+
+    const uniTable = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_3_ID,
+      title: '大學課表',
+      preset: 'university',
+    });
+    expect(areSubjectRuleListsEqual(uniTable.subject_rules, uni)).toBe(true);
+    expect(areSubjectRuleListsEqual(uni, jh)).toBe(false);
+  });
+
+  test('mergeUniqueSubjectRules 能避免關鍵字子集（如 音樂 vs 音樂|直笛）或相同提醒重複新增', () => {
+    const existing = buildDefaultSubjectRulesForPreset('junior_high');
+    const incoming = [
+      { id: 'ai-1', keyword: '音樂', badge: '🪈 帶直笛/笛子' },
+      { id: 'ai-2', keyword: '球類', badge: '👕 穿運動服' },
+      { id: 'ai-3', keyword: '網球|羽球', badge: '🎾 帶球拍' },
+      { id: 'ai-4', keyword: '羽球', badge: '🏸 帶羽球拍' },
+    ];
+    const merged = mergeUniqueSubjectRules(existing, incoming);
+    expect(merged).toHaveLength(existing.length + 1);
+    expect(merged[merged.length - 1]).toEqual({
+      id: 'ai-3',
+      keyword: '網球|羽球',
+      badge: '🎾 帶球拍',
+    });
   });
 });
