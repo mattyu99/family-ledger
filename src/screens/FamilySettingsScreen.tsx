@@ -1112,7 +1112,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
           </View>
 
           <Text style={[styles.sectionHeaderDesc, { color: colors.text.secondary }]}>
-            點擊成員可自訂稱謂、管理連線裝置與 Google 帳號安全防護
+            點擊成員管理稱謂、裝置與帳號保護
           </Text>
 
           <View style={styles.userSwitchRow}>
@@ -1125,7 +1125,6 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
                 member.role === 'admin' ||
                 currentLedger.created_by === member.id;
               const isCreator = currentLedger.created_by === member.id;
-              const canEdit = isOwner || isCurrent;
               const memberDevList = getDevicesForMember(member);
 
               return (
@@ -1194,6 +1193,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
                   )}
                   {member.is_locked ? (
                     <View
+                      accessibilityLabel="已受 Google 帳號保護"
                       style={[
                         styles.memberLockedBadge,
                         isDark && {
@@ -1202,7 +1202,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
                         },
                       ]}
                     >
-                      <Text style={[styles.memberLockedBadgeText, isDark && { color: '#6EE7B7' }]}>🔒 已保護</Text>
+                      <Text style={[styles.memberLockedBadgeText, isDark && { color: '#6EE7B7' }]}>🔒</Text>
                     </View>
                   ) : isCurrent && !isDemoLedger ? (
                     <View
@@ -1234,7 +1234,6 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
                       我
                     </Text>
                   )}
-                  {canEdit && <Text style={styles.memberEditHintIcon}>✏️</Text>}
                 </TouchableOpacity>
               );
             })}
@@ -1876,24 +1875,24 @@ const styles = StyleSheet.create({
   userSwitchRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 6,
     marginTop: 4,
   },
   userChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 7,
     borderRadius: 12,
     borderWidth: 1,
-    gap: 6,
+    gap: 4,
   },
   userChipActive: {
     backgroundColor: '#EFF6FF',
     borderColor: '#3B82F6',
   },
   userAvatar: {
-    marginRight: 2,
+    marginRight: 1,
   },
   userTitle: {
     fontSize: 13,
@@ -1901,7 +1900,6 @@ const styles = StyleSheet.create({
     maxWidth: 90,
   },
   userTitleActive: {
-    color: '#1D4ED8',
     fontWeight: '700',
   },
   memberRoleBadge: {
@@ -1931,12 +1929,12 @@ const styles = StyleSheet.create({
     borderColor: '#86EFAC',
     borderWidth: 1,
     paddingHorizontal: 5,
-    paddingVertical: 1,
+    paddingVertical: 2,
     borderRadius: 6,
   },
   memberLockedBadgeText: {
     color: '#15803D',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '700',
   },
   activeTag: {
@@ -1947,10 +1945,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     paddingVertical: 1,
     borderRadius: 4,
-  },
-  memberEditHintIcon: {
-    fontSize: 11,
-    opacity: 0.6,
   },
   claimAdminBanner: {
     flexDirection: 'row',
