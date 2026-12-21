@@ -1326,9 +1326,9 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
           />
           {onOpenTimetableModal && (
             <SettingsRowItem
-              icon="🎒"
-              title="家庭課表與作息"
-              subtitle="孩子學校節次、放學補習接送與大人運動排程"
+              icon="📅"
+              title="課表與固定日程管理"
+              subtitle="建立與編輯學校課表、AI 拍照建表、接送與大人每週排程"
               badgeText={
                 timetables.filter((t) => !t.is_archived).length > 0
                   ? `${timetables.filter((t) => !t.is_archived).length} 份`

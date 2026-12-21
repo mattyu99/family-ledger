@@ -48,10 +48,13 @@ import { Transaction, Profile } from './src/types';
 // Screens
 import {
   TransactionsScreen,
+  LifeScreen,
+  LifeSubTab,
   AnalyticsScreen,
   BillsScreen,
   FamilySettingsScreen,
 } from './src/screens';
+import { computeLifeTabBadgeCount } from './src/lib/lifeCalendar';
 import type { CloudSyncViewMode } from './src/screens/TransactionsScreen';
 import type { CloudSyncChangeFilter } from './src/lib/cloudInvoiceSync';
 
@@ -76,7 +79,6 @@ import {
 // Feature Modals & Widgets
 import { AddTransactionModal } from './src/components/AddTransactionModal';
 import { EditTransactionModal } from './src/components/EditTransactionModal';
-import { MemoTodoModal } from './src/components/MemoTodoModal';
 import { FamilyTimetableModal } from './src/components/FamilyTimetableModal';
 import { MemoCompletionModal } from './src/components/MemoCompletionModal';
 import { CategoryManageModal } from './src/components/CategoryManageModal';
@@ -178,8 +180,10 @@ const AppContent: React.FC = () => {
   // 僅在本機快取讀取完成後才顯示體驗帳本紫色導覽 UI，防止更新或冷啟動瞬間閃爍
   const showDemoUi = isLocalHydrated && isDemoLedger;
 
-  // 分頁狀態
-  const [activeTab, setActiveTab] = useState<'transactions' | 'analytics' | 'bills' | 'family'>('transactions');
+  // 分頁狀態（依日常使用頻率：明細 → 生活 → 統計 → 帳單 → 設定）
+  const [activeTab, setActiveTab] = useState<'transactions' | 'life' | 'analytics' | 'bills' | 'family'>('transactions');
+  const [lifeSubTab, setLifeSubTab] = useState<LifeSubTab>('calendar');
+  const [lifeFocusMemoId, setLifeFocusMemoId] = useState<string | null>(null);
   const [appearanceModalVisible, setAppearanceModalVisible] = useState<boolean>(false);
   const [cloudBackendModalVisible, setCloudBackendModalVisible] = useState<boolean>(false);
 
@@ -274,6 +278,7 @@ const AppContent: React.FC = () => {
   const [modalRecipientId, setModalRecipientId] = useState<string | undefined>(undefined);
   const [modalDefaultPayerId, setModalDefaultPayerId] = useState<string | undefined>(undefined);
   const [modalDefaultNote, setModalDefaultNote] = useState<string | undefined>(undefined);
+  const [modalDefaultReminderDate, setModalDefaultReminderDate] = useState<string | undefined>(undefined);
   const [modalDefaultAmount, setModalDefaultAmount] = useState<string | undefined>(undefined);
   const [modalDefaultMerchant, setModalDefaultMerchant] = useState<string | undefined>(undefined);
   const [modalLinkedMemoId, setModalLinkedMemoId] = useState<string | undefined>(undefined);
@@ -324,6 +329,7 @@ const AppContent: React.FC = () => {
     // 清空任何暫存之特定付款人與連結備註，確保快捷直達完全回歸當前本機成員
     setModalDefaultPayerId(undefined);
     setModalDefaultNote(undefined);
+    setModalDefaultReminderDate(undefined);
     setModalLinkedMemoId(undefined);
     setModalLinkedCompletionNote(undefined);
 
@@ -332,7 +338,6 @@ const AppContent: React.FC = () => {
       returnToAccountsAfterBarcodeRef.current = false;
       setModalVisible(false);
       setModalAutoOpenScanner(false);
-      setMemoTodoModalVisible(false);
       setCloudInvoiceModalVisible(false);
       setMobileBarcodeInitialCode(undefined);
       setMobileBarcodeModalVisible(true);
@@ -343,12 +348,12 @@ const AppContent: React.FC = () => {
       setModalVisible(false);
       setModalAutoOpenScanner(false);
       setMobileBarcodeModalVisible(false);
-      setMemoTodoModalVisible(true);
+      setLifeSubTab('todo');
+      setActiveTab('life');
       return;
     }
 
     setMobileBarcodeModalVisible(false);
-    setMemoTodoModalVisible(false);
     const targetMode = kind === 'scan' ? 'expense' : kind;
     const shouldScan = kind === 'scan';
 
@@ -441,10 +446,8 @@ const AppContent: React.FC = () => {
     };
   }, [dispatchQuickAction]);
 
-  // 生活記事待辦與家庭課表狀態
-  const [memoTodoModalVisible, setMemoTodoModalVisible] = useState(false);
+  // 生活記事待辦與家庭課表設定彈窗狀態
   const [timetableModalVisible, setTimetableModalVisible] = useState(false);
-  const [memoTodoFocusMemoId, setMemoTodoFocusMemoId] = useState<string | null>(null);
   const [completedDemoQuestIds, setCompletedDemoQuestIds] = useState<string[]>([]);
   const [completingMemo, setCompletingMemo] = useState<Transaction | null>(null);
   const [completionTempNote, setCompletionTempNote] = useState<string>('');
@@ -682,6 +685,11 @@ const AppContent: React.FC = () => {
       setIsCheckingUpdate(false);
     }
   };
+
+  // 底部「生活」分頁急迫待辦／進行中互動看板紅點數
+  const lifeTabBadgeCount = useMemo(() => {
+    return computeLifeTabBadgeCount(transactions, currentUser?.id);
+  }, [transactions, currentUser?.id]);
 
   // 本期待繳帳單筆數 (支援滾動未來 7 天時間軸與已逾期項目，與 BillsScreen 100% 同步)
   const pendingRecurringBillsCount = useMemo(() => {
@@ -1128,7 +1136,6 @@ const AppContent: React.FC = () => {
             members={members}
             isInputModalOpen={
               modalVisible ||
-              memoTodoModalVisible ||
               editMemberModalVisible ||
               invoiceLotteryModalVisible ||
               recurringModalVisible ||
@@ -1169,10 +1176,14 @@ const AppContent: React.FC = () => {
               setRecurringModalVisible(true);
             }}
             onOpenReconciliation={() => openReconcileModalForCurrentFilter('credit_card')}
-            onOpenMemos={() => setMemoTodoModalVisible(true)}
+            onOpenMemos={() => {
+              setLifeSubTab('todo');
+              setActiveTab('life');
+            }}
             onOpenRelayMemo={() => {
-              setMemoTodoFocusMemoId('ee400000-0000-4000-8000-000000000036');
-              setMemoTodoModalVisible(true);
+              setLifeFocusMemoId('ee400000-0000-4000-8000-000000000036');
+              setLifeSubTab('todo');
+              setActiveTab('life');
             }}
             onOpenPublicMemo={() => {
               setModalMode('memo');
@@ -1221,8 +1232,14 @@ const AppContent: React.FC = () => {
               setRecurringModalInitialTab(initialTab === 'pending' ? 'pending' : 'rules');
               setRecurringModalVisible(true);
             }}
-            onOpenMemoTodoModal={() => setMemoTodoModalVisible(true)}
-            onOpenTimetableModal={() => setTimetableModalVisible(true)}
+            onOpenMemoTodoModal={() => {
+              setLifeSubTab('todo');
+              setActiveTab('life');
+            }}
+            onOpenTimetableModal={() => {
+              setLifeSubTab('calendar');
+              setActiveTab('life');
+            }}
             onOpenInvoiceLotteryModal={() => {
               setInvoiceLotteryTargetPeriod(undefined);
               setInvoiceLotteryModalVisible(true);
@@ -1244,6 +1261,46 @@ const AppContent: React.FC = () => {
             setCloudSyncViewMode={setCloudSyncViewMode}
             cloudSyncTypeFilter={cloudSyncTypeFilter}
             setCloudSyncTypeFilter={setCloudSyncTypeFilter}
+          />
+        )}
+
+        {activeTab === 'life' && (
+          <LifeScreen
+            activeSubTab={lifeSubTab}
+            onChangeSubTab={setLifeSubTab}
+            focusMemoId={lifeFocusMemoId}
+            onClearFocusMemoId={() => setLifeFocusMemoId(null)}
+            isCovered={Boolean(modalVisible || editingTransaction || completingMemo)}
+            onEditMemo={(tx) => setEditingTransaction(tx)}
+            onAddMemo={(options) => {
+              setModalDefaultPayerId(options?.defaultPayerId);
+              setModalDefaultNote(options?.defaultNote);
+              setModalDefaultReminderDate(options?.defaultReminderDate);
+              setModalDefaultMerchant(undefined);
+              setModalLinkedMemoId(undefined);
+              setModalLinkedCompletionNote(undefined);
+              setModalResetKey(prev => prev + 1);
+              setModalMode('memo');
+              setModalRecipientId(undefined);
+              setModalVisible(true);
+            }}
+            onCompleteMemo={handleOpenMemoCompletion}
+            onQuickAddExpense={({ payerId, note, merchant }) => {
+              setModalDefaultPayerId(payerId);
+              setModalDefaultNote(note);
+              setModalDefaultReminderDate(undefined);
+              setModalDefaultMerchant(merchant);
+              setModalLinkedMemoId(undefined);
+              setModalLinkedCompletionNote(undefined);
+              setModalResetKey(prev => prev + 1);
+              setModalMode('expense');
+              setModalRecipientId(undefined);
+              setModalVisible(true);
+            }}
+            onOpenTimetableSettings={() => {
+              setActiveTab('family');
+              setTimetableModalVisible(true);
+            }}
           />
         )}
 
@@ -1413,14 +1470,37 @@ const AppContent: React.FC = () => {
         </View>
       )}
 
-      {/* 底部導航頁籤 */}
+      {/* 底部導航頁籤（依日常使用頻率：明細 → 生活 → 統計 → 帳單 → 設定） */}
       <View style={[styles.bottomNav, { backgroundColor: colors.background.card, borderTopColor: colors.border.default }]}>
         <TouchableOpacity
           style={[styles.navItem, activeTab === 'transactions' && { borderTopColor: colors.brand.primary }]}
           onPress={() => setActiveTab('transactions')}
         >
           <Text style={styles.navIcon}>📝</Text>
-          <Text style={[styles.navText, activeTab === 'transactions' && styles.navTextActive, { color: activeTab === 'transactions' ? colors.brand.primaryText : colors.text.muted }]}>明細</Text>
+          <Text
+            style={[styles.navText, activeTab === 'transactions' && styles.navTextActive, { color: activeTab === 'transactions' ? colors.brand.primaryText : colors.text.muted }]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.12}
+          >
+            明細
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.navItem, activeTab === 'life' && { borderTopColor: colors.brand.primary }]}
+          onPress={() => setActiveTab('life')}
+        >
+          <View style={{ position: 'relative' }}>
+            <Text style={styles.navIcon}>🗓️</Text>
+            {lifeTabBadgeCount > 0 && <View style={styles.navBadgeDot} />}
+          </View>
+          <Text
+            style={[styles.navText, activeTab === 'life' && styles.navTextActive, { color: activeTab === 'life' ? colors.brand.primaryText : colors.text.muted }]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.12}
+          >
+            生活
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -1428,7 +1508,13 @@ const AppContent: React.FC = () => {
           onPress={() => setActiveTab('analytics')}
         >
           <Text style={styles.navIcon}>📊</Text>
-          <Text style={[styles.navText, activeTab === 'analytics' && styles.navTextActive, { color: activeTab === 'analytics' ? colors.brand.primaryText : colors.text.muted }]}>統計</Text>
+          <Text
+            style={[styles.navText, activeTab === 'analytics' && styles.navTextActive, { color: activeTab === 'analytics' ? colors.brand.primaryText : colors.text.muted }]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.12}
+          >
+            統計
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -1439,7 +1525,13 @@ const AppContent: React.FC = () => {
             <Text style={styles.navIcon}>💳</Text>
             {pendingRecurringBillsCount > 0 && <View style={styles.navBadgeDot} />}
           </View>
-          <Text style={[styles.navText, activeTab === 'bills' && styles.navTextActive, { color: activeTab === 'bills' ? colors.brand.primaryText : colors.text.muted }]}>帳單支付</Text>
+          <Text
+            style={[styles.navText, activeTab === 'bills' && styles.navTextActive, { color: activeTab === 'bills' ? colors.brand.primaryText : colors.text.muted }]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.12}
+          >
+            帳單
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -1447,7 +1539,13 @@ const AppContent: React.FC = () => {
           onPress={() => setActiveTab('family')}
         >
           <Text style={styles.navIcon}>⚙️</Text>
-          <Text style={[styles.navText, activeTab === 'family' && styles.navTextActive, { color: activeTab === 'family' ? colors.brand.primaryText : colors.text.muted }]}>家庭設定</Text>
+          <Text
+            style={[styles.navText, activeTab === 'family' && styles.navTextActive, { color: activeTab === 'family' ? colors.brand.primaryText : colors.text.muted }]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.12}
+          >
+            設定
+          </Text>
         </TouchableOpacity>
       </View>
 
@@ -1459,6 +1557,7 @@ const AppContent: React.FC = () => {
         defaultRecipientId={modalRecipientId}
         defaultPayerId={modalDefaultPayerId}
         defaultNote={modalDefaultNote}
+        defaultReminderDate={modalDefaultReminderDate}
         defaultAmount={modalDefaultAmount}
         defaultMerchant={modalDefaultMerchant}
         linkedMemoId={modalLinkedMemoId}
@@ -1487,6 +1586,7 @@ const AppContent: React.FC = () => {
           setModalRecipientId(undefined);
           setModalDefaultPayerId(undefined);
           setModalDefaultNote(undefined);
+          setModalDefaultReminderDate(undefined);
           setModalDefaultAmount(undefined);
           setModalDefaultMerchant(undefined);
           setModalLinkedMemoId(undefined);
@@ -1907,35 +2007,6 @@ const AppContent: React.FC = () => {
       {/* 🔐 全域生物辨識 / PIN 碼安全防護鎖 */}
       <AppLockOverlay />
       </SafeAreaView>
-
-      <MemoTodoModal
-        visible={memoTodoModalVisible}
-        isCovered={Boolean(completingMemo || modalVisible || editingTransaction)}
-        focusMemoId={memoTodoFocusMemoId}
-        onClose={() => {
-          setMemoTodoModalVisible(false);
-          setMemoTodoFocusMemoId(null);
-        }}
-        onEditMemo={(tx) => setEditingTransaction(tx)}
-        onAddMemo={() => {
-          setMemoTodoModalVisible(false);
-          setMemoTodoFocusMemoId(null);
-          setModalDefaultPayerId(undefined);
-          setModalDefaultNote(undefined);
-          setModalLinkedMemoId(undefined);
-          setModalLinkedCompletionNote(undefined);
-          setModalResetKey(prev => prev + 1);
-          setModalMode('memo');
-          setModalRecipientId(undefined);
-          setModalVisible(true);
-        }}
-        onCompleteMemo={handleOpenMemoCompletion}
-        onOpenTimetable={() => {
-          setMemoTodoModalVisible(false);
-          setMemoTodoFocusMemoId(null);
-          setTimetableModalVisible(true);
-        }}
-      />
 
       <FamilyTimetableModal
         visible={timetableModalVisible}

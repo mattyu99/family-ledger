@@ -50,23 +50,25 @@ const MEMO_PAGE_SIZE = 25;
 interface MemoTodoModalProps {
   visible: boolean;
   isCovered?: boolean;
+  embedded?: boolean;
   onClose: () => void;
   onEditMemo: (tx: Transaction) => void;
   onAddMemo: () => void;
   onCompleteMemo?: (tx: Transaction) => void;
-  onOpenTimetable?: () => void;
   focusMemoId?: string | null;
+  onClearFocusMemoId?: () => void;
 }
 
 export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
   visible,
   isCovered = false,
+  embedded = false,
   onClose,
   onEditMemo,
   onAddMemo,
   onCompleteMemo,
-  onOpenTimetable,
   focusMemoId,
+  onClearFocusMemoId,
 }) => {
   const { isDark, colors } = useTheme();
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
@@ -159,9 +161,13 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
 
   useEffect(() => {
     if (visible && focusMemoId) {
+      setActiveTab('all');
+      setScopeFilter('all');
       setLastViewedMemoId(focusMemoId);
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+      scrollActiveTabIntoView('all', false);
     }
-  }, [visible, focusMemoId]);
+  }, [visible, focusMemoId, scrollActiveTabIntoView]);
 
   useEffect(() => {
     if (lastViewedMemoTimer.current) {
@@ -173,8 +179,11 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
     }
     lastViewedMemoTimer.current = setTimeout(() => {
       setLastViewedMemoId(null);
+      if (focusMemoId && focusMemoId === lastViewedMemoId) {
+        onClearFocusMemoId?.();
+      }
     }, 6000);
-  }, [lastViewedMemoId, visible, isCovered]);
+  }, [lastViewedMemoId, visible, isCovered, focusMemoId, onClearFocusMemoId]);
 
   useEffect(() => {
     return () => {
@@ -209,9 +218,9 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
     onClose();
   }, [onClose]);
 
-  // Android 硬體返回鍵攔截：僅當待辦總覽位於最上層且無子彈窗開啟時關閉總覽
+  // Android 硬體返回鍵攔截：僅當待辦總覽以彈窗模式位於最上層且無子彈窗開啟時關閉總覽
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || embedded) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (!isCovered && !isGroupOrderAppendOpen && !isGroupOrderCounterOpen && !replyingTarget) {
         handleExplicitClose();
@@ -220,7 +229,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
       return false;
     });
     return () => sub.remove();
-  }, [visible, isCovered, isGroupOrderAppendOpen, isGroupOrderCounterOpen, replyingTarget, handleExplicitClose]);
+  }, [visible, embedded, isCovered, isGroupOrderAppendOpen, isGroupOrderCounterOpen, replyingTarget, handleExplicitClose]);
 
   // 每次開啟彈窗或交易更新時，精準取得本地最新日期 (避免空依賴緩存或 UTC 時區差)
   const todayYmd = useMemo(() => getLocalDateYmd(), [visible, transactions]);
@@ -489,47 +498,21 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
 
   if (!visible) return null;
 
-  return (
-    <Animated.View style={[styles.fullscreenOverlayRoot, { opacity: entryAnim }]}>
-      <View style={styles.overlay}>
-        <Animated.View
-          style={[
-            styles.modalCard,
-            {
-              transform: [
-                {
-                  translateY: entryAnim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [32, 0],
-                  }),
-                },
-              ],
-            },
-          ]}
-        >
-          {/* 頂部標題列 */}
-          <View style={styles.header}>
-            <View style={{ flex: 1, marginRight: 8 }}>
-              <Text style={styles.title} maxFontSizeMultiplier={1.12}>📋 生活備忘與待辦總覽</Text>
-            </View>
-            <View style={styles.headerRightActions}>
-              {onOpenTimetable && (
-                <TouchableOpacity
-                  onPress={onOpenTimetable}
-                  style={styles.timetableShortcutBtn}
-                  activeOpacity={0.75}
-                  hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
-                >
-                  <Text style={styles.timetableShortcutText} maxFontSizeMultiplier={1.08}>
-                    🎒 課表
-                  </Text>
+  const contentInner = (
+    <>
+          {/* 頂部標題列（內嵌於「生活」主頁時隱藏，節省空間） */}
+          {!embedded && (
+            <View style={styles.header}>
+              <View style={{ flex: 1, marginRight: 8 }}>
+                <Text style={styles.title} maxFontSizeMultiplier={1.12}>📋 生活備忘與待辦總覽</Text>
+              </View>
+              <View style={styles.headerRightActions}>
+                <TouchableOpacity onPress={handleExplicitClose} style={styles.closeBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <Text style={styles.closeText} maxFontSizeMultiplier={1.15}>✕</Text>
                 </TouchableOpacity>
-              )}
-              <TouchableOpacity onPress={handleExplicitClose} style={styles.closeBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                <Text style={styles.closeText} maxFontSizeMultiplier={1.15}>✕</Text>
-              </TouchableOpacity>
+              </View>
             </View>
-          </View>
+          )}
 
           {/* 指標區頂部：副標題與視角切換開關 (配置 1) */}
           <View style={styles.scopeBarRow}>
@@ -1451,9 +1434,9 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
           )}
 
           {/* 底部按鈕區 */}
-          <View style={styles.footerRow}>
+          <View style={[styles.footerRow, embedded && styles.footerRowEmbedded]}>
             <TouchableOpacity
-              style={styles.addMemoBtn}
+              style={[styles.addMemoBtn, embedded && styles.addMemoBtnEmbedded]}
               onPress={() => {
                 onAddMemo();
               }}
@@ -1464,18 +1447,23 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
               </Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.closeFooterBtn}
-              onPress={handleExplicitClose}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.closeFooterBtnText} maxFontSizeMultiplier={1.12}>
-                關閉
-              </Text>
-            </TouchableOpacity>
+            {!embedded && (
+              <TouchableOpacity
+                style={styles.closeFooterBtn}
+                onPress={handleExplicitClose}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.closeFooterBtnText} maxFontSizeMultiplier={1.12}>
+                  關閉
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
-        </Animated.View>
-      </View>
+    </>
+  );
+
+  const subModals = (
+    <>
 
       {liveActiveGroupOrderTx && (
         <>
@@ -1733,11 +1721,58 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
           }}
         />
       )}
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <View style={[styles.embeddedRoot, { backgroundColor: colors.background.canvas }]}>
+        {contentInner}
+        {subModals}
+      </View>
+    );
+  }
+
+  return (
+    <Animated.View style={[styles.fullscreenOverlayRoot, { opacity: entryAnim }]}>
+      <View style={styles.overlay}>
+        <Animated.View
+          style={[
+            styles.modalCard,
+            {
+              transform: [
+                {
+                  translateY: entryAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [32, 0],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
+          {contentInner}
+        </Animated.View>
+      </View>
+      {subModals}
     </Animated.View>
   );
 };
 
 const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
+  embeddedRoot: {
+    flex: 1,
+    paddingTop: 10,
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+  },
+  footerRowEmbedded: {
+    paddingTop: 10,
+    marginTop: 4,
+  },
+  addMemoBtnEmbedded: {
+    flex: 1,
+  },
   fullscreenOverlayRoot: {
     position: 'absolute',
     top: 0,
@@ -1836,21 +1871,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     flexShrink: 0,
-  },
-  timetableShortcutBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 14,
-    backgroundColor: colors.brand.primarySubtle,
-    borderWidth: 1,
-    borderColor: colors.brand.primaryBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  timetableShortcutText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: colors.brand.primaryText,
   },
   closeText: {
     fontSize: 16,

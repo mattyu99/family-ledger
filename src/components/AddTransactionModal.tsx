@@ -193,6 +193,7 @@ interface AddTransactionModalProps {
   defaultRecipientId?: string;
   defaultPayerId?: string;
   defaultNote?: string;
+  defaultReminderDate?: string;
   defaultAmount?: number | string;
   defaultMerchant?: string;
   linkedMemoId?: string;
@@ -213,6 +214,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   defaultRecipientId,
   defaultPayerId,
   defaultNote,
+  defaultReminderDate,
   defaultAmount,
   defaultMerchant,
   linkedMemoId,
@@ -1553,6 +1555,11 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
     const targetMode = initialMode === 'allowance' ? 'transfer' : (initialMode || 'expense');
     setMode(targetMode);
+    if (targetMode === 'memo' && defaultReminderDate) {
+      setMemoReminderDate(defaultReminderDate);
+      baseReminderDateRef.current = defaultReminderDate;
+      userManuallySetReminderRef.current = true;
+    }
     if (targetMode === 'expense' || targetMode === 'income' || targetMode === 'memo') {
       setType(targetMode);
     } else if (targetMode === 'transfer') {
@@ -1611,7 +1618,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     } else {
       setSelectedCategoryId('');
     }
-  }, [initialMode, defaultNote, defaultPayerId, defaultRecipientId, defaultAmount, defaultMerchant, currentUser, members, categories, getMemberById, orderedTransferAccounts, preferredTransferMemberId, preferredTransferMember, defaultTransferCategory]);
+  }, [initialMode, defaultNote, defaultReminderDate, defaultPayerId, defaultRecipientId, defaultAmount, defaultMerchant, currentUser, members, categories, getMemberById, orderedTransferAccounts, preferredTransferMemberId, preferredTransferMember, defaultTransferCategory]);
 
   // 當彈窗開啟時，全面執行 resetForm 確保畫面乾淨無前次殘留；若指定 autoOpenScanner 則自動喚起發票相機
   const prevVisibleRef = React.useRef(false);

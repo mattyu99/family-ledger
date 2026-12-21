@@ -1,0 +1,521 @@
+import { LedgerTimetable, Profile, TimetableDayKey, Transaction } from '../types/database';
+import { getEffectiveMemoReminderDate, isMemoPinned, parseMemoNote } from './memo';
+import { isGroupOrderMemo } from './groupOrder';
+import {
+  formatLocalYmd,
+  getTimetableDayKeyForDate,
+  parseLocalYmd,
+  resolveDayScheduleSummary,
+  ResolvedDayScheduleSummary,
+  TIMETABLE_DAY_SHORT_LABELS,
+} from './timetable';
+
+export type LifeCalendarScope = 'all' | 'mine';
+
+export interface CalendarTodoItem {
+  id: string;
+  tx: Transaction;
+  effectiveYmd: string;
+  title: string;
+  tagLabel?: string;
+  ownerName: string;
+  isPersonal: boolean;
+  isPinned: boolean;
+  isInteractive: boolean;
+  isOverdue: boolean;
+}
+
+export interface CalendarExamItem {
+  timetableId: string;
+  title: string;
+  memberId: string;
+  memberName: string;
+  memberAvatar: string;
+  dateYmd: string;
+}
+
+export interface CalendarDaySection {
+  dateYmd: string;
+  dayKey: TimetableDayKey;
+  dayLabel: string;
+  shortDateLabel: string;
+  relativeLabel: string;
+  diffDays: number;
+  todos: CalendarTodoItem[];
+  timetableSummaries: ResolvedDayScheduleSummary[];
+  examsOnDate: CalendarExamItem[];
+  hasAnyOverride: boolean;
+}
+
+export interface LifeCalendarOverview {
+  todayYmd: string;
+  tomorrowYmd: string;
+  overdueTodos: CalendarTodoItem[];
+  nearDaySections: CalendarDaySection[];
+  futureSections: CalendarDaySection[];
+  eventDotDateSet: Set<string>;
+}
+
+const VALID_YMD_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+function getLocalMidnight(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
+}
+
+function addLocalDays(baseDate: Date, offsetDays: number): Date {
+  return new Date(
+    baseDate.getFullYear(),
+    baseDate.getMonth(),
+    baseDate.getDate() + offsetDays,
+    0,
+    0,
+    0,
+    0
+  );
+}
+
+function diffLocalDays(targetDate: Date, baseDate: Date): number {
+  const targetMid = getLocalMidnight(targetDate).getTime();
+  const baseMid = getLocalMidnight(baseDate).getTime();
+  return Math.round((targetMid - baseMid) / 86400000);
+}
+
+function formatShortDateLabel(dateYmd: string): string {
+  if (!VALID_YMD_REGEX.test(dateYmd)) return dateYmd;
+  return `${dateYmd.slice(5, 7)}/${dateYmd.slice(8, 10)}`;
+}
+
+function formatRelativeDayLabel(diffDays: number): string {
+  if (diffDays === 0) return '今天';
+  if (diffDays === 1) return '明天';
+  if (diffDays === 2) return '後天';
+  if (diffDays === -1) return '昨天';
+  if (diffDays > 2) return `${diffDays} 天後`;
+  return `逾期 ${Math.abs(diffDays)} 天`;
+}
+
+function resolveMemberShortDisplay(
+  members: Profile[],
+  memberId?: string | null
+): { name: string; avatar: string } {
+  if (!memberId) return { name: '家庭', avatar: '🏠' };
+  const found = members.find((m) => m.id === memberId);
+  const rawName = (found?.custom_name || found?.display_name || '家人').trim() || '家人';
+  const cleanName = rawName.replace(/\s*\(.*?\)\s*/g, '').trim() || rawName;
+  const avatar = (found?.custom_avatar || found?.avatar_url || '👤').trim() || '👤';
+  return { name: cleanName, avatar };
+}
+
+function doesMemoMatchScope(
+  tx: Transaction,
+  scope: LifeCalendarScope,
+  currentUserId?: string | null
+): boolean {
+  if (scope === 'all') return true;
+  const isPersonal = tx.reminder_target === 'personal';
+  if (!isPersonal) return false;
+  if (tx.paid_by) {
+    return tx.paid_by === currentUserId;
+  }
+  return Boolean(tx.creator_id && tx.creator_id === currentUserId);
+}
+
+function doesTimetableMatchScope(
+  timetable: LedgerTimetable,
+  summary: ResolvedDayScheduleSummary,
+  scope: LifeCalendarScope,
+  currentUserId?: string | null
+): boolean {
+  if (scope === 'all') return true;
+  if (!currentUserId) return true;
+  if (timetable.member_id === currentUserId) return true;
+  return summary.events.some((ev) => ev.isPickupByCurrentUser);
+}
+
+/**
+ * 解析單筆待辦在行事曆上的有效提醒日期 (YYYY-MM-DD)；
+ * 僅回傳未完成之 memo 且符合 scope 條件者。
+ */
+export function resolveTodoEffectiveYmd(
+  tx: Transaction,
+  options?: {
+    scope?: LifeCalendarScope;
+    currentUserId?: string | null;
+    referenceDate?: Date;
+  }
+): string | null {
+  if (!tx || tx.type !== 'memo' || tx.is_settled) return null;
+  const scope = options?.scope || 'all';
+  if (!doesMemoMatchScope(tx, scope, options?.currentUserId)) return null;
+  const eff = getEffectiveMemoReminderDate(tx, options?.referenceDate);
+  if (!eff || !VALID_YMD_REGEX.test(eff)) return null;
+  return eff;
+}
+
+const GENERIC_MEMO_TITLES = new Set(['生活備忘', '生活記事', '日常備忘', '備忘記事']);
+
+function extractFirstReadableMemoLine(text?: string): string {
+  if (!text) return '';
+  const lines = text.split(/\r?\n/);
+  for (const rawLine of lines) {
+    const cleaned = rawLine
+      .replace(/^\s*(?:[-*•]\s*)?(?:\[[ xX✓✔]\]|[☐☑✅])?\s*/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned) return cleaned;
+  }
+  return '';
+}
+
+function buildCalendarTodoItem(
+  tx: Transaction,
+  effectiveYmd: string,
+  todayYmd: string,
+  members: Profile[]
+): CalendarTodoItem {
+  const parsed = parseMemoNote(tx.note, tx.category?.name, tx.category?.icon);
+  const firstBodyLine = extractFirstReadableMemoLine(parsed.cleanContent);
+  const parsedTitle = (parsed.title || '').replace(/\s+/g, ' ').trim();
+  const displayTitle = firstBodyLine || parsedTitle || '未命名待辦事項';
+  const owner = resolveMemberShortDisplay(members, tx.paid_by || tx.creator_id);
+  const isPersonal = tx.reminder_target === 'personal';
+  const isInteractive = isGroupOrderMemo(tx.category?.name, tx.note);
+
+  let tagLabel: string | undefined;
+  if (parsedTitle && parsedTitle !== displayTitle && !GENERIC_MEMO_TITLES.has(parsedTitle)) {
+    tagLabel = parsed.rawTag ? `${parsed.icon ? `${parsed.icon} ` : ''}${parsedTitle}`.trim() : parsedTitle;
+  }
+
+  return {
+    id: tx.id,
+    tx,
+    effectiveYmd,
+    title: displayTitle,
+    tagLabel,
+    ownerName: isPersonal ? owner.name : '全家',
+    isPersonal,
+    isPinned: isMemoPinned(tx),
+    isInteractive,
+    isOverdue: effectiveYmd < todayYmd,
+  };
+}
+
+function sortCalendarTodoItems(a: CalendarTodoItem, b: CalendarTodoItem): number {
+  if (a.effectiveYmd !== b.effectiveYmd) {
+    return a.effectiveYmd.localeCompare(b.effectiveYmd);
+  }
+  if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+  if (a.isInteractive !== b.isInteractive) return a.isInteractive ? -1 : 1;
+  return (a.tx.transacted_at || '').localeCompare(b.tx.transacted_at || '');
+}
+
+function collectExamsByDate(
+  activeTimetables: LedgerTimetable[],
+  members: Profile[],
+  scope: LifeCalendarScope,
+  currentUserId?: string | null
+): Map<string, CalendarExamItem[]> {
+  const map = new Map<string, CalendarExamItem[]>();
+  activeTimetables.forEach((tt) => {
+    if (scope === 'mine' && currentUserId && tt.member_id !== currentUserId) {
+      return;
+    }
+    const memberInfo = resolveMemberShortDisplay(members, tt.member_id);
+    (tt.exam_countdowns || []).forEach((ex) => {
+      if (!ex?.date || !VALID_YMD_REGEX.test(ex.date) || !ex.title?.trim()) return;
+      const list = map.get(ex.date) || [];
+      list.push({
+        timetableId: tt.id,
+        title: ex.title.trim(),
+        memberId: tt.member_id,
+        memberName: memberInfo.name,
+        memberAvatar: memberInfo.avatar,
+        dateYmd: ex.date,
+      });
+      map.set(ex.date, list);
+    });
+  });
+  return map;
+}
+
+/**
+ * 建構單一指定日期的行事曆區塊（供今天／明天／迷你月曆任意一天使用）
+ */
+export function buildSingleDayCalendarSection(params: {
+  dateYmd: string;
+  transactions: Transaction[];
+  timetables: LedgerTimetable[];
+  members: Profile[];
+  currentUser?: Profile | null;
+  scope: LifeCalendarScope;
+  now?: Date;
+}): CalendarDaySection {
+  const { dateYmd, transactions, timetables, members, currentUser, scope } = params;
+  const now = params.now || new Date();
+  const todayMid = getLocalMidnight(now);
+  const todayYmd = formatLocalYmd(todayMid);
+  const targetDate = parseLocalYmd(dateYmd) || todayMid;
+  const safeYmd = formatLocalYmd(targetDate);
+  const dayKey = getTimetableDayKeyForDate(targetDate);
+  const diffDays = diffLocalDays(targetDate, todayMid);
+
+  const activeTimetables = timetables.filter((t) => !t.is_archived);
+  const examsByDate = collectExamsByDate(activeTimetables, members, scope, currentUser?.id);
+
+  const todos: CalendarTodoItem[] = [];
+  transactions.forEach((tx) => {
+    const effYmd = resolveTodoEffectiveYmd(tx, {
+      scope,
+      currentUserId: currentUser?.id,
+      referenceDate: now,
+    });
+    if (effYmd === safeYmd) {
+      todos.push(buildCalendarTodoItem(tx, effYmd, todayYmd, members));
+    }
+  });
+  todos.sort(sortCalendarTodoItems);
+
+  const timetableSummaries: ResolvedDayScheduleSummary[] = [];
+  activeTimetables.forEach((tt) => {
+    const sum = resolveDayScheduleSummary(tt, targetDate, members, currentUser?.id);
+    if (!doesTimetableMatchScope(tt, sum, scope, currentUser?.id)) return;
+    const hasContent =
+      sum.schoolClasses.length > 0 ||
+      sum.events.length > 0 ||
+      sum.dayOverrides.length > 0;
+    if (hasContent) {
+      timetableSummaries.push(sum);
+    }
+  });
+
+  const hasAnyOverride = timetableSummaries.some((s) => s.dayOverrides.length > 0);
+
+  return {
+    dateYmd: safeYmd,
+    dayKey,
+    dayLabel: TIMETABLE_DAY_SHORT_LABELS[dayKey],
+    shortDateLabel: formatShortDateLabel(safeYmd),
+    relativeLabel: formatRelativeDayLabel(diffDays),
+    diffDays,
+    todos,
+    timetableSummaries,
+    examsOnDate: examsByDate.get(safeYmd) || [],
+    hasAnyOverride,
+  };
+}
+
+/**
+ * 聚合「生活 → 行事曆」完整資料：
+ * - overdueTodos：所有逾期未完成待辦
+ * - nearDaySections：今天起近 N 天（預設 7 天）完整課表＋待辦
+ * - futureSections：近 N 天之後的所有有日期未來待辦／段考／單日異動（無天數上限）
+ * - eventDotDateSet：給迷你月曆打色點之日期集合
+ */
+export function buildLifeCalendarData(params: {
+  transactions: Transaction[];
+  timetables: LedgerTimetable[];
+  members: Profile[];
+  currentUser?: Profile | null;
+  scope: LifeCalendarScope;
+  now?: Date;
+  nearDays?: number;
+}): LifeCalendarOverview {
+  const { transactions, timetables, members, currentUser, scope } = params;
+  const now = params.now || new Date();
+  const nearDays = Math.max(1, params.nearDays ?? 7);
+  const todayMid = getLocalMidnight(now);
+  const todayYmd = formatLocalYmd(todayMid);
+  const tomorrowYmd = formatLocalYmd(addLocalDays(todayMid, 1));
+  const nearEndYmd = formatLocalYmd(addLocalDays(todayMid, nearDays - 1));
+
+  const activeTimetables = timetables.filter((t) => !t.is_archived);
+  const eventDotDateSet = new Set<string>();
+
+  const overdueTodos: CalendarTodoItem[] = [];
+  const todosByDate = new Map<string, CalendarTodoItem[]>();
+
+  transactions.forEach((tx) => {
+    const effYmd = resolveTodoEffectiveYmd(tx, {
+      scope,
+      currentUserId: currentUser?.id,
+      referenceDate: now,
+    });
+    if (!effYmd) return;
+    eventDotDateSet.add(effYmd);
+    const item = buildCalendarTodoItem(tx, effYmd, todayYmd, members);
+    if (effYmd < todayYmd) {
+      overdueTodos.push(item);
+    } else {
+      const list = todosByDate.get(effYmd) || [];
+      list.push(item);
+      todosByDate.set(effYmd, list);
+    }
+  });
+  overdueTodos.sort(sortCalendarTodoItems);
+  todosByDate.forEach((list) => list.sort(sortCalendarTodoItems));
+
+  const examsByDate = collectExamsByDate(activeTimetables, members, scope, currentUser?.id);
+  examsByDate.forEach((_list, ymd) => {
+    eventDotDateSet.add(ymd);
+  });
+
+  const overrideDates = new Set<string>();
+  activeTimetables.forEach((tt) => {
+    if (scope === 'mine' && currentUser?.id && tt.member_id !== currentUser.id) {
+      return;
+    }
+    (tt.day_overrides || []).forEach((ov) => {
+      if (ov?.date && VALID_YMD_REGEX.test(ov.date)) {
+        eventDotDateSet.add(ov.date);
+        overrideDates.add(ov.date);
+      }
+    });
+  });
+
+  // 近 N 天完整日程
+  const nearDaySections: CalendarDaySection[] = [];
+  for (let i = 0; i < nearDays; i += 1) {
+    const dt = addLocalDays(todayMid, i);
+    const ymd = formatLocalYmd(dt);
+    const dayKey = getTimetableDayKeyForDate(dt);
+    const summaries: ResolvedDayScheduleSummary[] = [];
+
+    activeTimetables.forEach((tt) => {
+      const sum = resolveDayScheduleSummary(tt, dt, members, currentUser?.id);
+      if (!doesTimetableMatchScope(tt, sum, scope, currentUser?.id)) return;
+      const hasContent =
+        sum.schoolClasses.length > 0 ||
+        sum.events.length > 0 ||
+        sum.dayOverrides.length > 0;
+      if (hasContent) {
+        summaries.push(sum);
+      }
+    });
+
+    nearDaySections.push({
+      dateYmd: ymd,
+      dayKey,
+      dayLabel: TIMETABLE_DAY_SHORT_LABELS[dayKey],
+      shortDateLabel: formatShortDateLabel(ymd),
+      relativeLabel: formatRelativeDayLabel(i),
+      diffDays: i,
+      todos: todosByDate.get(ymd) || [],
+      timetableSummaries: summaries,
+      examsOnDate: examsByDate.get(ymd) || [],
+      hasAnyOverride: summaries.some((s) => s.dayOverrides.length > 0),
+    });
+  }
+
+  // 第 N 天之後的所有有日期未來事項（無天數上限，不重複展開固定週課表）
+  const futureDateSet = new Set<string>();
+  todosByDate.forEach((_list, ymd) => {
+    if (ymd > nearEndYmd) futureDateSet.add(ymd);
+  });
+  examsByDate.forEach((_list, ymd) => {
+    if (ymd > nearEndYmd) futureDateSet.add(ymd);
+  });
+  overrideDates.forEach((ymd) => {
+    if (ymd > nearEndYmd) futureDateSet.add(ymd);
+  });
+
+  const sortedFutureDates = Array.from(futureDateSet).sort((a, b) => a.localeCompare(b));
+  const futureSections: CalendarDaySection[] = sortedFutureDates.map((ymd) => {
+    const dt = parseLocalYmd(ymd) || todayMid;
+    const dayKey = getTimetableDayKeyForDate(dt);
+    const diffDays = diffLocalDays(dt, todayMid);
+
+    // 未來遠期區塊僅保留含「當日臨時異動」的課表摘要，避免固定課表無限洗版
+    const overrideSummaries: ResolvedDayScheduleSummary[] = [];
+    if (overrideDates.has(ymd)) {
+      activeTimetables.forEach((tt) => {
+        const hasOv = (tt.day_overrides || []).some((ov) => ov.date === ymd);
+        if (!hasOv) return;
+        const sum = resolveDayScheduleSummary(tt, dt, members, currentUser?.id);
+        if (!doesTimetableMatchScope(tt, sum, scope, currentUser?.id)) return;
+        overrideSummaries.push(sum);
+      });
+    }
+
+    return {
+      dateYmd: ymd,
+      dayKey,
+      dayLabel: TIMETABLE_DAY_SHORT_LABELS[dayKey],
+      shortDateLabel: formatShortDateLabel(ymd),
+      relativeLabel: formatRelativeDayLabel(diffDays),
+      diffDays,
+      todos: todosByDate.get(ymd) || [],
+      timetableSummaries: overrideSummaries,
+      examsOnDate: examsByDate.get(ymd) || [],
+      hasAnyOverride: overrideSummaries.length > 0,
+    };
+  });
+
+  return {
+    todayYmd,
+    tomorrowYmd,
+    overdueTodos,
+    nearDaySections,
+    futureSections,
+    eventDotDateSet,
+  };
+}
+
+/**
+ * 產出嚴格固定 7 欄（週日～週六）的迷你月曆週矩陣，避免窄螢幕或大字下每列錯位
+ */
+export function buildMiniCalendarMatrix(
+  year: number,
+  monthIndex0: number
+): (string | null)[][] {
+  const firstDay = new Date(year, monthIndex0, 1);
+  const startWeekday = firstDay.getDay(); // 0=週日 ~ 6=週六
+  const daysInMonth = new Date(year, monthIndex0 + 1, 0).getDate();
+
+  const weeks: (string | null)[][] = [];
+  let currentWeek: (string | null)[] = new Array(startWeekday).fill(null);
+
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const dt = new Date(year, monthIndex0, day);
+    currentWeek.push(formatLocalYmd(dt));
+    if (currentWeek.length === 7) {
+      weeks.push(currentWeek);
+      currentWeek = [];
+    }
+  }
+
+  if (currentWeek.length > 0) {
+    while (currentWeek.length < 7) {
+      currentWeek.push(null);
+    }
+    weeks.push(currentWeek);
+  }
+
+  return weeks;
+}
+
+/**
+ * 計算底部「生活」頁籤紅點數量（未完成之今日/逾期待辦或進行中互動開團/投票）
+ */
+export function computeLifeTabBadgeCount(
+  transactions: Transaction[],
+  currentUserId?: string | null,
+  referenceDate: Date = new Date()
+): number {
+  const todayYmd = formatLocalYmd(referenceDate);
+  let count = 0;
+
+  transactions.forEach((tx) => {
+    if (tx.type !== 'memo' || tx.is_settled) return;
+    if (tx.reminder_target === 'personal') {
+      const ownerId = tx.paid_by || tx.creator_id;
+      if (currentUserId && ownerId && ownerId !== currentUserId) return;
+    }
+    const isInteractive = isGroupOrderMemo(tx.category?.name, tx.note);
+    const effYmd = getEffectiveMemoReminderDate(tx, referenceDate);
+    if (isInteractive || (effYmd && effYmd <= todayYmd)) {
+      count += 1;
+    }
+  });
+
+  return count;
+}

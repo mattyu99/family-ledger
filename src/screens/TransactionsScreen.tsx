@@ -2596,7 +2596,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         );
       })()}
 
-      {/* 🔍 店家 / 關鍵字即時搜尋列 + 📋 待辦常駐入口 + 🧾 發票對獎 */}
+      {/* 🔍 店家 / 關鍵字即時搜尋列 + 🧾 發票對獎（待辦已升級至底部「生活」獨立分頁） */}
       <View
         style={styles.searchBarContainer}
         onLayout={(e) => {
@@ -2647,49 +2647,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             </TouchableOpacity>
           )}
         </View>
-
-        {/* 📋 生活待辦常駐入口 (解法 1：確保待辦總覽永遠有固定可見入口) */}
-        {(() => {
-          const isMemoHighlight = headerNoticeInfo.hasInteractiveOrder || headerNoticeInfo.urgentTodoCount > 0;
-          const memoBtnLabel = headerNoticeInfo.urgentTodoCount > 0
-            ? `${headerNoticeInfo.urgentTodoCount}`
-            : headerNoticeInfo.hasInteractiveOrder
-            ? '開團'
-            : '待辦';
-          return (
-            <TouchableOpacity
-              activeOpacity={0.7}
-              style={[
-                styles.memoShortcutBtn,
-                isDark && {
-                  backgroundColor: colors.background.cardSubtle,
-                  borderColor: colors.border.default,
-                },
-                isMemoHighlight && {
-                  borderColor: isDark ? 'rgba(245, 158, 11, 0.55)' : '#F59E0B',
-                  backgroundColor: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7',
-                },
-              ]}
-              onPress={onOpenMemoTodoModal}
-            >
-              <Text style={styles.invoiceMenuBtnIcon}>📋</Text>
-              <Text
-                style={[
-                  styles.invoiceMenuBtnText,
-                  isDark && { color: colors.text.primary },
-                  isMemoHighlight && {
-                    color: isDark ? '#FCD34D' : '#B45309',
-                    fontWeight: '700',
-                  },
-                ]}
-                numberOfLines={1}
-                maxFontSizeMultiplier={1.08}
-              >
-                {memoBtnLabel}
-              </Text>
-            </TouchableOpacity>
-          );
-        })()}
 
         {/* 🧾 發票工具按鈕 (點擊直達統一發票對獎中心，有中獎時高亮變身 🎉 中獎) */}
         <TouchableOpacity
@@ -4011,23 +3968,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors, fontScale: number) => {
       paddingVertical: 3,
       borderRadius: 6,
       backgroundColor: colors.brand.primarySubtle,
-    },
-    memoShortcutBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: isDark ? colors.background.cardSubtle : colors.background.canvas,
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: colors.border.default,
-      paddingHorizontal: 9,
-      minHeight: 40,
-      gap: 3,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 1 },
-      shadowOpacity: 0.03,
-      shadowRadius: 2,
-      elevation: 1,
     },
     invoiceMenuBtn: {
       flexDirection: 'row',

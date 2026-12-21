@@ -177,7 +177,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
   );
   const canManageOthers = canManageOtherMembersTimetables(permCtx);
 
-  const [viewMode, setViewMode] = useState<'overview' | 'weekly'>('overview');
+  const [viewMode, setViewMode] = useState<'overview' | 'weekly'>('weekly');
   const [dayToggle, setDayToggle] = useState<'today' | 'tomorrow'>(() =>
     shouldShowTomorrowTimetable(timetables, members, currentUser) ? 'tomorrow' : 'today'
   );
@@ -198,6 +198,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
 
   useEffect(() => {
     if (visible && !wasVisibleRef.current) {
+      setViewMode('weekly');
       setDayToggle(
         shouldShowTomorrowTimetable(timetables, members, currentUser) ? 'tomorrow' : 'today'
       );
@@ -559,10 +560,10 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                 adjustsFontSizeToFit
                 minimumFontScale={0.82}
               >
-                🎒 家庭課表與作息
+                📅 課表與固定日程管理
               </Text>
               <Text style={styles.subtitle} maxFontSizeMultiplier={1.06} numberOfLines={1}>
-                學校節次、課後補習接送與運動排程
+                建立編輯學校課表、AI 拍照匯入與大人每週排程
               </Text>
             </View>
             <View style={styles.headerActions}>
