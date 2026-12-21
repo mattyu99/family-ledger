@@ -1,0 +1,1333 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Animated,
+  BackHandler,
+  Modal,
+  Platform,
+  Pressable,
+  SafeAreaView,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { Text } from './common/Text';
+import { useTheme } from '../theme/ThemeContext';
+import { THEME_PALETTES, ThemeColors } from '../theme/colors';
+import {
+  buildPosterAfterSchoolGroups,
+  buildTimetableRuleDaySummaries,
+  buildTimetableWeeklyDismissalSummary,
+  getDisplayDayKeysForTimetable,
+  getSubjectPosterTone,
+  getTimetableDayKeyForDate,
+  hasWeekendSchedule,
+  resolveNearestExam,
+  TIMETABLE_DAY_KEYS,
+  TIMETABLE_DAY_LABELS,
+  TIMETABLE_DAY_SHORT_LABELS,
+  TIMETABLE_PRESET_META,
+  TIMETABLE_WEEKDAY_KEYS,
+} from '../lib/timetable';
+import { LedgerTimetable, Profile, TimetableDayKey } from '../types/database';
+
+interface TimetablePosterModalProps {
+  visible: boolean;
+  timetable: LedgerTimetable | null;
+  members: Profile[];
+  onClose: () => void;
+}
+
+const getAndroidTopInset = () =>
+  Platform.OS === 'android' ? Math.max(StatusBar.currentHeight || 0, 28) + 6 : 0;
+
+export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
+  visible,
+  timetable,
+  members,
+  onClose,
+}) => {
+  const { isDark, themePreset } = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
+  const isNarrowScreen = windowWidth <= 375;
+
+  const [paperLightMode, setPaperLightMode] = useState(false);
+  const [showTimes, setShowTimes] = useState(true);
+  const [showMeta, setShowMeta] = useState(true);
+  const [includeWeekend, setIncludeWeekend] = useState(false);
+  const [pureMode, setPureMode] = useState(false);
+  const [hintVisible, setHintVisible] = useState(false);
+  const [hintOpacity] = useState(() => new Animated.Value(0));
+  const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [lastOpenedKey, setLastOpenedKey] = useState<string>('');
+  const currentOpenKey = visible && timetable ? timetable.id : '';
+  if (currentOpenKey && currentOpenKey !== lastOpenedKey && timetable) {
+    setLastOpenedKey(currentOpenKey);
+    setPureMode(false);
+    setHintVisible(false);
+    setPaperLightMode(false);
+    setShowTimes(true);
+    const hasAnyMeta = Object.values(timetable.school_grid || {}).some((dayCol) =>
+      Object.values(dayCol || {}).some((c) => Boolean(c?.teacher?.trim() || c?.room?.trim()))
+    );
+    setShowMeta(hasAnyMeta);
+    setIncludeWeekend(
+      timetable.mode === 'schedule' || getDisplayDayKeysForTimetable(timetable).length > 5
+    );
+  } else if (!currentOpenKey && lastOpenedKey) {
+    setLastOpenedKey('');
+  }
+
+  const hasSchoolWeekend = useMemo(() => {
+    if (!timetable) return false;
+    return hasWeekendSchedule(timetable);
+  }, [timetable]);
+
+  // 關閉或切換時清理計時器與動畫透明度
+  useEffect(() => {
+    if (!visible) {
+      hintOpacity.setValue(0);
+    }
+    return () => {
+      if (hintTimerRef.current) {
+        clearTimeout(hintTimerRef.current);
+        hintTimerRef.current = null;
+      }
+    };
+  }, [visible, hintOpacity]);
+
+  // Android 返回鍵：先退出純淨截圖模式，再關閉海報
+  useEffect(() => {
+    if (!visible) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (pureMode) {
+        setPureMode(false);
+        return true;
+      }
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, pureMode, onClose]);
+
+  const enterPureMode = () => {
+    setPureMode(true);
+    setHintVisible(true);
+    hintOpacity.setValue(1);
+    if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = setTimeout(() => {
+      Animated.timing(hintOpacity, {
+        toValue: 0,
+        duration: 380,
+        useNativeDriver: Platform.OS !== 'web',
+      }).start(() => setHintVisible(false));
+    }, 1800);
+  };
+
+  const exitPureMode = () => {
+    if (!pureMode) return;
+    if (hintTimerRef.current) {
+      clearTimeout(hintTimerRef.current);
+      hintTimerRef.current = null;
+    }
+    setHintVisible(false);
+    setPureMode(false);
+  };
+
+  // 配色：清爽白底模式會強制採用目前主題的亮色版
+  const effectiveIsDark = paperLightMode ? false : isDark;
+  const posterColors: ThemeColors = useMemo(() => {
+    const palette = THEME_PALETTES[themePreset] || THEME_PALETTES.indigo;
+    return effectiveIsDark ? palette.dark : palette.light;
+  }, [themePreset, effectiveIsDark]);
+
+  const styles = useMemo(
+    () => getStyles(effectiveIsDark, paperLightMode, posterColors),
+    [effectiveIsDark, paperLightMode, posterColors]
+  );
+
+  const member = useMemo(
+    () => (timetable ? members.find((m) => m.id === timetable.member_id) : undefined),
+    [members, timetable]
+  );
+  const memberName =
+    (member?.custom_name || member?.display_name || '家庭成員')
+      .replace(/\s*\(.*?\)\s*/g, '')
+      .trim() || '家庭成員';
+  const memberAvatar = (member?.custom_avatar || member?.avatar_url || '👤').trim() || '👤';
+
+  const todayDayKey = useMemo(() => getTimetableDayKeyForDate(new Date()), []);
+
+  const displayDayKeys: TimetableDayKey[] = useMemo(() => {
+    if (!timetable) return TIMETABLE_WEEKDAY_KEYS;
+    if (timetable.mode === 'schedule') return TIMETABLE_DAY_KEYS;
+    return includeWeekend ? TIMETABLE_DAY_KEYS : TIMETABLE_WEEKDAY_KEYS;
+  }, [timetable, includeWeekend]);
+
+  const periods = useMemo(() => timetable?.periods || [], [timetable]);
+
+  const ruleSummaries = useMemo(
+    () => (timetable ? buildTimetableRuleDaySummaries(timetable, displayDayKeys) : []),
+    [timetable, displayDayKeys]
+  );
+
+  const dismissalGroups = useMemo(
+    () => (timetable ? buildTimetableWeeklyDismissalSummary(timetable, displayDayKeys) : []),
+    [timetable, displayDayKeys]
+  );
+
+  const afterSchoolGroups = useMemo(
+    () =>
+      timetable
+        ? buildPosterAfterSchoolGroups(
+            timetable,
+            members,
+            timetable.mode === 'schedule' ? TIMETABLE_DAY_KEYS : displayDayKeys
+          )
+        : [],
+    [timetable, members, displayDayKeys]
+  );
+
+  // 若為五日檢視但仍有週六／週日課後行程，也要讓家長一眼看到週末提醒
+  const weekendOnlyGroups = useMemo(() => {
+    if (!timetable || timetable.mode === 'schedule' || includeWeekend) return [];
+    return buildPosterAfterSchoolGroups(timetable, members, ['sat', 'sun']);
+  }, [timetable, members, includeWeekend]);
+
+  const combinedAfterSchoolGroups = useMemo(
+    () => [...afterSchoolGroups, ...weekendOnlyGroups],
+    [afterSchoolGroups, weekendOnlyGroups]
+  );
+
+  const totalAfterSchoolEvents = useMemo(
+    () => combinedAfterSchoolGroups.reduce((acc, g) => acc + g.events.length, 0),
+    [combinedAfterSchoolGroups]
+  );
+
+  const nearestExam = useMemo(
+    () => (timetable ? resolveNearestExam(timetable.exam_countdowns, new Date()) : null),
+    [timetable]
+  );
+
+  const totalClassCount = useMemo(() => {
+    if (!timetable || timetable.mode !== 'school') return 0;
+    let count = 0;
+    displayDayKeys.forEach((d) => {
+      const col = timetable.school_grid?.[d] || {};
+      periods.forEach((p) => {
+        if (col[p.key]?.subject?.trim()) count += 1;
+      });
+    });
+    return count;
+  }, [timetable, displayDayKeys, periods]);
+
+  const hasAnyMetaInGrid = useMemo(() => {
+    if (!timetable || timetable.mode !== 'school') return false;
+    return displayDayKeys.some((d) =>
+      periods.some((p) => {
+        const cell = timetable.school_grid?.[d]?.[p.key];
+        return Boolean(cell?.teacher?.trim() || cell?.room?.trim());
+      })
+    );
+  }, [timetable, displayDayKeys, periods]);
+
+  if (!visible || !timetable) return null;
+
+  const isSevenDays = displayDayKeys.length > 5;
+  const periodCount = periods.length;
+  const compactDensity =
+    periodCount >= 10 || totalAfterSchoolEvents >= 5 || isSevenDays;
+  const cellMinHeight =
+    periodCount >= 10 ? 34 : periodCount >= 9 ? 38 : periodCount >= 8 ? 42 : 46;
+  const baseSubjectFontSize = isSevenDays
+    ? 9.5
+    : isNarrowScreen
+    ? 10.5
+    : compactDensity
+    ? 11
+    : 12;
+  const metaFontSize = isSevenDays ? 7.5 : isNarrowScreen ? 8 : 8.5;
+  const periodColWidth = showTimes
+    ? isSevenDays
+      ? 36
+      : isNarrowScreen
+      ? 39
+      : 44
+    : isSevenDays
+    ? 24
+    : 28;
+  const presetShortLabel = (
+    (timetable.preset ? TIMETABLE_PRESET_META[timetable.preset]?.label : '') || ''
+  )
+    .replace(/課表$/, '')
+    .trim();
+
+  const renderPosterBody = () => (
+    <View style={styles.posterCard}>
+      {/* ==================== 頂部海報抬頭 ==================== */}
+      <View style={styles.heroBar}>
+        <View style={styles.heroLeft}>
+          <View style={styles.heroAvatarCircle}>
+            <Text style={styles.heroAvatarText} disableScaling>
+              {memberAvatar}
+            </Text>
+          </View>
+          <View style={styles.heroTextCol}>
+            <Text
+              style={styles.heroTitle}
+              disableScaling
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
+            >
+              {timetable.title}
+            </Text>
+            <Text style={styles.heroSubtitle} disableScaling numberOfLines={1}>
+              {memberName}
+              {presetShortLabel ? ` · ${presetShortLabel}` : ''}
+              {timetable.mode === 'school'
+                ? ` · 每週 ${totalClassCount} 堂`
+                : ` · 每週 ${totalAfterSchoolEvents} 項排程`}
+            </Text>
+          </View>
+        </View>
+
+        {nearestExam ? (
+          <View style={styles.heroBadge}>
+            <Text style={styles.heroBadgeTop} disableScaling numberOfLines={1}>
+              🎯 {nearestExam.title}
+            </Text>
+            <Text style={styles.heroBadgeBottom} disableScaling>
+              {nearestExam.daysRemaining === 0
+                ? '就是今天'
+                : `倒數 ${nearestExam.daysRemaining} 天`}
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.heroTagPill}>
+            <Text style={styles.heroTagText} disableScaling>
+              {isSevenDays ? '週一~日' : '週一~五'}
+            </Text>
+          </View>
+        )}
+      </View>
+
+      {/* ==================== 主體：學校課表一頁式等寬網格 ==================== */}
+      {timetable.mode === 'school' ? (
+        <View style={styles.gridWrap}>
+          {/* 星期表頭列 */}
+          <View style={styles.gridHeaderRow}>
+            <View style={[styles.periodHeaderCell, { width: periodColWidth }]}>
+              <Text style={styles.gridHeaderLabel} disableScaling>
+                {showTimes ? '節次' : '#'}
+              </Text>
+            </View>
+            {displayDayKeys.map((dayKey) => {
+              const isToday = dayKey === todayDayKey;
+              return (
+                <View
+                  key={dayKey}
+                  style={[
+                    styles.dayHeaderCell,
+                    isToday && styles.dayHeaderCellToday,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.gridHeaderLabel,
+                      isToday && styles.gridHeaderLabelToday,
+                    ]}
+                    disableScaling
+                  >
+                    {isSevenDays
+                      ? TIMETABLE_DAY_SHORT_LABELS[dayKey]
+                      : TIMETABLE_DAY_LABELS[dayKey]}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+
+          {/* 節次內容列 */}
+          {periods.length === 0 ? (
+            <View style={styles.emptyGridBox}>
+              <Text style={styles.emptyGridText} disableScaling>
+                尚未設定節次與課程
+              </Text>
+            </View>
+          ) : (
+            periods.map((period, idx) => {
+              const shortPeriodLabel =
+                period.key === 'early'
+                  ? '早'
+                  : period.label.replace(/^第/, '').replace(/節$/, '');
+              const isAfternoonStart =
+                period.key === '5' &&
+                idx > 0 &&
+                periods[idx - 1]?.key !== 'early' &&
+                parseInt(periods[idx - 1]?.startTime || '0', 10) < 12 &&
+                parseInt(period.startTime || '0', 10) >= 12;
+
+              return (
+                <React.Fragment key={period.key}>
+                  {isAfternoonStart && (
+                    <View style={styles.noonDividerRow}>
+                      <View style={styles.noonDividerLine} />
+                      <Text style={styles.noonDividerText} disableScaling>
+                        午休
+                      </Text>
+                      <View style={styles.noonDividerLine} />
+                    </View>
+                  )}
+                  <View style={styles.gridDataRow}>
+                    <View
+                      style={[
+                        styles.periodCell,
+                        { width: periodColWidth, minHeight: cellMinHeight },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.periodNumText,
+                          period.key === 'early' && styles.periodEarlyText,
+                        ]}
+                        disableScaling
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.72}
+                      >
+                        {showTimes
+                          ? period.key === 'early'
+                            ? '早自習'
+                            : shortPeriodLabel
+                          : shortPeriodLabel}
+                      </Text>
+                      {showTimes && (
+                        <Text
+                          style={styles.periodTimeText}
+                          disableScaling
+                          numberOfLines={1}
+                        >
+                          {period.startTime}
+                        </Text>
+                      )}
+                    </View>
+
+                    {displayDayKeys.map((dayKey) => {
+                      const cell = timetable.school_grid?.[dayKey]?.[period.key];
+                      const subject = cell?.subject?.trim() || '';
+                      const isToday = dayKey === todayDayKey;
+                      const tone = subject
+                        ? getSubjectPosterTone(subject, effectiveIsDark)
+                        : null;
+                      const teacherText = showMeta ? cell?.teacher?.trim() || '' : '';
+                      const roomText = showMeta ? cell?.room?.trim() || '' : '';
+                      const subLines: string[] = [];
+                      if (isSevenDays) {
+                        if (roomText || teacherText) subLines.push(roomText || teacherText);
+                      } else if (teacherText && roomText) {
+                        if (isNarrowScreen) {
+                          subLines.push(teacherText, roomText);
+                        } else {
+                          subLines.push(`${teacherText}·${roomText}`);
+                        }
+                      } else if (teacherText || roomText) {
+                        subLines.push(teacherText || roomText);
+                      }
+                      const dynamicSubjectFont =
+                        subject.length >= 4
+                          ? Math.max(8.8, baseSubjectFontSize - (isNarrowScreen ? 1.3 : 0.8))
+                          : baseSubjectFontSize;
+
+                      return (
+                        <View
+                          key={`${dayKey}-${period.key}`}
+                          style={[
+                            styles.subjectCell,
+                            { minHeight: cellMinHeight },
+                            tone
+                              ? {
+                                  backgroundColor: tone.bg,
+                                  borderColor: tone.border,
+                                }
+                              : isToday && styles.subjectCellEmptyToday,
+                          ]}
+                        >
+                          {subject && tone ? (
+                            <>
+                              <Text
+                                style={[
+                                  styles.subjectText,
+                                  {
+                                    color: tone.text,
+                                    fontSize: dynamicSubjectFont,
+                                    lineHeight: dynamicSubjectFont + 2.5,
+                                  },
+                                ]}
+                                disableScaling
+                                numberOfLines={subject.length >= 5 ? 2 : 1}
+                                adjustsFontSizeToFit
+                                minimumFontScale={0.72}
+                              >
+                                {subject}
+                              </Text>
+                              {subLines.map((line, lIdx) => (
+                                <Text
+                                  key={`${lIdx}-${line}`}
+                                  style={[
+                                    styles.subjectSubText,
+                                    {
+                                      color: tone.subText,
+                                      fontSize: metaFontSize,
+                                      lineHeight: metaFontSize + 1.5,
+                                    },
+                                  ]}
+                                  disableScaling
+                                  numberOfLines={1}
+                                  ellipsizeMode="tail"
+                                >
+                                  {line}
+                                </Text>
+                              ))}
+                            </>
+                          ) : null}
+                        </View>
+                      );
+                    })}
+                  </View>
+                </React.Fragment>
+              );
+            })
+          )}
+        </View>
+      ) : (
+        /* ==================== 主體：純時段每週行程一頁式卡片 ==================== */
+        <View style={styles.scheduleWrap}>
+          {TIMETABLE_DAY_KEYS.map((dayKey) => {
+            const isToday = dayKey === todayDayKey;
+            const dayGroup = afterSchoolGroups.find((g) => g.day === dayKey);
+            const rawEvents = (timetable.after_school_events || [])
+              .filter((ev) => ev.day === dayKey)
+              .sort((a, b) => a.startTime.localeCompare(b.startTime));
+
+            return (
+              <View
+                key={dayKey}
+                style={[
+                  styles.scheduleRow,
+                  isToday && styles.scheduleRowToday,
+                ]}
+              >
+                <View
+                  style={[
+                    styles.scheduleDayBadge,
+                    isToday && styles.scheduleDayBadgeToday,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.scheduleDayBadgeText,
+                      isToday && styles.scheduleDayBadgeTextToday,
+                    ]}
+                    disableScaling
+                  >
+                    {TIMETABLE_DAY_SHORT_LABELS[dayKey]}
+                  </Text>
+                </View>
+
+                <View style={styles.scheduleEventsCol}>
+                  {!dayGroup || rawEvents.length === 0 ? (
+                    <Text style={styles.scheduleEmptyText} disableScaling>
+                      休息日
+                    </Text>
+                  ) : (
+                    dayGroup.events.map((ev, eIdx) => {
+                      const tone = getSubjectPosterTone(ev.title, effectiveIsDark);
+                      const bring = rawEvents[eIdx]?.bringItems?.filter(Boolean) || [];
+                      return (
+                        <View
+                          key={ev.id}
+                          style={[
+                            styles.scheduleEventPill,
+                            {
+                              backgroundColor: tone.bg,
+                              borderColor: tone.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[styles.scheduleEventTime, { color: tone.subText }]}
+                            disableScaling
+                          >
+                            {ev.timeLabel}
+                          </Text>
+                          <Text
+                            style={[styles.scheduleEventTitle, { color: tone.text }]}
+                            disableScaling
+                            numberOfLines={1}
+                          >
+                            {ev.title}
+                            {ev.location ? ` · ${ev.location}` : ''}
+                            {bring.length > 0 ? ` (${bring.join('/')})` : ''}
+                          </Text>
+                        </View>
+                      );
+                    })
+                  )}
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      )}
+
+      {/* ==================== 底部重點備忘（放學時間 / 服裝必帶 / 補習接送） ==================== */}
+      {timetable.mode === 'school' &&
+        (dismissalGroups.length > 0 ||
+          ruleSummaries.length > 0 ||
+          combinedAfterSchoolGroups.length > 0) && (
+          <View style={styles.footerMemoBox}>
+            {/* 放學時間 & 服裝必帶規則 */}
+            {(dismissalGroups.length > 0 || ruleSummaries.length > 0) && (
+              <View style={styles.memoChipWrap}>
+                {dismissalGroups.map((grp) => (
+                  <View key={`${grp.time}-${grp.daysLabel}`} style={styles.dismissalChip}>
+                    <Text style={styles.dismissalChipText} disableScaling numberOfLines={1}>
+                      🕔 {grp.daysLabel} {grp.time} 放學
+                    </Text>
+                  </View>
+                ))}
+                {ruleSummaries.map((rule) => (
+                  <View key={rule.badge} style={styles.ruleChip}>
+                    <Text style={styles.ruleChipText} disableScaling numberOfLines={1}>
+                      {rule.daysLabel} {rule.badge}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            )}
+
+            {/* 課後補習與接送精簡列 */}
+            {combinedAfterSchoolGroups.length > 0 && (
+              <View style={styles.afterSchoolBox}>
+                <Text style={styles.afterSchoolHeader} disableScaling>
+                  🌙 課後行程與接送
+                </Text>
+                <View style={styles.afterSchoolList}>
+                  {combinedAfterSchoolGroups.map((grp) => (
+                    <View key={grp.day} style={styles.afterSchoolRow}>
+                      <View style={styles.afterSchoolDayPill}>
+                        <Text style={styles.afterSchoolDayText} disableScaling>
+                          {grp.dayShortLabel}
+                        </Text>
+                      </View>
+                      <View style={styles.afterSchoolEventsWrap}>
+                        {grp.events.map((ev) => (
+                          <Text
+                            key={ev.id}
+                            style={styles.afterSchoolEventLine}
+                            disableScaling
+                            numberOfLines={1}
+                          >
+                            <Text style={styles.afterSchoolTimeStrong} disableScaling>
+                              {ev.timeLabel}
+                            </Text>{' '}
+                            {ev.title}
+                            {ev.location ? ` (${ev.location})` : ''}
+                            {ev.pickupShort ? (
+                              <Text style={styles.afterSchoolPickupTag} disableScaling>
+                                {` · ${ev.pickupShort}`}
+                              </Text>
+                            ) : null}
+                          </Text>
+                        ))}
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            )}
+          </View>
+        )}
+
+      {/* 海報右下角低調品牌浮水印 */}
+      <View style={styles.watermarkRow}>
+        <Text style={styles.watermarkText} disableScaling>
+          甜心記帳本 · 家庭課表備忘
+        </Text>
+      </View>
+    </View>
+  );
+
+  return (
+    <Modal
+      visible={visible}
+      transparent={false}
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={() => (pureMode ? exitPureMode() : onClose())}
+    >
+      <SafeAreaView style={styles.safeRoot}>
+        <StatusBar
+          barStyle={effectiveIsDark ? 'light-content' : 'dark-content'}
+          backgroundColor={styles.safeRoot.backgroundColor}
+        />
+        <Pressable
+          style={[styles.mainContainer, pureMode && styles.mainContainerPure]}
+          onPress={pureMode ? exitPureMode : undefined}
+          disabled={!pureMode}
+        >
+          <ScrollView
+            style={{ flex: 1, width: '100%' }}
+            contentContainerStyle={[
+              styles.scrollContent,
+              pureMode && styles.scrollContentPure,
+            ]}
+            showsVerticalScrollIndicator={false}
+          >
+            {renderPosterBody()}
+          </ScrollView>
+
+          {/* 純淨截圖模式短暫提示（1.8 秒自動淡出，不留在截圖上） */}
+          {pureMode && hintVisible && (
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.pureHintToast, { opacity: hintOpacity }]}
+            >
+              <Text style={styles.pureHintText} disableScaling>
+                截圖完成後，輕點畫面即可恢復按鈕
+              </Text>
+            </Animated.View>
+          )}
+
+          {/* 底部浮動控制列（純淨截圖模式會完全隱藏） */}
+          {!pureMode && (
+            <View style={styles.controlBar}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.controlChipsScroll}
+              >
+                <TouchableOpacity
+                  style={[styles.ctrlChip, paperLightMode && styles.ctrlChipActive]}
+                  onPress={() => setPaperLightMode((prev) => !prev)}
+                  activeOpacity={0.75}
+                >
+                  <Text
+                    style={[
+                      styles.ctrlChipText,
+                      paperLightMode && styles.ctrlChipTextActive,
+                    ]}
+                    disableScaling
+                    numberOfLines={1}
+                  >
+                    {paperLightMode ? '📄 白底' : '🎨 主題'}
+                  </Text>
+                </TouchableOpacity>
+
+                {timetable.mode === 'school' && (
+                  <>
+                    <TouchableOpacity
+                      style={[styles.ctrlChip, showTimes && styles.ctrlChipActive]}
+                      onPress={() => setShowTimes((prev) => !prev)}
+                      activeOpacity={0.75}
+                    >
+                      <Text
+                        style={[
+                          styles.ctrlChipText,
+                          showTimes && styles.ctrlChipTextActive,
+                        ]}
+                        disableScaling
+                        numberOfLines={1}
+                      >
+                        ⏰ 時間
+                      </Text>
+                    </TouchableOpacity>
+
+                    {hasAnyMetaInGrid && (
+                      <TouchableOpacity
+                        style={[styles.ctrlChip, showMeta && styles.ctrlChipActive]}
+                        onPress={() => setShowMeta((prev) => !prev)}
+                        activeOpacity={0.75}
+                      >
+                        <Text
+                          style={[
+                            styles.ctrlChipText,
+                            showMeta && styles.ctrlChipTextActive,
+                          ]}
+                          disableScaling
+                          numberOfLines={1}
+                        >
+                          🏷️ 師室
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
+                    {(hasSchoolWeekend || includeWeekend) && (
+                      <TouchableOpacity
+                        style={[styles.ctrlChip, includeWeekend && styles.ctrlChipActive]}
+                        onPress={() => setIncludeWeekend((prev) => !prev)}
+                        activeOpacity={0.75}
+                      >
+                        <Text
+                          style={[
+                            styles.ctrlChipText,
+                            includeWeekend && styles.ctrlChipTextActive,
+                          ]}
+                          disableScaling
+                          numberOfLines={1}
+                        >
+                          {includeWeekend ? '七日' : '五日'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </>
+                )}
+              </ScrollView>
+
+              <View style={styles.controlRightBtns}>
+                <TouchableOpacity
+                  style={styles.pureBtn}
+                  onPress={enterPureMode}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.pureBtnText} disableScaling numberOfLines={1}>
+                    👁️ 隱藏按鈕
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.closeBtn}
+                  onPress={onClose}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  activeOpacity={0.75}
+                >
+                  <Text style={styles.closeBtnText} disableScaling>
+                    ✕
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+        </Pressable>
+      </SafeAreaView>
+    </Modal>
+  );
+};
+
+const getStyles = (isDark: boolean, paperLightMode: boolean, colors: ThemeColors) =>
+  StyleSheet.create({
+    safeRoot: {
+      flex: 1,
+      backgroundColor: paperLightMode ? '#EEF2F6' : colors.background.canvas,
+      paddingTop: getAndroidTopInset(),
+    },
+    mainContainer: {
+      flex: 1,
+      justifyContent: 'space-between',
+      alignItems: 'center',
+    },
+    mainContainerPure: {
+      justifyContent: 'center',
+    },
+    scrollContent: {
+      flexGrow: 1,
+      justifyContent: 'center',
+      paddingHorizontal: 10,
+      paddingTop: 10,
+      paddingBottom: 10,
+    },
+    scrollContentPure: {
+      paddingHorizontal: 10,
+      paddingVertical: 14,
+      justifyContent: 'center',
+    },
+    posterCard: {
+      width: '100%',
+      maxWidth: 460,
+      alignSelf: 'center',
+      borderRadius: 18,
+      overflow: 'hidden',
+      backgroundColor: paperLightMode ? '#FFFFFF' : colors.background.card,
+      borderWidth: 1,
+      borderColor: paperLightMode ? '#E2E8F0' : colors.border.default,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: isDark ? 0.35 : 0.08,
+      shadowRadius: 16,
+      elevation: 6,
+    },
+    heroBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      backgroundColor: colors.brand.heroBg,
+    },
+    heroLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      flex: 1,
+      minWidth: 0,
+    },
+    heroAvatarCircle: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: 'rgba(255, 255, 255, 0.22)',
+      borderWidth: 1,
+      borderColor: 'rgba(255, 255, 255, 0.36)',
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    heroAvatarText: {
+      fontSize: 20,
+    },
+    heroTextCol: {
+      flex: 1,
+      minWidth: 0,
+    },
+    heroTitle: {
+      fontSize: 15.5,
+      fontWeight: '800',
+      color: '#FFFFFF',
+      letterSpacing: 0.2,
+    },
+    heroSubtitle: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.brand.heroSubtext,
+      marginTop: 1,
+    },
+    heroBadge: {
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 10,
+      backgroundColor: 'rgba(255, 255, 255, 0.18)',
+      borderWidth: 1,
+      borderColor: 'rgba(255, 255, 255, 0.3)',
+      alignItems: 'flex-end',
+      flexShrink: 0,
+      maxWidth: 110,
+    },
+    heroBadgeTop: {
+      fontSize: 9.5,
+      fontWeight: '700',
+      color: colors.brand.heroSubtext,
+    },
+    heroBadgeBottom: {
+      fontSize: 11.5,
+      fontWeight: '800',
+      color: '#FFFFFF',
+    },
+    heroTagPill: {
+      paddingHorizontal: 9,
+      paddingVertical: 4,
+      borderRadius: 12,
+      backgroundColor: 'rgba(255, 255, 255, 0.2)',
+      borderWidth: 1,
+      borderColor: 'rgba(255, 255, 255, 0.32)',
+      flexShrink: 0,
+    },
+    heroTagText: {
+      fontSize: 10.5,
+      fontWeight: '800',
+      color: '#FFFFFF',
+    },
+    gridWrap: {
+      paddingHorizontal: 7,
+      paddingTop: 8,
+      paddingBottom: 6,
+      gap: 3,
+    },
+    gridHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 3,
+      marginBottom: 1,
+    },
+    periodHeaderCell: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 4,
+      borderRadius: 6,
+      backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : colors.background.cardSubtle,
+      flexShrink: 0,
+    },
+    dayHeaderCell: {
+      flex: 1,
+      minWidth: 0,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 4,
+      borderRadius: 6,
+      backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : colors.background.cardSubtle,
+    },
+    dayHeaderCellToday: {
+      backgroundColor: colors.brand.primarySubtle,
+      borderWidth: 1,
+      borderColor: colors.brand.primaryBorder,
+    },
+    gridHeaderLabel: {
+      fontSize: 10.5,
+      fontWeight: '800',
+      color: colors.text.secondary,
+    },
+    gridHeaderLabelToday: {
+      color: colors.brand.primaryText,
+    },
+    emptyGridBox: {
+      paddingVertical: 28,
+      alignItems: 'center',
+    },
+    emptyGridText: {
+      fontSize: 12.5,
+      color: colors.text.muted,
+    },
+    noonDividerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingVertical: 2,
+      paddingHorizontal: 4,
+    },
+    noonDividerLine: {
+      flex: 1,
+      height: 1,
+      backgroundColor: isDark ? 'rgba(148,163,184,0.2)' : '#E2E8F0',
+    },
+    noonDividerText: {
+      fontSize: 9,
+      fontWeight: '700',
+      color: colors.text.muted,
+      letterSpacing: 1.5,
+    },
+    gridDataRow: {
+      flexDirection: 'row',
+      alignItems: 'stretch',
+      gap: 3,
+    },
+    periodCell: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: 7,
+      backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#F8FAFC',
+      borderWidth: 0.75,
+      borderColor: isDark ? 'rgba(148,163,184,0.16)' : '#E2E8F0',
+      paddingHorizontal: 2,
+      paddingVertical: 2,
+      flexShrink: 0,
+    },
+    periodNumText: {
+      fontSize: 10.5,
+      fontWeight: '800',
+      color: colors.text.primary,
+      textAlign: 'center',
+    },
+    periodEarlyText: {
+      fontSize: 9,
+      color: colors.text.secondary,
+    },
+    periodTimeText: {
+      fontSize: 8,
+      fontWeight: '600',
+      color: colors.text.muted,
+      marginTop: 1,
+    },
+    subjectCell: {
+      flex: 1,
+      minWidth: 0,
+      borderRadius: 7,
+      borderWidth: 0.75,
+      borderColor: isDark ? 'rgba(148,163,184,0.12)' : '#EEF2F6',
+      backgroundColor: isDark ? 'rgba(255,255,255,0.015)' : '#FAFCFF',
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 1.5,
+      paddingVertical: 2,
+    },
+    subjectCellEmptyToday: {
+      backgroundColor: isDark ? 'rgba(99,102,241,0.05)' : 'rgba(99,102,241,0.03)',
+    },
+    subjectText: {
+      fontWeight: '800',
+      textAlign: 'center',
+    },
+    subjectSubText: {
+      fontWeight: '600',
+      textAlign: 'center',
+      marginTop: 0.5,
+      opacity: 0.9,
+    },
+    scheduleWrap: {
+      paddingHorizontal: 10,
+      paddingTop: 10,
+      paddingBottom: 6,
+      gap: 6,
+    },
+    scheduleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingVertical: 5,
+      paddingHorizontal: 7,
+      borderRadius: 10,
+      backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : '#F8FAFC',
+      borderWidth: 0.75,
+      borderColor: isDark ? 'rgba(148,163,184,0.16)' : '#E2E8F0',
+    },
+    scheduleRowToday: {
+      backgroundColor: colors.brand.primarySubtle,
+      borderColor: colors.brand.primaryBorder,
+    },
+    scheduleDayBadge: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#E2E8F0',
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    scheduleDayBadgeToday: {
+      backgroundColor: colors.brand.primary,
+    },
+    scheduleDayBadgeText: {
+      fontSize: 12,
+      fontWeight: '800',
+      color: colors.text.secondary,
+    },
+    scheduleDayBadgeTextToday: {
+      color: colors.brand.onPrimary,
+    },
+    scheduleEventsCol: {
+      flex: 1,
+      minWidth: 0,
+      gap: 4,
+    },
+    scheduleEmptyText: {
+      fontSize: 11.5,
+      color: colors.text.muted,
+    },
+    scheduleEventPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 8,
+      borderWidth: 0.75,
+    },
+    scheduleEventTime: {
+      fontSize: 10,
+      fontWeight: '800',
+      flexShrink: 0,
+    },
+    scheduleEventTitle: {
+      fontSize: 11.5,
+      fontWeight: '700',
+      flex: 1,
+      minWidth: 0,
+    },
+    footerMemoBox: {
+      marginHorizontal: 7,
+      marginTop: 2,
+      marginBottom: 4,
+      padding: 8,
+      borderRadius: 11,
+      backgroundColor: isDark ? 'rgba(255,255,255,0.035)' : '#F8FAFC',
+      borderWidth: 0.75,
+      borderColor: isDark ? 'rgba(148,163,184,0.18)' : '#E2E8F0',
+      gap: 6,
+    },
+    memoChipWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 4,
+    },
+    dismissalChip: {
+      paddingHorizontal: 7,
+      paddingVertical: 3,
+      borderRadius: 6,
+      backgroundColor: isDark ? 'rgba(16,185,129,0.16)' : '#ECFDF5',
+      borderWidth: 0.75,
+      borderColor: isDark ? 'rgba(52,211,153,0.3)' : '#A7F3D0',
+    },
+    dismissalChipText: {
+      fontSize: 9.8,
+      fontWeight: '700',
+      color: isDark ? '#6EE7B7' : '#047857',
+    },
+    ruleChip: {
+      paddingHorizontal: 7,
+      paddingVertical: 3,
+      borderRadius: 6,
+      backgroundColor: isDark ? 'rgba(245,158,11,0.16)' : '#FFFBEB',
+      borderWidth: 0.75,
+      borderColor: isDark ? 'rgba(251,191,36,0.32)' : '#FDE68A',
+    },
+    ruleChipText: {
+      fontSize: 9.8,
+      fontWeight: '700',
+      color: isDark ? '#FCD34D' : '#92400E',
+    },
+    afterSchoolBox: {
+      gap: 3,
+      paddingTop: 2,
+      borderTopWidth: 0.75,
+      borderTopColor: isDark ? 'rgba(148,163,184,0.14)' : '#E2E8F0',
+    },
+    afterSchoolHeader: {
+      fontSize: 10,
+      fontWeight: '800',
+      color: colors.text.secondary,
+      marginBottom: 1,
+    },
+    afterSchoolList: {
+      gap: 3,
+    },
+    afterSchoolRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+    },
+    afterSchoolDayPill: {
+      width: 18,
+      height: 18,
+      borderRadius: 9,
+      backgroundColor: colors.brand.primarySubtle,
+      borderWidth: 0.75,
+      borderColor: colors.brand.primaryBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    afterSchoolDayText: {
+      fontSize: 9.5,
+      fontWeight: '800',
+      color: colors.brand.primaryText,
+    },
+    afterSchoolEventsWrap: {
+      flex: 1,
+      minWidth: 0,
+      gap: 1,
+    },
+    afterSchoolEventLine: {
+      fontSize: 10.2,
+      fontWeight: '600',
+      color: colors.text.primary,
+    },
+    afterSchoolTimeStrong: {
+      fontSize: 9.8,
+      fontWeight: '800',
+      color: colors.text.secondary,
+    },
+    afterSchoolPickupTag: {
+      fontSize: 9.8,
+      fontWeight: '800',
+      color: colors.brand.primaryText,
+    },
+    watermarkRow: {
+      alignItems: 'flex-end',
+      paddingHorizontal: 10,
+      paddingTop: 1,
+      paddingBottom: 7,
+    },
+    watermarkText: {
+      fontSize: 8.8,
+      fontWeight: '600',
+      color: colors.text.muted,
+      letterSpacing: 0.3,
+    },
+    pureHintToast: {
+      position: 'absolute',
+      bottom: 24,
+      alignSelf: 'center',
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: 20,
+      backgroundColor: 'rgba(15, 23, 42, 0.86)',
+    },
+    pureHintText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: '#FFFFFF',
+    },
+    controlBar: {
+      width: '100%',
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 6,
+      paddingHorizontal: 10,
+      paddingTop: 8,
+      paddingBottom: Platform.OS === 'ios' ? 8 : 10,
+      backgroundColor: paperLightMode ? '#FFFFFF' : colors.background.card,
+      borderTopWidth: 1,
+      borderTopColor: paperLightMode ? '#E2E8F0' : colors.border.default,
+    },
+    controlChipsScroll: {
+      gap: 4,
+      alignItems: 'center',
+      paddingRight: 4,
+    },
+    ctrlChip: {
+      paddingHorizontal: 8,
+      paddingVertical: 6,
+      borderRadius: 10,
+      backgroundColor: paperLightMode ? '#F1F5F9' : colors.background.cardSubtle,
+      borderWidth: 1,
+      borderColor: paperLightMode ? '#CBD5E1' : colors.border.default,
+    },
+    ctrlChipActive: {
+      backgroundColor: colors.brand.primarySubtle,
+      borderColor: colors.brand.primary,
+    },
+    ctrlChipText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.text.secondary,
+    },
+    ctrlChipTextActive: {
+      color: colors.brand.primaryText,
+      fontWeight: '800',
+    },
+    controlRightBtns: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      flexShrink: 0,
+    },
+    pureBtn: {
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 10,
+      backgroundColor: colors.brand.primary,
+    },
+    pureBtnText: {
+      fontSize: 11.5,
+      fontWeight: '800',
+      color: colors.brand.onPrimary,
+    },
+    closeBtn: {
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      backgroundColor: paperLightMode ? '#F1F5F9' : colors.background.cardSubtle,
+      borderWidth: 1,
+      borderColor: paperLightMode ? '#CBD5E1' : colors.border.default,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    closeBtnText: {
+      fontSize: 14,
+      fontWeight: '800',
+      color: colors.text.secondary,
+    },
+  });

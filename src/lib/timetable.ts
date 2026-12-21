@@ -1372,3 +1372,284 @@ export function getTimetableReadOnlyReason(
   }
   return '🔒 僅課表本人或管理員可編輯此課表（您仍可登記單日臨時異動與接送換手）。';
 }
+
+// ============================================================================
+// 一頁式課表海報（截圖備忘）純邏輯工具：科目柔和分色、放學時間與必帶規則彙整
+// ============================================================================
+
+export type SubjectPosterToneKey =
+  | 'language'
+  | 'english'
+  | 'math'
+  | 'science'
+  | 'social'
+  | 'pe'
+  | 'art'
+  | 'tech'
+  | 'activity'
+  | 'neutral';
+
+export interface SubjectPosterTone {
+  key: SubjectPosterToneKey;
+  bg: string;
+  border: string;
+  text: string;
+  subText: string;
+}
+
+const SUBJECT_TONE_PALETTES: Record<
+  SubjectPosterToneKey,
+  { light: Omit<SubjectPosterTone, 'key'>; dark: Omit<SubjectPosterTone, 'key'> }
+> = {
+  language: {
+    light: { bg: '#FFF1F2', border: '#FECDD3', text: '#9F1239', subText: '#BE123C' },
+    dark: { bg: 'rgba(244, 63, 94, 0.16)', border: 'rgba(251, 113, 133, 0.34)', text: '#FECDD3', subText: '#FDA4AF' },
+  },
+  english: {
+    light: { bg: '#EFF6FF', border: '#BFDBFE', text: '#1E40AF', subText: '#2563EB' },
+    dark: { bg: 'rgba(59, 130, 246, 0.18)', border: 'rgba(96, 165, 250, 0.34)', text: '#BFDBFE', subText: '#93C5FD' },
+  },
+  math: {
+    light: { bg: '#F5F3FF', border: '#DDD6FE', text: '#5B21B6', subText: '#6D28D9' },
+    dark: { bg: 'rgba(139, 92, 246, 0.18)', border: 'rgba(167, 139, 250, 0.34)', text: '#DDD6FE', subText: '#C4B5FD' },
+  },
+  science: {
+    light: { bg: '#ECFDF5', border: '#A7F3D0', text: '#065F46', subText: '#047857' },
+    dark: { bg: 'rgba(16, 185, 129, 0.16)', border: 'rgba(52, 211, 153, 0.32)', text: '#A7F3D0', subText: '#6EE7B7' },
+  },
+  social: {
+    light: { bg: '#FFFBEB', border: '#FDE68A', text: '#92400E', subText: '#B45309' },
+    dark: { bg: 'rgba(245, 158, 11, 0.16)', border: 'rgba(251, 191, 36, 0.32)', text: '#FDE68A', subText: '#FCD34D' },
+  },
+  pe: {
+    light: { bg: '#F0FDF4', border: '#BBF7D0', text: '#166534', subText: '#15803D' },
+    dark: { bg: 'rgba(34, 197, 94, 0.16)', border: 'rgba(74, 222, 159, 0.32)', text: '#BBF7D0', subText: '#86EFAC' },
+  },
+  art: {
+    light: { bg: '#FDF2F8', border: '#FBCFE8', text: '#9D174D', subText: '#BE185D' },
+    dark: { bg: 'rgba(236, 72, 153, 0.16)', border: 'rgba(244, 114, 182, 0.34)', text: '#FBCFE8', subText: '#F9A8D4' },
+  },
+  tech: {
+    light: { bg: '#ECFEFF', border: '#A5F3FC', text: '#155E75', subText: '#0E7490' },
+    dark: { bg: 'rgba(6, 182, 212, 0.16)', border: 'rgba(34, 211, 238, 0.32)', text: '#A5F3FC', subText: '#67E8F9' },
+  },
+  activity: {
+    light: { bg: '#FFF7ED', border: '#FED7AA', text: '#9A3412', subText: '#C2410C' },
+    dark: { bg: 'rgba(249, 115, 22, 0.16)', border: 'rgba(251, 146, 60, 0.32)', text: '#FED7AA', subText: '#FDBA74' },
+  },
+  neutral: {
+    light: { bg: '#F8FAFC', border: '#E2E8F0', text: '#334155', subText: '#64748B' },
+    dark: { bg: 'rgba(148, 163, 184, 0.12)', border: 'rgba(148, 163, 184, 0.24)', text: '#E2E8F0', subText: '#94A3B8' },
+  },
+};
+
+export function classifySubjectToneKey(subject?: string | null): SubjectPosterToneKey {
+  const s = (subject || '').trim().toLowerCase();
+  if (!s) return 'neutral';
+  if (/英文|英語|英聽|外語|日文|日語|雙語|english/.test(s)) return 'english';
+  if (/國文|國語|作文|閱讀|寫作|本土|台語|閩南|客語|原民|文學/.test(s)) return 'language';
+  if (/數學|幾何|代數|微積分|統計|算術|數理|math/.test(s)) return 'math';
+  if (/體育|運動|游泳|健體|健康|羽球|籃球|桌球|排球|足球|田徑|舞蹈|瑜珈|瑜伽|重訓|健身|核心|跑步|慢跑|單車|騎車|登山|爬山|健走|伸展|皮拉提斯|有氧|拳擊|體適能/.test(s)) return 'pe';
+  if (/資訊|電腦|程式|運算|科技|生科|ai|資科/.test(s)) return 'tech';
+  if (/理化|自然|物理|化學|生物|地科|地球科學|實驗|科學|科探/.test(s)) return 'science';
+  if (/歷史|地理|公民|社會|人文|文化|經濟|法律|天地|仁人/.test(s)) return 'social';
+  if (/音樂|直笛|美術|美勞|視覺|表演|藝術|陶藝|書法|合唱/.test(s)) return 'art';
+  if (/社團|班會|童軍|家政|綜合|輔導|生涯|探索|活動|生活/.test(s)) return 'activity';
+  return 'neutral';
+}
+
+export function getSubjectPosterTone(
+  subject: string | null | undefined,
+  isDark: boolean = false
+): SubjectPosterTone {
+  const key = classifySubjectToneKey(subject);
+  const palette = SUBJECT_TONE_PALETTES[key][isDark ? 'dark' : 'light'];
+  return { key, ...palette };
+}
+
+export interface PosterRuleDaySummary {
+  badge: string;
+  days: TimetableDayKey[];
+  daysLabel: string;
+}
+
+export function buildTimetableRuleDaySummaries(
+  timetable: LedgerTimetable,
+  dayKeys?: TimetableDayKey[]
+): PosterRuleDaySummary[] {
+  const rules = Array.isArray(timetable.subject_rules) ? timetable.subject_rules : [];
+  if (rules.length === 0 || timetable.mode !== 'school') return [];
+  const targetDays = dayKeys && dayKeys.length > 0 ? dayKeys : getDisplayDayKeysForTimetable(timetable);
+
+  const merged = new Map<string, Set<TimetableDayKey>>();
+  const orderedBadges: string[] = [];
+
+  targetDays.forEach((dayKey) => {
+    const dayCells = timetable.school_grid?.[dayKey];
+    if (!dayCells) return;
+    const subjects = Object.values(dayCells)
+      .map((cell) => cell?.subject?.trim() || '')
+      .filter(Boolean);
+    if (subjects.length === 0) return;
+
+    const badges = matchSubjectRules(subjects, rules);
+    badges.forEach((badge) => {
+      if (!merged.has(badge)) {
+        merged.set(badge, new Set());
+        orderedBadges.push(badge);
+      }
+      merged.get(badge)!.add(dayKey);
+    });
+  });
+
+  return orderedBadges.map((badge) => {
+    const daySet = merged.get(badge)!;
+    const days = targetDays.filter((d) => daySet.has(d));
+    const daysLabel = days.map((d) => TIMETABLE_DAY_SHORT_LABELS[d]).join('·');
+    return { badge, days, daysLabel };
+  });
+}
+
+export interface PosterDismissalGroup {
+  time: string;
+  days: TimetableDayKey[];
+  daysLabel: string;
+}
+
+export function formatDayRangeShortLabel(
+  days: TimetableDayKey[],
+  orderedPool: TimetableDayKey[] = TIMETABLE_DAY_KEYS
+): string {
+  if (days.length === 0) return '';
+  if (days.length === 1) return TIMETABLE_DAY_SHORT_LABELS[days[0]];
+
+  const indexList = days
+    .map((d) => orderedPool.indexOf(d))
+    .filter((i) => i >= 0)
+    .sort((a, b) => a - b);
+
+  const ranges: string[] = [];
+  const pushRange = (startIdx: number, endIdx: number) => {
+    if (endIdx - startIdx >= 2) {
+      ranges.push(
+        `${TIMETABLE_DAY_SHORT_LABELS[orderedPool[startIdx]]}~${TIMETABLE_DAY_SHORT_LABELS[orderedPool[endIdx]]}`
+      );
+    } else if (endIdx === startIdx) {
+      ranges.push(TIMETABLE_DAY_SHORT_LABELS[orderedPool[startIdx]]);
+    } else {
+      ranges.push(
+        `${TIMETABLE_DAY_SHORT_LABELS[orderedPool[startIdx]]}·${TIMETABLE_DAY_SHORT_LABELS[orderedPool[endIdx]]}`
+      );
+    }
+  };
+
+  let start = indexList[0];
+  let end = indexList[0];
+  for (let i = 1; i < indexList.length; i += 1) {
+    if (indexList[i] === end + 1) {
+      end = indexList[i];
+    } else {
+      pushRange(start, end);
+      start = indexList[i];
+      end = indexList[i];
+    }
+  }
+  pushRange(start, end);
+  return ranges.join('·');
+}
+
+export function buildTimetableWeeklyDismissalSummary(
+  timetable: LedgerTimetable,
+  dayKeys?: TimetableDayKey[]
+): PosterDismissalGroup[] {
+  if (timetable.mode !== 'school') return [];
+  const targetDays = dayKeys && dayKeys.length > 0 ? dayKeys : getDisplayDayKeysForTimetable(timetable);
+  const periods = timetable.periods || [];
+
+  const byTime = new Map<string, TimetableDayKey[]>();
+  const orderedTimes: string[] = [];
+
+  targetDays.forEach((dayKey) => {
+    const manualTime = timetable.daily_dismissal?.[dayKey]?.time?.trim();
+    let effectiveTime = manualTime || '';
+    if (!effectiveTime) {
+      const dayCells = timetable.school_grid?.[dayKey] || {};
+      for (let i = periods.length - 1; i >= 0; i -= 1) {
+        const slot = periods[i];
+        if (dayCells[slot.key]?.subject?.trim()) {
+          effectiveTime = slot.endTime?.trim() || '';
+          break;
+        }
+      }
+    }
+    if (!effectiveTime) return;
+    if (!byTime.has(effectiveTime)) {
+      byTime.set(effectiveTime, []);
+      orderedTimes.push(effectiveTime);
+    }
+    byTime.get(effectiveTime)!.push(dayKey);
+  });
+
+  return orderedTimes.map((time) => {
+    const days = byTime.get(time)!;
+    return {
+      time,
+      days,
+      daysLabel: formatDayRangeShortLabel(days, targetDays),
+    };
+  });
+}
+
+export interface PosterAfterSchoolDayGroup {
+  day: TimetableDayKey;
+  dayLabel: string;
+  dayShortLabel: string;
+  events: Array<{
+    id: string;
+    timeLabel: string;
+    title: string;
+    location?: string;
+    pickupShort?: string;
+  }>;
+}
+
+export function buildPosterAfterSchoolGroups(
+  timetable: LedgerTimetable,
+  members: Profile[],
+  dayKeys?: TimetableDayKey[]
+): PosterAfterSchoolDayGroup[] {
+  const targetDays = dayKeys && dayKeys.length > 0 ? dayKeys : TIMETABLE_DAY_KEYS;
+  const groups: PosterAfterSchoolDayGroup[] = [];
+
+  targetDays.forEach((dayKey) => {
+    const dayEvents = (timetable.after_school_events || [])
+      .filter((ev) => ev.day === dayKey)
+      .sort((a, b) => compareTimeStrings(a.startTime, b.startTime));
+    if (dayEvents.length === 0) return;
+
+    groups.push({
+      day: dayKey,
+      dayLabel: TIMETABLE_DAY_LABELS[dayKey],
+      dayShortLabel: TIMETABLE_DAY_SHORT_LABELS[dayKey],
+      events: dayEvents.map((ev) => {
+        let pickupShort: string | undefined;
+        if (ev.pickupMode === 'member' && ev.pickupMemberId) {
+          const rawName = getMemberDisplayNameSafe(members, ev.pickupMemberId) || '家人';
+          const shortName = rawName.replace(/\s*\(.*?\)\s*/g, '').trim() || rawName;
+          pickupShort = `${shortName}接`;
+        } else if (ev.pickupMode === 'self') {
+          pickupShort = '自返';
+        }
+        return {
+          id: ev.id,
+          timeLabel: ev.endTime ? `${ev.startTime}-${ev.endTime}` : ev.startTime,
+          title: ev.title,
+          ...(ev.location?.trim() ? { location: ev.location.trim() } : {}),
+          ...(pickupShort ? { pickupShort } : {}),
+        };
+      }),
+    });
+  });
+
+  return groups;
+}

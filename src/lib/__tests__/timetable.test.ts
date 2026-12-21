@@ -2,15 +2,21 @@ import {
   areSubjectRuleListsEqual,
   buildDefaultSubjectRulesForPreset,
   buildPeriodsForPreset,
+  buildPosterAfterSchoolGroups,
   buildSmartNoticeTimetableSummary,
+  buildTimetableRuleDaySummaries,
+  buildTimetableWeeklyDismissalSummary,
   canDeleteTimetable,
   canEditTimetable,
   canManageOtherMembersTimetables,
   canManageTimetableOverrides,
+  classifySubjectToneKey,
   cloneTimetableForNewTerm,
   createEmptyTimetable,
   deserializeTimetableFromCloudRow,
+  formatDayRangeShortLabel,
   formatLocalYmd,
+  getSubjectPosterTone,
   getTimetableDayKeyForDate,
   getTimetableReadOnlyReason,
   hasTimetableAdminPrivilege,
@@ -768,5 +774,88 @@ describe('學制預設服裝必帶規則與關鍵字去重', () => {
       keyword: '網球|羽球',
       badge: '🎾 帶球拍',
     });
+  });
+});
+
+describe('一頁式課表海報純邏輯工具', () => {
+  test('科目分色能正確辨識主要學科並回傳淺色／深色對應色票', () => {
+    expect(classifySubjectToneKey('國文')).toBe('language');
+    expect(classifySubjectToneKey('英文會話')).toBe('english');
+    expect(classifySubjectToneKey('數學')).toBe('math');
+    expect(classifySubjectToneKey('理化實驗')).toBe('science');
+    expect(classifySubjectToneKey('歷史')).toBe('social');
+    expect(classifySubjectToneKey('體育')).toBe('pe');
+    expect(classifySubjectToneKey('音樂')).toBe('art');
+    expect(classifySubjectToneKey('資訊科技')).toBe('tech');
+    expect(classifySubjectToneKey('社團活動')).toBe('activity');
+    expect(classifySubjectToneKey('空白')).toBe('neutral');
+
+    const lightMath = getSubjectPosterTone('數學', false);
+    const darkMath = getSubjectPosterTone('數學', true);
+    expect(lightMath.key).toBe('math');
+    expect(lightMath.bg).not.toBe(darkMath.bg);
+    expect(lightMath.text).not.toBe(darkMath.text);
+  });
+
+  test('能正確彙整每日服裝必帶規則、合併相同放學時間與精簡課後行程', () => {
+    const tt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_3_ID,
+      title: '115上 · 國三915課表',
+      preset: 'junior_high',
+    });
+    tt.school_grid = {
+      mon: { '1': { subject: '國文' }, '8': { subject: '數學輔導' } },
+      tue: { '2': { subject: '體育' }, '8': { subject: '英文輔導' } },
+      wed: { '3': { subject: '音樂' }, '7': { subject: '自習' } },
+      thu: { '2': { subject: '體育' }, '8': { subject: '理化輔導' } },
+      fri: { '4': { subject: '理化實驗' }, '7': { subject: '班會' } },
+    };
+    tt.after_school_events = [
+      {
+        id: 'ev-mon-1',
+        day: 'mon',
+        title: '數學班',
+        startTime: '18:30',
+        endTime: '21:00',
+        location: '得勝者',
+        pickupMode: 'member',
+        pickupMemberId: DAD_ID,
+      },
+      {
+        id: 'ev-thu-1',
+        day: 'thu',
+        title: '英文衝刺',
+        startTime: '18:00',
+        endTime: '20:00',
+        pickupMode: 'self',
+      },
+    ];
+
+    const rules = buildTimetableRuleDaySummaries(tt, ['mon', 'tue', 'wed', 'thu', 'fri']);
+    const peRule = rules.find((r) => r.badge.includes('運動服'));
+    expect(peRule?.days).toEqual(['tue', 'thu']);
+    expect(peRule?.daysLabel).toBe('二·四');
+    expect(rules.some((r) => r.badge.includes('泳具'))).toBe(false);
+
+    expect(formatDayRangeShortLabel(['mon', 'tue', 'thu'])).toBe('一·二·四');
+    expect(formatDayRangeShortLabel(['mon', 'tue', 'wed', 'thu'])).toBe('一~四');
+
+    const dismissals = buildTimetableWeeklyDismissalSummary(tt, ['mon', 'tue', 'wed', 'thu', 'fri']);
+    expect(dismissals).toEqual([
+      { time: '16:55', days: ['mon', 'tue', 'thu'], daysLabel: '一·二·四' },
+      { time: '16:00', days: ['wed', 'fri'], daysLabel: '三·五' },
+    ]);
+
+    const afterGroups = buildPosterAfterSchoolGroups(tt, MEMBERS, ['mon', 'tue', 'wed', 'thu', 'fri']);
+    expect(afterGroups).toHaveLength(2);
+    expect(afterGroups[0].events[0]).toEqual({
+      id: 'ev-mon-1',
+      timeLabel: '18:30-21:00',
+      title: '數學班',
+      location: '得勝者',
+      pickupShort: '智爸接',
+    });
+    expect(afterGroups[1].events[0].pickupShort).toBe('自返');
   });
 });

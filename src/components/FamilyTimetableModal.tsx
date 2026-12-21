@@ -13,6 +13,7 @@ import {
 import { Text } from './common/Text';
 import { HorizontalScrollView } from './HorizontalScrollView';
 import { TimetableEditorModal, TimetableEditorRequest } from './TimetableEditorModal';
+import { TimetablePosterModal } from './TimetablePosterModal';
 import { useLedger } from '../context/LedgerContext';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
@@ -186,6 +187,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
   const [selectedTimetableId, setSelectedTimetableId] = useState<string>('');
   const [expandedSchoolCardIds, setExpandedSchoolCardIds] = useState<Record<string, boolean>>({});
   const [editorRequest, setEditorRequest] = useState<TimetableEditorRequest | null>(null);
+  const [posterTimetable, setPosterTimetable] = useState<LedgerTimetable | null>(null);
   const [showAiSourceSheet, setShowAiSourceSheet] = useState(false);
   const [aiTargetTimetable, setAiTargetTimetable] = useState<LedgerTimetable | null>(null);
   const [isAiProcessing, setIsAiProcessing] = useState(false);
@@ -248,6 +250,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
 
   const handleExplicitClose = useCallback(() => {
     setEditorRequest(null);
+    setPosterTimetable(null);
     setShowAiSourceSheet(false);
     setAiImportDrafts([]);
     onClose();
@@ -256,14 +259,20 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
   useEffect(() => {
     if (!visible) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!isCovered && !editorRequest && !showAiSourceSheet && aiImportDrafts.length === 0) {
+      if (
+        !isCovered &&
+        !editorRequest &&
+        !posterTimetable &&
+        !showAiSourceSheet &&
+        aiImportDrafts.length === 0
+      ) {
         handleExplicitClose();
         return true;
       }
       return false;
     });
     return () => sub.remove();
-  }, [visible, isCovered, editorRequest, showAiSourceSheet, aiImportDrafts.length, handleExplicitClose]);
+  }, [visible, isCovered, editorRequest, posterTimetable, showAiSourceSheet, aiImportDrafts.length, handleExplicitClose]);
 
   const targetDate = useMemo(
     () => getTargetDisplayDate(new Date(), dayToggle === 'tomorrow'),
@@ -988,6 +997,15 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                             </Text>
                           </TouchableOpacity>
 
+                          <TouchableOpacity
+                            style={styles.cardActionChip}
+                            onPress={() => setPosterTimetable(sum.timetable)}
+                          >
+                            <Text style={styles.cardActionChipText} maxFontSizeMultiplier={1.06}>
+                              🖼️ 海報
+                            </Text>
+                          </TouchableOpacity>
+
                           {onQuickAddExpense && (
                             <TouchableOpacity
                               style={styles.cardActionChip}
@@ -1102,6 +1120,14 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                         </Text>
                       </TouchableOpacity>
                       <TouchableOpacity
+                        style={styles.toolAccentChip}
+                        onPress={() => setPosterTimetable(selectedTimetable)}
+                      >
+                        <Text style={styles.toolAccentChipText} maxFontSizeMultiplier={1.08}>
+                          🖼️ 一頁海報
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
                         style={styles.toolChip}
                         onPress={() =>
                           setEditorRequest({ kind: 'timetable', timetable: selectedTimetable })
@@ -1151,10 +1177,22 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                       )}
                     </View>
                   ) : (
-                    <View style={styles.readOnlyBanner}>
-                      <Text style={styles.readOnlyBannerText} maxFontSizeMultiplier={1.08}>
-                        {getTimetableReadOnlyReason(selectedTimetable, permCtx)}
-                      </Text>
+                    <View style={styles.readOnlyBannerWrap}>
+                      <View style={styles.readOnlyBanner}>
+                        <Text style={styles.readOnlyBannerText} maxFontSizeMultiplier={1.08}>
+                          {getTimetableReadOnlyReason(selectedTimetable, permCtx)}
+                        </Text>
+                      </View>
+                      <View style={styles.weeklyToolsRow}>
+                        <TouchableOpacity
+                          style={styles.toolAccentChip}
+                          onPress={() => setPosterTimetable(selectedTimetable)}
+                        >
+                          <Text style={styles.toolAccentChipText} maxFontSizeMultiplier={1.08}>
+                            🖼️ 一頁海報（可截圖備忘）
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
                     </View>
                   )}
 
@@ -1860,6 +1898,14 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
           }
         }}
       />
+
+      {/* 一頁式課表海報瀏覽（純淨截圖備忘） */}
+      <TimetablePosterModal
+        visible={Boolean(posterTimetable)}
+        timetable={posterTimetable}
+        members={members}
+        onClose={() => setPosterTimetable(null)}
+      />
     </Animated.View>
   );
 };
@@ -2375,6 +2421,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       gap: 6,
       marginBottom: 10,
     },
+    readOnlyBannerWrap: {
+      gap: 6,
+      marginBottom: 4,
+    },
     readOnlyBanner: {
       paddingHorizontal: 12,
       paddingVertical: 9,
@@ -2382,7 +2432,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       backgroundColor: colors.background.cardSubtle,
       borderWidth: 1,
       borderColor: colors.border.default,
-      marginBottom: 10,
+      marginBottom: 6,
     },
     readOnlyBannerText: {
       fontSize: 12,
@@ -2400,6 +2450,19 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontSize: 12,
       fontWeight: '800',
       color: colors.brand.onPrimary,
+    },
+    toolAccentChip: {
+      paddingHorizontal: 11,
+      paddingVertical: 6,
+      borderRadius: 10,
+      backgroundColor: colors.brand.primarySubtle,
+      borderWidth: 1,
+      borderColor: colors.brand.primaryBorder,
+    },
+    toolAccentChipText: {
+      fontSize: 12,
+      fontWeight: '800',
+      color: colors.brand.primaryText,
     },
     toolChip: {
       paddingHorizontal: 10,
