@@ -1666,6 +1666,7 @@ export interface PosterSubjectFontLayout {
   fontSize: number;
   lineHeight: number;
   numberOfLines: 1 | 2;
+  splitLines?: [string, string];
 }
 
 export interface PosterSubjectFontParams {
@@ -1701,11 +1702,31 @@ export function computePosterSubjectFontLayout(
   }
 
   const scaled = base * clampedScale;
-  const innerWidth = Math.max(24, params.cellWidth - 6);
-  const maxByWidth =
-    numberOfLines === 1
-      ? innerWidth / Math.max(2.15, units + 0.18)
-      : innerWidth / Math.max(3.6, units / 2 + 0.45);
+  let splitLines: [string, string] | undefined;
+  if (numberOfLines === 2 && trimmed.includes('/')) {
+    const slashIdx = trimmed.indexOf('/');
+    const line1 = trimmed.slice(0, slashIdx + 1).trim();
+    const line2 = trimmed.slice(slashIdx + 1).trim();
+    if (line1 && line2) {
+      splitLines = [line1, line2];
+    }
+  }
+
+  let maxByWidth: number;
+  if (splitLines) {
+    const innerWidth = Math.max(24, params.cellWidth - 7);
+    const maxSegUnits = Math.max(
+      estimatePosterTextWidthUnits(splitLines[0]),
+      estimatePosterTextWidthUnits(splitLines[1])
+    );
+    maxByWidth = innerWidth / Math.max(2.6, maxSegUnits * 1.12 + 0.25);
+  } else if (numberOfLines === 2) {
+    const innerWidth = Math.max(24, params.cellWidth - 7);
+    maxByWidth = innerWidth / Math.max(3.6, (units / 2) * 1.12 + 0.45);
+  } else {
+    const innerWidth = Math.max(24, params.cellWidth - 6);
+    maxByWidth = innerWidth / Math.max(2.15, units + 0.18);
+  }
 
   let maxByPreset: number;
   if (params.isSevenDays) {
@@ -1729,5 +1750,6 @@ export function computePosterSubjectFontLayout(
     fontSize: finalSize,
     lineHeight,
     numberOfLines,
+    ...(splitLines ? { splitLines } : {}),
   };
 }

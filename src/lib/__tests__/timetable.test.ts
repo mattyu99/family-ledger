@@ -880,8 +880,20 @@ describe('一頁式課表海報純邏輯工具', () => {
       hasSubMeta: true,
     });
     expect(short100.numberOfLines).toBe(1);
+    expect(short100.splitLines).toBeUndefined();
     expect(short100.fontSize).toBeGreaterThan(four100.fontSize);
     expect(combo100.numberOfLines).toBe(2);
+    expect(combo100.splitLines).toEqual(['天地(雙)/', '仁人(單)']);
+
+    // 關閉時間且關閉師室（寬欄 66px、125% 大字級）時，最長段落加粗體餘裕不得超過可用內寬
+    const comboWideNoTime = computePosterSubjectFontLayout({
+      subject: '天地(雙)/仁人(單)',
+      cellWidth: 66,
+      fontScale: 1.25,
+      hasSubMeta: false,
+    });
+    expect(comboWideNoTime.splitLines).toEqual(['天地(雙)/', '仁人(單)']);
+    expect(4.68 * 1.12 * comboWideNoTime.fontSize).toBeLessThanOrEqual(66 - 7 + 0.5);
 
     // 125% 長輩字級比 100% 明顯放大
     const short125 = computePosterSubjectFontLayout({

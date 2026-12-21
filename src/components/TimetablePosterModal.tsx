@@ -248,7 +248,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
   const compactDensity =
     periodCount >= 10 || totalAfterSchoolEvents >= 5 || isSevenDays;
   const baseCellHeight =
-    periodCount >= 10 ? 35 : periodCount >= 9 ? 40 : periodCount >= 8 ? 44 : 48;
+    periodCount >= 10 ? 34 : periodCount >= 9 ? 38 : periodCount >= 8 ? 42 : 46;
   const cellMinHeight = Math.round(
     baseCellHeight * (1 + Math.max(0, fontScale - 1) * 0.28)
   );
@@ -256,13 +256,19 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
     Math.round((isSevenDays ? 7.8 : isNarrowScreen ? 8.4 : 9.0) * metaScale * 10) / 10;
   const cardWidth = Math.min(460, Math.max(300, windowWidth - 16));
   const periodWidthScale = 1 + Math.max(0, fontScale - 1) * 0.35;
+  const hasMultiCharNoTimeLabel =
+    !showTimes &&
+    periods.some((p) => {
+      const lbl = p.key === 'early' ? '早' : p.label.replace(/^第/, '').replace(/節$/, '');
+      return lbl.length >= 2;
+    });
   const periodColWidth = showTimes
     ? isSevenDays
       ? Math.round(35 * (1 + Math.max(0, fontScale - 1) * 0.25))
       : Math.round((isNarrowScreen ? 42 : 46) * periodWidthScale)
     : isSevenDays
     ? 24
-    : Math.round(28 * periodWidthScale);
+    : Math.round((hasMultiCharNoTimeLabel ? 34 : 28) * periodWidthScale);
   const dayHeaderFontSize =
     Math.round((isSevenDays ? 11.5 : 12.5) * headerScale * 10) / 10;
   const periodHeaderFontSize =
@@ -450,7 +456,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                             allowFontScaling={false}
                             numberOfLines={1}
                             adjustsFontSizeToFit
-                            minimumFontScale={0.78}
+                            minimumFontScale={0.7}
                           >
                             {periodDisplayLabel}
                           </Text>
@@ -505,10 +511,6 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                         isSevenDays,
                         compactDensity,
                       });
-                      const displaySubject =
-                        subjectLayout.numberOfLines === 2 && subject.includes('/')
-                          ? subject.replace('/', '/\n')
-                          : subject;
 
                       return (
                         <View
@@ -526,23 +528,46 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                         >
                           {subject && tone ? (
                             <>
-                              <Text
-                                style={[
-                                  styles.subjectText,
-                                  {
-                                    color: tone.text,
-                                    fontSize: subjectLayout.fontSize,
-                                    lineHeight: subjectLayout.lineHeight,
-                                  },
-                                ]}
-                                disableScaling
-                                allowFontScaling={false}
-                                numberOfLines={subjectLayout.numberOfLines}
-                                adjustsFontSizeToFit
-                                minimumFontScale={0.74}
-                              >
-                                {displaySubject}
-                              </Text>
+                              {subjectLayout.splitLines ? (
+                                subjectLayout.splitLines.map((seg, sIdx) => (
+                                  <Text
+                                    key={`seg-${sIdx}`}
+                                    style={[
+                                      styles.subjectText,
+                                      {
+                                        color: tone.text,
+                                        fontSize: subjectLayout.fontSize,
+                                        lineHeight: subjectLayout.lineHeight,
+                                      },
+                                    ]}
+                                    disableScaling
+                                    allowFontScaling={false}
+                                    numberOfLines={1}
+                                    adjustsFontSizeToFit
+                                    minimumFontScale={0.68}
+                                  >
+                                    {seg}
+                                  </Text>
+                                ))
+                              ) : (
+                                <Text
+                                  style={[
+                                    styles.subjectText,
+                                    {
+                                      color: tone.text,
+                                      fontSize: subjectLayout.fontSize,
+                                      lineHeight: subjectLayout.lineHeight,
+                                    },
+                                  ]}
+                                  disableScaling
+                                  allowFontScaling={false}
+                                  numberOfLines={subjectLayout.numberOfLines}
+                                  adjustsFontSizeToFit
+                                  minimumFontScale={0.74}
+                                >
+                                  {subject}
+                                </Text>
+                              )}
                               {subLines.map((line, lIdx) => (
                                 <Text
                                   key={`${lIdx}-${line}`}
@@ -916,8 +941,8 @@ const getStyles = (
       flexGrow: 1,
       justifyContent: 'center',
       paddingHorizontal: 8,
-      paddingTop: 8,
-      paddingBottom: 8,
+      paddingTop: 5,
+      paddingBottom: 5,
     },
     scrollContentPure: {
       paddingHorizontal: 8,
@@ -945,7 +970,7 @@ const getStyles = (
       justifyContent: 'space-between',
       gap: 8,
       paddingHorizontal: 12,
-      paddingVertical: 10,
+      paddingVertical: 8,
       backgroundColor: colors.brand.heroBg,
     },
     heroLeft: {
@@ -1022,20 +1047,20 @@ const getStyles = (
     },
     gridWrap: {
       paddingHorizontal: 5,
-      paddingTop: 7,
-      paddingBottom: 5,
-      gap: 3,
+      paddingTop: 5,
+      paddingBottom: 4,
+      gap: 2.5,
     },
     gridHeaderRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 3,
-      marginBottom: 1,
+      marginBottom: 0,
     },
     periodHeaderCell: {
       alignItems: 'center',
       justifyContent: 'center',
-      paddingVertical: 4.5,
+      paddingVertical: 3.5,
       borderRadius: 6,
       backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : colors.background.cardSubtle,
       flexShrink: 0,
@@ -1045,7 +1070,7 @@ const getStyles = (
       minWidth: 0,
       alignItems: 'center',
       justifyContent: 'center',
-      paddingVertical: 4.5,
+      paddingVertical: 3.5,
       borderRadius: 6,
       backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : colors.background.cardSubtle,
     },
@@ -1074,7 +1099,7 @@ const getStyles = (
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      paddingVertical: 2,
+      paddingVertical: 1,
       paddingHorizontal: 4,
     },
     noonDividerLine: {
@@ -1220,12 +1245,13 @@ const getStyles = (
       marginHorizontal: 5,
       marginTop: 2,
       marginBottom: 4,
-      padding: 8,
+      paddingVertical: 6,
+      paddingHorizontal: 8,
       borderRadius: 11,
       backgroundColor: isDark ? 'rgba(255,255,255,0.035)' : '#F8FAFC',
       borderWidth: 0.75,
       borderColor: isDark ? 'rgba(148,163,184,0.18)' : '#E2E8F0',
-      gap: 6,
+      gap: 4.5,
     },
     memoChipWrap: {
       flexDirection: 'row',
@@ -1318,7 +1344,7 @@ const getStyles = (
       alignItems: 'flex-end',
       paddingHorizontal: 10,
       paddingTop: 1,
-      paddingBottom: 7,
+      paddingBottom: 5,
     },
     watermarkText: {
       fontSize: 8.8,
