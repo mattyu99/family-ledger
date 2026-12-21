@@ -1653,3 +1653,81 @@ export function buildPosterAfterSchoolGroups(
 
   return groups;
 }
+
+export function estimatePosterTextWidthUnits(text: string): number {
+  let units = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    units += text.charCodeAt(i) <= 0x7f ? 0.56 : 1.0;
+  }
+  return units;
+}
+
+export interface PosterSubjectFontLayout {
+  fontSize: number;
+  lineHeight: number;
+  numberOfLines: 1 | 2;
+}
+
+export interface PosterSubjectFontParams {
+  subject: string;
+  cellWidth: number;
+  fontScale: number;
+  hasSubMeta: boolean;
+  isSevenDays?: boolean;
+  compactDensity?: boolean;
+}
+
+export function computePosterSubjectFontLayout(
+  params: PosterSubjectFontParams
+): PosterSubjectFontLayout {
+  const trimmed = (params.subject || '').trim();
+  const units = estimatePosterTextWidthUnits(trimmed);
+  const numberOfLines: 1 | 2 = units > 4.3 ? 2 : 1;
+  const clampedScale = Math.max(0.85, Math.min(1.3, params.fontScale || 1));
+
+  let base: number;
+  if (units <= 2.2) {
+    base = params.hasSubMeta ? 15.0 : 16.5;
+  } else if (units <= 3.2) {
+    base = params.hasSubMeta ? 13.0 : 14.5;
+  } else if (units <= 4.3) {
+    base = params.hasSubMeta ? 11.8 : 12.8;
+  } else {
+    base = params.hasSubMeta ? 10.2 : 11.2;
+  }
+
+  if (params.compactDensity) {
+    base *= 0.93;
+  }
+
+  const scaled = base * clampedScale;
+  const innerWidth = Math.max(24, params.cellWidth - 6);
+  const maxByWidth =
+    numberOfLines === 1
+      ? innerWidth / Math.max(2.15, units + 0.18)
+      : innerWidth / Math.max(3.6, units / 2 + 0.45);
+
+  let maxByPreset: number;
+  if (params.isSevenDays) {
+    maxByPreset = units <= 2.2 ? 14.0 : units <= 3.2 ? 12.0 : 10.5;
+  } else if (units <= 2.2) {
+    maxByPreset = params.hasSubMeta ? 18.5 : 20.0;
+  } else if (units <= 3.2) {
+    maxByPreset = params.hasSubMeta ? 15.5 : 17.0;
+  } else if (units <= 4.3) {
+    maxByPreset = params.hasSubMeta ? 13.5 : 14.5;
+  } else {
+    maxByPreset = params.hasSubMeta ? 11.8 : 12.8;
+  }
+
+  const minFloor = params.isSevenDays ? 8.2 : 9.0;
+  const finalSize =
+    Math.round(Math.max(minFloor, Math.min(scaled, maxByWidth, maxByPreset)) * 10) / 10;
+  const lineHeight = Math.round((finalSize + (numberOfLines === 2 ? 1.8 : 2.2)) * 10) / 10;
+
+  return {
+    fontSize: finalSize,
+    lineHeight,
+    numberOfLines,
+  };
+}

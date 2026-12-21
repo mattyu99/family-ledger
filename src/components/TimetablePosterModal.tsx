@@ -15,11 +15,13 @@ import {
 } from 'react-native';
 import { Text } from './common/Text';
 import { useTheme } from '../theme/ThemeContext';
+import { useFontSize } from '../theme/FontSizeContext';
 import { THEME_PALETTES, ThemeColors } from '../theme/colors';
 import {
   buildPosterAfterSchoolGroups,
   buildTimetableRuleDaySummaries,
   buildTimetableWeeklyDismissalSummary,
+  computePosterSubjectFontLayout,
   getDisplayDayKeysForTimetable,
   getSubjectPosterTone,
   getTimetableDayKeyForDate,
@@ -50,8 +52,11 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
   onClose,
 }) => {
   const { isDark, themePreset } = useTheme();
+  const { fontScale } = useFontSize();
   const { width: windowWidth } = useWindowDimensions();
   const isNarrowScreen = windowWidth <= 375;
+  const posterUiScale = Math.max(0.9, Math.min(1.18, fontScale));
+  const metaScale = Math.max(0.9, Math.min(1.15, fontScale));
 
   const [paperLightMode, setPaperLightMode] = useState(false);
   const [showTimes, setShowTimes] = useState(true);
@@ -145,8 +150,8 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
   }, [themePreset, effectiveIsDark]);
 
   const styles = useMemo(
-    () => getStyles(effectiveIsDark, paperLightMode, posterColors),
-    [effectiveIsDark, paperLightMode, posterColors]
+    () => getStyles(effectiveIsDark, paperLightMode, posterColors, posterUiScale),
+    [effectiveIsDark, paperLightMode, posterColors, posterUiScale]
   );
 
   const member = useMemo(
@@ -237,28 +242,29 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
   if (!visible || !timetable) return null;
 
   const isSevenDays = displayDayKeys.length > 5;
+  const dayCount = displayDayKeys.length;
   const periodCount = periods.length;
   const compactDensity =
     periodCount >= 10 || totalAfterSchoolEvents >= 5 || isSevenDays;
-  const cellMinHeight =
-    periodCount >= 10 ? 34 : periodCount >= 9 ? 38 : periodCount >= 8 ? 42 : 46;
-  const baseSubjectFontSize = isSevenDays
-    ? 9.5
-    : isNarrowScreen
-    ? 10.5
-    : compactDensity
-    ? 11
-    : 12;
-  const metaFontSize = isSevenDays ? 7.5 : isNarrowScreen ? 8 : 8.5;
+  const baseCellHeight =
+    periodCount >= 10 ? 35 : periodCount >= 9 ? 40 : periodCount >= 8 ? 44 : 48;
+  const cellMinHeight = Math.round(
+    baseCellHeight * (1 + Math.max(0, fontScale - 1) * 0.28)
+  );
+  const metaFontSize =
+    Math.round((isSevenDays ? 7.8 : isNarrowScreen ? 8.4 : 9.0) * metaScale * 10) / 10;
+  const cardWidth = Math.min(460, Math.max(300, windowWidth - 16));
   const periodColWidth = showTimes
     ? isSevenDays
-      ? 36
+      ? 34
       : isNarrowScreen
-      ? 39
-      : 44
+      ? 38
+      : 42
     : isSevenDays
-    ? 24
-    : 28;
+    ? 22
+    : 26;
+  const gridInnerWidth = cardWidth - 2 - 10;
+  const cellWidth = (gridInnerWidth - periodColWidth - dayCount * 3) / dayCount;
   const presetShortLabel = (
     (timetable.preset ? TIMETABLE_PRESET_META[timetable.preset]?.label : '') || ''
   )
@@ -279,13 +285,14 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
             <Text
               style={styles.heroTitle}
               disableScaling
+              allowFontScaling={false}
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.78}
+              minimumFontScale={0.75}
             >
               {timetable.title}
             </Text>
-            <Text style={styles.heroSubtitle} disableScaling numberOfLines={1}>
+            <Text style={styles.heroSubtitle} disableScaling allowFontScaling={false} numberOfLines={1}>
               {memberName}
               {presetShortLabel ? ` · ${presetShortLabel}` : ''}
               {timetable.mode === 'school'
@@ -297,10 +304,10 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
 
         {nearestExam ? (
           <View style={styles.heroBadge}>
-            <Text style={styles.heroBadgeTop} disableScaling numberOfLines={1}>
+            <Text style={styles.heroBadgeTop} disableScaling allowFontScaling={false} numberOfLines={1}>
               🎯 {nearestExam.title}
             </Text>
-            <Text style={styles.heroBadgeBottom} disableScaling>
+            <Text style={styles.heroBadgeBottom} disableScaling allowFontScaling={false}>
               {nearestExam.daysRemaining === 0
                 ? '就是今天'
                 : `倒數 ${nearestExam.daysRemaining} 天`}
@@ -308,7 +315,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
           </View>
         ) : (
           <View style={styles.heroTagPill}>
-            <Text style={styles.heroTagText} disableScaling>
+            <Text style={styles.heroTagText} disableScaling allowFontScaling={false}>
               {isSevenDays ? '週一~日' : '週一~五'}
             </Text>
           </View>
@@ -321,7 +328,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
           {/* 星期表頭列 */}
           <View style={styles.gridHeaderRow}>
             <View style={[styles.periodHeaderCell, { width: periodColWidth }]}>
-              <Text style={styles.gridHeaderLabel} disableScaling>
+              <Text style={styles.gridHeaderLabel} disableScaling allowFontScaling={false}>
                 {showTimes ? '節次' : '#'}
               </Text>
             </View>
@@ -341,6 +348,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                       isToday && styles.gridHeaderLabelToday,
                     ]}
                     disableScaling
+                    allowFontScaling={false}
                   >
                     {isSevenDays
                       ? TIMETABLE_DAY_SHORT_LABELS[dayKey]
@@ -395,6 +403,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                           period.key === 'early' && styles.periodEarlyText,
                         ]}
                         disableScaling
+                        allowFontScaling={false}
                         numberOfLines={1}
                         adjustsFontSizeToFit
                         minimumFontScale={0.72}
@@ -409,6 +418,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                         <Text
                           style={styles.periodTimeText}
                           disableScaling
+                          allowFontScaling={false}
                           numberOfLines={1}
                         >
                           {period.startTime}
@@ -429,7 +439,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                       if (isSevenDays) {
                         if (roomText || teacherText) subLines.push(roomText || teacherText);
                       } else if (teacherText && roomText) {
-                        if (isNarrowScreen) {
+                        if (isNarrowScreen || fontScale >= 1.1) {
                           subLines.push(teacherText, roomText);
                         } else {
                           subLines.push(`${teacherText}·${roomText}`);
@@ -437,10 +447,18 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                       } else if (teacherText || roomText) {
                         subLines.push(teacherText || roomText);
                       }
-                      const dynamicSubjectFont =
-                        subject.length >= 4
-                          ? Math.max(8.8, baseSubjectFontSize - (isNarrowScreen ? 1.3 : 0.8))
-                          : baseSubjectFontSize;
+                      const subjectLayout = computePosterSubjectFontLayout({
+                        subject,
+                        cellWidth,
+                        fontScale,
+                        hasSubMeta: subLines.length > 0,
+                        isSevenDays,
+                        compactDensity,
+                      });
+                      const displaySubject =
+                        subjectLayout.numberOfLines === 2 && subject.includes('/')
+                          ? subject.replace('/', '/\n')
+                          : subject;
 
                       return (
                         <View
@@ -463,16 +481,17 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                                   styles.subjectText,
                                   {
                                     color: tone.text,
-                                    fontSize: dynamicSubjectFont,
-                                    lineHeight: dynamicSubjectFont + 2.5,
+                                    fontSize: subjectLayout.fontSize,
+                                    lineHeight: subjectLayout.lineHeight,
                                   },
                                 ]}
                                 disableScaling
-                                numberOfLines={subject.length >= 5 ? 2 : 1}
+                                allowFontScaling={false}
+                                numberOfLines={subjectLayout.numberOfLines}
                                 adjustsFontSizeToFit
-                                minimumFontScale={0.72}
+                                minimumFontScale={0.74}
                               >
-                                {subject}
+                                {displaySubject}
                               </Text>
                               {subLines.map((line, lIdx) => (
                                 <Text
@@ -482,10 +501,11 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                                     {
                                       color: tone.subText,
                                       fontSize: metaFontSize,
-                                      lineHeight: metaFontSize + 1.5,
+                                      lineHeight: metaFontSize + 1.0,
                                     },
                                   ]}
                                   disableScaling
+                                  allowFontScaling={false}
                                   numberOfLines={1}
                                   ellipsizeMode="tail"
                                 >
@@ -533,6 +553,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                       isToday && styles.scheduleDayBadgeTextToday,
                     ]}
                     disableScaling
+                    allowFontScaling={false}
                   >
                     {TIMETABLE_DAY_SHORT_LABELS[dayKey]}
                   </Text>
@@ -540,7 +561,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
 
                 <View style={styles.scheduleEventsCol}>
                   {!dayGroup || rawEvents.length === 0 ? (
-                    <Text style={styles.scheduleEmptyText} disableScaling>
+                    <Text style={styles.scheduleEmptyText} disableScaling allowFontScaling={false}>
                       休息日
                     </Text>
                   ) : (
@@ -561,12 +582,14 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                           <Text
                             style={[styles.scheduleEventTime, { color: tone.subText }]}
                             disableScaling
+                            allowFontScaling={false}
                           >
                             {ev.timeLabel}
                           </Text>
                           <Text
                             style={[styles.scheduleEventTitle, { color: tone.text }]}
                             disableScaling
+                            allowFontScaling={false}
                             numberOfLines={1}
                           >
                             {ev.title}
@@ -595,14 +618,14 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
               <View style={styles.memoChipWrap}>
                 {dismissalGroups.map((grp) => (
                   <View key={`${grp.time}-${grp.daysLabel}`} style={styles.dismissalChip}>
-                    <Text style={styles.dismissalChipText} disableScaling numberOfLines={1}>
+                    <Text style={styles.dismissalChipText} disableScaling allowFontScaling={false} numberOfLines={1}>
                       🕔 {grp.daysLabel} {grp.time} 放學
                     </Text>
                   </View>
                 ))}
                 {ruleSummaries.map((rule) => (
                   <View key={rule.badge} style={styles.ruleChip}>
-                    <Text style={styles.ruleChipText} disableScaling numberOfLines={1}>
+                    <Text style={styles.ruleChipText} disableScaling allowFontScaling={false} numberOfLines={1}>
                       {rule.daysLabel} {rule.badge}
                     </Text>
                   </View>
@@ -613,14 +636,14 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
             {/* 課後補習與接送精簡列 */}
             {combinedAfterSchoolGroups.length > 0 && (
               <View style={styles.afterSchoolBox}>
-                <Text style={styles.afterSchoolHeader} disableScaling>
+                <Text style={styles.afterSchoolHeader} disableScaling allowFontScaling={false}>
                   🌙 課後行程與接送
                 </Text>
                 <View style={styles.afterSchoolList}>
                   {combinedAfterSchoolGroups.map((grp) => (
                     <View key={grp.day} style={styles.afterSchoolRow}>
                       <View style={styles.afterSchoolDayPill}>
-                        <Text style={styles.afterSchoolDayText} disableScaling>
+                        <Text style={styles.afterSchoolDayText} disableScaling allowFontScaling={false}>
                           {grp.dayShortLabel}
                         </Text>
                       </View>
@@ -630,15 +653,16 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                             key={ev.id}
                             style={styles.afterSchoolEventLine}
                             disableScaling
+                            allowFontScaling={false}
                             numberOfLines={1}
                           >
-                            <Text style={styles.afterSchoolTimeStrong} disableScaling>
+                            <Text style={styles.afterSchoolTimeStrong} disableScaling allowFontScaling={false}>
                               {ev.timeLabel}
                             </Text>{' '}
                             {ev.title}
                             {ev.location ? ` (${ev.location})` : ''}
                             {ev.pickupShort ? (
-                              <Text style={styles.afterSchoolPickupTag} disableScaling>
+                              <Text style={styles.afterSchoolPickupTag} disableScaling allowFontScaling={false}>
                                 {` · ${ev.pickupShort}`}
                               </Text>
                             ) : null}
@@ -817,8 +841,14 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
   );
 };
 
-const getStyles = (isDark: boolean, paperLightMode: boolean, colors: ThemeColors) =>
-  StyleSheet.create({
+const getStyles = (
+  isDark: boolean,
+  paperLightMode: boolean,
+  colors: ThemeColors,
+  posterUiScale: number = 1
+) => {
+  const sf = (base: number) => Math.round(base * posterUiScale * 10) / 10;
+  return StyleSheet.create({
     safeRoot: {
       flex: 1,
       backgroundColor: paperLightMode ? '#EEF2F6' : colors.background.canvas,
@@ -835,13 +865,13 @@ const getStyles = (isDark: boolean, paperLightMode: boolean, colors: ThemeColors
     scrollContent: {
       flexGrow: 1,
       justifyContent: 'center',
-      paddingHorizontal: 10,
-      paddingTop: 10,
-      paddingBottom: 10,
+      paddingHorizontal: 8,
+      paddingTop: 8,
+      paddingBottom: 8,
     },
     scrollContentPure: {
-      paddingHorizontal: 10,
-      paddingVertical: 14,
+      paddingHorizontal: 8,
+      paddingVertical: 12,
       justifyContent: 'center',
     },
     posterCard: {
@@ -894,13 +924,13 @@ const getStyles = (isDark: boolean, paperLightMode: boolean, colors: ThemeColors
       minWidth: 0,
     },
     heroTitle: {
-      fontSize: 15.5,
+      fontSize: sf(15.5),
       fontWeight: '800',
       color: '#FFFFFF',
       letterSpacing: 0.2,
     },
     heroSubtitle: {
-      fontSize: 11,
+      fontSize: sf(11),
       fontWeight: '600',
       color: colors.brand.heroSubtext,
       marginTop: 1,
@@ -914,15 +944,15 @@ const getStyles = (isDark: boolean, paperLightMode: boolean, colors: ThemeColors
       borderColor: 'rgba(255, 255, 255, 0.3)',
       alignItems: 'flex-end',
       flexShrink: 0,
-      maxWidth: 110,
+      maxWidth: 118,
     },
     heroBadgeTop: {
-      fontSize: 9.5,
+      fontSize: sf(9.5),
       fontWeight: '700',
       color: colors.brand.heroSubtext,
     },
     heroBadgeBottom: {
-      fontSize: 11.5,
+      fontSize: sf(11.5),
       fontWeight: '800',
       color: '#FFFFFF',
     },
@@ -936,14 +966,14 @@ const getStyles = (isDark: boolean, paperLightMode: boolean, colors: ThemeColors
       flexShrink: 0,
     },
     heroTagText: {
-      fontSize: 10.5,
+      fontSize: sf(10.5),
       fontWeight: '800',
       color: '#FFFFFF',
     },
     gridWrap: {
-      paddingHorizontal: 7,
-      paddingTop: 8,
-      paddingBottom: 6,
+      paddingHorizontal: 5,
+      paddingTop: 7,
+      paddingBottom: 5,
       gap: 3,
     },
     gridHeaderRow: {
@@ -975,7 +1005,7 @@ const getStyles = (isDark: boolean, paperLightMode: boolean, colors: ThemeColors
       borderColor: colors.brand.primaryBorder,
     },
     gridHeaderLabel: {
-      fontSize: 10.5,
+      fontSize: sf(10.5),
       fontWeight: '800',
       color: colors.text.secondary,
     },
@@ -1025,17 +1055,17 @@ const getStyles = (isDark: boolean, paperLightMode: boolean, colors: ThemeColors
       flexShrink: 0,
     },
     periodNumText: {
-      fontSize: 10.5,
+      fontSize: sf(10.8),
       fontWeight: '800',
       color: colors.text.primary,
       textAlign: 'center',
     },
     periodEarlyText: {
-      fontSize: 9,
+      fontSize: sf(9),
       color: colors.text.secondary,
     },
     periodTimeText: {
-      fontSize: 8,
+      fontSize: sf(8.2),
       fontWeight: '600',
       color: colors.text.muted,
       marginTop: 1,
@@ -1099,7 +1129,7 @@ const getStyles = (isDark: boolean, paperLightMode: boolean, colors: ThemeColors
       backgroundColor: colors.brand.primary,
     },
     scheduleDayBadgeText: {
-      fontSize: 12,
+      fontSize: sf(12),
       fontWeight: '800',
       color: colors.text.secondary,
     },
@@ -1112,7 +1142,7 @@ const getStyles = (isDark: boolean, paperLightMode: boolean, colors: ThemeColors
       gap: 4,
     },
     scheduleEmptyText: {
-      fontSize: 11.5,
+      fontSize: sf(11.5),
       color: colors.text.muted,
     },
     scheduleEventPill: {
@@ -1125,18 +1155,18 @@ const getStyles = (isDark: boolean, paperLightMode: boolean, colors: ThemeColors
       borderWidth: 0.75,
     },
     scheduleEventTime: {
-      fontSize: 10,
+      fontSize: sf(10),
       fontWeight: '800',
       flexShrink: 0,
     },
     scheduleEventTitle: {
-      fontSize: 11.5,
+      fontSize: sf(11.5),
       fontWeight: '700',
       flex: 1,
       minWidth: 0,
     },
     footerMemoBox: {
-      marginHorizontal: 7,
+      marginHorizontal: 5,
       marginTop: 2,
       marginBottom: 4,
       padding: 8,
@@ -1160,7 +1190,7 @@ const getStyles = (isDark: boolean, paperLightMode: boolean, colors: ThemeColors
       borderColor: isDark ? 'rgba(52,211,153,0.3)' : '#A7F3D0',
     },
     dismissalChipText: {
-      fontSize: 9.8,
+      fontSize: sf(9.8),
       fontWeight: '700',
       color: isDark ? '#6EE7B7' : '#047857',
     },
@@ -1173,7 +1203,7 @@ const getStyles = (isDark: boolean, paperLightMode: boolean, colors: ThemeColors
       borderColor: isDark ? 'rgba(251,191,36,0.32)' : '#FDE68A',
     },
     ruleChipText: {
-      fontSize: 9.8,
+      fontSize: sf(9.8),
       fontWeight: '700',
       color: isDark ? '#FCD34D' : '#92400E',
     },
@@ -1184,7 +1214,7 @@ const getStyles = (isDark: boolean, paperLightMode: boolean, colors: ThemeColors
       borderTopColor: isDark ? 'rgba(148,163,184,0.14)' : '#E2E8F0',
     },
     afterSchoolHeader: {
-      fontSize: 10,
+      fontSize: sf(10),
       fontWeight: '800',
       color: colors.text.secondary,
       marginBottom: 1,
@@ -1209,7 +1239,7 @@ const getStyles = (isDark: boolean, paperLightMode: boolean, colors: ThemeColors
       flexShrink: 0,
     },
     afterSchoolDayText: {
-      fontSize: 9.5,
+      fontSize: sf(9.5),
       fontWeight: '800',
       color: colors.brand.primaryText,
     },
@@ -1219,17 +1249,17 @@ const getStyles = (isDark: boolean, paperLightMode: boolean, colors: ThemeColors
       gap: 1,
     },
     afterSchoolEventLine: {
-      fontSize: 10.2,
+      fontSize: sf(10.2),
       fontWeight: '600',
       color: colors.text.primary,
     },
     afterSchoolTimeStrong: {
-      fontSize: 9.8,
+      fontSize: sf(9.8),
       fontWeight: '800',
       color: colors.text.secondary,
     },
     afterSchoolPickupTag: {
-      fontSize: 9.8,
+      fontSize: sf(9.8),
       fontWeight: '800',
       color: colors.brand.primaryText,
     },
@@ -1331,3 +1361,4 @@ const getStyles = (isDark: boolean, paperLightMode: boolean, colors: ThemeColors
       color: colors.text.secondary,
     },
   });
+};

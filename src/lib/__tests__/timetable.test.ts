@@ -12,6 +12,7 @@ import {
   canManageTimetableOverrides,
   classifySubjectToneKey,
   cloneTimetableForNewTerm,
+  computePosterSubjectFontLayout,
   createEmptyTimetable,
   deserializeTimetableFromCloudRow,
   formatDayRangeShortLabel,
@@ -857,5 +858,74 @@ describe('一頁式課表海報純邏輯工具', () => {
       pickupShort: '智爸接',
     });
     expect(afterGroups[1].events[0].pickupShort).toBe('自返');
+  });
+
+  test('computePosterSubjectFontLayout 能依字數、全域字級、師室顯示與可用欄寬動態計算字級', () => {
+    const short100 = computePosterSubjectFontLayout({
+      subject: '國文',
+      cellWidth: 64,
+      fontScale: 1.0,
+      hasSubMeta: true,
+    });
+    const four100 = computePosterSubjectFontLayout({
+      subject: '生活科技',
+      cellWidth: 64,
+      fontScale: 1.0,
+      hasSubMeta: true,
+    });
+    const combo100 = computePosterSubjectFontLayout({
+      subject: '天地(雙)/仁人(單)',
+      cellWidth: 64,
+      fontScale: 1.0,
+      hasSubMeta: true,
+    });
+    expect(short100.numberOfLines).toBe(1);
+    expect(short100.fontSize).toBeGreaterThan(four100.fontSize);
+    expect(combo100.numberOfLines).toBe(2);
+
+    // 125% 長輩字級比 100% 明顯放大
+    const short125 = computePosterSubjectFontLayout({
+      subject: '國文',
+      cellWidth: 64,
+      fontScale: 1.25,
+      hasSubMeta: true,
+    });
+    expect(short125.fontSize).toBeGreaterThan(short100.fontSize);
+
+    // 關閉師室（無副標）時字體更大
+    const shortNoMeta = computePosterSubjectFontLayout({
+      subject: '國文',
+      cellWidth: 64,
+      fontScale: 1.0,
+      hasSubMeta: false,
+    });
+    expect(shortNoMeta.fontSize).toBeGreaterThan(short100.fontSize);
+
+    // 隱藏時間讓欄寬變寬時，4 字科目能再放大
+    const fourWider = computePosterSubjectFontLayout({
+      subject: '生活科技',
+      cellWidth: 74,
+      fontScale: 1.12,
+      hasSubMeta: true,
+    });
+    const fourNarrow = computePosterSubjectFontLayout({
+      subject: '生活科技',
+      cellWidth: 50,
+      fontScale: 1.12,
+      hasSubMeta: true,
+    });
+    expect(fourWider.fontSize).toBeGreaterThan(fourNarrow.fontSize);
+
+    // 窄欄寬（7 日模式）受安全上限保護不爆格
+    const sevenDaysShort = computePosterSubjectFontLayout({
+      subject: '國文',
+      cellWidth: 42,
+      fontScale: 1.25,
+      hasSubMeta: false,
+      isSevenDays: true,
+      compactDensity: true,
+    });
+    expect(sevenDaysShort.fontSize).toBeLessThanOrEqual(14.0);
+    expect(sevenDaysShort.fontSize).toBeGreaterThanOrEqual(8.2);
   });
 });
