@@ -56,6 +56,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
   const { width: windowWidth } = useWindowDimensions();
   const isNarrowScreen = windowWidth <= 375;
   const posterUiScale = Math.max(0.9, Math.min(1.18, fontScale));
+  const headerScale = Math.max(0.9, Math.min(1.22, fontScale));
   const metaScale = Math.max(0.9, Math.min(1.15, fontScale));
 
   const [paperLightMode, setPaperLightMode] = useState(false);
@@ -254,15 +255,21 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
   const metaFontSize =
     Math.round((isSevenDays ? 7.8 : isNarrowScreen ? 8.4 : 9.0) * metaScale * 10) / 10;
   const cardWidth = Math.min(460, Math.max(300, windowWidth - 16));
+  const periodWidthScale = 1 + Math.max(0, fontScale - 1) * 0.35;
   const periodColWidth = showTimes
     ? isSevenDays
-      ? 34
-      : isNarrowScreen
-      ? 38
-      : 42
+      ? Math.round(35 * (1 + Math.max(0, fontScale - 1) * 0.25))
+      : Math.round((isNarrowScreen ? 42 : 46) * periodWidthScale)
     : isSevenDays
-    ? 22
-    : 26;
+    ? 24
+    : Math.round(28 * periodWidthScale);
+  const dayHeaderFontSize =
+    Math.round((isSevenDays ? 11.5 : 12.5) * headerScale * 10) / 10;
+  const periodHeaderFontSize =
+    Math.round((isSevenDays || isNarrowScreen ? 11.2 : 12.0) * headerScale * 10) / 10;
+  const periodTimeFontSize =
+    Math.round((isSevenDays ? 8.0 : isNarrowScreen ? 8.8 : 9.2) * headerScale * 10) / 10;
+  const periodTimeLineHeight = Math.round((periodTimeFontSize + 1.2) * 10) / 10;
   const gridInnerWidth = cardWidth - 2 - 10;
   const cellWidth = (gridInnerWidth - periodColWidth - dayCount * 3) / dayCount;
   const presetShortLabel = (
@@ -328,7 +335,14 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
           {/* 星期表頭列 */}
           <View style={styles.gridHeaderRow}>
             <View style={[styles.periodHeaderCell, { width: periodColWidth }]}>
-              <Text style={styles.gridHeaderLabel} disableScaling allowFontScaling={false}>
+              <Text
+                style={[styles.gridHeaderLabel, { fontSize: periodHeaderFontSize }]}
+                disableScaling
+                allowFontScaling={false}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.78}
+              >
                 {showTimes ? '節次' : '#'}
               </Text>
             </View>
@@ -345,10 +359,14 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                   <Text
                     style={[
                       styles.gridHeaderLabel,
+                      { fontSize: dayHeaderFontSize },
                       isToday && styles.gridHeaderLabelToday,
                     ]}
                     disableScaling
                     allowFontScaling={false}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}
                   >
                     {isSevenDays
                       ? TIMETABLE_DAY_SHORT_LABELS[dayKey]
@@ -384,7 +402,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                   {isAfternoonStart && (
                     <View style={styles.noonDividerRow}>
                       <View style={styles.noonDividerLine} />
-                      <Text style={styles.noonDividerText} disableScaling>
+                      <Text style={styles.noonDividerText} disableScaling allowFontScaling={false}>
                         午休
                       </Text>
                       <View style={styles.noonDividerLine} />
@@ -397,29 +415,61 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                         { width: periodColWidth, minHeight: cellMinHeight },
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.periodNumText,
-                          period.key === 'early' && styles.periodEarlyText,
-                        ]}
-                        disableScaling
-                        allowFontScaling={false}
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                        minimumFontScale={0.72}
-                      >
-                        {showTimes
+                      {(() => {
+                        const periodDisplayLabel = showTimes
                           ? period.key === 'early'
                             ? '早自習'
                             : shortPeriodLabel
-                          : shortPeriodLabel}
-                      </Text>
+                          : shortPeriodLabel;
+                        let periodLabelBase =
+                          periodDisplayLabel.length <= 1
+                            ? showTimes
+                              ? 12.8
+                              : 13.5
+                            : periodDisplayLabel.length === 2
+                            ? 11.5
+                            : 10.5;
+                        if (isSevenDays) {
+                          periodLabelBase *= 0.9;
+                        }
+                        const periodLabelFontSize =
+                          Math.round(periodLabelBase * headerScale * 10) / 10;
+                        const periodLabelLineHeight =
+                          Math.round((periodLabelFontSize + 1.5) * 10) / 10;
+                        return (
+                          <Text
+                            style={[
+                              styles.periodNumText,
+                              period.key === 'early' && styles.periodEarlyText,
+                              {
+                                fontSize: periodLabelFontSize,
+                                lineHeight: periodLabelLineHeight,
+                              },
+                            ]}
+                            disableScaling
+                            allowFontScaling={false}
+                            numberOfLines={1}
+                            adjustsFontSizeToFit
+                            minimumFontScale={0.78}
+                          >
+                            {periodDisplayLabel}
+                          </Text>
+                        );
+                      })()}
                       {showTimes && (
                         <Text
-                          style={styles.periodTimeText}
+                          style={[
+                            styles.periodTimeText,
+                            {
+                              fontSize: periodTimeFontSize,
+                              lineHeight: periodTimeLineHeight,
+                            },
+                          ]}
                           disableScaling
                           allowFontScaling={false}
                           numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.82}
                         >
                           {period.startTime}
                         </Text>
@@ -985,7 +1035,7 @@ const getStyles = (
     periodHeaderCell: {
       alignItems: 'center',
       justifyContent: 'center',
-      paddingVertical: 4,
+      paddingVertical: 4.5,
       borderRadius: 6,
       backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : colors.background.cardSubtle,
       flexShrink: 0,
@@ -995,7 +1045,7 @@ const getStyles = (
       minWidth: 0,
       alignItems: 'center',
       justifyContent: 'center',
-      paddingVertical: 4,
+      paddingVertical: 4.5,
       borderRadius: 6,
       backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : colors.background.cardSubtle,
     },
@@ -1033,7 +1083,7 @@ const getStyles = (
       backgroundColor: isDark ? 'rgba(148,163,184,0.2)' : '#E2E8F0',
     },
     noonDividerText: {
-      fontSize: 9,
+      fontSize: sf(9.8),
       fontWeight: '700',
       color: colors.text.muted,
       letterSpacing: 1.5,
@@ -1065,9 +1115,10 @@ const getStyles = (
       color: colors.text.secondary,
     },
     periodTimeText: {
-      fontSize: sf(8.2),
+      fontSize: sf(9.2),
       fontWeight: '600',
-      color: colors.text.muted,
+      color: colors.text.secondary,
+      opacity: 0.85,
       marginTop: 1,
     },
     subjectCell: {
