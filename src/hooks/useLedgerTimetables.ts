@@ -168,6 +168,10 @@ export function useLedgerTimetables({
           { p_payload: cloudRow }
         );
         if (rpcErr || rpcRes?.success === false) {
+          if (rpcRes?.error === 'unauthorized' || rpcRes?.error === 'demo_ledger_read_only') {
+            console.warn('課表雲端儲存遭拒絕:', rpcRes?.message || rpcRes?.error);
+            return;
+          }
           await supabase
             .from('ledger_timetables')
             .upsert(cloudRow, { onConflict: 'id' });
@@ -188,6 +192,10 @@ export function useLedgerTimetables({
           { p_timetable_id: timetableId }
         );
         if (rpcErr || rpcRes?.success === false) {
+          if (rpcRes?.error === 'unauthorized' || rpcRes?.error === 'demo_ledger_read_only') {
+            console.warn('課表雲端刪除遭拒絕:', rpcRes?.message || rpcRes?.error);
+            return;
+          }
           await supabase.from('ledger_timetables').delete().eq('id', timetableId);
         }
       } catch {

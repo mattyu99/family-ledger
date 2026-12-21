@@ -27,11 +27,15 @@ import { sendFamilyPushNotification } from '../lib/pushDispatcher';
 import { buildPickupReassignmentPushPayload } from '../lib/timetableNotifications';
 import {
   buildPeriodsForPreset,
+  canDeleteTimetable,
+  canEditTimetable,
+  canManageOtherMembersTimetables,
   createEmptyTimetable,
   formatLocalYmd,
   getDisplayDayKeysForTimetable,
   getTargetDisplayDate,
   getTimetableDayKeyForDate,
+  getTimetableReadOnlyReason,
   matchMemberIdByHint,
   mergeTimetableSchoolGrid,
   NormalizedAiTimetableResult,
@@ -154,6 +158,8 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
     currentLedger,
     members,
     currentUser,
+    isOwner,
+    isAdminMode,
     timetables,
     upsertTimetable,
     deleteTimetable,
@@ -162,6 +168,12 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
     upsertDayOverride,
     removeDayOverride,
   } = useLedger();
+
+  const permCtx = useMemo(
+    () => ({ currentUser, isOwner, isAdminMode }),
+    [currentUser, isOwner, isAdminMode]
+  );
+  const canManageOthers = canManageOtherMembersTimetables(permCtx);
 
   const [viewMode, setViewMode] = useState<'overview' | 'weekly'>('overview');
   const [dayToggle, setDayToggle] = useState<'today' | 'tomorrow'>(() =>
@@ -230,6 +242,9 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
     [visibleWeeklyList, selectedTimetableId]
   );
 
+  const canEditSelected = canEditTimetable(selectedTimetable, permCtx);
+  const canDeleteSelected = canDeleteTimetable(selectedTimetable, permCtx);
+
   const handleExplicitClose = useCallback(() => {
     setEditorRequest(null);
     setShowAiSourceSheet(false);
@@ -276,6 +291,10 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
   };
 
   const openAiImportChooser = (target: LedgerTimetable | null) => {
+    if (target && !canEditTimetable(target, permCtx)) {
+      showAlert('僅供檢視', getTimetableReadOnlyReason(target, permCtx));
+      return;
+    }
     if (!isGeminiAIAvailable()) {
       showAlert('尚未啟用 AI 辨識', '目前環境未設定 Gemini API 金鑰或雲端代理服務。');
       return;
@@ -344,13 +363,21 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
         return;
       }
 
-      const fallbackMemberId = aiTargetTimetable?.member_id || currentUser?.id || members[0]?.id || '';
+      const fallbackMemberId = canManageOthers
+        ? aiTargetTimetable?.member_id || currentUser?.id || members[0]?.id || ''
+        : currentUser?.id || '';
       const drafts: AiImportDraft[] = outcome.timetables.map((res, idx) => {
         const isSingleTargeted = Boolean(aiTargetTimetable && outcome.timetables.length === 1);
-        const matchedMemberId = isSingleTargeted && aiTargetTimetable
-          ? aiTargetTimetable.member_id
-          : matchMemberIdByHint(res.memberHint, members, fallbackMemberId);
-        const existingForMember = isSingleTargeted
+        const matchedMemberId = canManageOthers
+          ? isSingleTargeted && aiTargetTimetable
+            ? aiTargetTimetable.member_id
+            : matchMemberIdByHint(res.memberHint, members, fallbackMemberId)
+          : fallbackMemberId;
+        const existingForMember = canManageOthers
+          ? isSingleTargeted
+            ? aiTargetTimetable
+            : activeTimetables.find((t) => t.member_id === matchedMemberId && t.mode === 'school') || null
+          : isSingleTargeted && aiTargetTimetable && aiTargetTimetable.member_id === matchedMemberId
           ? aiTargetTimetable
           : activeTimetables.find((t) => t.member_id === matchedMemberId && t.mode === 'school') || null;
         return {
@@ -384,6 +411,8 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
     setIsApplyingAiImport(true);
     try {
       let lastSavedId = '';
+      let importedCount = 0;
+      let blockedCount = 0;
       for (let i = 0; i < selectedDrafts.length; i += 1) {
         const draft = selectedDrafts[i];
         const res = draft.result;
@@ -391,6 +420,22 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
           draft.targetMode === 'merge' && draft.targetTimetableId
             ? timetables.find((t) => t.id === draft.targetTimetableId)
             : undefined;
+        const targetMemberId = canManageOthers
+          ? draft.memberId || currentUser?.id || members[0]?.id || ''
+          : currentUser?.id || '';
+
+        if (mergeTarget && !canEditTimetable(mergeTarget, permCtx)) {
+          blockedCount += 1;
+          continue;
+        }
+        if (!mergeTarget && !canManageOthers && targetMemberId !== currentUser?.id) {
+          blockedCount += 1;
+          continue;
+        }
+        if (!targetMemberId && !mergeTarget) {
+          blockedCount += 1;
+          continue;
+        }
 
         const basePeriods = mergeTarget?.periods?.length
           ? mergeTarget.periods
@@ -443,10 +488,11 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
             subject_rules: [...(mergeTarget.subject_rules || []), ...dedupedRules],
           });
           lastSavedId = updated.id;
+          importedCount += 1;
         } else {
           const createdBase = createEmptyTimetable({
             ledgerId: currentLedger.id,
-            memberId: draft.memberId || currentUser?.id || members[0]?.id || '',
+            memberId: targetMemberId,
             title: draft.title.trim() || res.title || 'AI 匯入課表',
             preset: res.preset === 'adult_schedule' ? 'junior_high' : res.preset,
             mode: 'school',
@@ -467,17 +513,22 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
             exam_countdowns: res.exam_countdowns || [],
           });
           lastSavedId = created.id;
+          importedCount += 1;
         }
       }
 
       setAiImportDrafts([]);
+      if (importedCount === 0 && blockedCount > 0) {
+        showAlert('權限不足', getTimetableReadOnlyReason(null, permCtx));
+        return;
+      }
       if (lastSavedId) {
         setSelectedTimetableId(lastSavedId);
       }
       setViewMode('weekly');
       showAlert(
         '📸 課表匯入成功',
-        `已成功匯入 ${selectedDrafts.length} 份課表，您可直接在週課表中點格子微調或補充接送人！`
+        `已成功匯入 ${importedCount} 份課表${blockedCount > 0 ? `（已略過 ${blockedCount} 份無權限項目）` : ''}，您可直接在週課表中點格子微調或補充接送人！`
       );
     } catch (err: any) {
       showAlert('寫入課表失敗', err?.message || '儲存課表資料時發生異常');
@@ -813,13 +864,17 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                                   ev.isPickupByCurrentUser && styles.eventRowMyPickup,
                                 ]}
                                 activeOpacity={0.75}
-                                onPress={() =>
+                                onPress={() => {
+                                  if (!canEditTimetable(sum.timetable, permCtx)) {
+                                    showAlert('僅供檢視', getTimetableReadOnlyReason(sum.timetable, permCtx));
+                                    return;
+                                  }
                                   setEditorRequest({
                                     kind: 'event',
                                     timetable: sum.timetable,
                                     event: ev,
-                                  })
-                                }
+                                  });
+                                }}
                               >
                                 <View style={styles.eventTimeCol}>
                                   <Text style={styles.eventTimeText} maxFontSizeMultiplier={1.08}>
@@ -1038,69 +1093,81 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                 </View>
               ) : (
                 <ScrollView style={styles.scrollArea} showsVerticalScrollIndicator={false}>
-                  {/* 課表工具列 */}
-                  <View style={styles.weeklyToolsRow}>
-                    <TouchableOpacity
-                      style={styles.toolPrimaryChip}
-                      onPress={() => openAiImportChooser(selectedTimetable)}
-                    >
-                      <Text style={styles.toolPrimaryChipText} maxFontSizeMultiplier={1.08}>
-                        📸 AI 拍照匯入
+                  {/* 課表工具列 / 唯讀提示 */}
+                  {canEditSelected ? (
+                    <View style={styles.weeklyToolsRow}>
+                      <TouchableOpacity
+                        style={styles.toolPrimaryChip}
+                        onPress={() => openAiImportChooser(selectedTimetable)}
+                      >
+                        <Text style={styles.toolPrimaryChipText} maxFontSizeMultiplier={1.08}>
+                          📸 AI 拍照匯入
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.toolChip}
+                        onPress={() =>
+                          setEditorRequest({ kind: 'timetable', timetable: selectedTimetable })
+                        }
+                      >
+                        <Text style={styles.toolChipText} maxFontSizeMultiplier={1.08}>
+                          ⚙️ 設定
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.toolChip}
+                        onPress={() =>
+                          setEditorRequest({ kind: 'clone', timetable: selectedTimetable })
+                        }
+                      >
+                        <Text style={styles.toolChipText} maxFontSizeMultiplier={1.08}>
+                          📋 複製新學期
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.toolChip}
+                        onPress={() =>
+                          toggleArchiveTimetable(selectedTimetable.id, !selectedTimetable.is_archived)
+                        }
+                      >
+                        <Text style={styles.toolChipText} maxFontSizeMultiplier={1.08}>
+                          {selectedTimetable.is_archived ? '♻️ 恢復啟用' : '📦 封存'}
+                        </Text>
+                      </TouchableOpacity>
+                      {canDeleteSelected && (
+                        <TouchableOpacity
+                          style={styles.toolDangerChip}
+                          onPress={() => {
+                            showConfirm(
+                              '刪除課表',
+                              `確定要永久刪除「${selectedTimetable.title}」嗎？`,
+                              async () => {
+                                await deleteTimetable(selectedTimetable.id);
+                              }
+                            );
+                          }}
+                        >
+                          <Text style={styles.toolDangerChipText} maxFontSizeMultiplier={1.08}>
+                            🗑️ 刪除
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  ) : (
+                    <View style={styles.readOnlyBanner}>
+                      <Text style={styles.readOnlyBannerText} maxFontSizeMultiplier={1.08}>
+                        {getTimetableReadOnlyReason(selectedTimetable, permCtx)}
                       </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.toolChip}
-                      onPress={() =>
-                        setEditorRequest({ kind: 'timetable', timetable: selectedTimetable })
-                      }
-                    >
-                      <Text style={styles.toolChipText} maxFontSizeMultiplier={1.08}>
-                        ⚙️ 設定
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.toolChip}
-                      onPress={() =>
-                        setEditorRequest({ kind: 'clone', timetable: selectedTimetable })
-                      }
-                    >
-                      <Text style={styles.toolChipText} maxFontSizeMultiplier={1.08}>
-                        📋 複製新學期
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.toolChip}
-                      onPress={() =>
-                        toggleArchiveTimetable(selectedTimetable.id, !selectedTimetable.is_archived)
-                      }
-                    >
-                      <Text style={styles.toolChipText} maxFontSizeMultiplier={1.08}>
-                        {selectedTimetable.is_archived ? '♻️ 恢復啟用' : '📦 封存'}
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.toolDangerChip}
-                      onPress={() => {
-                        showConfirm(
-                          '刪除課表',
-                          `確定要永久刪除「${selectedTimetable.title}」嗎？`,
-                          async () => {
-                            await deleteTimetable(selectedTimetable.id);
-                          }
-                        );
-                      }}
-                    >
-                      <Text style={styles.toolDangerChipText} maxFontSizeMultiplier={1.08}>
-                        🗑️ 刪除
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
+                    </View>
+                  )}
 
                   {selectedTimetable.mode === 'school' ? (
                     <>
                       {/* 學校週課表彩色格子 */}
                       <Text style={styles.sectionHint} maxFontSizeMultiplier={1.08}>
-                        💡 點左側節次可改上／下課時間、點格子可改科目或老師（左右滑動看週一～{getDisplayDayKeysForTimetable(selectedTimetable).length > 5 ? '週日' : '週五'}）
+                        {canEditSelected
+                          ? `💡 點左側節次可改上／下課時間、點格子可改科目或老師（左右滑動看週一～${getDisplayDayKeysForTimetable(selectedTimetable).length > 5 ? '週日' : '週五'}）`
+                          : `👁️ 僅供檢視（左右滑動看週一～${getDisplayDayKeysForTimetable(selectedTimetable).length > 5 ? '週日' : '週五'}）`}
                       </Text>
                       <HorizontalScrollView showsHorizontalScrollIndicator style={styles.gridScrollBox}>
                         <View>
@@ -1109,6 +1176,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                             <TouchableOpacity
                               style={[styles.periodHeaderCell, styles.gridHeaderCell]}
                               activeOpacity={0.7}
+                              disabled={!canEditSelected}
                               onPress={() =>
                                 setEditorRequest({
                                   kind: 'periods',
@@ -1117,7 +1185,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                               }
                             >
                               <Text style={styles.gridHeaderText} maxFontSizeMultiplier={1.05}>
-                                節次 ✎
+                                {canEditSelected ? '節次 ✎' : '節次'}
                               </Text>
                             </TouchableOpacity>
                             {getDisplayDayKeysForTimetable(selectedTimetable).map((dayKey) => {
@@ -1152,6 +1220,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                               <TouchableOpacity
                                 style={styles.periodHeaderCell}
                                 activeOpacity={0.7}
+                                disabled={!canEditSelected}
                                 onPress={() =>
                                   setEditorRequest({
                                     kind: 'periods',
@@ -1186,6 +1255,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                                       cell?.subject && styles.subjectCellFilled,
                                     ]}
                                     activeOpacity={0.7}
+                                    disabled={!canEditSelected}
                                     onPress={() =>
                                       setEditorRequest({
                                         kind: 'cell',
@@ -1203,7 +1273,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                                       maxFontSizeMultiplier={1.08}
                                       numberOfLines={2}
                                     >
-                                      {cell?.subject || '+'}
+                                      {cell?.subject || (canEditSelected ? '+' : '—')}
                                     </Text>
                                     {subMeta ? (
                                       <Text
@@ -1228,25 +1298,29 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                           <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.12}>
                             🌙 放學後與週末行程 ({selectedTimetable.after_school_events.length})
                           </Text>
-                          <TouchableOpacity
-                            style={styles.sectionAddBtn}
-                            onPress={() =>
-                              setEditorRequest({
-                                kind: 'event',
-                                timetable: selectedTimetable,
-                                defaultDay: 'mon',
-                              })
-                            }
-                          >
-                            <Text style={styles.sectionAddBtnText} maxFontSizeMultiplier={1.08}>
-                              ＋ 新增行程
-                            </Text>
-                          </TouchableOpacity>
+                          {canEditSelected && (
+                            <TouchableOpacity
+                              style={styles.sectionAddBtn}
+                              onPress={() =>
+                                setEditorRequest({
+                                  kind: 'event',
+                                  timetable: selectedTimetable,
+                                  defaultDay: 'mon',
+                                })
+                              }
+                            >
+                              <Text style={styles.sectionAddBtnText} maxFontSizeMultiplier={1.08}>
+                                ＋ 新增行程
+                              </Text>
+                            </TouchableOpacity>
+                          )}
                         </View>
 
                         {selectedTimetable.after_school_events.length === 0 ? (
                           <Text style={styles.noEventHint}>
-                            尚未安排放學後補習班、晚自習或才藝接送，點擊「＋ 新增行程」即可建立。
+                            {canEditSelected
+                              ? '尚未安排放學後補習班、晚自習或才藝接送，點擊「＋ 新增行程」即可建立。'
+                              : '尚未安排放學後補習班、晚自習或才藝接送。'}
                           </Text>
                         ) : (
                           TIMETABLE_DAY_KEYS.map((dayKey) => {
@@ -1263,6 +1337,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                                   <TouchableOpacity
                                     key={ev.id}
                                     style={styles.weeklyEventRow}
+                                    disabled={!canEditSelected}
                                     onPress={() =>
                                       setEditorRequest({
                                         kind: 'event',
@@ -1303,20 +1378,22 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                         <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.12}>
                           🗓️ 每週固定時段排程 ({selectedTimetable.after_school_events.length})
                         </Text>
-                        <TouchableOpacity
-                          style={styles.sectionAddBtn}
-                          onPress={() =>
-                            setEditorRequest({
-                              kind: 'event',
-                              timetable: selectedTimetable,
-                              defaultDay: 'tue',
-                            })
-                          }
-                        >
-                          <Text style={styles.sectionAddBtnText} maxFontSizeMultiplier={1.08}>
-                            ＋ 新增時段
-                          </Text>
-                        </TouchableOpacity>
+                        {canEditSelected && (
+                          <TouchableOpacity
+                            style={styles.sectionAddBtn}
+                            onPress={() =>
+                              setEditorRequest({
+                                kind: 'event',
+                                timetable: selectedTimetable,
+                                defaultDay: 'tue',
+                              })
+                            }
+                          >
+                            <Text style={styles.sectionAddBtnText} maxFontSizeMultiplier={1.08}>
+                              ＋ 新增時段
+                            </Text>
+                          </TouchableOpacity>
+                        )}
                       </View>
 
                       {TIMETABLE_DAY_KEYS.map((dayKey) => {
@@ -1335,17 +1412,19 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                                 {TIMETABLE_DAY_LABELS[dayKey]}
                                 {dayKey === todayDayKey ? ' (今天)' : ''}
                               </Text>
-                              <TouchableOpacity
-                                onPress={() =>
-                                  setEditorRequest({
-                                    kind: 'event',
-                                    timetable: selectedTimetable,
-                                    defaultDay: dayKey,
-                                  })
-                                }
-                              >
-                                <Text style={styles.scheduleDayAddText}>＋ 加入</Text>
-                              </TouchableOpacity>
+                              {canEditSelected && (
+                                <TouchableOpacity
+                                  onPress={() =>
+                                    setEditorRequest({
+                                      kind: 'event',
+                                      timetable: selectedTimetable,
+                                      defaultDay: dayKey,
+                                    })
+                                  }
+                                >
+                                  <Text style={styles.scheduleDayAddText}>＋ 加入</Text>
+                                </TouchableOpacity>
+                              )}
                             </View>
                             {dayEvs.length === 0 ? (
                               <Text style={styles.scheduleDayEmpty}>無排程</Text>
@@ -1354,6 +1433,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                                 <TouchableOpacity
                                   key={ev.id}
                                   style={styles.weeklyEventRow}
+                                  disabled={!canEditSelected}
                                   onPress={() =>
                                     setEditorRequest({
                                       kind: 'event',
@@ -1465,10 +1545,13 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                 const memberSchoolList = activeTimetables.filter(
                   (t) => t.member_id === draft.memberId && t.mode === 'school'
                 );
-                const mergeCandidates =
-                  memberSchoolList.length > 0
+                const mergeCandidates = canManageOthers
+                  ? memberSchoolList.length > 0
                     ? memberSchoolList
-                    : activeTimetables.filter((t) => t.mode === 'school');
+                    : activeTimetables.filter((t) => t.mode === 'school')
+                  : activeTimetables.filter(
+                      (t) => t.member_id === currentUser?.id && t.mode === 'school'
+                    );
                 const effectiveMergeTargetId =
                   draft.targetTimetableId && mergeCandidates.some((t) => t.id === draft.targetTimetableId)
                     ? draft.targetTimetableId
@@ -1515,7 +1598,10 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                       <>
                         <Text style={styles.aiDraftLabel}>歸屬成員：</Text>
                         <View style={styles.aiMemberChipsRow}>
-                          {members.map((m) => {
+                          {(canManageOthers
+                            ? members
+                            : members.filter((m) => m.id === (currentUser?.id || draft.memberId))
+                          ).map((m) => {
                             const isActive = m.id === draft.memberId;
                             return (
                               <TouchableOpacity
@@ -1524,6 +1610,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                                   styles.aiMemberChip,
                                   isActive && styles.aiMemberChipActive,
                                 ]}
+                                disabled={!canManageOthers}
                                 onPress={() =>
                                   setAiImportDrafts((prev) =>
                                     prev.map((x) => {
@@ -1554,6 +1641,11 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                             );
                           })}
                         </View>
+                        {!canManageOthers && (
+                          <Text style={styles.aiDraftMeta}>
+                            🔒 僅管理員模式可分配給其他家庭成員
+                          </Text>
+                        )}
 
                         {effectiveMergeTargetId && (
                           <>
@@ -1688,6 +1780,8 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
         members={members}
         timetablesCount={timetables.length}
         allTimetables={timetables}
+        canManageOthers={canManageOthers}
+        currentUserId={currentUser?.id}
         onOpenPeriodsEditor={(tt) =>
           setEditorRequest({ kind: 'periods', timetable: tt })
         }
@@ -2283,6 +2377,21 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       flexWrap: 'wrap',
       gap: 6,
       marginBottom: 10,
+    },
+    readOnlyBanner: {
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      borderRadius: 10,
+      backgroundColor: colors.background.cardSubtle,
+      borderWidth: 1,
+      borderColor: colors.border.default,
+      marginBottom: 10,
+    },
+    readOnlyBannerText: {
+      fontSize: 12,
+      fontWeight: '600',
+      lineHeight: 18,
+      color: colors.text.secondary,
     },
     toolPrimaryChip: {
       paddingHorizontal: 11,

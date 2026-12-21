@@ -1229,3 +1229,65 @@ export function deserializeTimetableFromCloudRow(row: any): LedgerTimetable | nu
     updated_at: row.updated_at || new Date().toISOString(),
   };
 }
+
+// ============================================================================
+// 課表角色／本人權限控管（方案 B：管理員須開啟「🛡️ 管理員模式」才享有管理特權）
+// ============================================================================
+
+export interface TimetablePermissionContext {
+  currentUser?: Profile | null;
+  isOwner?: boolean;
+  isAdminMode?: boolean;
+}
+
+export function isTimetableAdminRole(ctx: TimetablePermissionContext): boolean {
+  return Boolean(
+    ctx.isOwner || ctx.currentUser?.role === 'owner' || ctx.currentUser?.role === 'admin'
+  );
+}
+
+export function hasTimetableAdminPrivilege(ctx: TimetablePermissionContext): boolean {
+  return Boolean(isTimetableAdminRole(ctx) && ctx.isAdminMode);
+}
+
+export function isTimetableOwner(
+  timetable: Pick<LedgerTimetable, 'member_id'> | null | undefined,
+  ctx: TimetablePermissionContext
+): boolean {
+  return Boolean(timetable && ctx.currentUser?.id && timetable.member_id === ctx.currentUser.id);
+}
+
+export function canManageOtherMembersTimetables(ctx: TimetablePermissionContext): boolean {
+  return hasTimetableAdminPrivilege(ctx);
+}
+
+export function canEditTimetable(
+  timetable: Pick<LedgerTimetable, 'member_id'> | null | undefined,
+  ctx: TimetablePermissionContext
+): boolean {
+  return Boolean(timetable && (hasTimetableAdminPrivilege(ctx) || isTimetableOwner(timetable, ctx)));
+}
+
+export function canDeleteTimetable(
+  timetable: Pick<LedgerTimetable, 'member_id'> | null | undefined,
+  ctx: TimetablePermissionContext
+): boolean {
+  return Boolean(timetable && hasTimetableAdminPrivilege(ctx));
+}
+
+export function canManageTimetableOverrides(
+  timetable: Pick<LedgerTimetable, 'member_id'> | null | undefined,
+  ctx: TimetablePermissionContext
+): boolean {
+  return Boolean(timetable && ctx.currentUser?.id);
+}
+
+export function getTimetableReadOnlyReason(
+  _timetable: Pick<LedgerTimetable, 'member_id'> | null | undefined,
+  ctx: TimetablePermissionContext
+): string {
+  if (isTimetableAdminRole(ctx) && !ctx.isAdminMode) {
+    return '🔒 目前為日常檢視模式，如需編輯他人課表或刪除課表，請先至首頁頂部切換為「🛡️ 管理員模式」。';
+  }
+  return '🔒 僅課表本人或管理員可編輯此課表（您仍可登記單日臨時異動與接送換手）。';
+}

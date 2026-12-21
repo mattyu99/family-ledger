@@ -1,12 +1,20 @@
 import {
   buildPeriodsForPreset,
   buildSmartNoticeTimetableSummary,
+  canDeleteTimetable,
+  canEditTimetable,
+  canManageOtherMembersTimetables,
+  canManageTimetableOverrides,
   cloneTimetableForNewTerm,
   createEmptyTimetable,
   deserializeTimetableFromCloudRow,
   formatLocalYmd,
   getTimetableDayKeyForDate,
+  getTimetableReadOnlyReason,
+  hasTimetableAdminPrivilege,
   hasWeekendSchedule,
+  isTimetableAdminRole,
+  isTimetableOwner,
   matchMemberIdByHint,
   mergeTimetableSchoolGrid,
   normalizeAiRecognizedTimetable,
@@ -658,5 +666,56 @@ describe('timetable 純邏輯與雙模式範本測試', () => {
       room: '生科3',
     });
     expect(parsed[0].school_grid.thu?.['7']?.room).toBe('音教2');
+  });
+});
+
+describe('課表角色／本人權限控管（方案 B）', () => {
+  const kidTimetable = { member_id: KID_3_ID };
+  const dadTimetable = { member_id: DAD_ID };
+  const adminProfile = MEMBERS[0]; // owner
+  const momProfile = MEMBERS[1]; // member
+  const kidProfile = MEMBERS[2]; // member
+
+  test('管理員（已開啟管理員模式）擁有完整管理、編輯他人與刪除權限', () => {
+    const ctx = { currentUser: adminProfile, isOwner: true, isAdminMode: true };
+    expect(isTimetableAdminRole(ctx)).toBe(true);
+    expect(hasTimetableAdminPrivilege(ctx)).toBe(true);
+    expect(canManageOtherMembersTimetables(ctx)).toBe(true);
+    expect(canEditTimetable(kidTimetable, ctx)).toBe(true);
+    expect(canEditTimetable(dadTimetable, ctx)).toBe(true);
+    expect(canDeleteTimetable(kidTimetable, ctx)).toBe(true);
+    expect(canDeleteTimetable(dadTimetable, ctx)).toBe(true);
+    expect(canManageTimetableOverrides(kidTimetable, ctx)).toBe(true);
+  });
+
+  test('管理員（處於日常檢視模式）僅可編輯自己課表，不可改他人或刪除', () => {
+    const ctx = { currentUser: adminProfile, isOwner: false, isAdminMode: false };
+    expect(isTimetableAdminRole(ctx)).toBe(true);
+    expect(hasTimetableAdminPrivilege(ctx)).toBe(false);
+    expect(canManageOtherMembersTimetables(ctx)).toBe(false);
+    expect(isTimetableOwner(dadTimetable, ctx)).toBe(true);
+    expect(canEditTimetable(dadTimetable, ctx)).toBe(true);
+    expect(canEditTimetable(kidTimetable, ctx)).toBe(false);
+    expect(canDeleteTimetable(dadTimetable, ctx)).toBe(false);
+    expect(canDeleteTimetable(kidTimetable, ctx)).toBe(false);
+    expect(canManageTimetableOverrides(kidTimetable, ctx)).toBe(true);
+    expect(getTimetableReadOnlyReason(kidTimetable, ctx)).toContain('管理員模式');
+  });
+
+  test('一般成員僅可編輯自己課表，不可改他人或刪除，但可登記全員臨時異動與接送換手', () => {
+    const kidCtx = { currentUser: kidProfile, isOwner: false, isAdminMode: false };
+    expect(isTimetableAdminRole(kidCtx)).toBe(false);
+    expect(canManageOtherMembersTimetables(kidCtx)).toBe(false);
+    expect(canEditTimetable(kidTimetable, kidCtx)).toBe(true);
+    expect(canEditTimetable(dadTimetable, kidCtx)).toBe(false);
+    expect(canDeleteTimetable(kidTimetable, kidCtx)).toBe(false);
+    expect(canManageTimetableOverrides(dadTimetable, kidCtx)).toBe(true);
+    expect(getTimetableReadOnlyReason(dadTimetable, kidCtx)).toContain('僅課表本人或管理員');
+
+    const momCtx = { currentUser: momProfile, isOwner: false, isAdminMode: false };
+    expect(canEditTimetable(kidTimetable, momCtx)).toBe(false);
+    expect(canDeleteTimetable(kidTimetable, momCtx)).toBe(false);
+    expect(canManageTimetableOverrides(kidTimetable, momCtx)).toBe(true);
+    expect(getTimetableReadOnlyReason(kidTimetable, momCtx)).toContain('單日臨時異動與接送換手');
   });
 });

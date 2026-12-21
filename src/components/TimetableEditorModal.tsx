@@ -83,6 +83,8 @@ interface TimetableEditorModalProps {
   members: Profile[];
   timetablesCount: number;
   allTimetables?: LedgerTimetable[];
+  canManageOthers?: boolean;
+  currentUserId?: string;
   onOpenPeriodsEditor?: (timetable: LedgerTimetable) => void;
   onClose: () => void;
   onSaveTimetable: (tt: LedgerTimetable) => Promise<void>;
@@ -135,6 +137,8 @@ export const TimetableEditorModal: React.FC<TimetableEditorModalProps> = ({
   members,
   timetablesCount,
   allTimetables = [],
+  canManageOthers = false,
+  currentUserId,
   onOpenPeriodsEditor,
   onClose,
   onSaveTimetable,
@@ -201,14 +205,18 @@ export const TimetableEditorModal: React.FC<TimetableEditorModalProps> = ({
     if (request.kind === 'timetable') {
       const existing = request.timetable;
       if (existing) {
-        setMemberId(existing.member_id || fallbackMember);
+        setMemberId(existing.member_id || currentUserId || fallbackMember);
         setTitle(existing.title || '');
         setPreset(existing.preset || (existing.mode === 'schedule' ? 'adult_schedule' : 'junior_high'));
         setShowWeekend(Boolean(existing.show_weekend));
         setSubjectRules((existing.subject_rules || []).map((r) => ({ ...r })));
         setExamCountdowns((existing.exam_countdowns || []).map((e) => ({ ...e })));
       } else {
-        setMemberId(request.defaultMemberId || fallbackMember);
+        setMemberId(
+          canManageOthers
+            ? request.defaultMemberId || currentUserId || fallbackMember
+            : currentUserId || fallbackMember
+        );
         setTitle('');
         setPreset('junior_high');
         setShowWeekend(false);
@@ -269,7 +277,7 @@ export const TimetableEditorModal: React.FC<TimetableEditorModalProps> = ({
       setCloneKeepRules(true);
       setCloneClearGrid(request.timetable.mode === 'school');
     }
-  }, [visible, request, members]);
+  }, [visible, request, members, canManageOthers, currentUserId]);
 
   if (!visible || !request) return null;
 
@@ -310,17 +318,22 @@ export const TimetableEditorModal: React.FC<TimetableEditorModalProps> = ({
         const finalTitle =
           title.trim() ||
           (meta.mode === 'schedule' ? '每週運動與進修' : `${meta.label.replace(/^[^\s]+\s*/, '')}`);
-        if (!memberId) {
+        const existing = request.timetable;
+        const effectiveMemberId = canManageOthers
+          ? memberId
+          : existing
+          ? existing.member_id
+          : currentUserId || memberId;
+        if (!effectiveMemberId) {
           showAlert('請選擇成員', '請先選擇這份課表歸屬哪一位家庭成員。');
           setSaving(false);
           return;
         }
-        const existing = request.timetable;
         const base =
           existing ||
           createEmptyTimetable({
             ledgerId,
-            memberId,
+            memberId: effectiveMemberId,
             title: finalTitle,
             preset,
             mode: meta.mode,
@@ -335,7 +348,7 @@ export const TimetableEditorModal: React.FC<TimetableEditorModalProps> = ({
 
         await onSaveTimetable({
           ...base,
-          member_id: memberId,
+          member_id: effectiveMemberId,
           title: finalTitle,
           mode: meta.mode,
           preset,
@@ -598,12 +611,16 @@ export const TimetableEditorModal: React.FC<TimetableEditorModalProps> = ({
               <View style={styles.formGroup}>
                 <Text style={styles.label}>歸屬家庭成員</Text>
                 <View style={styles.chipWrap}>
-                  {members.map((m) => {
+                  {(canManageOthers
+                    ? members
+                    : members.filter((m) => m.id === memberId)
+                  ).map((m) => {
                     const active = memberId === m.id;
                     return (
                       <TouchableOpacity
                         key={m.id}
                         style={[styles.chip, active && styles.chipActive]}
+                        disabled={!canManageOthers}
                         onPress={() => setMemberId(m.id)}
                       >
                         <Text style={[styles.chipText, active && styles.chipTextActive]} maxFontSizeMultiplier={1.12}>
@@ -613,6 +630,11 @@ export const TimetableEditorModal: React.FC<TimetableEditorModalProps> = ({
                     );
                   })}
                 </View>
+                {!canManageOthers && (
+                  <Text style={styles.helperHint} maxFontSizeMultiplier={1.08}>
+                    🔒 僅管理員模式可替其他成員建立或變更歸屬
+                  </Text>
+                )}
 
                 <Text style={styles.label}>課表模式與學制範本</Text>
                 <View style={styles.presetList}>
