@@ -182,7 +182,7 @@ const AppContent: React.FC = () => {
 
   // 分頁狀態（依日常使用頻率：明細 → 生活 → 統計 → 帳單 → 設定）
   const [activeTab, setActiveTab] = useState<'transactions' | 'life' | 'analytics' | 'bills' | 'family'>('transactions');
-  const [lifeSubTab, setLifeSubTab] = useState<LifeSubTab>('calendar');
+  const [lifeSubTab, setLifeSubTab] = useState<LifeSubTab>('todo');
   const [lifeFocusMemoId, setLifeFocusMemoId] = useState<string | null>(null);
   const [appearanceModalVisible, setAppearanceModalVisible] = useState<boolean>(false);
   const [cloudBackendModalVisible, setCloudBackendModalVisible] = useState<boolean>(false);

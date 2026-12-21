@@ -525,7 +525,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                 onPress={() => handleScopeChange('all')}
                 activeOpacity={0.7}
               >
-                <Text style={[styles.scopeTabText, scopeFilter === 'all' && styles.scopeTabTextActive]}>全部</Text>
+                <Text style={[styles.scopeTabText, scopeFilter === 'all' && styles.scopeTabTextActive]}>全家</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.scopeTab, scopeFilter === 'mine' && styles.scopeTabActive]}

@@ -519,3 +519,18 @@ export function computeLifeTabBadgeCount(
 
   return count;
 }
+
+/**
+ * 依視角篩選週課表分頁顯示之啟用課表（排除已封存課表）：
+ * - 'all' 或未指定目前使用者：回傳全部啟用課表
+ * - 'mine'：僅回傳屬於目前使用者的啟用課表
+ */
+export function filterWeeklyTimetablesByScope(
+  timetables: LedgerTimetable[],
+  scope: LifeCalendarScope,
+  currentUserId?: string | null
+): LedgerTimetable[] {
+  const active = timetables.filter((t) => !t.is_archived);
+  if (scope === 'all' || !currentUserId) return active;
+  return active.filter((t) => t.member_id === currentUserId);
+}

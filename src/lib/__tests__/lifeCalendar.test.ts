@@ -4,6 +4,7 @@ import {
   buildMiniCalendarMatrix,
   buildSingleDayCalendarSection,
   computeLifeTabBadgeCount,
+  filterWeeklyTimetablesByScope,
 } from '../lifeCalendar';
 
 const members: Profile[] = [
@@ -294,5 +295,35 @@ describe('lifeCalendar', () => {
     expect(genericItem?.tagLabel).toBeUndefined();
     expect(orderItem?.title).toBe('週五飲料團');
     expect(orderItem?.tagLabel).toContain('點餐開團');
+  });
+
+  it('filterWeeklyTimetablesByScope 正確排除封存課表並依 all / mine 篩選', () => {
+    const childTimetable = makeTimetable();
+    const dadTimetable: LedgerTimetable = {
+      ...makeTimetable(),
+      id: '40000000-0000-4000-8000-000000000002',
+      member_id: members[0].id,
+      title: '爸爸運動行程',
+      mode: 'schedule',
+      is_archived: false,
+    };
+    const archivedDadTimetable: LedgerTimetable = {
+      ...makeTimetable(),
+      id: '40000000-0000-4000-8000-000000000003',
+      member_id: members[0].id,
+      title: '舊學期課表',
+      is_archived: true,
+    };
+
+    const allList = [childTimetable, dadTimetable, archivedDadTimetable];
+    expect(filterWeeklyTimetablesByScope(allList, 'all', members[0].id).map((t) => t.id)).toEqual([
+      childTimetable.id,
+      dadTimetable.id,
+    ]);
+    expect(filterWeeklyTimetablesByScope(allList, 'mine', members[0].id).map((t) => t.id)).toEqual([
+      dadTimetable.id,
+    ]);
+    // 若該成員沒有任何個人課表，mine 應回傳空陣列
+    expect(filterWeeklyTimetablesByScope([dadTimetable, archivedDadTimetable], 'mine', members[1].id)).toEqual([]);
   });
 });
