@@ -19,13 +19,16 @@ import { useFontSize } from '../theme/FontSizeContext';
 import { THEME_PALETTES, ThemeColors } from '../theme/colors';
 import {
   buildPosterAfterSchoolGroups,
+  buildPosterAfterSchoolRowData,
+  buildPosterTimeBandGrid,
   buildTimetableRuleDaySummaries,
   buildTimetableWeeklyDismissalSummary,
   computePosterSubjectFontLayout,
-  getDisplayDayKeysForTimetable,
   getSubjectPosterTone,
   getTimetableDayKeyForDate,
-  hasWeekendSchedule,
+  hasSchoolGridWeekend,
+  PosterGridEventItem,
+  PosterSharedTime,
   resolveNearestExam,
   TIMETABLE_DAY_KEYS,
   TIMETABLE_DAY_LABELS,
@@ -63,6 +66,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
   const [showTimes, setShowTimes] = useState(true);
   const [showMeta, setShowMeta] = useState(true);
   const [includeWeekend, setIncludeWeekend] = useState(false);
+  const [scheduleLayout, setScheduleLayout] = useState<'grid' | 'list'>('grid');
   const [pureMode, setPureMode] = useState(false);
   const [hintVisible, setHintVisible] = useState(false);
   const [hintOpacity] = useState(() => new Animated.Value(0));
@@ -76,12 +80,15 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
     setHintVisible(false);
     setPaperLightMode(false);
     setShowTimes(true);
-    const hasAnyMeta = Object.values(timetable.school_grid || {}).some((dayCol) =>
+    setScheduleLayout('grid');
+    const hasSchoolMeta = Object.values(timetable.school_grid || {}).some((dayCol) =>
       Object.values(dayCol || {}).some((c) => Boolean(c?.teacher?.trim() || c?.room?.trim()))
     );
-    setShowMeta(hasAnyMeta);
+    setShowMeta(hasSchoolMeta);
     setIncludeWeekend(
-      timetable.mode === 'schedule' || getDisplayDayKeysForTimetable(timetable).length > 5
+      timetable.mode === 'school'
+        ? hasSchoolGridWeekend(timetable)
+        : (timetable.after_school_events || []).some((ev) => ev.day === 'sat' || ev.day === 'sun')
     );
   } else if (!currentOpenKey && lastOpenedKey) {
     setLastOpenedKey('');
@@ -89,7 +96,10 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
 
   const hasSchoolWeekend = useMemo(() => {
     if (!timetable) return false;
-    return hasWeekendSchedule(timetable);
+    return (
+      hasSchoolGridWeekend(timetable) ||
+      (timetable.after_school_events || []).some((ev) => ev.day === 'sat' || ev.day === 'sun')
+    );
   }, [timetable]);
 
   // 關閉或切換時清理計時器與動畫透明度
@@ -167,11 +177,14 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
 
   const todayDayKey = useMemo(() => getTimetableDayKeyForDate(new Date()), []);
 
+  const isScheduleGrid = Boolean(timetable && timetable.mode === 'schedule' && scheduleLayout === 'grid');
+  const isGridView = Boolean(timetable && (timetable.mode === 'school' || isScheduleGrid));
+
   const displayDayKeys: TimetableDayKey[] = useMemo(() => {
     if (!timetable) return TIMETABLE_WEEKDAY_KEYS;
-    if (timetable.mode === 'schedule') return TIMETABLE_DAY_KEYS;
+    if (timetable.mode === 'schedule' && scheduleLayout === 'list') return TIMETABLE_DAY_KEYS;
     return includeWeekend ? TIMETABLE_DAY_KEYS : TIMETABLE_WEEKDAY_KEYS;
-  }, [timetable, includeWeekend]);
+  }, [timetable, scheduleLayout, includeWeekend]);
 
   const periods = useMemo(() => timetable?.periods || [], [timetable]);
 
@@ -197,20 +210,36 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
     [timetable, members, displayDayKeys]
   );
 
-  // 若為五日檢視但仍有週六／週日課後行程，也要讓家長一眼看到週末提醒
-  const weekendOnlyGroups = useMemo(() => {
-    if (!timetable || timetable.mode === 'schedule' || includeWeekend) return [];
-    return buildPosterAfterSchoolGroups(timetable, members, ['sat', 'sun']);
-  }, [timetable, members, includeWeekend]);
-
-  const combinedAfterSchoolGroups = useMemo(
-    () => [...afterSchoolGroups, ...weekendOnlyGroups],
-    [afterSchoolGroups, weekendOnlyGroups]
+  const afterSchoolRowData = useMemo(
+    () =>
+      timetable && timetable.mode === 'school'
+        ? buildPosterAfterSchoolRowData(timetable, members, displayDayKeys)
+        : {
+            hasAnyInDisplayedDays: false,
+            maxEventsPerDay: 0,
+            eventsByDay: {},
+            sharedTime: null,
+          },
+    [timetable, members, displayDayKeys]
   );
 
+  const timeBandRows = useMemo(
+    () =>
+      timetable && isScheduleGrid
+        ? buildPosterTimeBandGrid(timetable, members, displayDayKeys)
+        : [],
+    [timetable, isScheduleGrid, members, displayDayKeys]
+  );
+
+  // 表格檢視為五日模式時，若仍有週六／週日行程，在表底顯示精簡週末提醒
+  const weekendOnlyGroups = useMemo(() => {
+    if (!timetable || !isGridView || includeWeekend) return [];
+    return buildPosterAfterSchoolGroups(timetable, members, ['sat', 'sun']);
+  }, [timetable, isGridView, includeWeekend, members]);
+
   const totalAfterSchoolEvents = useMemo(
-    () => combinedAfterSchoolGroups.reduce((acc, g) => acc + g.events.length, 0),
-    [combinedAfterSchoolGroups]
+    () => (timetable?.after_school_events || []).length,
+    [timetable]
   );
 
   const nearestExam = useMemo(
@@ -240,17 +269,60 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
     );
   }, [timetable, displayDayKeys, periods]);
 
+  const hasAnyLocationInAfterSchool = useMemo(() => {
+    if (!timetable) return false;
+    const daySet = new Set(displayDayKeys);
+    return (timetable.after_school_events || []).some(
+      (ev) =>
+        daySet.has(ev.day) &&
+        (Boolean(ev.location?.trim()) ||
+          (timetable.mode === 'schedule' &&
+            Array.isArray(ev.bringItems) &&
+            ev.bringItems.some((b) => b.trim())))
+    );
+  }, [timetable, displayDayKeys]);
+
+  const hasAnyDetailToggle = hasAnyMetaInGrid || hasAnyLocationInAfterSchool;
+  const detailToggleLabel =
+    hasAnyMetaInGrid && hasAnyLocationInAfterSchool
+      ? '🏷️ 細項'
+      : hasAnyMetaInGrid
+      ? '🏷️ 師室'
+      : '🏷️ 地點';
+
   if (!visible || !timetable) return null;
 
   const isSevenDays = displayDayKeys.length > 5;
   const dayCount = displayDayKeys.length;
   const periodCount = periods.length;
+  const hasSchoolAfterRow = timetable.mode === 'school' && afterSchoolRowData.hasAnyInDisplayedDays;
   const compactDensity =
-    periodCount >= 10 || totalAfterSchoolEvents >= 5 || isSevenDays;
-  const baseCellHeight =
-    periodCount >= 10 ? 34 : periodCount >= 9 ? 38 : periodCount >= 8 ? 42 : 46;
+    periodCount >= 10 ||
+    (periodCount >= 9 && afterSchoolRowData.maxEventsPerDay >= 2) ||
+    isSevenDays;
+  const baseCellHeight = hasSchoolAfterRow
+    ? periodCount >= 10
+      ? 31
+      : periodCount >= 9
+      ? 34
+      : periodCount >= 8
+      ? 38
+      : 42
+    : periodCount >= 10
+    ? 34
+    : periodCount >= 9
+    ? 38
+    : periodCount >= 8
+    ? 42
+    : 46;
   const cellMinHeight = Math.round(
-    baseCellHeight * (1 + Math.max(0, fontScale - 1) * 0.28)
+    baseCellHeight * (1 + Math.max(0, fontScale - 1) * 0.22)
+  );
+  const afterSchoolRowMinHeight = Math.round(
+    (afterSchoolRowData.sharedTime ? 44 : 50) * (1 + Math.max(0, fontScale - 1) * 0.2)
+  );
+  const timeBandMinHeight = Math.round(
+    (timeBandRows.length <= 2 ? 78 : 66) * (1 + Math.max(0, fontScale - 1) * 0.2)
   );
   const metaFontSize =
     Math.round((isSevenDays ? 7.8 : isNarrowScreen ? 8.4 : 9.0) * metaScale * 10) / 10;
@@ -258,6 +330,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
   const periodWidthScale = 1 + Math.max(0, fontScale - 1) * 0.35;
   const hasWideNoTimeLabel =
     !showTimes &&
+    timetable.mode === 'school' &&
     periods.some((p) => {
       const lbl = p.key === 'early' ? '早' : p.label.replace(/^第/, '').replace(/節$/, '');
       return lbl.length >= 3;
@@ -278,11 +351,279 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
   const periodTimeLineHeight = Math.round((periodTimeFontSize + 1.2) * 10) / 10;
   const gridInnerWidth = cardWidth - 2 - 10;
   const cellWidth = (gridInnerWidth - periodColWidth - dayCount * 3) / dayCount;
-  const presetShortLabel = (
-    (timetable.preset ? TIMETABLE_PRESET_META[timetable.preset]?.label : '') || ''
-  )
-    .replace(/課表$/, '')
-    .trim();
+  const presetShortLabel =
+    timetable.preset === 'adult_schedule'
+      ? '🗓️ 排程'
+      : ((timetable.preset ? TIMETABLE_PRESET_META[timetable.preset]?.label : '') || '')
+          .replace(/課表$/, '')
+          .trim();
+
+  const renderVerticalTwoCharLabel = (label: string) => {
+    const vBase = isSevenDays ? 10.5 : 11.8;
+    const vFontSize = Math.round(vBase * headerScale * 10) / 10;
+    const vLineHeight = Math.round((vFontSize + 1.0) * 10) / 10;
+    return [label[0], label[1]].map((ch, cIdx) => (
+      <Text
+        key={`vch-${label}-${cIdx}`}
+        style={[
+          styles.periodNumText,
+          {
+            fontSize: vFontSize,
+            lineHeight: vLineHeight,
+          },
+        ]}
+        disableScaling
+        allowFontScaling={false}
+        numberOfLines={1}
+      >
+        {ch}
+      </Text>
+    ));
+  };
+
+  const renderLeftSharedTime = (sharedTime: PosterSharedTime) => (
+    <>
+      <Text
+        style={[
+          styles.periodTimeText,
+          {
+            fontSize: periodTimeFontSize,
+            lineHeight: periodTimeLineHeight,
+          },
+        ]}
+        disableScaling
+        allowFontScaling={false}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.8}
+      >
+        {sharedTime.startTime}
+      </Text>
+      {sharedTime.endTime && !isSevenDays && (
+        <Text
+          style={[
+            styles.periodTimeText,
+            styles.periodTimeEndText,
+            {
+              fontSize: Math.max(7.2, Math.round((periodTimeFontSize - 0.5) * 10) / 10),
+              lineHeight: Math.round((periodTimeFontSize + 0.5) * 10) / 10,
+            },
+          ]}
+          disableScaling
+          allowFontScaling={false}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.78}
+        >
+          ~{sharedTime.endTime}
+        </Text>
+      )}
+    </>
+  );
+
+  const renderEventGridCell = (
+    keyPrefix: string,
+    dayEvents: PosterGridEventItem[],
+    sharedTime: PosterSharedTime | null,
+    isToday: boolean,
+    minHeight: number,
+    isBandMode: boolean
+  ) => {
+    if (dayEvents.length === 0) {
+      return (
+        <View
+          key={keyPrefix}
+          style={[
+            styles.subjectCell,
+            { minHeight },
+            isToday && styles.subjectCellEmptyToday,
+          ]}
+        />
+      );
+    }
+    const isStacked = dayEvents.length > 1;
+    return (
+      <View
+        key={keyPrefix}
+        style={[styles.eventStackCell, { minHeight }]}
+      >
+        {dayEvents.map((ev) => {
+          const tone = getSubjectPosterTone(ev.title, effectiveIsDark);
+          const detailLine = showMeta
+            ? ev.location || (isBandMode && ev.bringItems.length > 0 ? ev.bringItems.join('/') : '')
+            : '';
+          const baseLayout = computePosterSubjectFontLayout({
+            subject: ev.title,
+            cellWidth,
+            fontScale,
+            hasSubMeta: Boolean((showTimes && !sharedTime) || detailLine || ev.pickupShort),
+            isSevenDays,
+            compactDensity: isStacked || compactDensity,
+          });
+          const titleFontSize = Math.round(
+            Math.max(
+              isSevenDays ? 7.6 : 8.4,
+              Math.min(
+                isBandMode ? (isStacked ? 10.6 : 11.8) : isStacked ? 9.8 : 10.8,
+                baseLayout.fontSize
+              )
+            ) * 10
+          ) / 10;
+          const titleLineHeight = Math.round((titleFontSize + 1.4) * 10) / 10;
+          const evTimeText = isSevenDays ? ev.startTime : ev.timeLabel;
+          const evTimeFontSize = Math.round(
+            Math.max(
+              6.6,
+              Math.min(
+                isSevenDays ? 7.8 : isNarrowScreen ? 7.6 : 8.1,
+                (isSevenDays ? 7.2 : 7.6) * metaScale
+              )
+            ) * 10
+          ) / 10;
+          const evMetaFontSize = Math.round(
+            Math.max(6.8, Math.min(isSevenDays ? 7.6 : 8.8, metaFontSize * 0.94)) * 10
+          ) / 10;
+
+          return (
+            <View
+              key={ev.id}
+              style={[
+                styles.eventCard,
+                {
+                  backgroundColor: tone.bg,
+                  borderColor: tone.border,
+                },
+                !isStacked && styles.eventCardSingle,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.eventCardTitle,
+                  {
+                    color: tone.text,
+                    fontSize: titleFontSize,
+                    lineHeight: titleLineHeight,
+                  },
+                ]}
+                disableScaling
+                allowFontScaling={false}
+                numberOfLines={2}
+                ellipsizeMode="tail"
+              >
+                {ev.title}
+              </Text>
+              {showTimes && !sharedTime && (
+                <Text
+                  style={[
+                    styles.eventCardTime,
+                    {
+                      color: tone.subText,
+                      fontSize: evTimeFontSize,
+                      lineHeight: evTimeFontSize + 1.2,
+                    },
+                  ]}
+                  disableScaling
+                  allowFontScaling={false}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.72}
+                >
+                  {evTimeText}
+                </Text>
+              )}
+              {detailLine ? (
+                <Text
+                  style={[
+                    styles.eventCardMeta,
+                    {
+                      color: tone.subText,
+                      fontSize: evMetaFontSize,
+                      lineHeight: evMetaFontSize + 1.1,
+                    },
+                  ]}
+                  disableScaling
+                  allowFontScaling={false}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
+                  {detailLine}
+                </Text>
+              ) : null}
+              {ev.pickupShort ? (
+                <Text
+                  style={[
+                    styles.eventCardPickup,
+                    {
+                      color: tone.subText,
+                      fontSize: evMetaFontSize,
+                      lineHeight: evMetaFontSize + 1.2,
+                    },
+                  ]}
+                  disableScaling
+                  allowFontScaling={false}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
+                  {ev.pickupShort}
+                </Text>
+              ) : null}
+            </View>
+          );
+        })}
+      </View>
+    );
+  };
+
+  const renderGridDayHeaderRow = (cornerLabel: string) => (
+    <View style={styles.gridHeaderRow}>
+      <View style={[styles.periodHeaderCell, { width: periodColWidth }]}>
+        <Text
+          style={[styles.gridHeaderLabel, { fontSize: periodHeaderFontSize }]}
+          disableScaling
+          allowFontScaling={false}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.78}
+        >
+          {showTimes ? cornerLabel : '#'}
+        </Text>
+      </View>
+      {displayDayKeys.map((dayKey) => {
+        const isToday = dayKey === todayDayKey;
+        return (
+          <View
+            key={dayKey}
+            style={[
+              styles.dayHeaderCell,
+              isToday && styles.dayHeaderCellToday,
+            ]}
+          >
+            <Text
+              style={[
+                styles.gridHeaderLabel,
+                { fontSize: dayHeaderFontSize },
+                isToday && styles.gridHeaderLabelToday,
+              ]}
+              disableScaling
+              allowFontScaling={false}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
+            >
+              {isSevenDays
+                ? TIMETABLE_DAY_SHORT_LABELS[dayKey]
+                : TIMETABLE_DAY_LABELS[dayKey]}
+            </Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+
+  const hasSchoolMemoChips =
+    timetable.mode === 'school' && (dismissalGroups.length > 0 || ruleSummaries.length > 0);
+  const showWeekendFooter = isGridView && weekendOnlyGroups.length > 0;
+  const shouldRenderFooterMemo = hasSchoolMemoChips || showWeekendFooter;
 
   const renderPosterBody = () => (
     <View style={styles.posterCard}>
@@ -329,59 +670,20 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
         ) : (
           <View style={styles.heroTagPill}>
             <Text style={styles.heroTagText} disableScaling allowFontScaling={false}>
-              {isSevenDays ? '週一~日' : '週一~五'}
+              {timetable.mode === 'schedule' && scheduleLayout === 'list'
+                ? '週一~日'
+                : isSevenDays
+                ? '週一~日'
+                : '週一~五'}
             </Text>
           </View>
         )}
       </View>
 
-      {/* ==================== 主體：學校課表一頁式等寬網格 ==================== */}
+      {/* ==================== 主體：學校課表一頁式等寬網格（含表底課後列） ==================== */}
       {timetable.mode === 'school' ? (
         <View style={styles.gridWrap}>
-          {/* 星期表頭列 */}
-          <View style={styles.gridHeaderRow}>
-            <View style={[styles.periodHeaderCell, { width: periodColWidth }]}>
-              <Text
-                style={[styles.gridHeaderLabel, { fontSize: periodHeaderFontSize }]}
-                disableScaling
-                allowFontScaling={false}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.78}
-              >
-                {showTimes ? '節次' : '#'}
-              </Text>
-            </View>
-            {displayDayKeys.map((dayKey) => {
-              const isToday = dayKey === todayDayKey;
-              return (
-                <View
-                  key={dayKey}
-                  style={[
-                    styles.dayHeaderCell,
-                    isToday && styles.dayHeaderCellToday,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.gridHeaderLabel,
-                      { fontSize: dayHeaderFontSize },
-                      isToday && styles.gridHeaderLabelToday,
-                    ]}
-                    disableScaling
-                    allowFontScaling={false}
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.78}
-                  >
-                    {isSevenDays
-                      ? TIMETABLE_DAY_SHORT_LABELS[dayKey]
-                      : TIMETABLE_DAY_LABELS[dayKey]}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
+          {renderGridDayHeaderRow('節次')}
 
           {/* 節次內容列 */}
           {periods.length === 0 ? (
@@ -430,28 +732,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                         const isVerticalTwoChar =
                           !showTimes && /^[^\x00-\x7f]{2}$/.test(periodDisplayLabel);
                         if (isVerticalTwoChar) {
-                          const vBase = isSevenDays ? 10.5 : 11.8;
-                          const vFontSize = Math.round(vBase * headerScale * 10) / 10;
-                          const vLineHeight = Math.round((vFontSize + 1.0) * 10) / 10;
-                          return [periodDisplayLabel[0], periodDisplayLabel[1]].map(
-                            (ch, cIdx) => (
-                              <Text
-                                key={`vch-${cIdx}`}
-                                style={[
-                                  styles.periodNumText,
-                                  {
-                                    fontSize: vFontSize,
-                                    lineHeight: vLineHeight,
-                                  },
-                                ]}
-                                disableScaling
-                                allowFontScaling={false}
-                                numberOfLines={1}
-                              >
-                                {ch}
-                              </Text>
-                            )
-                          );
+                          return renderVerticalTwoCharLabel(periodDisplayLabel);
                         }
                         let periodLabelBase =
                           periodDisplayLabel.length <= 1
@@ -623,9 +904,141 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
               );
             })
           )}
+
+          {/* 課後補習整合列（對齊上方星期直欄） */}
+          {hasSchoolAfterRow && (
+            <>
+              <View style={styles.noonDividerRow}>
+                <View style={styles.noonDividerLine} />
+                <Text style={styles.noonDividerText} disableScaling allowFontScaling={false}>
+                  課後
+                </Text>
+                <View style={styles.noonDividerLine} />
+              </View>
+              <View style={styles.gridDataRow}>
+                <View
+                  style={[
+                    styles.periodCell,
+                    styles.afterSchoolPeriodCell,
+                    { width: periodColWidth, minHeight: afterSchoolRowMinHeight },
+                  ]}
+                >
+                  {!showTimes ? (
+                    renderVerticalTwoCharLabel('課後')
+                  ) : (
+                    <>
+                      <Text
+                        style={[
+                          styles.periodNumText,
+                          styles.periodEarlyText,
+                          {
+                            fontSize: Math.round((isSevenDays ? 10.2 : 11.2) * headerScale * 10) / 10,
+                            lineHeight: Math.round(((isSevenDays ? 10.2 : 11.2) * headerScale + 1.5) * 10) / 10,
+                          },
+                        ]}
+                        disableScaling
+                        allowFontScaling={false}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.75}
+                      >
+                        課後
+                      </Text>
+                      {afterSchoolRowData.sharedTime ? (
+                        renderLeftSharedTime(afterSchoolRowData.sharedTime)
+                      ) : (
+                        <Text style={styles.periodBandIcon} disableScaling allowFontScaling={false}>
+                          🌙
+                        </Text>
+                      )}
+                    </>
+                  )}
+                </View>
+
+                {displayDayKeys.map((dayKey) =>
+                  renderEventGridCell(
+                    `as-${dayKey}`,
+                    afterSchoolRowData.eventsByDay[dayKey] || [],
+                    afterSchoolRowData.sharedTime,
+                    dayKey === todayDayKey,
+                    afterSchoolRowMinHeight,
+                    false
+                  )
+                )}
+              </View>
+            </>
+          )}
+        </View>
+      ) : isScheduleGrid ? (
+        /* ==================== 主體：純時段／寒暑假早午晚三段式直欄表格 ==================== */
+        <View style={styles.gridWrap}>
+          {renderGridDayHeaderRow('時段')}
+
+          {timeBandRows.length === 0 ? (
+            <View style={styles.emptyGridBox}>
+              <Text style={styles.emptyGridText} disableScaling>
+                {!includeWeekend && weekendOnlyGroups.length > 0
+                  ? '平日無排程，週末行程詳見下方'
+                  : '尚未安排每週固定行程'}
+              </Text>
+            </View>
+          ) : (
+            timeBandRows.map((band) => (
+              <View key={band.key} style={styles.gridDataRow}>
+                <View
+                  style={[
+                    styles.periodCell,
+                    styles.afterSchoolPeriodCell,
+                    { width: periodColWidth, minHeight: timeBandMinHeight },
+                  ]}
+                >
+                  {!showTimes ? (
+                    renderVerticalTwoCharLabel(band.label)
+                  ) : (
+                    <>
+                      <Text
+                        style={[
+                          styles.periodNumText,
+                          {
+                            fontSize: Math.round((isSevenDays ? 10.2 : 11.4) * headerScale * 10) / 10,
+                            lineHeight: Math.round(((isSevenDays ? 10.2 : 11.4) * headerScale + 1.5) * 10) / 10,
+                          },
+                        ]}
+                        disableScaling
+                        allowFontScaling={false}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.75}
+                      >
+                        {band.label}
+                      </Text>
+                      {band.sharedTime ? (
+                        renderLeftSharedTime(band.sharedTime)
+                      ) : (
+                        <Text style={styles.periodBandIcon} disableScaling allowFontScaling={false}>
+                          {band.icon}
+                        </Text>
+                      )}
+                    </>
+                  )}
+                </View>
+
+                {displayDayKeys.map((dayKey) =>
+                  renderEventGridCell(
+                    `band-${band.key}-${dayKey}`,
+                    band.eventsByDay[dayKey] || [],
+                    band.sharedTime,
+                    dayKey === todayDayKey,
+                    timeBandMinHeight,
+                    true
+                  )
+                )}
+              </View>
+            ))
+          )}
         </View>
       ) : (
-        /* ==================== 主體：純時段每週行程一頁式卡片 ==================== */
+        /* ==================== 主體：純時段每週行程清單卡片 ==================== */
         <View style={styles.scheduleWrap}>
           {TIMETABLE_DAY_KEYS.map((dayKey) => {
             const isToday = dayKey === todayDayKey;
@@ -708,75 +1121,77 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
         </View>
       )}
 
-      {/* ==================== 底部重點備忘（放學時間 / 服裝必帶 / 補習接送） ==================== */}
-      {timetable.mode === 'school' &&
-        (dismissalGroups.length > 0 ||
-          ruleSummaries.length > 0 ||
-          combinedAfterSchoolGroups.length > 0) && (
-          <View style={styles.footerMemoBox}>
-            {/* 放學時間 & 服裝必帶規則 */}
-            {(dismissalGroups.length > 0 || ruleSummaries.length > 0) && (
-              <View style={styles.memoChipWrap}>
-                {dismissalGroups.map((grp) => (
-                  <View key={`${grp.time}-${grp.daysLabel}`} style={styles.dismissalChip}>
-                    <Text style={styles.dismissalChipText} disableScaling allowFontScaling={false} numberOfLines={1}>
-                      🕔 {grp.daysLabel} {grp.time} 放學
-                    </Text>
-                  </View>
-                ))}
-                {ruleSummaries.map((rule) => (
-                  <View key={rule.badge} style={styles.ruleChip}>
-                    <Text style={styles.ruleChipText} disableScaling allowFontScaling={false} numberOfLines={1}>
-                      {rule.daysLabel} {rule.badge}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            )}
-
-            {/* 課後補習與接送精簡列 */}
-            {combinedAfterSchoolGroups.length > 0 && (
-              <View style={styles.afterSchoolBox}>
-                <Text style={styles.afterSchoolHeader} disableScaling allowFontScaling={false}>
-                  🌙 課後行程與接送
-                </Text>
-                <View style={styles.afterSchoolList}>
-                  {combinedAfterSchoolGroups.map((grp) => (
-                    <View key={grp.day} style={styles.afterSchoolRow}>
-                      <View style={styles.afterSchoolDayPill}>
-                        <Text style={styles.afterSchoolDayText} disableScaling allowFontScaling={false}>
-                          {grp.dayShortLabel}
-                        </Text>
-                      </View>
-                      <View style={styles.afterSchoolEventsWrap}>
-                        {grp.events.map((ev) => (
-                          <Text
-                            key={ev.id}
-                            style={styles.afterSchoolEventLine}
-                            disableScaling
-                            allowFontScaling={false}
-                            numberOfLines={1}
-                          >
-                            <Text style={styles.afterSchoolTimeStrong} disableScaling allowFontScaling={false}>
-                              {ev.timeLabel}
-                            </Text>{' '}
-                            {ev.title}
-                            {ev.location ? ` (${ev.location})` : ''}
-                            {ev.pickupShort ? (
-                              <Text style={styles.afterSchoolPickupTag} disableScaling allowFontScaling={false}>
-                                {` · ${ev.pickupShort}`}
-                              </Text>
-                            ) : null}
-                          </Text>
-                        ))}
-                      </View>
-                    </View>
-                  ))}
+      {/* ==================== 底部重點備忘（放學時間 / 服裝必帶 / 五日模式週末精簡提醒） ==================== */}
+      {shouldRenderFooterMemo && (
+        <View style={styles.footerMemoBox}>
+          {/* 放學時間 & 服裝必帶規則 */}
+          {hasSchoolMemoChips && (
+            <View style={styles.memoChipWrap}>
+              {dismissalGroups.map((grp) => (
+                <View key={`${grp.time}-${grp.daysLabel}`} style={styles.dismissalChip}>
+                  <Text style={styles.dismissalChipText} disableScaling allowFontScaling={false} numberOfLines={1}>
+                    🕔 {grp.daysLabel} {grp.time} 放學
+                  </Text>
                 </View>
+              ))}
+              {ruleSummaries.map((rule) => (
+                <View key={rule.badge} style={styles.ruleChip}>
+                  <Text style={styles.ruleChipText} disableScaling allowFontScaling={false} numberOfLines={1}>
+                    {rule.daysLabel} {rule.badge}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          )}
+
+          {/* 五日檢視下的週末行程精簡列 */}
+          {showWeekendFooter && (
+            <View
+              style={[
+                styles.afterSchoolBox,
+                hasSchoolMemoChips && styles.afterSchoolBoxDivider,
+              ]}
+            >
+              <Text style={styles.afterSchoolHeader} disableScaling allowFontScaling={false}>
+                📅 週末行程
+              </Text>
+              <View style={styles.afterSchoolList}>
+                {weekendOnlyGroups.map((grp) => (
+                  <View key={grp.day} style={styles.afterSchoolRow}>
+                    <View style={styles.afterSchoolDayPill}>
+                      <Text style={styles.afterSchoolDayText} disableScaling allowFontScaling={false}>
+                        {grp.dayShortLabel}
+                      </Text>
+                    </View>
+                    <View style={styles.afterSchoolEventsWrap}>
+                      {grp.events.map((ev) => (
+                        <Text
+                          key={ev.id}
+                          style={styles.afterSchoolEventLine}
+                          disableScaling
+                          allowFontScaling={false}
+                          numberOfLines={1}
+                        >
+                          <Text style={styles.afterSchoolTimeStrong} disableScaling allowFontScaling={false}>
+                            {ev.timeLabel}
+                          </Text>{' '}
+                          {ev.title}
+                          {ev.location ? ` (${ev.location})` : ''}
+                          {ev.pickupShort ? (
+                            <Text style={styles.afterSchoolPickupTag} disableScaling allowFontScaling={false}>
+                              {` · ${ev.pickupShort}`}
+                            </Text>
+                          ) : null}
+                        </Text>
+                      ))}
+                    </View>
+                  </View>
+                ))}
               </View>
-            )}
-          </View>
-        )}
+            </View>
+          )}
+        </View>
+      )}
 
       {/* 海報右下角低調品牌浮水印 */}
       <View style={styles.watermarkRow}>
@@ -853,7 +1268,31 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                   </Text>
                 </TouchableOpacity>
 
-                {timetable.mode === 'school' && (
+                {timetable.mode === 'schedule' && (
+                  <TouchableOpacity
+                    style={[
+                      styles.ctrlChip,
+                      scheduleLayout === 'grid' && styles.ctrlChipActive,
+                    ]}
+                    onPress={() =>
+                      setScheduleLayout((prev) => (prev === 'grid' ? 'list' : 'grid'))
+                    }
+                    activeOpacity={0.75}
+                  >
+                    <Text
+                      style={[
+                        styles.ctrlChipText,
+                        scheduleLayout === 'grid' && styles.ctrlChipTextActive,
+                      ]}
+                      disableScaling
+                      numberOfLines={1}
+                    >
+                      {scheduleLayout === 'grid' ? '🗓️ 表格' : '📋 清單'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
+                {isGridView && (
                   <>
                     <TouchableOpacity
                       style={[styles.ctrlChip, showTimes && styles.ctrlChipActive]}
@@ -872,7 +1311,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                       </Text>
                     </TouchableOpacity>
 
-                    {hasAnyMetaInGrid && (
+                    {hasAnyDetailToggle && (
                       <TouchableOpacity
                         style={[styles.ctrlChip, showMeta && styles.ctrlChipActive]}
                         onPress={() => setShowMeta((prev) => !prev)}
@@ -886,12 +1325,12 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                           disableScaling
                           numberOfLines={1}
                         >
-                          🏷️ 師室
+                          {detailToggleLabel}
                         </Text>
                       </TouchableOpacity>
                     )}
 
-                    {(hasSchoolWeekend || includeWeekend) && (
+                    {(timetable.mode === 'schedule' || hasSchoolWeekend || includeWeekend) && (
                       <TouchableOpacity
                         style={[styles.ctrlChip, includeWeekend && styles.ctrlChipActive]}
                         onPress={() => setIncludeWeekend((prev) => !prev)}
@@ -920,7 +1359,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                   activeOpacity={0.8}
                 >
                   <Text style={styles.pureBtnText} disableScaling numberOfLines={1}>
-                    👁️ 隱藏按鈕
+                    👁️ 隱藏
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -1197,6 +1636,57 @@ const getStyles = (
       marginTop: 0.5,
       opacity: 0.9,
     },
+    periodTimeEndText: {
+      marginTop: 0,
+      opacity: 0.78,
+    },
+    afterSchoolPeriodCell: {
+      backgroundColor: isDark ? 'rgba(99,102,241,0.08)' : '#F1F5F9',
+    },
+    periodBandIcon: {
+      fontSize: 10.5,
+      marginTop: 1.5,
+    },
+    eventStackCell: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2.5,
+      justifyContent: 'center',
+    },
+    eventCard: {
+      flexGrow: 1,
+      alignSelf: 'stretch',
+      borderRadius: 7,
+      borderWidth: 0.75,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 1.5,
+      paddingVertical: 2.5,
+    },
+    eventCardSingle: {
+      flex: 1,
+    },
+    eventCardTitle: {
+      width: '100%',
+      fontWeight: '800',
+      textAlign: 'center',
+    },
+    eventCardTime: {
+      fontWeight: '700',
+      textAlign: 'center',
+      marginTop: 1,
+    },
+    eventCardMeta: {
+      fontWeight: '600',
+      textAlign: 'center',
+      marginTop: 0.5,
+      opacity: 0.9,
+    },
+    eventCardPickup: {
+      fontWeight: '800',
+      textAlign: 'center',
+      marginTop: 0.5,
+    },
     scheduleWrap: {
       paddingHorizontal: 10,
       paddingTop: 10,
@@ -1312,7 +1802,9 @@ const getStyles = (
     },
     afterSchoolBox: {
       gap: 3,
-      paddingTop: 2,
+    },
+    afterSchoolBoxDivider: {
+      paddingTop: 3,
       borderTopWidth: 0.75,
       borderTopColor: isDark ? 'rgba(148,163,184,0.14)' : '#E2E8F0',
     },
@@ -1397,23 +1889,23 @@ const getStyles = (
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: 6,
-      paddingHorizontal: 10,
-      paddingTop: 8,
-      paddingBottom: Platform.OS === 'ios' ? 8 : 10,
+      gap: 4,
+      paddingHorizontal: 8,
+      paddingTop: 7,
+      paddingBottom: Platform.OS === 'ios' ? 7 : 9,
       backgroundColor: paperLightMode ? '#FFFFFF' : colors.background.card,
       borderTopWidth: 1,
       borderTopColor: paperLightMode ? '#E2E8F0' : colors.border.default,
     },
     controlChipsScroll: {
-      gap: 4,
+      gap: 3.5,
       alignItems: 'center',
-      paddingRight: 4,
+      paddingRight: 2,
     },
     ctrlChip: {
-      paddingHorizontal: 8,
-      paddingVertical: 6,
-      borderRadius: 10,
+      paddingHorizontal: 6.5,
+      paddingVertical: 5.5,
+      borderRadius: 9,
       backgroundColor: paperLightMode ? '#F1F5F9' : colors.background.cardSubtle,
       borderWidth: 1,
       borderColor: paperLightMode ? '#CBD5E1' : colors.border.default,
@@ -1423,7 +1915,7 @@ const getStyles = (
       borderColor: colors.brand.primary,
     },
     ctrlChipText: {
-      fontSize: 11,
+      fontSize: 10.5,
       fontWeight: '700',
       color: colors.text.secondary,
     },
@@ -1434,24 +1926,24 @@ const getStyles = (
     controlRightBtns: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 6,
+      gap: 4.5,
       flexShrink: 0,
     },
     pureBtn: {
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      borderRadius: 10,
+      paddingHorizontal: 8.5,
+      paddingVertical: 5.5,
+      borderRadius: 9,
       backgroundColor: colors.brand.primary,
     },
     pureBtnText: {
-      fontSize: 11.5,
+      fontSize: 10.8,
       fontWeight: '800',
       color: colors.brand.onPrimary,
     },
     closeBtn: {
-      width: 30,
-      height: 30,
-      borderRadius: 15,
+      width: 28,
+      height: 28,
+      borderRadius: 14,
       backgroundColor: paperLightMode ? '#F1F5F9' : colors.background.cardSubtle,
       borderWidth: 1,
       borderColor: paperLightMode ? '#CBD5E1' : colors.border.default,

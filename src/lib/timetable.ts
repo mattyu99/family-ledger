@@ -1654,6 +1654,192 @@ export function buildPosterAfterSchoolGroups(
   return groups;
 }
 
+export function hasSchoolGridWeekend(timetable: LedgerTimetable): boolean {
+  if (timetable.mode !== 'school') return false;
+  const satHasSchool = Boolean(
+    timetable.school_grid?.sat &&
+      Object.values(timetable.school_grid.sat).some((c) => Boolean(c?.subject?.trim()))
+  );
+  const sunHasSchool = Boolean(
+    timetable.school_grid?.sun &&
+      Object.values(timetable.school_grid.sun).some((c) => Boolean(c?.subject?.trim()))
+  );
+  return satHasSchool || sunHasSchool;
+}
+
+export interface PosterGridEventItem {
+  id: string;
+  day: TimetableDayKey;
+  title: string;
+  startTime: string;
+  endTime?: string;
+  timeLabel: string;
+  location?: string;
+  pickupShort?: string;
+  bringItems: string[];
+}
+
+export interface PosterSharedTime {
+  startTime: string;
+  endTime?: string;
+  timeLabel: string;
+}
+
+function mapAfterSchoolEventToPosterItem(
+  ev: TimetableAfterSchoolEvent,
+  members: Profile[]
+): PosterGridEventItem {
+  let pickupShort: string | undefined;
+  if (ev.pickupMode === 'member' && ev.pickupMemberId) {
+    const rawName = getMemberDisplayNameSafe(members, ev.pickupMemberId) || '家人';
+    const shortName = rawName.replace(/\s*\(.*?\)\s*/g, '').trim() || rawName;
+    pickupShort = `${shortName}接`;
+  } else if (ev.pickupMode === 'self') {
+    pickupShort = '自返';
+  }
+  const startTime = (ev.startTime || '').trim();
+  const endTime = ev.endTime?.trim() || undefined;
+  return {
+    id: ev.id,
+    day: ev.day,
+    title: ev.title,
+    startTime,
+    ...(endTime ? { endTime } : {}),
+    timeLabel: endTime ? `${startTime}-${endTime}` : startTime,
+    ...(ev.location?.trim() ? { location: ev.location.trim() } : {}),
+    ...(pickupShort ? { pickupShort } : {}),
+    bringItems: Array.isArray(ev.bringItems) ? ev.bringItems.map((i) => i.trim()).filter(Boolean) : [],
+  };
+}
+
+function computeSharedTimeForEvents(events: PosterGridEventItem[]): PosterSharedTime | null {
+  if (events.length === 0) return null;
+  const firstStart = events[0].startTime;
+  const firstEnd = events[0].endTime || '';
+  if (!firstStart) return null;
+  const allSame = events.every(
+    (ev) => ev.startTime === firstStart && (ev.endTime || '') === firstEnd
+  );
+  if (!allSame) return null;
+  return {
+    startTime: firstStart,
+    ...(firstEnd ? { endTime: firstEnd } : {}),
+    timeLabel: firstEnd ? `${firstStart}-${firstEnd}` : firstStart,
+  };
+}
+
+export interface PosterAfterSchoolRowData {
+  hasAnyInDisplayedDays: boolean;
+  maxEventsPerDay: number;
+  eventsByDay: Partial<Record<TimetableDayKey, PosterGridEventItem[]>>;
+  sharedTime: PosterSharedTime | null;
+}
+
+export function buildPosterAfterSchoolRowData(
+  timetable: LedgerTimetable,
+  members: Profile[],
+  dayKeys: TimetableDayKey[] = TIMETABLE_WEEKDAY_KEYS
+): PosterAfterSchoolRowData {
+  const targetDays = dayKeys.length > 0 ? dayKeys : TIMETABLE_WEEKDAY_KEYS;
+  const eventsByDay: Partial<Record<TimetableDayKey, PosterGridEventItem[]>> = {};
+  const allMatched: PosterGridEventItem[] = [];
+  let maxEventsPerDay = 0;
+
+  targetDays.forEach((dayKey) => {
+    const dayEvents = (timetable.after_school_events || [])
+      .filter((ev) => ev.day === dayKey)
+      .sort((a, b) => compareTimeStrings(a.startTime, b.startTime))
+      .map((ev) => mapAfterSchoolEventToPosterItem(ev, members));
+    if (dayEvents.length > 0) {
+      eventsByDay[dayKey] = dayEvents;
+      allMatched.push(...dayEvents);
+      if (dayEvents.length > maxEventsPerDay) {
+        maxEventsPerDay = dayEvents.length;
+      }
+    }
+  });
+
+  return {
+    hasAnyInDisplayedDays: allMatched.length > 0,
+    maxEventsPerDay,
+    eventsByDay,
+    sharedTime: computeSharedTimeForEvents(allMatched),
+  };
+}
+
+export type PosterTimeBandKey = 'morning' | 'afternoon' | 'evening';
+
+export interface PosterTimeBandRow {
+  key: PosterTimeBandKey;
+  label: string;
+  icon: string;
+  eventsByDay: Partial<Record<TimetableDayKey, PosterGridEventItem[]>>;
+  hasAnyEvent: boolean;
+  maxEventsPerDay: number;
+  sharedTime: PosterSharedTime | null;
+}
+
+const POSTER_TIME_BAND_META: {
+  key: PosterTimeBandKey;
+  label: string;
+  icon: string;
+}[] = [
+  { key: 'morning', label: '上午', icon: '☀️' },
+  { key: 'afternoon', label: '下午', icon: '🌤️' },
+  { key: 'evening', label: '晚上', icon: '🌙' },
+];
+
+export function classifyPosterTimeBand(startTime?: string | null): PosterTimeBandKey {
+  const minutes = parseTimeHmToMinutes(startTime);
+  if (minutes === null) return 'evening';
+  if (minutes < 720) return 'morning';
+  if (minutes < 1050) return 'afternoon';
+  return 'evening';
+}
+
+export function buildPosterTimeBandGrid(
+  timetable: LedgerTimetable,
+  members: Profile[],
+  dayKeys: TimetableDayKey[] = TIMETABLE_WEEKDAY_KEYS
+): PosterTimeBandRow[] {
+  const targetDays = dayKeys.length > 0 ? dayKeys : TIMETABLE_WEEKDAY_KEYS;
+  const rows: PosterTimeBandRow[] = [];
+
+  POSTER_TIME_BAND_META.forEach((meta) => {
+    const eventsByDay: Partial<Record<TimetableDayKey, PosterGridEventItem[]>> = {};
+    const bandEvents: PosterGridEventItem[] = [];
+    let maxEventsPerDay = 0;
+
+    targetDays.forEach((dayKey) => {
+      const dayEvents = (timetable.after_school_events || [])
+        .filter((ev) => ev.day === dayKey && classifyPosterTimeBand(ev.startTime) === meta.key)
+        .sort((a, b) => compareTimeStrings(a.startTime, b.startTime))
+        .map((ev) => mapAfterSchoolEventToPosterItem(ev, members));
+      if (dayEvents.length > 0) {
+        eventsByDay[dayKey] = dayEvents;
+        bandEvents.push(...dayEvents);
+        if (dayEvents.length > maxEventsPerDay) {
+          maxEventsPerDay = dayEvents.length;
+        }
+      }
+    });
+
+    if (bandEvents.length > 0) {
+      rows.push({
+        key: meta.key,
+        label: meta.label,
+        icon: meta.icon,
+        eventsByDay,
+        hasAnyEvent: true,
+        maxEventsPerDay,
+        sharedTime: computeSharedTimeForEvents(bandEvents),
+      });
+    }
+  });
+
+  return rows;
+}
+
 export function estimatePosterTextWidthUnits(text: string): number {
   let units = 0;
   for (let i = 0; i < text.length; i += 1) {

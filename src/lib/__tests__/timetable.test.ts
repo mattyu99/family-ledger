@@ -3,6 +3,8 @@ import {
   buildDefaultSubjectRulesForPreset,
   buildPeriodsForPreset,
   buildPosterAfterSchoolGroups,
+  buildPosterAfterSchoolRowData,
+  buildPosterTimeBandGrid,
   buildSmartNoticeTimetableSummary,
   buildTimetableRuleDaySummaries,
   buildTimetableWeeklyDismissalSummary,
@@ -10,6 +12,7 @@ import {
   canEditTimetable,
   canManageOtherMembersTimetables,
   canManageTimetableOverrides,
+  classifyPosterTimeBand,
   classifySubjectToneKey,
   cloneTimetableForNewTerm,
   computePosterSubjectFontLayout,
@@ -20,6 +23,7 @@ import {
   getSubjectPosterTone,
   getTimetableDayKeyForDate,
   getTimetableReadOnlyReason,
+  hasSchoolGridWeekend,
   hasTimetableAdminPrivilege,
   hasWeekendSchedule,
   isTimetableAdminRole,
@@ -950,5 +954,184 @@ describe('一頁式課表海報純邏輯工具', () => {
     });
     expect(sevenDaysShort.fontSize).toBeLessThanOrEqual(14.0);
     expect(sevenDaysShort.fontSize).toBeGreaterThanOrEqual(8.2);
+  });
+
+  test('hasSchoolGridWeekend 僅在週末有學校正課時回傳 true', () => {
+    const tt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_3_ID,
+      title: '週末測試',
+      preset: 'junior_high',
+    });
+    tt.after_school_events = [
+      {
+        id: 'ev-sat',
+        day: 'sat',
+        title: '週六模擬考',
+        startTime: '09:00',
+        endTime: '12:00',
+        pickupMode: 'self',
+      },
+    ];
+    expect(hasSchoolGridWeekend(tt)).toBe(false);
+
+    tt.school_grid = {
+      sat: { '1': { subject: '數學輔導' } },
+    };
+    expect(hasSchoolGridWeekend(tt)).toBe(true);
+  });
+
+  test('buildPosterAfterSchoolRowData 能辨識全週同時段、異時段與同日多堂排序', () => {
+    const sameTimeTt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_3_ID,
+      title: '同時段課後',
+      preset: 'junior_high',
+    });
+    sameTimeTt.after_school_events = [
+      {
+        id: 'ev-1',
+        day: 'mon',
+        title: '數學班',
+        startTime: '18:30',
+        endTime: '21:00',
+        pickupMode: 'member',
+        pickupMemberId: DAD_ID,
+      },
+      {
+        id: 'ev-2',
+        day: 'wed',
+        title: '英文班',
+        startTime: '18:30',
+        endTime: '21:00',
+        pickupMode: 'self',
+      },
+    ];
+    const sameRes = buildPosterAfterSchoolRowData(sameTimeTt, MEMBERS, [
+      'mon',
+      'tue',
+      'wed',
+      'thu',
+      'fri',
+    ]);
+    expect(sameRes.hasAnyInDisplayedDays).toBe(true);
+    expect(sameRes.maxEventsPerDay).toBe(1);
+    expect(sameRes.sharedTime).toEqual({
+      startTime: '18:30',
+      endTime: '21:00',
+      timeLabel: '18:30-21:00',
+    });
+    expect(sameRes.eventsByDay.mon?.[0].pickupShort).toBe('智爸接');
+    expect(sameRes.eventsByDay.wed?.[0].pickupShort).toBe('自返');
+
+    const mixedTt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_3_ID,
+      title: '異時段與多堂課後',
+      preset: 'junior_high',
+    });
+    mixedTt.after_school_events = [
+      {
+        id: 'ev-late',
+        day: 'mon',
+        title: '英文班',
+        startTime: '19:30',
+        endTime: '21:00',
+        pickupMode: 'member',
+        pickupMemberId: MOM_ID,
+      },
+      {
+        id: 'ev-early',
+        day: 'mon',
+        title: '數學班',
+        startTime: '17:30',
+        endTime: '19:00',
+        pickupMode: 'self',
+      },
+      {
+        id: 'ev-sat',
+        day: 'sat',
+        title: '週六模考',
+        startTime: '09:00',
+        endTime: '12:00',
+        pickupMode: 'self',
+      },
+    ];
+    const mixedRes = buildPosterAfterSchoolRowData(mixedTt, MEMBERS, [
+      'mon',
+      'tue',
+      'wed',
+      'thu',
+      'fri',
+    ]);
+    expect(mixedRes.hasAnyInDisplayedDays).toBe(true);
+    expect(mixedRes.sharedTime).toBeNull();
+    expect(mixedRes.maxEventsPerDay).toBe(2);
+    expect(mixedRes.eventsByDay.mon?.map((e) => e.id)).toEqual(['ev-early', 'ev-late']);
+    expect(mixedRes.eventsByDay.sat).toBeUndefined();
+  });
+
+  test('classifyPosterTimeBand 與 buildPosterTimeBandGrid 能自動歸類時段、隱藏空列並支援同格多堂與共用時間', () => {
+    expect(classifyPosterTimeBand('08:00')).toBe('morning');
+    expect(classifyPosterTimeBand('11:59')).toBe('morning');
+    expect(classifyPosterTimeBand('12:00')).toBe('afternoon');
+    expect(classifyPosterTimeBand('17:29')).toBe('afternoon');
+    expect(classifyPosterTimeBand('17:30')).toBe('evening');
+    expect(classifyPosterTimeBand('20:00')).toBe('evening');
+
+    const campTt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_3_ID,
+      title: '暑期衝刺營',
+      preset: 'adult_schedule',
+      mode: 'schedule',
+    });
+    campTt.after_school_events = [
+      {
+        id: 'm1',
+        day: 'mon',
+        title: '數學營',
+        startTime: '09:00',
+        endTime: '11:30',
+        pickupMode: 'none',
+      },
+      {
+        id: 'm2',
+        day: 'wed',
+        title: '英文營',
+        startTime: '09:00',
+        endTime: '11:30',
+        pickupMode: 'none',
+      },
+      {
+        id: 'e2',
+        day: 'wed',
+        title: '物理加強',
+        startTime: '19:30',
+        endTime: '21:00',
+        pickupMode: 'member',
+        pickupMemberId: DAD_ID,
+      },
+      {
+        id: 'e1',
+        day: 'wed',
+        title: '作文班',
+        startTime: '18:00',
+        endTime: '19:15',
+        pickupMode: 'none',
+      },
+    ];
+
+    const rows = buildPosterTimeBandGrid(campTt, MEMBERS, ['mon', 'tue', 'wed', 'thu', 'fri']);
+    // 下午沒有任何課，應自動隱藏，僅回傳上午與晚上 2 列
+    expect(rows.map((r) => r.key)).toEqual(['morning', 'evening']);
+    expect(rows[0].sharedTime).toEqual({
+      startTime: '09:00',
+      endTime: '11:30',
+      timeLabel: '09:00-11:30',
+    });
+    expect(rows[1].sharedTime).toBeNull();
+    expect(rows[1].maxEventsPerDay).toBe(2);
+    expect(rows[1].eventsByDay.wed?.map((e) => e.id)).toEqual(['e1', 'e2']);
   });
 });
