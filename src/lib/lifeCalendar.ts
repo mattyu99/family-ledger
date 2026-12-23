@@ -1,5 +1,12 @@
 import { LedgerTimetable, Profile, TimetableDayKey, Transaction } from '../types/database';
-import { getEffectiveMemoReminderDate, isMemoPinned, parseMemoNote } from './memo';
+import {
+  getEffectiveMemoReminderDate,
+  getRecurringMemoScheduleInfo,
+  isMemoPinned,
+  parseMemoNote,
+  decodeMemoMerchantTag,
+} from './memo';
+import { getRecurringDatesInRange } from './lunar';
 import { isGroupOrderMemo } from './groupOrder';
 import {
   formatLocalYmd,
@@ -23,6 +30,7 @@ export interface CalendarTodoItem {
   isPinned: boolean;
   isInteractive: boolean;
   isOverdue: boolean;
+  isProjectedRecurring?: boolean;
 }
 
 export interface CalendarExamItem {
@@ -170,7 +178,8 @@ function buildCalendarTodoItem(
   tx: Transaction,
   effectiveYmd: string,
   todayYmd: string,
-  members: Profile[]
+  members: Profile[],
+  isProjectedRecurring = false
 ): CalendarTodoItem {
   const parsed = parseMemoNote(tx.note, tx.category?.name, tx.category?.icon);
   const firstBodyLine = extractFirstReadableMemoLine(parsed.cleanContent);
@@ -186,7 +195,7 @@ function buildCalendarTodoItem(
   }
 
   return {
-    id: tx.id,
+    id: isProjectedRecurring ? `${tx.id}__proj_${effectiveYmd}` : tx.id,
     tx,
     effectiveYmd,
     title: displayTitle,
@@ -195,7 +204,8 @@ function buildCalendarTodoItem(
     isPersonal,
     isPinned: isMemoPinned(tx),
     isInteractive,
-    isOverdue: effectiveYmd < todayYmd,
+    isOverdue: !isProjectedRecurring && effectiveYmd < todayYmd,
+    isProjectedRecurring,
   };
 }
 
@@ -268,8 +278,25 @@ export function buildSingleDayCalendarSection(params: {
       currentUserId: currentUser?.id,
       referenceDate: now,
     });
+    if (!effYmd) return;
     if (effYmd === safeYmd) {
       todos.push(buildCalendarTodoItem(tx, effYmd, todayYmd, members));
+      return;
+    }
+    if (safeYmd > todayYmd) {
+      const recInfo = getRecurringMemoScheduleInfo(tx, now);
+      if (recInfo) {
+        const decoded = decodeMemoMerchantTag(tx.merchant);
+        const rawDate = tx.reminder_date || decoded.reminderDate;
+        const rep = tx.reminder_repeat || decoded.reminderRepeat;
+        const cal = tx.reminder_calendar || decoded.reminderCalendar || 'solar';
+        if (rawDate && rep && rep !== 'once') {
+          const matches = getRecurringDatesInRange(rawDate, rep, cal, safeYmd, safeYmd, todayYmd);
+          if (matches.includes(safeYmd)) {
+            todos.push(buildCalendarTodoItem(tx, safeYmd, todayYmd, members, true));
+          }
+        }
+      }
     }
   });
   todos.sort(sortCalendarTodoItems);
@@ -333,6 +360,7 @@ export function buildLifeCalendarData(params: {
   const overdueTodos: CalendarTodoItem[] = [];
   const todosByDate = new Map<string, CalendarTodoItem[]>();
 
+  const projectionEndYmd = formatLocalYmd(addLocalDays(todayMid, 90));
   transactions.forEach((tx) => {
     const effYmd = resolveTodoEffectiveYmd(tx, {
       scope,
@@ -348,6 +376,31 @@ export function buildLifeCalendarData(params: {
       const list = todosByDate.get(effYmd) || [];
       list.push(item);
       todosByDate.set(effYmd, list);
+    }
+
+    // 進行中週期記事：於月曆預標未來 90 天內（最多 6 期）的週期提醒日
+    const recInfo = getRecurringMemoScheduleInfo(tx, now);
+    if (recInfo) {
+      const decoded = decodeMemoMerchantTag(tx.merchant);
+      const rawDate = tx.reminder_date || decoded.reminderDate;
+      const rep = tx.reminder_repeat || decoded.reminderRepeat;
+      const cal = tx.reminder_calendar || decoded.reminderCalendar || 'solar';
+      if (rawDate && rep && rep !== 'once') {
+        const rangeDates = getRecurringDatesInRange(
+          rawDate,
+          rep,
+          cal,
+          todayYmd,
+          projectionEndYmd,
+          todayYmd
+        ).filter((ymd) => ymd !== effYmd && ymd >= todayYmd).slice(0, 6);
+        rangeDates.forEach((ymd) => {
+          eventDotDateSet.add(ymd);
+          const list = todosByDate.get(ymd) || [];
+          list.push(buildCalendarTodoItem(tx, ymd, todayYmd, members, true));
+          todosByDate.set(ymd, list);
+        });
+      }
     }
   });
   overdueTodos.sort(sortCalendarTodoItems);

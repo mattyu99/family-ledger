@@ -2,7 +2,12 @@
  * 生活記事手帳與備忘解析工具
  */
 
-import { CalendarSystem, MemoRepeatFrequency } from './lunar';
+import {
+  CalendarSystem,
+  MemoRepeatFrequency,
+  RecurringMemoScheduleState,
+  resolveRecurringMemoSchedule,
+} from './lunar';
 import { computeNextRelayReminderDate } from './dateParser';
 import { stripInvoiceTag } from './invoice';
 import {
@@ -1784,7 +1789,10 @@ export function getRollingMemoDueInfo(reminderYmd?: string | null, referenceYmd?
 export function getEffectiveMemoReminderDate(
   transaction?: {
     type?: string;
+    is_settled?: boolean;
     reminder_date?: string | null;
+    reminder_calendar?: CalendarSystem | null;
+    reminder_repeat?: MemoRepeatFrequency | null;
     reminder_relay?: boolean;
     reminder_relay_offset?: number | null;
     merchant?: string;
@@ -1812,8 +1820,286 @@ export function getEffectiveMemoReminderDate(
     }
   }
 
-  // 3. 一般固定提醒：絕不被子項目日期覆蓋
+  // 3. 進行中週期生活記事：套用做法 3（寬限期保留逾期 ＋ 跨期自動接棒）
+  if (!transaction.is_settled && !isRelay && rawReminderDate) {
+    const recurringState = getRecurringMemoScheduleInfo(transaction, referenceDate);
+    if (recurringState) {
+      return recurringState.effectiveYmd;
+    }
+  }
+
+  // 4. 一般固定提醒：絕不被子項目日期覆蓋
   return rawReminderDate || null;
+}
+
+export const MAX_RECURRING_CHECKIN_LOGS = 20;
+
+const VALID_RECURRING_REPEATS = new Set<MemoRepeatFrequency>([
+  'weekly',
+  'biweekly',
+  'monthly',
+  'lunar_1_15',
+  'lunar_2_16',
+  'yearly',
+]);
+
+/**
+ * 判斷一則記事是否帶有週期重複規則（不限是否已結案，用於重啟舊週期卡或歷史比對）
+ */
+export function hasRecurringMemoRule(
+  item?: {
+    type?: string;
+    reminder_date?: string | null;
+    reminder_repeat?: MemoRepeatFrequency | null;
+    reminder_relay?: boolean;
+    merchant?: string;
+  } | null
+): boolean {
+  if (!item) return false;
+  if (item.type && item.type !== 'memo') return false;
+  if (isMemoRelayEnabled(item)) return false;
+  const decoded = decodeMemoMerchantTag(item.merchant);
+  const rawDate = item.reminder_date || decoded.reminderDate;
+  const rawRepeat = item.reminder_repeat || decoded.reminderRepeat;
+  return Boolean(rawDate && rawRepeat && VALID_RECURRING_REPEATS.has(rawRepeat));
+}
+
+/**
+ * 判斷一則記事是否為「進行中的單筆週期重複提醒」（方案 A）
+ */
+export function isRecurringMemo(
+  item?: {
+    type?: string;
+    is_settled?: boolean;
+    reminder_date?: string | null;
+    reminder_repeat?: MemoRepeatFrequency | null;
+    reminder_relay?: boolean;
+    merchant?: string;
+  } | null
+): boolean {
+  if (!item || item.is_settled) return false;
+  return hasRecurringMemoRule(item);
+}
+
+/**
+ * 取得進行中週期記事之做法 3 排程狀態（寬限期逾期、當期、下期、跨期數）
+ */
+export function getRecurringMemoScheduleInfo(
+  transaction?: {
+    type?: string;
+    is_settled?: boolean;
+    reminder_date?: string | null;
+    reminder_calendar?: CalendarSystem | null;
+    reminder_repeat?: MemoRepeatFrequency | null;
+    reminder_relay?: boolean;
+    merchant?: string;
+  } | null,
+  referenceDate: Date = new Date()
+): RecurringMemoScheduleState | null {
+  if (!isRecurringMemo(transaction)) return null;
+  const decoded = decodeMemoMerchantTag(transaction?.merchant);
+  const rawDate = transaction?.reminder_date || decoded.reminderDate;
+  const rawRepeat = transaction?.reminder_repeat || decoded.reminderRepeat;
+  const rawCal: CalendarSystem =
+    rawRepeat === 'lunar_1_15' || rawRepeat === 'lunar_2_16'
+      ? 'lunar'
+      : (transaction?.reminder_calendar || decoded.reminderCalendar || 'solar');
+  if (!rawDate || !rawRepeat || rawRepeat === 'once') return null;
+  const todayYmd = getLocalDateYmd(referenceDate);
+  return resolveRecurringMemoSchedule(rawDate, rawRepeat, rawCal, todayYmd);
+}
+
+export interface MemoCheckInRecord {
+  dateYmd: string;
+  memberName: string;
+  periodYmd?: string;
+  note?: string;
+  rawLine: string;
+}
+
+const CHECKIN_LINE_REGEX = /^✓\s*(\d{4})[/-](\d{2})[/-](\d{2})\s+([^·\[\n]+?)辦妥(?:\s*\[期:(\d{4}-\d{2}-\d{2})\])?(?:\s*·\s*(.+))?$/;
+
+/**
+ * 解析存在 completion_note 中的近期週期打卡履歷（由新到舊排序）
+ */
+export function parseRecurringCheckInLog(completionNote?: string | null): MemoCheckInRecord[] {
+  if (!completionNote || !completionNote.trim()) return [];
+  const lines = completionNote.split(/\r?\n/);
+  const records: MemoCheckInRecord[] = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    const match = line.match(CHECKIN_LINE_REGEX);
+    if (!match) continue;
+    const [, y, m, d, namePart, periodYmd, notePart] = match;
+    records.push({
+      dateYmd: `${y}-${m}-${d}`,
+      memberName: (namePart || '成員').trim(),
+      periodYmd: periodYmd || undefined,
+      note: notePart?.trim() || undefined,
+      rawLine: line,
+    });
+  }
+  return records;
+}
+
+/**
+ * 格式化單筆打卡履歷供介面親切顯示（自動隱藏內部 [期:YYYY-MM-DD] 標記）
+ */
+export function formatCheckInRecordDisplay(rec: MemoCheckInRecord): {
+  dateText: string;
+  memberName: string;
+  note?: string;
+  periodLabel?: string;
+} {
+  const parts = rec.dateYmd.split('-');
+  const nowYear = String(new Date().getFullYear());
+  const dateText =
+    parts.length === 3
+      ? (parts[0] === nowYear ? `${Number(parts[1])}/${Number(parts[2])}` : `${parts[0]}/${Number(parts[1])}/${Number(parts[2])}`)
+      : rec.dateYmd;
+  let periodLabel: string | undefined;
+  if (rec.periodYmd) {
+    const pParts = rec.periodYmd.split('-');
+    if (pParts.length === 3) {
+      periodLabel = `${Number(pParts[1])}/${Number(pParts[2])} 期`;
+    }
+  }
+  return {
+    dateText,
+    memberName: rec.memberName,
+    note: rec.note,
+    periodLabel,
+  };
+}
+
+/**
+ * 將一筆新的打卡紀錄插至履歷最上方，並嚴格限制保留最新 maxCount 筆（預設 20 筆）
+ */
+export function appendRecurringCheckInLog(
+  existingNote: string | undefined | null,
+  entry: {
+    dateYmd: string;
+    memberName: string;
+    periodYmd?: string;
+    note?: string;
+  },
+  maxCount: number = MAX_RECURRING_CHECKIN_LOGS
+): string {
+  const dateSlash = entry.dateYmd.trim().slice(0, 10).replace(/-/g, '/');
+  const cleanName = (entry.memberName || '成員').trim().replace(/\s+/g, ' ');
+  const cleanNote = (entry.note || '').replace(/\r?\n/g, ' ').trim();
+  const periodPart = entry.periodYmd && /^\d{4}-\d{2}-\d{2}$/.test(entry.periodYmd)
+    ? ` [期:${entry.periodYmd}]`
+    : '';
+  const notePart = cleanNote ? ` · ${cleanNote}` : '';
+  const newLine = `✓ ${dateSlash} ${cleanName}辦妥${periodPart}${notePart}`;
+
+  const existingRecords = parseRecurringCheckInLog(existingNote);
+  const lines = [newLine, ...existingRecords.map(r => r.rawLine)];
+  return lines.slice(0, Math.max(1, maxCount)).join('\n');
+}
+
+/**
+ * 移除最新一筆打卡紀錄（供「↩️ 撤銷最近一次打卡」使用）
+ */
+export function removeLatestRecurringCheckInLog(
+  existingNote?: string | null
+): {
+  removed: MemoCheckInRecord | null;
+  remainingNote: string;
+  previousRecord: MemoCheckInRecord | null;
+} {
+  const records = parseRecurringCheckInLog(existingNote);
+  if (records.length === 0) {
+    return {
+      removed: null,
+      remainingNote: '',
+      previousRecord: null,
+    };
+  }
+  const [removed, ...rest] = records;
+  return {
+    removed,
+    remainingNote: rest.map(r => r.rawLine).join('\n'),
+    previousRecord: rest[0] || null,
+  };
+}
+
+/**
+ * 格式化進行中週期記事卡片底部之「上次辦妥」簡潔摘要
+ * 例如：「上次 🐰 瑩媽 11/22 辦妥」
+ */
+export function formatRecurringLastCheckInSummary(
+  tx: {
+    completion_note?: string;
+    completed_by?: string;
+    completed_at?: string;
+    updated_at?: string;
+  },
+  completer?: { display_name?: string; avatar_url?: string } | null,
+  fallbackUpdatedAt?: string
+): string | null {
+  const records = parseRecurringCheckInLog(tx.completion_note);
+  if (records.length > 0) {
+    const latest = formatCheckInRecordDisplay(records[0]);
+    const avatar = completer?.avatar_url ? `${completer.avatar_url} ` : '';
+    return `上次 ${avatar}${latest.memberName} ${latest.dateText} 辦妥`;
+  }
+  if (tx.completed_by || tx.completed_at) {
+    const dateStr = formatMemoCompletedDate(tx.completed_at, fallbackUpdatedAt || tx.updated_at);
+    const avatar = completer?.avatar_url ? `${completer.avatar_url} ` : '';
+    const name = completer?.display_name || '成員';
+    return dateStr ? `上次 ${avatar}${name} ${dateStr} 辦妥` : `上次 ${avatar}${name} 辦妥`;
+  }
+  return null;
+}
+
+/**
+ * 尋找可安全整併進單筆週期記事的舊重複歷史卡：
+ * - 同帳本、type === 'memo'、is_settled === true、id 不同
+ * - 清理後正文與進行中週期記事完全相同
+ * - 嚴格排除有照片、有主動連動交易、或被任何財務交易反向連動的卡片
+ */
+export function findMergeableLegacyRecurringMemos<
+  T extends {
+    id: string;
+    ledger_id?: string;
+    type?: string;
+    is_settled?: boolean;
+    note?: string;
+    image_url?: string;
+    linked_transaction_id?: string;
+    completed_at?: string;
+    transacted_at?: string;
+  }
+>(activeMemo: T, allTransactions: T[]): T[] {
+  if (!activeMemo || activeMemo.type !== 'memo' || activeMemo.is_settled) return [];
+  const targetNote = stripMemoInternalTag(activeMemo.note || '').trim();
+  if (!targetNote) return [];
+
+  const linkedByFinancialTxIds = new Set<string>();
+  for (const t of allTransactions) {
+    if (t.type !== 'memo' && t.linked_transaction_id) {
+      linkedByFinancialTxIds.add(t.linked_transaction_id);
+    }
+  }
+
+  return allTransactions
+    .filter((t) => {
+      if (!t || t.id === activeMemo.id) return false;
+      if (activeMemo.ledger_id && t.ledger_id && t.ledger_id !== activeMemo.ledger_id) return false;
+      if (t.type !== 'memo' || !t.is_settled) return false;
+      if (t.image_url) return false;
+      if (t.linked_transaction_id) return false;
+      if (linkedByFinancialTxIds.has(t.id)) return false;
+      return stripMemoInternalTag(t.note || '').trim() === targetNote;
+    })
+    .sort((a, b) => {
+      const ta = new Date(a.completed_at || a.transacted_at || 0).getTime();
+      const tb = new Date(b.completed_at || b.transacted_at || 0).getTime();
+      return tb - ta;
+    });
 }
 
 /**

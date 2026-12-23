@@ -20,6 +20,12 @@ import {
   getEffectiveMemoReminderDate,
   isMemoRelayEnabled,
   getMemoRelayOffsetDays,
+  isRecurringMemo,
+  appendRecurringCheckInLog,
+  parseRecurringCheckInLog,
+  removeLatestRecurringCheckInLog,
+  findMergeableLegacyRecurringMemos,
+  MAX_RECURRING_CHECKIN_LOGS,
   BUILTIN_MEMO_TEMPLATES,
   applyChecklistTemplate,
   formatLinkedTransactionSummary,
@@ -1001,6 +1007,64 @@ describe('生活備忘與待辦清單核心模組測試 (memo.ts)', () => {
             completedDate: '',
           })
         ).toBe('🐹 智爸 12/12 記錄 · 已辦妥');
+      });
+    });
+
+    describe('方案 A：單筆週期記事打卡履歷與舊歷史卡篩選', () => {
+      it('getEffectiveMemoReminderDate 應自動套用做法 3（寬限期保留逾期、跨期接棒）', () => {
+        const weeklyTx = {
+          type: 'memo',
+          is_settled: false,
+          reminder_date: '2026-11-08',
+          reminder_calendar: 'solar' as const,
+          reminder_repeat: 'weekly' as const,
+          note: '洋領鮮奶',
+        };
+        expect(isRecurringMemo(weeklyTx)).toBe(true);
+        // 寬限期內 (11/10) 保留 11/8 逾期
+        expect(getEffectiveMemoReminderDate(weeklyTx, new Date(2026, 10, 10, 10, 0, 0))).toBe('2026-11-08');
+        // 跨入下一期 (11/15) 自動接棒
+        expect(getEffectiveMemoReminderDate(weeklyTx, new Date(2026, 10, 15, 10, 0, 0))).toBe('2026-11-15');
+        // 連續多期沒勾 (11/25) 對齊最新一期 11/22
+        expect(getEffectiveMemoReminderDate(weeklyTx, new Date(2026, 10, 25, 10, 0, 0))).toBe('2026-11-22');
+      });
+
+      it('appendRecurringCheckInLog 應維持最新在上並上限 20 筆；removeLatest 僅移除最新一筆', () => {
+        let log = '';
+        for (let i = 1; i <= 24; i++) {
+          const day = String(i).padStart(2, '0');
+          log = appendRecurringCheckInLog(log, {
+            dateYmd: `2026-11-${day}`,
+            memberName: i % 2 === 0 ? '瑩媽' : '智爸',
+            periodYmd: `2026-11-${day}`,
+            note: `第${i}次`,
+          });
+        }
+        const parsed = parseRecurringCheckInLog(log);
+        expect(parsed).toHaveLength(MAX_RECURRING_CHECKIN_LOGS);
+        expect(parsed[0].dateYmd).toBe('2026-11-24');
+        expect(parsed[0].periodYmd).toBe('2026-11-24');
+        expect(parsed[0].note).toBe('第24次');
+
+        const undone = removeLatestRecurringCheckInLog(log);
+        expect(undone.removed?.dateYmd).toBe('2026-11-24');
+        expect(undone.previousRecord?.dateYmd).toBe('2026-11-23');
+        expect(parseRecurringCheckInLog(undone.remainingNote)).toHaveLength(MAX_RECURRING_CHECKIN_LOGS - 1);
+      });
+
+      it('findMergeableLegacyRecurringMemos 應嚴格排除有照片、有連動或被反向連動的舊卡', () => {
+        const active = { id: 'a1', ledger_id: 'l1', type: 'memo', is_settled: false, note: '洋領鮮奶' };
+        const pool = [
+          active,
+          { id: 'old-ok', ledger_id: 'l1', type: 'memo', is_settled: true, note: '洋領鮮奶', completed_at: '2026-11-22T01:00:00Z' },
+          { id: 'old-photo', ledger_id: 'l1', type: 'memo', is_settled: true, note: '洋領鮮奶', image_url: 'https://x/y.jpg' },
+          { id: 'old-linked', ledger_id: 'l1', type: 'memo', is_settled: true, note: '洋領鮮奶', linked_transaction_id: 'exp-1' },
+          { id: 'old-rev', ledger_id: 'l1', type: 'memo', is_settled: true, note: '洋領鮮奶' },
+          { id: 'exp-rev', ledger_id: 'l1', type: 'expense', is_settled: false, note: '鮮奶', linked_transaction_id: 'old-rev' },
+          { id: 'other-note', ledger_id: 'l1', type: 'memo', is_settled: true, note: '別的事' },
+        ];
+        const res = findMergeableLegacyRecurringMemos(active, pool);
+        expect(res.map(r => r.id)).toEqual(['old-ok']);
       });
     });
   });

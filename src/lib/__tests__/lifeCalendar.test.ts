@@ -346,4 +346,39 @@ describe('lifeCalendar', () => {
     // 若該成員沒有任何個人課表，mine 應回傳空陣列
     expect(filterWeeklyTimetablesByScope([dadTimetable, archivedDadTimetable], 'mine', members[1].id)).toEqual([]);
   });
+
+  it('進行中週期記事應在行事曆預標未來週期提醒日，且紅點計數仍僅算當期 1 筆', () => {
+    const recurringMemo = makeMemo({
+      id: 'rec-milk',
+      note: '洋領鮮奶',
+      reminder_date: '2026-12-21',
+      reminder_calendar: 'solar',
+      reminder_repeat: 'weekly',
+    });
+
+    const data = buildLifeCalendarData({
+      transactions: [recurringMemo],
+      timetables: [],
+      members,
+      currentUser: members[0],
+      scope: 'all',
+      now,
+    });
+
+    expect(data.eventDotDateSet.has('2026-12-21')).toBe(true);
+    expect(data.eventDotDateSet.has('2026-12-28')).toBe(true);
+    expect(data.eventDotDateSet.has('2027-01-04')).toBe(true);
+    expect(computeLifeTabBadgeCount([recurringMemo], members[0].id, now)).toBe(1);
+
+    const nextWeekDetail = buildSingleDayCalendarSection({
+      dateYmd: '2026-12-28',
+      transactions: [recurringMemo],
+      timetables: [],
+      members,
+      currentUser: members[0],
+      scope: 'all',
+      now,
+    });
+    expect(nextWeekDetail.todos.some((t) => t.tx.id === 'rec-milk' && t.isProjectedRecurring)).toBe(true);
+  });
 });

@@ -15,8 +15,14 @@ import { Transaction } from '../types/database';
 import { useLedger } from '../context/LedgerContext';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
-import { parseMemoNote, decodeMemoMerchantTag } from '../lib/memo';
-import { formatMemoReminderBadge, getNextMemoReminderDate } from '../lib/lunar';
+import {
+  parseMemoNote,
+  decodeMemoMerchantTag,
+  isRecurringMemo,
+  getRecurringMemoScheduleInfo,
+} from '../lib/memo';
+import { formatMemoReminderBadge } from '../lib/lunar';
+import { showConfirm } from '../lib/alert';
 import { HorizontalScrollView } from './HorizontalScrollView';
 
 const QUICK_COMPLETION_TAGS = ['已在全聯買齊', '已送達家中', '已繳費完成', '發票已留存', '無額外花費'];
@@ -29,6 +35,8 @@ interface MemoCompletionModalProps {
   onClose: () => void;
   onCompleteOnly: (memoId: string, completedBy: string, note?: string) => Promise<void>;
   onLinkExpense: (memo: Transaction, completedBy: string, note?: string) => void;
+  onSkipPeriod?: (memoId: string) => Promise<void>;
+  onStopRecurring?: (memoId: string, completedBy: string, note?: string) => Promise<void>;
 }
 
 export const MemoCompletionModal: React.FC<MemoCompletionModalProps> = ({
@@ -39,6 +47,8 @@ export const MemoCompletionModal: React.FC<MemoCompletionModalProps> = ({
   onClose,
   onCompleteOnly,
   onLinkExpense,
+  onSkipPeriod,
+  onStopRecurring,
 }) => {
   const { isDark, colors } = useTheme();
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
@@ -49,12 +59,13 @@ export const MemoCompletionModal: React.FC<MemoCompletionModalProps> = ({
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [keyboardOffset, setKeyboardOffset] = useState<number>(0);
 
-  // 初始化辦妥人員與回報說明
+  // 初始化辦妥人員與回報說明（進行中週期記事預設清空輸入框，避免誤帶舊打卡履歷）
   useEffect(() => {
     if (visible && memo) {
-      const defaultPerson = initialCompleterId || memo.completed_by || currentUser?.id || members[0]?.id || '';
+      const recurring = isRecurringMemo(memo);
+      const defaultPerson = initialCompleterId || (recurring ? currentUser?.id : memo.completed_by) || currentUser?.id || members[0]?.id || '';
       setCompleterId(defaultPerson);
-      setCompletionNote(initialNote || memo.completion_note || '');
+      setCompletionNote(recurring ? '' : (initialNote || memo.completion_note || ''));
       setSubmitting(false);
     }
   }, [visible, memo, initialCompleterId, initialNote, currentUser?.id, members]);
@@ -84,6 +95,8 @@ export const MemoCompletionModal: React.FC<MemoCompletionModalProps> = ({
 
   const creator = memo ? getMemberById(memo.paid_by) || memo.payer_profile : undefined;
 
+  const isRecurring = useMemo(() => (memo ? isRecurringMemo(memo) : false), [memo]);
+
   const reminderInfo = useMemo(() => {
     if (!memo) return null;
     const decoded = decodeMemoMerchantTag(memo.merchant);
@@ -91,16 +104,17 @@ export const MemoCompletionModal: React.FC<MemoCompletionModalProps> = ({
     if (!rDate) return null;
     const rCal = memo.reminder_calendar || decoded.reminderCalendar || 'solar';
     const rRep = memo.reminder_repeat || decoded.reminderRepeat || 'once';
-    const badge = formatMemoReminderBadge(rDate, rCal, rRep);
+    const schedule = isRecurring ? getRecurringMemoScheduleInfo(memo) : null;
+    const effectiveDate = schedule?.effectiveYmd || rDate;
+    const badge = formatMemoReminderBadge(effectiveDate, rCal, rRep);
     let nextBadge = null;
-    if (rRep !== 'once') {
-      const nextYmd = getNextMemoReminderDate(rDate, rRep, rCal);
-      nextBadge = formatMemoReminderBadge(nextYmd, rCal, 'once');
+    if (schedule?.nextYmd) {
+      nextBadge = formatMemoReminderBadge(schedule.nextYmd, rCal, 'once');
     }
-    return { badge, nextBadge, rRep };
-  }, [memo]);
+    return { badge, nextBadge, rRep, schedule };
+  }, [memo, isRecurring]);
 
-  // 僅標記完成 (無支出)
+  // 僅標記完成 / 週期原地打卡推進下期
   const handleCompleteOnly = async () => {
     if (!memo || submitting) return;
     setSubmitting(true);
@@ -110,6 +124,38 @@ export const MemoCompletionModal: React.FC<MemoCompletionModalProps> = ({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  // 略過本期
+  const handleSkipPeriod = async () => {
+    if (!memo || !onSkipPeriod || submitting) return;
+    setSubmitting(true);
+    try {
+      await onSkipPeriod(memo.id);
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // 停止週期並結案
+  const handleStopRecurring = () => {
+    if (!memo || !onStopRecurring || submitting) return;
+    showConfirm(
+      '停止週期並結案？',
+      '確定要結束這項週期提醒嗎？結案後將移至已辦妥歸檔，不再自動提醒（原本的打卡紀錄仍會保留）。',
+      async () => {
+        setSubmitting(true);
+        try {
+          await onStopRecurring(memo.id, completerId || currentUser?.id, completionNote.trim() || undefined);
+          onClose();
+        } finally {
+          setSubmitting(false);
+        }
+      },
+      undefined,
+      { confirmText: '停止並結案', cancelText: '再想想' }
+    );
   };
 
   // 連動記一筆支出
@@ -140,8 +186,10 @@ export const MemoCompletionModal: React.FC<MemoCompletionModalProps> = ({
           {/* 頂部標題列 */}
           <View style={styles.headerRow}>
             <View style={styles.headerTitleGroup}>
-              <Text style={styles.headerIcon}>🎉</Text>
-              <Text style={styles.headerTitle} maxFontSizeMultiplier={1.15}>辦妥生活待辦</Text>
+              <Text style={styles.headerIcon}>{isRecurring ? '🔄' : '🎉'}</Text>
+              <Text style={styles.headerTitle} maxFontSizeMultiplier={1.15}>
+                {isRecurring ? '週期提醒打卡' : '辦妥生活待辦'}
+              </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <Text style={styles.closeBtnText}>✕</Text>
@@ -170,12 +218,14 @@ export const MemoCompletionModal: React.FC<MemoCompletionModalProps> = ({
               )}
               {!!reminderInfo?.badge && (
                 <Text style={styles.memoPreviewCreator} maxFontSizeMultiplier={1.06}>
-                  {reminderInfo.badge.isLunar ? '🏮 ' : '⏰ '}排定提醒：{reminderInfo.badge.fullText}
+                  {reminderInfo.schedule?.isGraceOverdue
+                    ? `⚠️ 上期逾期 (${reminderInfo.schedule.overdueDays}天)：${reminderInfo.badge.fullText}`
+                    : `${reminderInfo.badge.isLunar ? '🏮 ' : '⏰ '}排定提醒：${reminderInfo.badge.fullText}`}
                 </Text>
               )}
               {!!reminderInfo?.nextBadge && (
-                <Text style={[styles.memoPreviewCreator, { color: '#D97706', fontWeight: '700', marginTop: 2 }]} maxFontSizeMultiplier={1.06}>
-                  🔄 標記辦妥後，將自動接力產生下一期：{reminderInfo.nextBadge.fullText}
+                <Text style={[styles.memoPreviewCreator, { color: isDark ? '#FCD34D' : '#D97706', fontWeight: '700', marginTop: 2 }]} maxFontSizeMultiplier={1.06}>
+                  🔄 打卡後原地推進：{reminderInfo.nextBadge.isLunar ? reminderInfo.nextBadge.dateText : (reminderInfo.schedule?.nextYmd || reminderInfo.nextBadge.dateText)}（不新增重複卡）
                 </Text>
               )}
               <Text style={styles.memoPreviewCreator} maxFontSizeMultiplier={1.06}>
@@ -256,10 +306,12 @@ export const MemoCompletionModal: React.FC<MemoCompletionModalProps> = ({
               >
                 <View style={styles.btnTextCol}>
                   <Text style={styles.linkExpenseBtnTitle} maxFontSizeMultiplier={1.15}>
-                    💰 連動記帳 / 轉帳 / 接力待辦
+                    {isRecurring ? '💰 連動記帳並推進下期' : '💰 連動記帳 / 轉帳 / 接力待辦'}
                   </Text>
                   <Text style={styles.linkExpenseBtnDesc} maxFontSizeMultiplier={1.06}>
-                    支援支出、收入、轉帳發零用錢或接續下一則待辦，雙向綁定紀錄
+                    {isRecurring
+                      ? '獨立建立收支明細並雙向綁定，原週期提醒自動推進下一期'
+                      : '支援支出、收入、轉帳發零用錢或接續下一則待辦，雙向綁定紀錄'}
                   </Text>
                 </View>
                 <Text style={styles.linkExpenseBtnArrow}>›</Text>
@@ -272,9 +324,38 @@ export const MemoCompletionModal: React.FC<MemoCompletionModalProps> = ({
                 activeOpacity={0.8}
               >
                 <Text style={styles.completeOnlyBtnText} maxFontSizeMultiplier={1.12}>
-                  ✓ 僅標記完成 (無支出 / 純待辦)
+                  {isRecurring ? '✓ 本期辦妥並推進下期' : '✓ 僅標記完成 (無支出 / 純待辦)'}
                 </Text>
               </TouchableOpacity>
+
+              {isRecurring && (onSkipPeriod || onStopRecurring) && (
+                <View style={styles.recurringSecondaryRow}>
+                  {onSkipPeriod && (
+                    <TouchableOpacity
+                      style={[styles.recurringSecondaryBtn, submitting && styles.btnDisabled]}
+                      onPress={handleSkipPeriod}
+                      disabled={submitting}
+                      activeOpacity={0.75}
+                    >
+                      <Text style={styles.recurringSecondaryBtnText} maxFontSizeMultiplier={1.08}>
+                        ⏭️ 略過本期
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                  {onStopRecurring && (
+                    <TouchableOpacity
+                      style={[styles.recurringStopBtn, submitting && styles.btnDisabled]}
+                      onPress={handleStopRecurring}
+                      disabled={submitting}
+                      activeOpacity={0.75}
+                    >
+                      <Text style={styles.recurringStopBtnText} maxFontSizeMultiplier={1.08}>
+                        🛑 停止週期並結案
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
 
               <TouchableOpacity
                 style={styles.cancelBtn}
@@ -525,6 +606,40 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   },
   btnDisabled: {
     opacity: 0.5,
+  },
+  recurringSecondaryRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  recurringSecondaryBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: isDark ? colors.border.default : '#CBD5E1',
+    backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recurringSecondaryBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: colors.text.secondary,
+  },
+  recurringStopBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(239, 68, 68, 0.45)' : '#FECACA',
+    backgroundColor: isDark ? 'rgba(239, 68, 68, 0.14)' : '#FEF2F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recurringStopBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: isDark ? '#FCA5A5' : '#DC2626',
   },
   cancelBtn: {
     paddingVertical: 8,

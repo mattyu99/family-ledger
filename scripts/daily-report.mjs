@@ -592,6 +592,179 @@ export async function checkCreditCardAlerts(
   }
 }
 
+const REPORT_LUNAR_INFO_2020 = [
+  0x07954, 0x06aa0, 0x0ad50, 0x05b52, 0x04b60, 0x0a6e6, 0x0a4f0, 0x05260, 0x0ea65, 0x0d520,
+  0x0daa0, 0x076a3, 0x096d0, 0x04afb, 0x04ad0, 0x0a4d0, 0x1d0b6, 0x0d250, 0x0d520, 0x0dd45,
+  0x0b5a0,
+];
+
+function reportGetLeapMonth(ly) {
+  const idx = ly - 2020;
+  if (idx < 0 || idx >= REPORT_LUNAR_INFO_2020.length) return 0;
+  return REPORT_LUNAR_INFO_2020[idx] & 0xf;
+}
+
+function reportGetLeapDays(ly) {
+  if (!reportGetLeapMonth(ly)) return 0;
+  return (REPORT_LUNAR_INFO_2020[ly - 2020] & 0x10000) ? 30 : 29;
+}
+
+function reportGetLunarMonthDays(ly, lm, isLeap = false) {
+  const idx = ly - 2020;
+  if (idx < 0 || idx >= REPORT_LUNAR_INFO_2020.length) return 30;
+  if (isLeap) return reportGetLeapMonth(ly) === lm ? reportGetLeapDays(ly) : 29;
+  return (REPORT_LUNAR_INFO_2020[idx] & (0x10000 >> lm)) ? 30 : 29;
+}
+
+function reportGetLunarYearDays(ly) {
+  const idx = ly - 2020;
+  if (idx < 0 || idx >= REPORT_LUNAR_INFO_2020.length) return 354;
+  let sum = 348;
+  for (let i = 0x8000; i > 0x8; i >>= 1) sum += (REPORT_LUNAR_INFO_2020[idx] & i) ? 1 : 0;
+  return sum + reportGetLeapDays(ly);
+}
+
+function reportFormatYmd(y, m, d) {
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+function reportSolarToLunar(ymd) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const baseUTC = Date.UTC(2020, 0, 25);
+  let offset = Math.round((Date.UTC(y, m - 1, d) - baseUTC) / 86400000);
+  if (offset < 0) return null;
+  let ly = 2020;
+  while (ly <= 2040) {
+    const yd = reportGetLunarYearDays(ly);
+    if (offset < yd) break;
+    offset -= yd;
+    ly++;
+  }
+  if (ly > 2040) return null;
+  const leap = reportGetLeapMonth(ly);
+  let lm = 1;
+  let isLeap = false;
+  for (let i = 1; i <= 12; i++) {
+    const md = reportGetLunarMonthDays(ly, i, false);
+    if (offset < md) { lm = i; isLeap = false; break; }
+    offset -= md;
+    if (leap === i) {
+      const ld = reportGetLeapDays(ly);
+      if (offset < ld) { lm = i; isLeap = true; break; }
+      offset -= ld;
+    }
+  }
+  return { ly, lm, ld: offset + 1, isLeap };
+}
+
+function reportLunarToSolarYmd(ly, lm, ld, isLeap = false) {
+  let offset = 0;
+  for (let y = 2020; y < ly; y++) offset += reportGetLunarYearDays(y);
+  const leap = reportGetLeapMonth(ly);
+  const effLeap = isLeap && leap === lm;
+  for (let m = 1; m < lm; m++) {
+    offset += reportGetLunarMonthDays(ly, m, false);
+    if (leap === m) offset += reportGetLeapDays(ly);
+  }
+  if (effLeap) offset += reportGetLunarMonthDays(ly, lm, false);
+  const maxD = reportGetLunarMonthDays(ly, lm, effLeap);
+  offset += Math.max(1, Math.min(maxD, ld)) - 1;
+  const target = new Date(Date.UTC(2020, 0, 25, 12, 0, 0) + offset * 86400000);
+  return reportFormatYmd(target.getUTCFullYear(), target.getUTCMonth() + 1, target.getUTCDate());
+}
+
+function reportAdvanceLunarMonth(ly, lm, isLeap) {
+  if (!isLeap && reportGetLeapMonth(ly) === lm) return { ly, lm, isLeap: true };
+  if (lm < 12) return { ly, lm: lm + 1, isLeap: false };
+  return { ly: Math.min(2040, ly + 1), lm: 1, isLeap: false };
+}
+
+function reportStepRecurring(baseYmd, rep, cal, anchorDay) {
+  const [y, m, d] = baseYmd.split('-').map(Number);
+  if (rep === 'weekly') {
+    const dt = new Date(y, m - 1, d + 7);
+    return reportFormatYmd(dt.getFullYear(), dt.getMonth() + 1, dt.getDate());
+  }
+  if (rep === 'biweekly') {
+    const dt = new Date(y, m - 1, d + 14);
+    return reportFormatYmd(dt.getFullYear(), dt.getMonth() + 1, dt.getDate());
+  }
+  if (rep === 'lunar_1_15') {
+    const l = reportSolarToLunar(baseYmd);
+    if (!l) return baseYmd;
+    if (l.ld < 15) return reportLunarToSolarYmd(l.ly, l.lm, 15, l.isLeap);
+    const nm = reportAdvanceLunarMonth(l.ly, l.lm, l.isLeap);
+    return reportLunarToSolarYmd(nm.ly, nm.lm, 1, nm.isLeap);
+  }
+  if (rep === 'lunar_2_16') {
+    const l = reportSolarToLunar(baseYmd);
+    if (!l) return baseYmd;
+    if (l.ld < 2) return reportLunarToSolarYmd(l.ly, l.lm, 2, l.isLeap);
+    if (l.ld < 16) return reportLunarToSolarYmd(l.ly, l.lm, 16, l.isLeap);
+    const nm = reportAdvanceLunarMonth(l.ly, l.lm, l.isLeap);
+    return reportLunarToSolarYmd(nm.ly, nm.lm, 2, nm.isLeap);
+  }
+  if (cal === 'lunar') {
+    const l = reportSolarToLunar(baseYmd);
+    if (!l) return baseYmd;
+    const targetDay = anchorDay || l.ld;
+    if (rep === 'monthly') {
+      const nm = reportAdvanceLunarMonth(l.ly, l.lm, l.isLeap);
+      return reportLunarToSolarYmd(nm.ly, nm.lm, Math.min(targetDay, reportGetLunarMonthDays(nm.ly, nm.lm, nm.isLeap)), nm.isLeap);
+    }
+    if (rep === 'yearly') {
+      const ny = Math.min(2040, l.ly + 1);
+      const useLeap = l.isLeap && reportGetLeapMonth(ny) === l.lm;
+      return reportLunarToSolarYmd(ny, l.lm, Math.min(targetDay, reportGetLunarMonthDays(ny, l.lm, useLeap)), useLeap);
+    }
+  } else {
+    const targetDay = anchorDay || d;
+    if (rep === 'monthly') {
+      const nm = m === 12 ? 1 : m + 1;
+      const ny = m === 12 ? y + 1 : y;
+      const maxD = new Date(ny, nm, 0).getDate();
+      return reportFormatYmd(ny, nm, Math.min(targetDay, maxD));
+    }
+    if (rep === 'yearly') {
+      const ny = y + 1;
+      const maxD = new Date(ny, m, 0).getDate();
+      return reportFormatYmd(ny, m, Math.min(targetDay, maxD));
+    }
+  }
+  return baseYmd;
+}
+
+/**
+ * 依「做法 3」解析週期生活記事於日報當天之有效提醒日期（寬限期保留逾期，跨期自動滾動）
+ */
+function resolveEffectiveMemoReminderYmdForReport(memo, todayYmd) {
+  const merchant = typeof memo?.merchant === 'string' ? memo.merchant : '';
+  const segs = merchant.split('|');
+  let rawDate = memo?.reminder_date || '';
+  let cal = 'solar';
+  let rep = 'once';
+  let isRelay = false;
+  for (const seg of segs) {
+    if (!rawDate && seg.startsWith('remind:')) rawDate = seg.slice(7).trim();
+    else if (seg.startsWith('cal:')) cal = seg.slice(4).trim() === 'lunar' ? 'lunar' : 'solar';
+    else if (seg.startsWith('rep:')) rep = seg.slice(4).trim();
+    else if (seg === 'relay:1' || seg === 'relay:true') isRelay = true;
+  }
+  if (!rawDate) return null;
+  if (isRelay || !rep || rep === 'once' || rawDate >= todayYmd) return rawDate;
+  const effCal = rep === 'lunar_1_15' || rep === 'lunar_2_16' ? 'lunar' : cal;
+  const anchorDay = effCal === 'lunar'
+    ? (reportSolarToLunar(rawDate)?.ld || Number(rawDate.split('-')[2]))
+    : Number(rawDate.split('-')[2]);
+  let curr = rawDate;
+  let nxt = reportStepRecurring(curr, rep, effCal, anchorDay);
+  for (let i = 0; i < 60 && nxt <= todayYmd && nxt > curr; i++) {
+    curr = nxt;
+    nxt = reportStepRecurring(curr, rep, effCal, anchorDay);
+  }
+  return curr;
+}
+
 /**
  * 檢查帳本內未完成的生活記事與待辦提醒（今日到期、逾期待辦與未來 3 天預告）
  * 具備逾期天數計算、責任人呈現、純淨標題排版與個人／群組隱私分流
@@ -639,8 +812,8 @@ export async function checkMemoAlerts(
     const overdueMemos = [];
 
     for (const m of memos) {
-      if (!m.reminder_date) continue;
-      const rYmd = m.reminder_date;
+      const rYmd = resolveEffectiveMemoReminderYmdForReport(m, todayYmd);
+      if (!rYmd) continue;
 
       const assignee = profileMap?.get(m.paid_by) || profileMap?.get(m.creator_id);
       const assigneeName = assignee ? assignee.display_name : '';

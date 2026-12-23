@@ -8,7 +8,10 @@ import {
   isMemoRelayEnabled,
   getMemoRelayOffsetDays,
   analyzeMemoRelaySchedule,
+  decodeMemoMerchantTag,
+  getLocalDateYmd,
 } from './memo';
+import { getUpcomingRecurringDates } from './lunar';
 import { groupCreditCardsByIssuer } from './bankIssuer';
 
 const BILLING_NOTIFICATIONS_STORAGE_KEY = '@family_ledger_billing_notifications_enabled';
@@ -669,6 +672,8 @@ export interface MemoTriggerPoint {
   date: Date;
   label: string;
   daysBefore?: number;
+  dueYmd?: string;
+  dueShortDate?: string;
 }
 
 export interface MemoNotificationSchedule {
@@ -688,8 +693,8 @@ export interface MemoNotificationSchedule {
 export const computeMemoNotificationTriggers = (
   memo: Pick<
     Transaction,
-    'type' | 'reminder_date' | 'reminder_relay' | 'reminder_relay_offset' | 'merchant' | 'note' | 'transacted_at' | 'created_at'
-  >,
+    'type' | 'reminder_date' | 'reminder_calendar' | 'reminder_repeat' | 'reminder_relay' | 'reminder_relay_offset' | 'merchant' | 'note' | 'transacted_at' | 'created_at'
+  > & { is_settled?: boolean },
   prefs?: Partial<NotificationPreferences>,
   now: Date = new Date()
 ): MemoNotificationSchedule => {
@@ -724,7 +729,6 @@ export const computeMemoNotificationTriggers = (
   const [y, m, d] = parts;
   const dueShortDate = `${m}/${d}`;
   const { hour, minute } = parseReminderTime(resolvedPrefs.dailyReminderTime);
-  const dueDayDate = new Date(y, m - 1, d, hour, minute, 0, 0);
 
   const isRelay = isMemoRelayEnabled(memo);
   const relayOverrideOffset = isRelay ? getMemoRelayOffsetDays(memo) : undefined;
@@ -738,23 +742,28 @@ export const computeMemoNotificationTriggers = (
     }
   }
 
-  const triggers: MemoTriggerPoint[] = [];
-  let modeLabel: string;
+  // 判斷是否為進行中週期記事：預排未來 3 期，即使使用者數週未開 App 仍準時響鈴！
+  const decodedMerchant = decodeMemoMerchantTag(memo.merchant);
+  const rawReminderDate = memo.reminder_date || decodedMerchant.reminderDate;
+  const repeatFreq = memo.reminder_repeat || decodedMerchant.reminderRepeat;
+  const repeatCal =
+    repeatFreq === 'lunar_1_15' || repeatFreq === 'lunar_2_16'
+      ? 'lunar'
+      : (memo.reminder_calendar || decodedMerchant.reminderCalendar || 'solar');
 
+  const todayYmd = getLocalDateYmd(now);
+  const targetDueDates: string[] =
+    !memo.is_settled && !isRelay && rawReminderDate && repeatFreq && repeatFreq !== 'once'
+      ? getUpcomingRecurringDates(rawReminderDate, repeatFreq, repeatCal, todayYmd, 3)
+      : [dueYmd];
+  const effectiveTargetDates = targetDueDates.length > 0 ? targetDueDates : [dueYmd];
+
+  let modeLabel: string;
   if (isRelay && relayOverrideOffset !== undefined) {
     if (relayOverrideOffset === 0) {
       modeLabel = '單則設定：僅當天';
     } else {
-      const daysBefore = Math.abs(relayOverrideOffset);
-      const advanceDate = new Date(y, m - 1, d - daysBefore, hour, minute, 0, 0);
-      triggers.push({
-        kind: 'advance',
-        type: 'memo_pre_reminder',
-        date: advanceDate,
-        label: `前 ${daysBefore} 天 ${resolvedPrefs.dailyReminderTime}`,
-        daysBefore,
-      });
-      modeLabel = `單則設定：提前 ${daysBefore} 天＋當天`;
+      modeLabel = `單則設定：提前 ${Math.abs(relayOverrideOffset)} 天＋當天`;
     }
   } else {
     switch (resolvedPrefs.memoAdvanceMode) {
@@ -762,48 +771,92 @@ export const computeMemoNotificationTriggers = (
         modeLabel = '跟隨預設：僅當天';
         break;
       case '1d':
-        triggers.push({
-          kind: 'advance',
-          type: 'memo_pre_reminder',
-          date: new Date(y, m - 1, d - 1, hour, minute, 0, 0),
-          label: `前 1 天 ${resolvedPrefs.dailyReminderTime}`,
-          daysBefore: 1,
-        });
         modeLabel = '跟隨預設：提前 1 天＋當天';
         break;
       case '3d':
-        triggers.push({
-          kind: 'advance',
-          type: 'memo_pre_reminder',
-          date: new Date(y, m - 1, d - 3, hour, minute, 0, 0),
-          label: `前 3 天 ${resolvedPrefs.dailyReminderTime}`,
-          daysBefore: 3,
-        });
         modeLabel = '跟隨預設：提前 3 天＋當天';
         break;
       case 'eve_20':
       default:
-        triggers.push({
-          kind: 'advance',
-          type: 'memo_pre_reminder',
-          date: new Date(y, m - 1, d - 1, 20, 0, 0, 0),
-          label: '前一晚 20:00',
-          daysBefore: 1,
-        });
         modeLabel = '跟隨預設：前一晚 20:00＋當天';
         break;
     }
   }
 
-  triggers.push({
-    kind: 'due_day',
-    type: 'memo_reminder',
-    date: dueDayDate,
-    label: `當天 ${resolvedPrefs.dailyReminderTime}`,
-  });
+  const triggers: MemoTriggerPoint[] = [];
+  for (const targetYmd of effectiveTargetDates) {
+    const tParts = targetYmd.split('-').map(Number);
+    if (tParts.length !== 3 || tParts.some(n => !Number.isFinite(n))) continue;
+    const [ty, tm, td] = tParts;
+    const tShortDate = `${tm}/${td}`;
+    const dueDayDate = new Date(ty, tm - 1, td, hour, minute, 0, 0);
+
+    if (isRelay && relayOverrideOffset !== undefined) {
+      if (relayOverrideOffset !== 0) {
+        const daysBefore = Math.abs(relayOverrideOffset);
+        triggers.push({
+          kind: 'advance',
+          type: 'memo_pre_reminder',
+          date: new Date(ty, tm - 1, td - daysBefore, hour, minute, 0, 0),
+          label: `前 ${daysBefore} 天 ${resolvedPrefs.dailyReminderTime}`,
+          daysBefore,
+          dueYmd: targetYmd,
+          dueShortDate: tShortDate,
+        });
+      }
+    } else {
+      switch (resolvedPrefs.memoAdvanceMode) {
+        case 'same_day':
+          break;
+        case '1d':
+          triggers.push({
+            kind: 'advance',
+            type: 'memo_pre_reminder',
+            date: new Date(ty, tm - 1, td - 1, hour, minute, 0, 0),
+            label: `前 1 天 ${resolvedPrefs.dailyReminderTime}`,
+            daysBefore: 1,
+            dueYmd: targetYmd,
+            dueShortDate: tShortDate,
+          });
+          break;
+        case '3d':
+          triggers.push({
+            kind: 'advance',
+            type: 'memo_pre_reminder',
+            date: new Date(ty, tm - 1, td - 3, hour, minute, 0, 0),
+            label: `前 3 天 ${resolvedPrefs.dailyReminderTime}`,
+            daysBefore: 3,
+            dueYmd: targetYmd,
+            dueShortDate: tShortDate,
+          });
+          break;
+        case 'eve_20':
+        default:
+          triggers.push({
+            kind: 'advance',
+            type: 'memo_pre_reminder',
+            date: new Date(ty, tm - 1, td - 1, 20, 0, 0, 0),
+            label: '前一晚 20:00',
+            daysBefore: 1,
+            dueYmd: targetYmd,
+            dueShortDate: tShortDate,
+          });
+          break;
+      }
+    }
+
+    triggers.push({
+      kind: 'due_day',
+      type: 'memo_reminder',
+      date: dueDayDate,
+      label: `當天 ${resolvedPrefs.dailyReminderTime}`,
+      dueYmd: targetYmd,
+      dueShortDate: tShortDate,
+    });
+  }
 
   return {
-    dueYmd,
+    dueYmd: dueYmd || `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`,
     dueShortDate,
     isRelay,
     relayOverrideOffset,
@@ -892,12 +945,13 @@ export const scheduleMemoReminderNotifications = async (
         if (trigger.date.getTime() <= now.getTime()) continue;
 
         if (trigger.kind === 'advance') {
+          const triggerDueShort = trigger.dueShortDate || schedule.dueShortDate;
           await Notifications.scheduleNotificationAsync({
             content: {
-              title: `🔔 ${scopeBadge}待辦預告 (${schedule.dueShortDate}到期)：【${title}】`,
-              body: `即將到期（${schedule.dueShortDate}）：${mainSummary}${assigneeText}`,
+              title: `🔔 ${scopeBadge}待辦預告 (${triggerDueShort}到期)：【${title}】`,
+              body: `即將到期（${triggerDueShort}）：${mainSummary}${assigneeText}`,
               sound: true,
-              data: { memoId: memo.id, type: 'memo_pre_reminder' },
+              data: { memoId: memo.id, type: 'memo_pre_reminder', dueYmd: trigger.dueYmd || schedule.dueYmd },
             },
             trigger: {
               type: Notifications.SchedulableTriggerInputTypes.DATE,

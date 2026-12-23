@@ -545,6 +545,27 @@ const AppContent: React.FC = () => {
     setCompletionTempCompleter('');
   };
 
+  const handleSkipMemoPeriod = async (memoId: string) => {
+    await updateTransaction(memoId, {
+      recurringAction: 'skip_period',
+    });
+    setCompletingMemo(null);
+    setCompletionTempNote('');
+    setCompletionTempCompleter('');
+  };
+
+  const handleStopRecurringMemo = async (memoId: string, completedBy: string, note?: string) => {
+    await updateTransaction(memoId, {
+      recurringAction: 'stop_and_settle',
+      completed_by: completedBy,
+      completed_at: new Date().toISOString(),
+      completion_note: note || undefined,
+    });
+    setCompletingMemo(null);
+    setCompletionTempNote('');
+    setCompletionTempCompleter('');
+  };
+
   const handleLinkExpenseFromCompletion = (memo: Transaction, completedBy: string, note?: string) => {
     setModalMode('expense');
     setModalLinkedMemoId(memo.id);
@@ -1667,6 +1688,8 @@ const AppContent: React.FC = () => {
         }}
         onCompleteOnly={handleCompleteMemoOnly}
         onLinkExpense={handleLinkExpenseFromCompletion}
+        onSkipPeriod={handleSkipMemoPeriod}
+        onStopRecurring={handleStopRecurringMemo}
       />
 
       <CategoryManageModal

@@ -9,7 +9,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useFontSize } from '../theme/FontSizeContext';
 import { getCategoryIcon } from '../lib/icons';
 import { formatPaymentLabel, parseExpenseDiscount, parseTransferFee, isTransferToMember, stripTransferMerchantWrapper } from '../lib/payment';
-import { parseMemoNote, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, formatMemoFooterAuthorText, isMemoPinned, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, getSmartMemoRelaySuggestion, formatLinkedTransactionSummary, updateChecklistItemReply, buildReopenMemoConfirmPrompt, MemoChecklistItem } from '../lib/memo';
+import { parseMemoNote, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, formatMemoFooterAuthorText, isMemoPinned, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, getSmartMemoRelaySuggestion, formatLinkedTransactionSummary, updateChecklistItemReply, buildReopenMemoConfirmPrompt, isRecurringMemo, getRecurringMemoScheduleInfo, formatRecurringLastCheckInSummary, MemoChecklistItem } from '../lib/memo';
 import { MemoItemReplyModal } from './MemoItemReplyModal';
 import { formatMemoReminderBadge } from '../lib/lunar';
 import { stripInvoiceTag, getInvoicePeriodKey } from '../lib/invoice';
@@ -173,10 +173,18 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
     const decodedMerchant = decodeMemoMerchantTag(transaction.merchant);
     const reminderDate = getEffectiveMemoReminderDate(transaction);
     const isRelay = isMemoRelayEnabled(transaction);
+    const isRecurring = isRecurringMemo(transaction);
+    const recurringSchedule = isRecurring ? getRecurringMemoScheduleInfo(transaction) : null;
     const relayOffset = getMemoRelayOffsetDays(transaction);
     const reminderCal = transaction.reminder_calendar || decodedMerchant.reminderCalendar;
     const reminderRep = transaction.reminder_repeat || decodedMerchant.reminderRepeat;
     const reminderBadge = formatMemoReminderBadge(reminderDate, reminderCal, reminderRep);
+    const nextPeriodShortLabel = recurringSchedule?.nextYmd
+      ? `${Number(recurringSchedule.nextYmd.slice(5, 7))}/${Number(recurringSchedule.nextYmd.slice(8, 10))}`
+      : '';
+    const graceOverdueLabel = recurringSchedule?.isGraceOverdue && reminderDate
+      ? `⚠️ ${Number(reminderDate.slice(5, 7))}/${Number(reminderDate.slice(8, 10))} 逾期${nextPeriodShortLabel ? ` · 下期 ${nextPeriodShortLabel}` : ''}`
+      : null;
     const memoData = parseMemoNote(transaction.note, category?.name, getCategoryIcon(category?.icon));
     const checklistData = parseMemoChecklist(memoData.cleanContent);
     const knownMemberNames = members.map((m) => m.display_name).filter(Boolean);
@@ -225,6 +233,9 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
           })
         : null;
     const completer = transaction.completed_by ? getMemberById(transaction.completed_by) : undefined;
+    const recurringLastCheckIn = isRecurring
+      ? formatRecurringLastCheckInSummary(transaction, completer, transaction.updated_at)
+      : null;
     const linkedTargets: Transaction[] = (() => {
       if (precomputedLinkedTargets !== undefined) {
         return precomputedLinkedTargets;
@@ -1008,40 +1019,107 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
           </View>
         )}
 
-        {linkedTargets.length > 0 && linkedTargets.map((linkedTarget) => {
-          // 支出/轉帳/收入等結算交易在辦妥 (isCompleted) 後展示；
-          // 但 memo 類型的接力/前導記事（如投票轉開團），無論進行中或已完成皆展示，確保雙向互通無阻
-          if (!isCompleted && linkedTarget.type !== 'memo') return null;
-          return (
-            <TouchableOpacity
-              key={linkedTarget.id}
-              style={[
-                styles.memoLinkedExpenseBadge,
-                linkedTarget.type === 'income' && { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ECFDF5', borderColor: isDark ? 'rgba(16, 185, 129, 0.35)' : '#A7F3D0' },
-                linkedTarget.type === 'transfer' && { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder },
-                linkedTarget.type === 'memo' && { backgroundColor: isDark ? 'rgba(168, 85, 247, 0.15)' : '#F5F3FF', borderColor: isDark ? 'rgba(168, 85, 247, 0.35)' : '#DDD6FE' },
-              ]}
-              activeOpacity={0.7}
-              onPress={(e) => {
-                e.stopPropagation?.();
-                onPress?.(linkedTarget);
-              }}
-            >
-              <Text
+        {(() => {
+          if (linkedTargets.length === 0) return null;
+          const memoTargets = linkedTargets.filter(lt => lt.type === 'memo');
+          const financialTargets = linkedTargets.filter(lt => lt.type !== 'memo');
+          const nodes: React.ReactNode[] = [];
+
+          // 進行中週期記事：多筆連動財務紀錄僅顯示 1 條防爆版彙總膠囊
+          if (!isCompleted && isRecurring && financialTargets.length > 0) {
+            if (financialTargets.length === 1) {
+              const single = financialTargets[0];
+              nodes.push(
+                <TouchableOpacity
+                  key={`rec-fin-${single.id}`}
+                  style={[
+                    styles.memoLinkedExpenseBadge,
+                    single.type === 'income' && { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ECFDF5', borderColor: isDark ? 'rgba(16, 185, 129, 0.35)' : '#A7F3D0' },
+                    single.type === 'transfer' && { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder },
+                  ]}
+                  activeOpacity={0.7}
+                  onPress={(e) => {
+                    e.stopPropagation?.();
+                    onPress?.(single);
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.memoLinkedExpenseBadgeText,
+                      single.type === 'income' && { color: isDark ? '#6EE7B7' : '#059669' },
+                      single.type === 'transfer' && { color: colors.brand.primaryText },
+                    ]}
+                    allowFontScaling={false}
+                    maxFontSizeMultiplier={1.08}
+                  >
+                    {formatLinkedTransactionSummary(single)}
+                  </Text>
+                </TouchableOpacity>
+              );
+            } else {
+              const sortedFin = [...financialTargets].sort(
+                (a, b) => new Date(b.transacted_at || 0).getTime() - new Date(a.transacted_at || 0).getTime()
+              );
+              const totalAmt = sortedFin.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+              const latestDt = new Date(sortedFin[0].transacted_at || 0);
+              const latestStr = !isNaN(latestDt.getTime()) ? `${latestDt.getMonth() + 1}/${latestDt.getDate()}` : '';
+              nodes.push(
+                <TouchableOpacity
+                  key="rec-fin-summary"
+                  style={styles.memoLinkedExpenseBadge}
+                  activeOpacity={0.7}
+                  onPress={(e) => {
+                    e.stopPropagation?.();
+                    onPress?.(transaction);
+                  }}
+                >
+                  <Text
+                    style={styles.memoLinkedExpenseBadgeText}
+                    allowFontScaling={false}
+                    maxFontSizeMultiplier={1.08}
+                  >
+                    {`🔗 已連動 ${financialTargets.length} 筆收支 · 共 NT$ ${totalAmt.toLocaleString('zh-TW')}${latestStr ? `（最新 ${latestStr}）` : ''} ›`}
+                  </Text>
+                </TouchableOpacity>
+              );
+            }
+          }
+
+          const targetsToRender = isCompleted ? linkedTargets : memoTargets;
+          targetsToRender.forEach((linkedTarget) => {
+            nodes.push(
+              <TouchableOpacity
+                key={linkedTarget.id}
                 style={[
-                  styles.memoLinkedExpenseBadgeText,
-                  linkedTarget.type === 'income' && { color: isDark ? '#6EE7B7' : '#059669' },
-                  linkedTarget.type === 'transfer' && { color: colors.brand.primaryText },
-                  linkedTarget.type === 'memo' && { color: isDark ? '#C4B5FD' : '#7C3AED' },
+                  styles.memoLinkedExpenseBadge,
+                  linkedTarget.type === 'income' && { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ECFDF5', borderColor: isDark ? 'rgba(16, 185, 129, 0.35)' : '#A7F3D0' },
+                  linkedTarget.type === 'transfer' && { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder },
+                  linkedTarget.type === 'memo' && { backgroundColor: isDark ? 'rgba(168, 85, 247, 0.15)' : '#F5F3FF', borderColor: isDark ? 'rgba(168, 85, 247, 0.35)' : '#DDD6FE' },
                 ]}
-                allowFontScaling={false}
-                maxFontSizeMultiplier={1.08}
+                activeOpacity={0.7}
+                onPress={(e) => {
+                  e.stopPropagation?.();
+                  onPress?.(linkedTarget);
+                }}
               >
-                {formatLinkedTransactionSummary(linkedTarget)}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
+                <Text
+                  style={[
+                    styles.memoLinkedExpenseBadgeText,
+                    linkedTarget.type === 'income' && { color: isDark ? '#6EE7B7' : '#059669' },
+                    linkedTarget.type === 'transfer' && { color: colors.brand.primaryText },
+                    linkedTarget.type === 'memo' && { color: isDark ? '#C4B5FD' : '#7C3AED' },
+                  ]}
+                  allowFontScaling={false}
+                  maxFontSizeMultiplier={1.08}
+                >
+                  {formatLinkedTransactionSummary(linkedTarget)}
+                </Text>
+              </TouchableOpacity>
+            );
+          });
+
+          return nodes;
+        })()}
 
         <View
           style={[
@@ -1068,6 +1146,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                 completerId: transaction.completed_by || completer?.id,
                 completedDate: formatMemoCompletedDate(transaction.completed_at, transaction.updated_at),
               })}
+              {!isCompleted && recurringLastCheckIn ? ` · ${recurringLastCheckIn}` : ''}
             </Text>
             {/* 提醒日期標籤 (移至智爸記錄右方，享有充裕空間) */}
             {!isCompleted && !!reminderDate && (
@@ -1075,7 +1154,11 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                 style={[
                   styles.memoReminderBadge,
                   isRelay && styles.memoRelayReminderBadge,
-                  isDark && {
+                  graceOverdueLabel && {
+                    backgroundColor: isDark ? 'rgba(239, 68, 68, 0.2)' : '#FEF2F2',
+                    borderColor: isDark ? 'rgba(248, 113, 113, 0.5)' : '#FECACA',
+                  },
+                  isDark && !graceOverdueLabel && {
                     backgroundColor: isRelay
                       ? 'rgba(13, 148, 136, 0.2)'
                       : (reminderBadge?.isLunar ? 'rgba(239, 68, 68, 0.15)' : 'rgba(59, 130, 246, 0.15)'),
@@ -1089,7 +1172,10 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                   style={[
                     styles.memoReminderBadgeText,
                     isRelay && styles.memoRelayReminderBadgeText,
-                    isDark && {
+                    graceOverdueLabel && {
+                      color: isDark ? '#FCA5A5' : '#DC2626',
+                    },
+                    isDark && !graceOverdueLabel && {
                       color: isRelay
                         ? '#5EEAD4'
                         : (reminderBadge?.isLunar ? '#FCA5A5' : '#93C5FD'),
@@ -1098,11 +1184,17 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                   allowFontScaling={false}
                   maxFontSizeMultiplier={1.08}
                 >
-                  {isRelay ? '🔁 ' : (reminderBadge?.isLunar ? '🏮 ' : '⏰ ')}
-                  {reminderBadge?.fullText || `提醒：${reminderDate}`}
-                  {isRelay && relayOffset !== undefined
-                    ? (relayOffset < 0 ? ` (提前${Math.abs(relayOffset)}天預告)` : ' (僅當天)')
-                    : ''}
+                  {graceOverdueLabel
+                    ? graceOverdueLabel
+                    : (
+                      <>
+                        {isRelay ? '🔁 ' : (reminderBadge?.isLunar ? '🏮 ' : '⏰ ')}
+                        {reminderBadge?.fullText || `提醒：${reminderDate}`}
+                        {isRelay && relayOffset !== undefined
+                          ? (relayOffset < 0 ? ` (提前${Math.abs(relayOffset)}天預告)` : ' (僅當天)')
+                          : ''}
+                      </>
+                    )}
                 </Text>
               </View>
             )}

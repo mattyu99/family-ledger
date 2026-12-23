@@ -6,6 +6,9 @@ import {
   lunarToSolarYmd,
   getNextMemoReminderDate,
   getNearestLunarPairDate,
+  resolveRecurringMemoSchedule,
+  getUpcomingRecurringDates,
+  getRecurringDatesInRange,
 } from '../lunar';
 
 const fs = require('fs') as any;
@@ -88,41 +91,78 @@ describe('國曆農曆轉換與節氣提醒推算模組 (lunar.ts)', () => {
     });
   });
 
-  describe('LedgerContext 週期記事接力寫入防呆守門', () => {
-    it('nextMemoTx 應包含 reminderTarget、_isPendingSync、安全 RPC 與離線補傳保護', () => {
+  describe('做法 3 週期滾動與未來多期展開 (resolveRecurringMemoSchedule / getUpcomingRecurringDates)', () => {
+    it('情境 1：準時當天辦妥（2026-11-08 當天）應無逾期並推進至 2026-11-15', () => {
+      const state = resolveRecurringMemoSchedule('2026-11-08', 'weekly', 'solar', '2026-11-08');
+      expect(state).toEqual({
+        rawYmd: '2026-11-08',
+        effectiveYmd: '2026-11-08',
+        nextYmd: '2026-11-15',
+        isOverdue: false,
+        isGraceOverdue: false,
+        overdueDays: 0,
+        rolledOverCount: 0,
+      });
+    });
+
+    it('情境 2 & 3：寬限期逾期（11/8 忘了領、今天 11/10）應保留逾期提示且補勾推進至 11/15 不誤跳期', () => {
+      const state = resolveRecurringMemoSchedule('2026-11-08', 'weekly', 'solar', '2026-11-10');
+      expect(state?.effectiveYmd).toBe('2026-11-08');
+      expect(state?.nextYmd).toBe('2026-11-15');
+      expect(state?.isOverdue).toBe(true);
+      expect(state?.isGraceOverdue).toBe(true);
+      expect(state?.overdueDays).toBe(2);
+    });
+
+    it('情境 4：逾期到了下一期仍未辦妥（11/9 吃素沒勾、到了 11/23）應自動接棒至 11/23 當天', () => {
+      const state = resolveRecurringMemoSchedule('2026-11-09', 'lunar_1_15', 'lunar', '2026-11-23');
+      expect(state?.effectiveYmd).toBe('2026-11-23');
+      expect(state?.nextYmd).toBe('2026-12-09');
+      expect(state?.isOverdue).toBe(false);
+      expect(state?.rolledOverCount).toBe(1);
+    });
+
+    it('情境 5：連續多期未勾（11/9 沒勾、11/23 也沒勾、今天 12/10）應對齊最新一期 12/9 逾期 1 天', () => {
+      const state = resolveRecurringMemoSchedule('2026-11-09', 'lunar_1_15', 'lunar', '2026-12-10');
+      expect(state?.effectiveYmd).toBe('2026-12-09');
+      expect(state?.nextYmd).toBe('2026-12-23');
+      expect(state?.isGraceOverdue).toBe(true);
+      expect(state?.overdueDays).toBe(1);
+      expect(state?.rolledOverCount).toBe(2);
+    });
+
+    it('情境 6：提早辦妥（2026-11-22 提前處理 11/23）應直接推進至 2026-12-09', () => {
+      const state = resolveRecurringMemoSchedule('2026-11-23', 'lunar_1_15', 'lunar', '2026-11-22');
+      expect(state?.effectiveYmd).toBe('2026-11-23');
+      expect(state?.nextYmd).toBe('2026-12-09');
+      expect(state?.isOverdue).toBe(false);
+    });
+
+    it('getUpcomingRecurringDates 應回傳未來 3 期日期且不漏期', () => {
+      const upcoming = getUpcomingRecurringDates('2026-11-09', 'lunar_1_15', 'lunar', '2026-11-10', 3);
+      expect(upcoming).toEqual(['2026-11-23', '2026-12-09', '2026-12-23']);
+    });
+
+    it('getRecurringDatesInRange 應正確回傳區間內的所有週期提醒日', () => {
+      const inRange = getRecurringDatesInRange('2026-11-08', 'weekly', 'solar', '2026-11-15', '2026-12-06', '2026-11-10');
+      expect(inRange).toEqual(['2026-11-15', '2026-11-22', '2026-11-29', '2026-12-06']);
+    });
+  });
+
+  describe('LedgerContext 方案 A 單筆週期記事原地推進防呆守門', () => {
+    it('updateTransaction 應支援 complete_period / skip_period / stop_and_settle / undo_latest_checkin 並保留打卡履歷', () => {
       const source = fs.readFileSync(
         path.resolve(__dirname, '../../context/LedgerContext.tsx'),
         'utf8'
       );
 
-      // 1. 編碼 nextMerchantTag 時必須保留 reminderTarget
-      const encodeStart = source.indexOf('const nextMerchantTag = encodeMemoMerchantTag({');
-      expect(encodeStart).toBeGreaterThan(-1);
-      const encodeBlock = source.slice(encodeStart, encodeStart + 280);
-      expect(encodeBlock).toContain('reminderTarget: effectiveReminderTarget');
-
-      // 2. 建立 nextMemoTx 時非示範帳本必須標記 _isPendingSync = true
-      const buildStart = source.indexOf('nextMemoTx = {');
-      expect(buildStart).toBeGreaterThan(-1);
-      const buildBlock = source.slice(buildStart, buildStart + 1200);
-      expect(buildBlock).toContain('(nextMemoTx as any)._isPendingSync = true');
-
-      // 3. 接力雲端寫入必須走 secure_batch_add_transactions 安全 RPC 並具備離線隊列保護，不得退回裸 insert
-      const syncFnStart = source.indexOf('const syncNextMemoToCloud = async (memo: Transaction)');
-      expect(syncFnStart).toBeGreaterThan(-1);
-      const syncFnEnd = source.indexOf('// 標記本機剛剛發起變更', syncFnStart);
-      expect(syncFnEnd).toBeGreaterThan(syncFnStart);
-      const syncFnBlock = source.slice(syncFnStart, syncFnEnd);
-      expect(syncFnBlock).toContain("supabase.rpc('secure_batch_add_transactions'");
-      expect(syncFnBlock).toContain('enqueueNextMemoOffline(memo)');
+      expect(source).toContain("recurringAction?: 'complete_period' | 'skip_period' | 'stop_and_settle' | 'undo_latest_checkin'");
+      expect(source).toContain('appendRecurringCheckInLog(');
+      expect(source).toContain('removeLatestRecurringCheckInLog(');
+      expect(source).toContain('isRecurringInPlaceAction');
+      expect(source).toContain('mergeLegacyRecurringMemos');
+      expect(source).not.toContain('let nextMemoTx: Transaction | null = null');
       expect(source).not.toContain("await supabase.from('transactions').insert(nextInsertPayload)");
-
-      // 4. 所有早退與離線分支皆需呼叫 enqueueNextMemoOffline(nextMemoTx)
-      const enqueueHelperStart = source.indexOf('const enqueueNextMemoOffline = (memo: Transaction)');
-      expect(enqueueHelperStart).toBeGreaterThan(-1);
-      const enqueueHelperBlock = source.slice(enqueueHelperStart, enqueueHelperStart + 320);
-      expect(enqueueHelperBlock).toContain("type: 'insert_transaction'");
-      expect(source.match(/enqueueNextMemoOffline\(nextMemoTx\)/g)?.length).toBeGreaterThanOrEqual(3);
     });
   });
 });

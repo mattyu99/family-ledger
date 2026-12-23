@@ -341,5 +341,35 @@ describe('🔔 統一提醒排程核心測試 (billingNotifications.test.ts)', (
       // m1 有前一晚 20:00 + 當天 07:30 共 2 則；m2 是瑩媽個人專屬應被排除
       expect(count).toBe(2);
     });
+
+    it('進行中週期記事應一次預排未來 3 期（每期含預告與當天，共 6 則推播）', async () => {
+      (AsyncStorage.getItem as jest.Mock).mockResolvedValue('true');
+      const members: Profile[] = [
+        { id: 'dad', display_name: '智爸', avatar_url: '👨', role: 'admin' },
+      ];
+      const recurringTx: Transaction = {
+        id: 'rec-1',
+        ledger_id: 'led-1',
+        creator_id: 'dad',
+        paid_by: 'dad',
+        category_id: 'c1',
+        amount: 0,
+        type: 'memo',
+        reminder_target: 'family',
+        reminder_date: '2028-05-10',
+        reminder_calendar: 'solar',
+        reminder_repeat: 'weekly',
+        note: '[📌 待辦清單] 洋領鮮奶',
+        transacted_at: '2028-05-01T00:00:00.000Z',
+        is_settled: false,
+        created_at: '',
+      };
+
+      const count = await scheduleMemoReminderNotifications([recurringTx], members, 'dad', {
+        dailyReminderTime: '07:30',
+        memoAdvanceMode: 'eve_20',
+      });
+      expect(count).toBe(6);
+    });
   });
 });

@@ -35,8 +35,27 @@ import {
 } from '../lib/payment';
 import { mergeCloudPaymentAccountsWithLocal } from '../lib/bankIssuer';
 import { DEFAULT_RECURRING_PRESETS, getCurrentPeriodKey, getBillPeriodLabel, getInstallmentInfo, appendPeriodKey } from '../lib/recurring';
-import { parseMemoNote, encodeMemoMerchantTag, decodeMemoMerchantTag, DEFAULT_MEMO_QUICK_TAGS, extractMemoTag, toggleChecklistItem, stripMemoInternalTag, isValidMerchantName, computeNextRelayReminderDate, isMemoActionTag, isMemoRelayEnabled, getMemoRelayOffsetDays } from '../lib/memo';
-import { CalendarSystem, MemoRepeatFrequency, getNextMemoReminderDate, formatMemoReminderBadge } from '../lib/lunar';
+import {
+  parseMemoNote,
+  encodeMemoMerchantTag,
+  decodeMemoMerchantTag,
+  DEFAULT_MEMO_QUICK_TAGS,
+  extractMemoTag,
+  toggleChecklistItem,
+  stripMemoInternalTag,
+  isValidMerchantName,
+  computeNextRelayReminderDate,
+  isMemoActionTag,
+  isMemoRelayEnabled,
+  getMemoRelayOffsetDays,
+  getLocalDateYmd,
+  appendRecurringCheckInLog,
+  removeLatestRecurringCheckInLog,
+  parseRecurringCheckInLog,
+  findMergeableLegacyRecurringMemos,
+  formatMemoCompletedDate,
+} from '../lib/memo';
+import { CalendarSystem, MemoRepeatFrequency, resolveRecurringMemoSchedule, formatMemoReminderBadge } from '../lib/lunar';
 import { formatInvoiceNumber, getInvoicePeriodKey, encodeInvoiceTag, decodeInvoiceTag, stripInvoiceTag, resolveUpdatedTransactionInvoiceState } from '../lib/invoice';
 import {
   buildDuplicatePairKey,
@@ -414,10 +433,12 @@ interface LedgerContextType {
       isChecklistToggle?: boolean;
       silentSync?: boolean;
       skipRecordMerchant?: boolean;
+      recurringAction?: 'complete_period' | 'skip_period' | 'stop_and_settle' | 'undo_latest_checkin';
     }
   ) => Promise<boolean>;
   claimInvoicePrize: (transactionId: string) => Promise<boolean>;
   toggleMemoSettled: (id: string, completedByUserId?: string) => Promise<boolean>;
+  mergeLegacyRecurringMemos: (activeMemoId: string) => Promise<{ mergedCount: number }>;
   deleteTransaction: (id: string, options?: { source?: DeleteTransactionSource }) => Promise<void>;
   fetchDeletedTransactions: () => Promise<{ items: DeletedTransactionRecord[]; schemaUpgraded: boolean; error?: string }>;
   restoreDeletedTransaction: (record: DeletedTransactionRecord) => Promise<{ success: boolean; error?: string }>;
@@ -10184,135 +10205,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       isChecklistToggle?: boolean;
       silentSync?: boolean;
       skipRecordMerchant?: boolean;
+      recurringAction?: 'complete_period' | 'skip_period' | 'stop_and_settle' | 'undo_latest_checkin';
     }
   ): Promise<boolean> => {
     if (currentLedger.is_read_only) {
       safeAlert('🔒 唯讀帳本保護中', `「${currentLedger.name}」已開啟唯讀封存保護，無法修改記帳。\n若需修改，請先至「切換帳本」解除唯讀鎖定。`);
       return false;
     }
-    let nextMemoTx: Transaction | null = null;
-    const buildNextMemoCleanPayload = (memo: Transaction): Record<string, any> => {
-      const rawPayload: any = {
-        id: memo.id,
-        ledger_id: memo.ledger_id,
-        creator_id: memo.creator_id,
-        category_id: memo.category_id,
-        amount: 0,
-        type: 'memo',
-        paid_by: memo.paid_by,
-        payment_method: memo.payment_method || 'cash',
-        transacted_at: memo.transacted_at,
-        is_settled: false,
-        is_reconciled: false,
-        merchant: memo.merchant || null,
-        note: stripMemoInternalTag(memo.note),
-        reminder_date: memo.reminder_date || null,
-        reminder_target: memo.reminder_target || 'family',
-      };
-      return cleanTransactionForSync(
-        rawPayload,
-        memo.creator_id || effectiveCurrentUser?.id || currentUser?.id,
-        memo.ledger_id || currentLedger.id
-      );
-    };
-    const enqueueNextMemoOffline = (memo: Transaction) => {
-      if (isDemoLedgerId(currentLedger.id)) return;
-      enqueueOfflineMutation({
-        type: 'insert_transaction',
-        ledgerId: currentLedger.id,
-        payload: { tx: buildNextMemoCleanPayload(memo) },
-      }).catch(() => {});
-    };
-    const syncNextMemoToCloud = async (memo: Transaction) => {
-      if (isDemoLedgerId(currentLedger.id)) return;
-      const clean = buildNextMemoCleanPayload(memo);
-      let nextErr: any = null;
-      try {
-        let authUserId: string | undefined;
-        try {
-          const { data: { session } } = await supabase.auth.getSession();
-          authUserId = session?.user?.id;
-        } catch {}
-
-        if (!authUserId) {
-          try {
-            const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_batch_add_transactions', {
-              p_transactions: [clean],
-            });
-            if (!rpcErr && rpcRes && rpcRes.success !== false) {
-              nextErr = null;
-            } else {
-              nextErr = rpcErr || { message: rpcRes?.message || rpcRes?.error || 'RPC insert failed' };
-            }
-          } catch (e: any) {
-            nextErr = e;
-          }
-        } else {
-          const insertRes = await supabase.from('transactions').insert(clean);
-          nextErr = insertRes.error;
-
-          if (nextErr && (nextErr.code === '23503' || nextErr.message?.includes('foreign key'))) {
-            const fkSafeClean = {
-              ...clean,
-              paid_by: clean.creator_id || authUserId,
-              category_id: null,
-            };
-            const retryFkRes = await supabase.from('transactions').insert(fkSafeClean);
-            nextErr = retryFkRes.error;
-          }
-
-          if (nextErr) {
-            try {
-              const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_batch_add_transactions', {
-                p_transactions: [clean],
-              });
-              if (!rpcErr && rpcRes && rpcRes.success !== false) {
-                nextErr = null;
-              }
-            } catch {}
-          }
-        }
-
-        if (nextErr) {
-          try {
-            const token = getStorageServiceToken();
-            const res = await fetch(`${getSupabaseUrl()}/rest/v1/transactions`, {
-              method: 'POST',
-              headers: {
-                apikey: token,
-                Authorization: `Bearer ${token}`,
-                'Content-Type': 'application/json',
-                Prefer: 'resolution=merge-duplicates',
-              },
-              body: JSON.stringify(clean),
-            });
-            if (res.ok) {
-              nextErr = null;
-            }
-          } catch {}
-        }
-
-        if (nextErr) {
-          console.warn('雲端同步下一期週期記事失敗 (保留本地待補同步):', nextErr?.message || nextErr);
-          enqueueNextMemoOffline(memo);
-        } else {
-          delete (memo as any)._isPendingSync;
-          const baseList = transactionsRef.current && transactionsRef.current.length > 0 ? transactionsRef.current : transactions;
-          const clearedList = baseList.map(t => {
-            if (t.id !== memo.id) return t;
-            const copy: any = { ...t };
-            delete copy._isPendingSync;
-            return copy as Transaction;
-          });
-          transactionsRef.current = clearedList;
-          setTransactions(clearedList);
-          saveTransactionsToStorage(clearedList).catch(() => {});
-        }
-      } catch (nextSyncErr) {
-        console.warn('雲端同步下一期週期記事例外，已排入離線隊列:', nextSyncErr);
-        enqueueNextMemoOffline(memo);
-      }
-    };
     try {
       // 標記本機剛剛發起變更，避免收到 Realtime 回傳時產生自發自收之回音泡泡
       localMutatedTxIdsRef.current.set(id, Date.now());
@@ -10335,18 +10234,17 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       let effectivePinned: boolean | undefined;
       let effectiveRelay: boolean | undefined;
       let effectiveRelayOffset: number | undefined;
-
+      let effectiveCompletedBy: string | undefined;
       let effectiveCompletedAt: string | undefined;
+      let effectiveCompletionNote: string | undefined;
+      let isRecurringInPlaceAction = false;
+      let recurringToast: { title: string; message: string; avatar: string } | null = null;
+      let isRecurringNewlyCheckedIn = false;
 
       if (isTargetMemo) {
         const decodedTargetMemo = decodeMemoMerchantTag(targetTx?.merchant);
+        const todayYmd = getLocalDateYmd(new Date());
         effectiveSettled = data.is_settled !== undefined ? data.is_settled : targetTx?.is_settled;
-        const effectiveCompletedBy = effectiveSettled
-          ? (data.completed_by !== undefined ? data.completed_by : targetTx?.completed_by)
-          : undefined;
-        effectiveCompletedAt = effectiveSettled
-          ? (data.completed_at !== undefined ? data.completed_at : (targetTx?.completed_at || new Date().toISOString()))
-          : undefined;
         const currentMemoNote = data.note !== undefined ? data.note : targetTx?.note;
         const isExplicitlyClearingDate =
           data.reminder_date !== undefined &&
@@ -10402,6 +10300,163 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         effectiveReminderTarget = data.reminder_target !== undefined
           ? (data.reminder_target || 'family')
           : (targetTx?.reminder_target || decodedTargetMemo.reminderTarget || 'family');
+
+        const isActiveRecurringMemo = Boolean(
+          targetTx &&
+          !targetTx.is_settled &&
+          !effectiveRelay &&
+          effectiveReminder &&
+          effectiveRepeat &&
+          effectiveRepeat !== 'once'
+        );
+
+        const parsedMemoForToast = parseMemoNote(currentMemoNote);
+
+        if (data.recurringAction === 'stop_and_settle') {
+          // 🛑 停止週期並結案歸檔
+          effectiveRepeat = 'once';
+          effectiveSettled = true;
+          effectivePinned = false;
+          effectiveCompletedBy = data.completed_by || effectiveCurrentUser?.id || currentUser?.id;
+          effectiveCompletedAt = data.completed_at || new Date().toISOString();
+          const stopExtra = (data.completion_note || '').trim();
+          const existingLog = targetTx?.completion_note || '';
+          if (stopExtra && stopExtra !== existingLog) {
+            effectiveCompletionNote = existingLog ? `${existingLog}\n${stopExtra}` : stopExtra;
+          } else {
+            effectiveCompletionNote = existingLog || undefined;
+          }
+          isRecurringInPlaceAction = true;
+        } else if (isActiveRecurringMemo && data.recurringAction === 'undo_latest_checkin') {
+          // ↩️ 撤銷最近一次打卡（僅移除最新一筆，其餘歷史完整保留）
+          const { removed, remainingNote, previousRecord } = removeLatestRecurringCheckInLog(targetTx?.completion_note);
+          effectiveSettled = false;
+          if (removed?.periodYmd) {
+            effectiveReminder = removed.periodYmd;
+          }
+          effectiveCompletionNote = remainingNote || undefined;
+          if (previousRecord) {
+            const prevMember = members.find(m => m.display_name === previousRecord.memberName);
+            effectiveCompletedBy = prevMember?.id || targetTx?.completed_by;
+            effectiveCompletedAt = `${previousRecord.dateYmd}T12:00:00.000Z`;
+          } else {
+            effectiveCompletedBy = undefined;
+            effectiveCompletedAt = undefined;
+          }
+          isRecurringInPlaceAction = true;
+          const backBadge = formatMemoReminderBadge(effectiveReminder, effectiveCalendar, effectiveRepeat);
+          recurringToast = {
+            title: '↩️ 已撤銷最近一次打卡',
+            message: `【${parsedMemoForToast.title}】已退回提醒：${backBadge?.fullText || effectiveReminder}`,
+            avatar: parsedMemoForToast.icon || '↩️',
+          };
+        } else if (isActiveRecurringMemo && data.recurringAction === 'skip_period' && effectiveReminder && effectiveRepeat) {
+          // ⏭️ 略過本期（不留打卡紀錄，保留原有履歷）
+          const schedule = resolveRecurringMemoSchedule(
+            effectiveReminder,
+            effectiveRepeat,
+            effectiveCalendar || 'solar',
+            todayYmd
+          );
+          effectiveSettled = false;
+          if (schedule?.nextYmd) {
+            effectiveReminder = schedule.nextYmd;
+          }
+          effectiveCompletedBy = targetTx?.completed_by;
+          effectiveCompletedAt = targetTx?.completed_at;
+          effectiveCompletionNote = targetTx?.completion_note;
+          isRecurringInPlaceAction = true;
+          const nextBadge = formatMemoReminderBadge(effectiveReminder, effectiveCalendar, effectiveRepeat);
+          recurringToast = {
+            title: '⏭️ 已略過本期提醒',
+            message: `【${parsedMemoForToast.title}】下次提醒：${nextBadge?.fullText || effectiveReminder}`,
+            avatar: parsedMemoForToast.icon || '⏭️',
+          };
+        } else if (
+          isActiveRecurringMemo &&
+          (data.recurringAction === 'complete_period' || data.is_settled === true) &&
+          effectiveReminder &&
+          effectiveRepeat
+        ) {
+          // 🔄 方案 A：單筆週期記事原地推進下期（不生新卡、不清空打卡履歷、不改原建立日）
+          const schedule = resolveRecurringMemoSchedule(
+            effectiveReminder,
+            effectiveRepeat,
+            effectiveCalendar || 'solar',
+            todayYmd
+          );
+          effectiveSettled = false;
+          effectiveCompletedBy = data.completed_by || effectiveCurrentUser?.id || currentUser?.id;
+          effectiveCompletedAt = data.completed_at || new Date().toISOString();
+          const actorName = getMemberById(effectiveCompletedBy)?.display_name || effectiveCurrentUser?.display_name || '成員';
+          const linkedNoteHint = data.linked_transaction_id ? (() => {
+            const linkedTx = currentList.find(t => t.id === data.linked_transaction_id);
+            if (!linkedTx || linkedTx.type === 'memo') return '';
+            const amt = Number(linkedTx.amount || 0).toLocaleString('zh-TW');
+            return `${linkedTx.type === 'income' ? '連動收入' : linkedTx.type === 'transfer' ? '連動轉帳' : '連動支出'} $${amt}`;
+          })() : '';
+          const userExtraNote = (data.completion_note || '').trim();
+          const combinedNote = [userExtraNote, linkedNoteHint].filter(Boolean).join(' · ');
+          effectiveCompletionNote = appendRecurringCheckInLog(targetTx?.completion_note, {
+            dateYmd: todayYmd,
+            memberName: actorName,
+            periodYmd: schedule?.effectiveYmd || effectiveReminder,
+            note: combinedNote || undefined,
+          });
+          if (schedule?.nextYmd) {
+            effectiveReminder = schedule.nextYmd;
+          }
+          isRecurringInPlaceAction = true;
+          isRecurringNewlyCheckedIn = true;
+          const nextBadge = formatMemoReminderBadge(effectiveReminder, effectiveCalendar, effectiveRepeat);
+          recurringToast = {
+            title: '🔄 已打卡並推進下一期提醒！',
+            message: `【${parsedMemoForToast.title}】下次提醒：${nextBadge?.fullText || effectiveReminder}`,
+            avatar: parsedMemoForToast.icon || '🔄',
+          };
+        } else if (
+          targetTx?.is_settled &&
+          data.is_settled === false &&
+          !effectiveRelay &&
+          effectiveReminder &&
+          effectiveRepeat &&
+          effectiveRepeat !== 'once'
+        ) {
+          // ♻️ 重啟已辦妥的舊週期卡：自動對齊至最新一期（做法 3）
+          const schedule = resolveRecurringMemoSchedule(
+            effectiveReminder,
+            effectiveRepeat,
+            effectiveCalendar || 'solar',
+            todayYmd
+          );
+          if (schedule) {
+            effectiveReminder = schedule.effectiveYmd < todayYmd ? schedule.nextYmd : schedule.effectiveYmd;
+          }
+          effectiveCompletedBy = undefined;
+          effectiveCompletedAt = undefined;
+          effectiveCompletionNote = undefined;
+          isRecurringInPlaceAction = true;
+        } else if (isActiveRecurringMemo) {
+          // 一般編輯進行中週期記事：完整保留既有打卡履歷不被清空
+          effectiveSettled = false;
+          effectiveCompletedBy = targetTx?.completed_by;
+          effectiveCompletedAt = targetTx?.completed_at;
+          effectiveCompletionNote = data.completion_note !== undefined
+            ? (data.completion_note || undefined)
+            : targetTx?.completion_note;
+          isRecurringInPlaceAction = true;
+        } else {
+          // 一般單次記事：維持原有邏輯
+          effectiveCompletedBy = effectiveSettled
+            ? (data.completed_by !== undefined ? data.completed_by : targetTx?.completed_by)
+            : undefined;
+          effectiveCompletedAt = effectiveSettled
+            ? (data.completed_at !== undefined ? data.completed_at : (targetTx?.completed_at || new Date().toISOString()))
+            : undefined;
+          effectiveCompletionNote = effectiveSettled
+            ? (data.completion_note !== undefined ? (data.completion_note || undefined) : targetTx?.completion_note)
+            : undefined;
+        }
 
         cleanMerchant = encodeMemoMerchantTag({
           reminderDate: effectiveReminder,
@@ -10514,10 +10569,12 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const canonicalPayer = getMemberById(effectivePaidBy);
           const effectiveAccId = data.account_id !== undefined ? data.account_id : t.account_id;
           const resolvedAccount = effectiveAccId ? getAccountById(effectiveAccId) : undefined;
-          const rowSettled = data.is_settled !== undefined ? data.is_settled : t.is_settled;
-          const rowCompletedBy = rowSettled
-            ? (data.completed_by !== undefined ? data.completed_by : t.completed_by)
-            : undefined;
+          const rowSettled = isTargetMemo && effectiveSettled !== undefined
+            ? effectiveSettled
+            : (data.is_settled !== undefined ? data.is_settled : t.is_settled);
+          const rowCompletedBy = isTargetMemo
+            ? effectiveCompletedBy
+            : (rowSettled ? (data.completed_by !== undefined ? data.completed_by : t.completed_by) : undefined);
           return {
             ...t,
             ...data,
@@ -10539,17 +10596,18 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             reminder_calendar: isTargetMemo ? effectiveCalendar : (data.reminder_calendar !== undefined ? (data.reminder_calendar || undefined) : t.reminder_calendar),
             reminder_repeat: isTargetMemo ? effectiveRepeat : (data.reminder_repeat !== undefined ? (data.reminder_repeat || undefined) : t.reminder_repeat),
             reminder_target: isTargetMemo
-              ? (data.reminder_target !== undefined
-                  ? (data.reminder_target || 'family')
-                  : (t.reminder_target || decodeMemoMerchantTag(t.merchant).reminderTarget || 'family'))
+              ? effectiveReminderTarget
               : (data.reminder_target !== undefined ? (data.reminder_target || undefined) : t.reminder_target),
             reminder_relay: isTargetMemo ? effectiveRelay : t.reminder_relay,
             reminder_relay_offset: isTargetMemo ? effectiveRelayOffset : t.reminder_relay_offset,
             is_pinned: isTargetMemo ? effectivePinned : t.is_pinned,
+            is_settled: rowSettled,
             completed_by: rowCompletedBy,
-            completed_at: isTargetMemo ? (rowSettled ? effectiveCompletedAt : undefined) : (data.completed_at !== undefined ? data.completed_at : t.completed_at),
-            completion_note: data.completion_note !== undefined ? (data.completion_note || undefined) : t.completion_note,
-            linked_transaction_id: data.linked_transaction_id !== undefined ? (data.linked_transaction_id || undefined) : t.linked_transaction_id,
+            completed_at: isTargetMemo ? effectiveCompletedAt : (data.completed_at !== undefined ? data.completed_at : t.completed_at),
+            completion_note: isTargetMemo ? effectiveCompletionNote : (data.completion_note !== undefined ? (data.completion_note || undefined) : t.completion_note),
+            linked_transaction_id: isRecurringInPlaceAction && isRecurringNewlyCheckedIn
+              ? (t.linked_transaction_id || data.linked_transaction_id || undefined)
+              : (data.linked_transaction_id !== undefined ? (data.linked_transaction_id || undefined) : t.linked_transaction_id),
             merchant: (data.merchant !== undefined || isTargetMemo) ? cleanMerchant : t.merchant,
             image_url: resolveUpdatedTransactionImageUrl(data.image_url, t.image_url).localImageUrl,
             category: data.category_id ? getCategoryById(data.category_id, t.category) : t.category,
@@ -10560,68 +10618,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return t;
       });
 
-      // 辦妥週期提醒生活記事時，自動接力產生下一期未辦妥提醒
-      if (
-        isTargetMemo &&
-        targetTx &&
-        !targetTx.is_settled &&
-        effectiveSettled === true &&
-        effectiveReminder &&
-        effectiveRepeat &&
-        effectiveRepeat !== 'once'
-      ) {
-        const nextReminderYmd = getNextMemoReminderDate(
-          effectiveReminder,
-          effectiveRepeat,
-          effectiveCalendar || 'solar'
-        );
-        const effectiveNote = data.note !== undefined ? data.note : (targetTx.note || '');
-        if (nextReminderYmd && nextReminderYmd !== effectiveReminder) {
-          const alreadyExists = updatedTxs.some(
-            t =>
-              t.type === 'memo' &&
-              !t.is_settled &&
-              t.reminder_date === nextReminderYmd &&
-              (t.note || '').trim() === effectiveNote.trim()
-          );
-          if (!alreadyExists) {
-            const nextMerchantTag = encodeMemoMerchantTag({
-              reminderDate: nextReminderYmd,
-              reminderCalendar: effectiveCalendar,
-              reminderRepeat: effectiveRepeat,
-              reminderTarget: effectiveReminderTarget,
-            });
-            nextMemoTx = {
-              id: generateUUID(),
-              ledger_id: targetTx.ledger_id,
-              creator_id: targetTx.creator_id,
-              category_id: targetTx.category_id,
-              category: targetTx.category,
-              amount: 0,
-              type: 'memo',
-              reminder_date: nextReminderYmd,
-              reminder_calendar: effectiveCalendar,
-              reminder_repeat: effectiveRepeat,
-              reminder_target: effectiveReminderTarget,
-              completed_by: undefined,
-              paid_by: targetTx.paid_by,
-              payer_profile: targetTx.payer_profile,
-              merchant: nextMerchantTag,
-              payment_method: targetTx.payment_method || 'cash',
-              is_reconciled: false,
-              note: effectiveNote,
-              transacted_at: new Date().toISOString(),
-              is_settled: false,
-              created_at: new Date().toISOString(),
-            };
-            if (!isDemoLedgerId(currentLedger.id)) {
-              (nextMemoTx as any)._isPendingSync = true;
-            }
-          }
-        }
-      }
-
-      const finalTxs = nextMemoTx ? [nextMemoTx, ...updatedTxs] : updatedTxs;
+      const finalTxs = [...updatedTxs];
       finalTxs.sort((a, b) => new Date(b.transacted_at).getTime() - new Date(a.transacted_at).getTime());
       transactionsRef.current = finalTxs;
       setTransactions(finalTxs);
@@ -10631,20 +10628,14 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         scheduleMemoReminderNotifications(finalTxs, members, currentUser?.id).catch(() => {});
       }
 
-      if (nextMemoTx) {
-        const memoParsed = parseMemoNote(nextMemoTx.note);
-        const nextBadge = formatMemoReminderBadge(
-          nextMemoTx.reminder_date,
-          nextMemoTx.reminder_calendar,
-          nextMemoTx.reminder_repeat
-        );
+      if (recurringToast) {
         triggerLiveToast({
-          id: `next-memo-${nextMemoTx.id}-${Date.now()}`,
+          id: `recurring-memo-${id}-${Date.now()}`,
           type: 'info',
           actorName: effectiveCurrentUser?.display_name || '系統提醒',
-          avatar: memoParsed.icon || '🔄',
-          title: '🔄 已自動接力排入下一期提醒！',
-          message: `【${memoParsed.title}】${memoParsed.cleanContent} → 下次提醒：${nextBadge?.fullText || nextMemoTx.reminder_date}`,
+          avatar: recurringToast.avatar,
+          title: recurringToast.title,
+          message: recurringToast.message,
           createdAt: Date.now(),
         });
       }
@@ -10696,33 +10687,45 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (data.payment_method !== undefined) updatePayload.payment_method = data.payment_method;
         if (data.account_id !== undefined) updatePayload.account_id = data.account_id;
         if (data.is_reconciled !== undefined) updatePayload.is_reconciled = data.is_reconciled;
-        if (data.is_settled !== undefined) {
-          updatePayload.is_settled = data.is_settled;
-          if (!data.is_settled) {
-            updatePayload.completed_by = null;
-            updatePayload.completed_at = null;
-            updatePayload.completion_note = null;
-            updatePayload.linked_transaction_id = null;
-          }
-        }
-        if (data.completed_by !== undefined) {
-          updatePayload.completed_by = data.completed_by || null;
-        }
-        if (data.completed_at !== undefined || (isTargetMemo && effectiveSettled)) {
-          updatePayload.completed_at = (isTargetMemo && effectiveSettled ? effectiveCompletedAt : data.completed_at) || null;
-        }
-        if (data.completion_note !== undefined) {
-          updatePayload.completion_note = data.completion_note ? data.completion_note.trim() : null;
-        }
-        if (data.linked_transaction_id !== undefined) {
-          updatePayload.linked_transaction_id = data.linked_transaction_id || null;
-        }
-        if (data.reminder_date !== undefined) {
-          updatePayload.reminder_date = isTargetMemo
-            ? (effectiveReminder || null)
-            : (data.reminder_date && data.reminder_date.trim() ? data.reminder_date.trim() : null);
-        } else if (isTargetMemo && effectiveRelay && effectiveReminder !== targetTx?.reminder_date) {
+        if (isTargetMemo && isRecurringInPlaceAction) {
+          // 🔄 方案 A 單筆週期記事原地更新：不清空 completed_* / completion_note，完整同步最新狀態
+          updatePayload.is_settled = Boolean(effectiveSettled);
+          updatePayload.completed_by = effectiveCompletedBy || null;
+          updatePayload.completed_at = effectiveCompletedAt || null;
+          updatePayload.completion_note = effectiveCompletionNote || null;
           updatePayload.reminder_date = effectiveReminder || null;
+          if (isRecurringNewlyCheckedIn && data.linked_transaction_id && !targetTx?.linked_transaction_id) {
+            updatePayload.linked_transaction_id = data.linked_transaction_id;
+          }
+        } else {
+          if (data.is_settled !== undefined) {
+            updatePayload.is_settled = data.is_settled;
+            if (!data.is_settled) {
+              updatePayload.completed_by = null;
+              updatePayload.completed_at = null;
+              updatePayload.completion_note = null;
+              updatePayload.linked_transaction_id = null;
+            }
+          }
+          if (data.completed_by !== undefined) {
+            updatePayload.completed_by = data.completed_by || null;
+          }
+          if (data.completed_at !== undefined || (isTargetMemo && effectiveSettled)) {
+            updatePayload.completed_at = (isTargetMemo && effectiveSettled ? effectiveCompletedAt : data.completed_at) || null;
+          }
+          if (data.completion_note !== undefined) {
+            updatePayload.completion_note = data.completion_note ? data.completion_note.trim() : null;
+          }
+          if (data.linked_transaction_id !== undefined) {
+            updatePayload.linked_transaction_id = data.linked_transaction_id || null;
+          }
+          if (data.reminder_date !== undefined) {
+            updatePayload.reminder_date = isTargetMemo
+              ? (effectiveReminder || null)
+              : (data.reminder_date && data.reminder_date.trim() ? data.reminder_date.trim() : null);
+          } else if (isTargetMemo && effectiveRelay && effectiveReminder !== targetTx?.reminder_date) {
+            updatePayload.reminder_date = effectiveReminder || null;
+          }
         }
         if (data.reminder_target !== undefined) {
           updatePayload.reminder_target = data.reminder_target || 'family';
@@ -10817,15 +10820,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ledgerId: currentLedger.id,
             payload: { id, data: cleanQueuePayload },
           }).catch(() => {});
-          if (nextMemoTx) {
-            enqueueNextMemoOffline(nextMemoTx);
-          }
           return true;
-        }
-
-        // 若有自動接力產生的下一期記事，透過安全 RPC + 三軌備援 + 離線隊列同步寫入雲端
-        if (nextMemoTx) {
-          await syncNextMemoToCloud(nextMemoTx);
         }
       }
 
@@ -10842,9 +10837,6 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ledgerId: currentLedger.id,
           payload: { id, data: cleanTransactionForSync(normalizedOfflineData) },
         }).catch(() => {});
-        if (nextMemoTx) {
-          enqueueNextMemoOffline(nextMemoTx);
-        }
       }
 
       // 若為生活待辦記事，向紀錄者發送跨裝置溫馨即時推播，並向全家裝置發送背景靜默推播刷新桌面小工具
@@ -10855,7 +10847,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const parsedMemo = parseMemoNote(data.note !== undefined ? data.note : (targetTx?.note || ''));
         const memoTitle = parsedMemo.title || '生活待辦';
         const completionNote = (data as any)?.completion_note || targetTx?.completion_note;
-        const isNewlyCompleted = !targetTx?.is_settled && effectiveSettled === true;
+        const isNewlyCompleted = (!targetTx?.is_settled && effectiveSettled === true) || isRecurringNewlyCheckedIn;
         const creatorId = targetTx?.creator_id || targetTx?.paid_by;
 
         if (isNewlyCompleted) {
@@ -10965,9 +10957,6 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ledgerId: currentLedger.id,
         payload: { id, data: cleanTransactionForSync(normalizedCatchData) },
       }).catch(() => {});
-      if (nextMemoTx && !isDemoLedgerId(currentLedger.id)) {
-        enqueueNextMemoOffline(nextMemoTx);
-      }
       return true;
     }
   };
@@ -11228,14 +11217,85 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
 
     if (updateSuccess) {
-      scheduleMemoReminderNotifications(
-        transactions.map(t => (t.id === id ? { ...t, is_settled: nextSettled } : t)),
-        members,
-        currentUser?.id
-      ).catch(() => {});
+      const latestTxs = transactionsRef.current && transactionsRef.current.length > 0 ? transactionsRef.current : transactions;
+      scheduleMemoReminderNotifications(latestTxs, members, currentUser?.id).catch(() => {});
     }
 
     return updateSuccess;
+  };
+
+  // 一鍵整併同主題舊的已辦妥重複週期卡：收錄打卡履歷後將舊卡安全移至交易回收桶（30 天內可還原）
+  const mergeLegacyRecurringMemos = async (activeMemoId: string): Promise<{ mergedCount: number }> => {
+    const currentList = transactionsRef.current && transactionsRef.current.length > 0 ? transactionsRef.current : transactions;
+    const activeMemo = currentList.find(t => t.id === activeMemoId);
+    if (!activeMemo || activeMemo.type !== 'memo' || activeMemo.is_settled) {
+      return { mergedCount: 0 };
+    }
+    const candidates = findMergeableLegacyRecurringMemos(activeMemo, currentList);
+    if (candidates.length === 0) {
+      return { mergedCount: 0 };
+    }
+
+    // 由舊到新依序追加進打卡履歷，確保最終最新一筆在最上方
+    const existingKeys = new Set(
+      parseRecurringCheckInLog(activeMemo.completion_note).map(
+        r => `${r.dateYmd}|${r.memberName}|${r.note || ''}`
+      )
+    );
+    let mergedNote = activeMemo.completion_note || '';
+    const ascCandidates = [...candidates].sort((a, b) => {
+      const ta = new Date(a.completed_at || a.transacted_at || 0).getTime();
+      const tb = new Date(b.completed_at || b.transacted_at || 0).getTime();
+      return ta - tb;
+    });
+
+    for (const legacy of ascCandidates) {
+      const doneIso = legacy.completed_at || legacy.transacted_at || legacy.created_at;
+      const doneDate = doneIso ? getLocalDateYmd(new Date(doneIso)) : getLocalDateYmd();
+      const actor = legacy.completed_by ? getMemberById(legacy.completed_by) : getMemberById(legacy.paid_by);
+      const memberName = actor?.display_name || '成員';
+      const legacyNote = (legacy.completion_note || '').replace(/\r?\n/g, ' ').trim();
+      const key = `${doneDate}|${memberName}|${legacyNote}`;
+      if (existingKeys.has(key)) continue;
+      existingKeys.add(key);
+
+      const decodedLegacy = decodeMemoMerchantTag(legacy.merchant);
+      mergedNote = appendRecurringCheckInLog(mergedNote, {
+        dateYmd: doneDate,
+        memberName,
+        periodYmd: legacy.reminder_date || decodedLegacy.reminderDate,
+        note: legacyNote || undefined,
+      });
+    }
+
+    const latestLegacy = candidates[0];
+    const shouldBackfillLatest = !activeMemo.completed_at && Boolean(latestLegacy?.completed_at || latestLegacy?.transacted_at);
+
+    await updateTransaction(activeMemoId, {
+      completion_note: mergedNote || undefined,
+      ...(shouldBackfillLatest
+        ? {
+            completed_by: latestLegacy.completed_by || latestLegacy.paid_by,
+            completed_at: latestLegacy.completed_at || latestLegacy.transacted_at,
+          }
+        : {}),
+    });
+
+    for (const legacy of candidates) {
+      await deleteTransaction(legacy.id, { source: 'manual' });
+    }
+
+    triggerLiveToast({
+      id: `merge-legacy-${activeMemoId}-${Date.now()}`,
+      type: 'info',
+      actorName: effectiveCurrentUser?.display_name || '系統整理',
+      avatar: '🧹',
+      title: `🧹 已整併 ${candidates.length} 筆舊重複紀錄`,
+      message: '已收錄進近期打卡紀錄，舊卡已移至交易回收桶（30 天內可還原）。',
+      createdAt: Date.now(),
+    });
+
+    return { mergedCount: candidates.length };
   };
 
   // 切換生活記事內特定子檢核清單項目的勾選狀態 [ ] <-> [x]，並智慧接力推進下一期提醒日期
@@ -11787,6 +11847,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updateTransaction,
         claimInvoicePrize,
         toggleMemoSettled,
+        mergeLegacyRecurringMemos,
         deleteTransaction,
         fetchDeletedTransactions,
         restoreDeletedTransaction,

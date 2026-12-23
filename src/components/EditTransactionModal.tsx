@@ -62,6 +62,11 @@ import {
   getMemoTagDisplayLabel,
   appendSchoolChecklistItem,
   QuickBuilderDomain,
+  isRecurringMemo,
+  getRecurringMemoScheduleInfo,
+  parseRecurringCheckInLog,
+  formatCheckInRecordDisplay,
+  findMergeableLegacyRecurringMemos,
 } from '../lib/memo';
 import {
   getNotificationPreferences,
@@ -209,6 +214,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     isOwner,
     updateTransaction,
     deleteTransaction,
+    mergeLegacyRecurringMemos,
     updatePaymentAccount,
     getMemberById,
     getCategoryById,
@@ -348,6 +354,9 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const [isPinned, setIsPinned] = useState<boolean>(() => (transaction ? isMemoPinned(transaction) : false));
   const [completionNote, setCompletionNote] = useState<string>(() => transaction?.completion_note || '');
   const [linkedTxId, setLinkedTxId] = useState<string>(() => transaction?.linked_transaction_id || '');
+  const [showAllCheckIns, setShowAllCheckIns] = useState<boolean>(false);
+  const [showAllLinkedExpenses, setShowAllLinkedExpenses] = useState<boolean>(false);
+  const [isMergingLegacy, setIsMergingLegacy] = useState<boolean>(false);
   const [transactedAt, setTransactedAt] = useState<string>(() => transaction?.transacted_at || new Date().toISOString());
   const transactedAtRef = useRef<string>(transactedAt);
   useEffect(() => {
@@ -1237,8 +1246,28 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         list.push(t);
       }
     });
-    return list;
+    return list.sort((a, b) => new Date(b.transacted_at || 0).getTime() - new Date(a.transacted_at || 0).getTime());
   }, [transaction, linkedTxId, transactions]);
+
+  const isActiveRecurringTx = React.useMemo(
+    () => Boolean(transaction && transaction.type === 'memo' && isRecurringMemo(transaction)),
+    [transaction]
+  );
+
+  const recurringScheduleInfo = React.useMemo(
+    () => (transaction && isActiveRecurringTx ? getRecurringMemoScheduleInfo(transaction) : null),
+    [transaction, isActiveRecurringTx]
+  );
+
+  const checkInRecords = React.useMemo(
+    () => (transaction?.type === 'memo' ? parseRecurringCheckInLog(completionNote || transaction.completion_note) : []),
+    [transaction?.type, transaction?.completion_note, completionNote]
+  );
+
+  const mergeableLegacyMemos = React.useMemo(
+    () => (transaction && isActiveRecurringTx ? findMergeableLegacyRecurringMemos(transaction, transactions) : []),
+    [transaction, isActiveRecurringTx, transactions]
+  );
 
   // 取得支出/收入/轉帳項目關聯之生活記事項目（支援雙向正反向查找）
   const linkedMemoTx = React.useMemo(() => {
@@ -1392,6 +1421,9 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       setIsSettled(!!transaction.is_settled);
       setCompletionNote(transaction.completion_note || '');
       setLinkedTxId(transaction.linked_transaction_id || '');
+      setShowAllCheckIns(false);
+      setShowAllLinkedExpenses(false);
+      setIsMergingLegacy(false);
       setReceiptPhotoUri(transaction.image_url || '');
       setReceiptPhotoBase64('');
       setReceiptPhotoMimeType('');
@@ -2276,6 +2308,173 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   )}
                 </View>
 
+                {/* 🔄 近期打卡紀錄 & 週期快捷操作（方案 A 單筆原地推進） */}
+                {(isActiveRecurringTx || checkInRecords.length > 0) && (
+                  <View style={styles.recurringCheckInContainer}>
+                    <View style={styles.sectionLabelRow}>
+                      <Text style={styles.sectionLabel} maxFontSizeMultiplier={1.12}>
+                        🕒 近期打卡紀錄{checkInRecords.length > 0 ? `（共 ${checkInRecords.length} 次）` : ''}
+                      </Text>
+                      {recurringScheduleInfo?.isGraceOverdue && (
+                        <Text style={styles.recurringGraceWarnText} maxFontSizeMultiplier={1.05}>
+                          ⚠️ 逾期 {recurringScheduleInfo.overdueDays} 天
+                        </Text>
+                      )}
+                    </View>
+
+                    {checkInRecords.length === 0 ? (
+                      <Text style={styles.recurringEmptyCheckInText} maxFontSizeMultiplier={1.08}>
+                        尚無打卡紀錄；每次辦妥後會自動留在此處（最多保留最近 20 次），不新增重複卡片。
+                      </Text>
+                    ) : (
+                      <>
+                        {(showAllCheckIns ? checkInRecords : checkInRecords.slice(0, 3)).map((rec, idx) => {
+                          const disp = formatCheckInRecordDisplay(rec);
+                          const isLatest = idx === 0;
+                          return (
+                            <View key={`${rec.dateYmd}-${rec.memberName}-${idx}`} style={styles.recurringCheckInRow}>
+                              <View style={styles.recurringCheckInInfo}>
+                                <Text style={styles.recurringCheckInTitle} maxFontSizeMultiplier={1.08}>
+                                  ✓ {disp.dateText} · {disp.memberName}辦妥{disp.periodLabel ? `（${disp.periodLabel}）` : ''}
+                                </Text>
+                                {!!disp.note && (
+                                  <Text style={styles.recurringCheckInNote} maxFontSizeMultiplier={1.06}>
+                                    {disp.note}
+                                  </Text>
+                                )}
+                              </View>
+                              {isLatest && isActiveRecurringTx && (canEdit || canEditCompletion) && (
+                                <TouchableOpacity
+                                  style={styles.recurringUndoBtn}
+                                  activeOpacity={0.75}
+                                  onPress={() => {
+                                    showConfirm(
+                                      '撤銷最近一次打卡？',
+                                      `將移除「${disp.dateText} ${disp.memberName}辦妥」並退回原期提醒日，更早的歷史紀錄都會完整保留。`,
+                                      async () => {
+                                        const ok = await updateTransaction(transaction.id, {
+                                          recurringAction: 'undo_latest_checkin',
+                                        });
+                                        if (ok) {
+                                          const remaining = checkInRecords.slice(1).map(r => r.rawLine).join('\n');
+                                          setCompletionNote(remaining);
+                                          if (rec.periodYmd) {
+                                            setMemoReminderDate(rec.periodYmd);
+                                          }
+                                        }
+                                      },
+                                      undefined,
+                                      { confirmText: '撤銷此次打卡', cancelText: '保留' }
+                                    );
+                                  }}
+                                >
+                                  <Text style={styles.recurringUndoBtnText} maxFontSizeMultiplier={1.06}>↩️ 撤銷</Text>
+                                </TouchableOpacity>
+                              )}
+                            </View>
+                          );
+                        })}
+                        {checkInRecords.length > 3 && (
+                          <TouchableOpacity
+                            style={styles.recurringExpandBtn}
+                            onPress={() => setShowAllCheckIns(prev => !prev)}
+                            activeOpacity={0.7}
+                          >
+                            <Text style={styles.recurringExpandBtnText} maxFontSizeMultiplier={1.06}>
+                              {showAllCheckIns ? '收起 ▴' : `展開全部 ${checkInRecords.length} 筆 ▾`}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </>
+                    )}
+
+                    {isActiveRecurringTx && (canEdit || canEditCompletion) && (
+                      <View style={styles.recurringQuickActionRow}>
+                        <TouchableOpacity
+                          style={styles.recurringQuickActionBtn}
+                          activeOpacity={0.75}
+                          onPress={async () => {
+                            const nextYmd = recurringScheduleInfo?.nextYmd;
+                            const ok = await updateTransaction(transaction.id, {
+                              recurringAction: 'skip_period',
+                            });
+                            if (ok && nextYmd) {
+                              setMemoReminderDate(nextYmd);
+                            }
+                          }}
+                        >
+                          <Text style={styles.recurringQuickActionBtnText} maxFontSizeMultiplier={1.06}>
+                            ⏭️ 略過本期
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.recurringQuickStopBtn}
+                          activeOpacity={0.75}
+                          onPress={() => {
+                            showConfirm(
+                              '停止週期並結案？',
+                              '確定要結束這項週期提醒嗎？結案後將移至已辦妥歸檔，不再自動提醒（既有打卡紀錄仍會保留）。',
+                              async () => {
+                                const ok = await updateTransaction(transaction.id, {
+                                  recurringAction: 'stop_and_settle',
+                                  completed_by: currentUser?.id,
+                                });
+                                if (ok) {
+                                  setMemoReminderRepeat('once');
+                                  setIsSettled(true);
+                                  onClose();
+                                }
+                              },
+                              undefined,
+                              { confirmText: '停止並結案', cancelText: '再想想' }
+                            );
+                          }}
+                        >
+                          <Text style={styles.recurringQuickStopBtnText} maxFontSizeMultiplier={1.06}>
+                            🛑 停止週期並結案
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+
+                    {isActiveRecurringTx && canEdit && mergeableLegacyMemos.length > 0 && (
+                      <View style={styles.recurringLegacyMergeBox}>
+                        <Text style={styles.recurringLegacyMergeHint} maxFontSizeMultiplier={1.06}>
+                          🧹 偵測到 {mergeableLegacyMemos.length} 筆同主題的舊重複已辦妥卡（不含照片與連動收支）。
+                        </Text>
+                        <TouchableOpacity
+                          style={[styles.recurringLegacyMergeBtn, isMergingLegacy && { opacity: 0.6 }]}
+                          disabled={isMergingLegacy}
+                          activeOpacity={0.8}
+                          onPress={() => {
+                            showConfirm(
+                              `整併 ${mergeableLegacyMemos.length} 筆舊歷史卡？`,
+                              '將把這些舊卡的辦妥日期、成員與備註收進上方「近期打卡紀錄」（最多 20 筆），並將舊卡安全移至「交易回收桶」（30 天內可還原）。有連動記帳或收據照片的卡片完全不會動到。',
+                              async () => {
+                                setIsMergingLegacy(true);
+                                try {
+                                  const res = await mergeLegacyRecurringMemos(transaction.id);
+                                  if (res.mergedCount > 0) {
+                                    onClose();
+                                  }
+                                } finally {
+                                  setIsMergingLegacy(false);
+                                }
+                              },
+                              undefined,
+                              { confirmText: '確認整併', cancelText: '先不用' }
+                            );
+                          }}
+                        >
+                          <Text style={styles.recurringLegacyMergeBtnText} maxFontSizeMultiplier={1.08}>
+                            {isMergingLegacy ? '整併中...' : `🧹 整併 ${mergeableLegacyMemos.length} 筆舊歷史卡`}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
+                )}
+
                 {/* 辦妥補充說明 / 回報備註 (辦妥時顯示) */}
                 {isSettled && (
                   <View
@@ -2331,8 +2530,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   </View>
                 )}
 
-                {/* 💳 連動紀錄區塊 (辦妥時顯示) */}
-                {isSettled && (linkedExpenses.length > 0 || canEdit || canEditCompletion) && (
+                {/* 💳 連動紀錄區塊 (辦妥時，或進行中週期記事有連動紀錄時顯示；超過 3 筆可展開/收起) */}
+                {(isSettled || linkedExpenses.length > 0 || ((canEdit || canEditCompletion) && !isActiveRecurringTx)) && (
                   <View style={styles.linkedExpenseContainer}>
                     {linkedExpenses.length > 0 ? (
                       <>
@@ -2363,7 +2562,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                             return `${baseTitle}（共 ${linkedExpenses.length} 筆）`;
                           })()}
                         </Text>
-                        {linkedExpenses.map((linkedItem, idx) => (
+                        {(showAllLinkedExpenses ? linkedExpenses : linkedExpenses.slice(0, 3)).map((linkedItem, idx) => (
                           <View
                             key={linkedItem.id}
                             style={[styles.linkedExpenseCard, idx > 0 && styles.linkedExpenseCardSpaced]}
@@ -2453,6 +2652,17 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                             </View>
                           </View>
                         ))}
+                        {linkedExpenses.length > 3 && (
+                          <TouchableOpacity
+                            style={styles.recurringExpandBtn}
+                            onPress={() => setShowAllLinkedExpenses(prev => !prev)}
+                            activeOpacity={0.7}
+                          >
+                            <Text style={styles.recurringExpandBtnText} maxFontSizeMultiplier={1.06}>
+                              {showAllLinkedExpenses ? '收起 ▴' : `展開全部 ${linkedExpenses.length} 筆 ▾`}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
                       </>
                     ) : (
                       (canEdit || canEditCompletion) && (
@@ -6195,6 +6405,130 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   linkedExpenseUnlinkBtnText: {
     fontSize: 12,
     color: colors.text.muted,
+  },
+  recurringCheckInContainer: {
+    marginTop: 10,
+    marginBottom: 8,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.08)' : '#FFFBEB',
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(245, 158, 11, 0.3)' : '#FDE68A',
+  },
+  recurringGraceWarnText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: isDark ? '#FCA5A5' : '#DC2626',
+  },
+  recurringEmptyCheckInText: {
+    fontSize: 12,
+    color: colors.text.muted,
+    lineHeight: 17,
+    marginTop: 4,
+  },
+  recurringCheckInRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingVertical: 7,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(217,119,6,0.18)',
+  },
+  recurringCheckInInfo: {
+    flex: 1,
+  },
+  recurringCheckInTitle: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: colors.text.primary,
+  },
+  recurringCheckInNote: {
+    fontSize: 11.5,
+    color: colors.text.secondary,
+    marginTop: 2,
+  },
+  recurringUndoBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(248, 113, 113, 0.4)' : '#FECACA',
+    backgroundColor: isDark ? 'rgba(239, 68, 68, 0.14)' : '#FEF2F2',
+  },
+  recurringUndoBtnText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: isDark ? '#FCA5A5' : '#DC2626',
+  },
+  recurringExpandBtn: {
+    alignSelf: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    marginTop: 4,
+  },
+  recurringExpandBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.brand.primaryText,
+  },
+  recurringQuickActionRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 10,
+  },
+  recurringQuickActionBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: isDark ? colors.border.default : '#CBD5E1',
+    backgroundColor: isDark ? colors.background.cardSubtle : '#FFFFFF',
+    alignItems: 'center',
+  },
+  recurringQuickActionBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.text.secondary,
+  },
+  recurringQuickStopBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(239, 68, 68, 0.4)' : '#FECACA',
+    backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : '#FEF2F2',
+    alignItems: 'center',
+  },
+  recurringQuickStopBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: isDark ? '#FCA5A5' : '#DC2626',
+  },
+  recurringLegacyMergeBox: {
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: isDark ? 'rgba(245, 158, 11, 0.3)' : '#FCD34D',
+    gap: 6,
+  },
+  recurringLegacyMergeHint: {
+    fontSize: 11.5,
+    color: colors.text.secondary,
+    lineHeight: 16,
+  },
+  recurringLegacyMergeBtn: {
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#EFF6FF',
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(96, 165, 250, 0.45)' : '#BFDBFE',
+    alignItems: 'center',
+  },
+  recurringLegacyMergeBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: isDark ? '#93C5FD' : '#2563EB',
   },
   linkExpenseBtn: {
     backgroundColor: isDark ? '#B45309' : '#D97706',

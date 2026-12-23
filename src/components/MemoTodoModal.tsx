@@ -16,7 +16,7 @@ import { Transaction } from '../types/database';
 import { useLedger } from '../context/LedgerContext';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
-import { parseMemoNote, getLocalDateYmd, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, formatMemoFooterAuthorText, isMemoPinned, checkMemoPinQuota, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, getSmartMemoRelaySuggestion, formatLinkedTransactionSummary, updateChecklistItemReply, buildReopenMemoConfirmPrompt, MemoChecklistItem } from '../lib/memo';
+import { parseMemoNote, getLocalDateYmd, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, formatMemoFooterAuthorText, isMemoPinned, checkMemoPinQuota, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, getSmartMemoRelaySuggestion, formatLinkedTransactionSummary, updateChecklistItemReply, buildReopenMemoConfirmPrompt, isRecurringMemo, getRecurringMemoScheduleInfo, formatRecurringLastCheckInSummary, MemoChecklistItem } from '../lib/memo';
 import { doesMemoMatchScope } from '../lib/lifeCalendar';
 import { formatMemoReminderBadge } from '../lib/lunar';
 import { HorizontalScrollView } from './HorizontalScrollView';
@@ -428,8 +428,12 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
     const tDate = new Date(todayYmd + 'T00:00:00');
     const diffDays = Math.round((rDate.getTime() - tDate.getTime()) / (1000 * 60 * 60 * 24));
     if (diffDays < 0) {
+      const recInfo = isRecurringMemo(item) ? getRecurringMemoScheduleInfo(item) : null;
+      const nextHint = recInfo?.isGraceOverdue && recInfo.nextYmd
+        ? ` · 下期 ${Number(recInfo.nextYmd.slice(5, 7))}/${Number(recInfo.nextYmd.slice(8, 10))}`
+        : '';
       return {
-        label: `${relayPrefix}逾期 ${Math.abs(diffDays)} 天${detailSuffix}`,
+        label: `${relayPrefix}逾期 ${Math.abs(diffDays)} 天${detailSuffix}${nextHint}`,
         type: 'overdue',
         color: isDark ? '#FCA5A5' : '#DC2626',
         bg: isDark ? 'rgba(239, 68, 68, 0.2)' : '#FEF2F2',
@@ -1334,41 +1338,104 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                       </View>
                     )}
 
-                    {/* 連動明細卡片 (支援支出、收入、轉帳與接力待辦) */}
-                    {linkedTxs.length > 0 && linkedTxs.map((linkedTx) => {
-                      // 支出/轉帳/收入等結算交易在辦妥 (isCompleted) 後展示；
-                      // 但 memo 類型的接力/前導記事（如投票轉開團），無論進行中或已完成皆展示，確保雙向互通無阻
-                      if (!isCompleted && linkedTx.type !== 'memo') return null;
-                      return (
-                        <TouchableOpacity
-                          key={linkedTx.id}
-                          style={[
-                            styles.itemLinkedExpenseBadge,
-                            linkedTx.type === 'income' && { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ECFDF5', borderColor: isDark ? 'rgba(16, 185, 129, 0.35)' : '#A7F3D0' },
-                            linkedTx.type === 'transfer' && { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder },
-                            linkedTx.type === 'memo' && { backgroundColor: isDark ? 'rgba(168, 85, 247, 0.15)' : '#F5F3FF', borderColor: isDark ? 'rgba(168, 85, 247, 0.35)' : '#DDD6FE' },
-                          ]}
-                          activeOpacity={0.7}
-                          onPress={(e) => {
-                            e.stopPropagation?.();
-                            setLastViewedMemoId(linkedTx.id);
-                            onEditMemo(linkedTx);
-                          }}
-                        >
-                          <Text
+                    {/* 連動明細卡片 (支援支出、收入、轉帳與接力待辦；進行中週期記事顯示防爆版單條彙總) */}
+                    {(() => {
+                      if (linkedTxs.length === 0) return null;
+                      const isRec = !isCompleted && isRecurringMemo(item);
+                      const memoLinked = linkedTxs.filter(lt => lt.type === 'memo');
+                      const finLinked = linkedTxs.filter(lt => lt.type !== 'memo');
+                      const nodes: React.ReactNode[] = [];
+
+                      if (isRec && finLinked.length > 0) {
+                        if (finLinked.length === 1) {
+                          const single = finLinked[0];
+                          nodes.push(
+                            <TouchableOpacity
+                              key={`todo-rec-fin-${single.id}`}
+                              style={[
+                                styles.itemLinkedExpenseBadge,
+                                single.type === 'income' && { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ECFDF5', borderColor: isDark ? 'rgba(16, 185, 129, 0.35)' : '#A7F3D0' },
+                                single.type === 'transfer' && { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder },
+                              ]}
+                              activeOpacity={0.7}
+                              onPress={(e) => {
+                                e.stopPropagation?.();
+                                setLastViewedMemoId(single.id);
+                                onEditMemo(single);
+                              }}
+                            >
+                              <Text
+                                style={[
+                                  styles.itemLinkedExpenseBadgeText,
+                                  single.type === 'income' && { color: isDark ? '#6EE7B7' : '#059669' },
+                                  single.type === 'transfer' && { color: colors.brand.primaryText },
+                                ]}
+                                maxFontSizeMultiplier={1.08}
+                              >
+                                {formatLinkedTransactionSummary(single)}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        } else {
+                          const sortedFin = [...finLinked].sort(
+                            (a, b) => new Date(b.transacted_at || 0).getTime() - new Date(a.transacted_at || 0).getTime()
+                          );
+                          const totalAmt = sortedFin.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+                          const latestDt = new Date(sortedFin[0].transacted_at || 0);
+                          const latestStr = !isNaN(latestDt.getTime()) ? `${latestDt.getMonth() + 1}/${latestDt.getDate()}` : '';
+                          nodes.push(
+                            <TouchableOpacity
+                              key="todo-rec-fin-summary"
+                              style={styles.itemLinkedExpenseBadge}
+                              activeOpacity={0.7}
+                              onPress={(e) => {
+                                e.stopPropagation?.();
+                                setLastViewedMemoId(item.id);
+                                onEditMemo(item);
+                              }}
+                            >
+                              <Text style={styles.itemLinkedExpenseBadgeText} maxFontSizeMultiplier={1.08}>
+                                {`🔗 已連動 ${finLinked.length} 筆收支 · 共 NT$ ${totalAmt.toLocaleString('zh-TW')}${latestStr ? `（最新 ${latestStr}）` : ''} ›`}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        }
+                      }
+
+                      const targets = isCompleted ? linkedTxs : memoLinked;
+                      targets.forEach((linkedTx) => {
+                        nodes.push(
+                          <TouchableOpacity
+                            key={linkedTx.id}
                             style={[
-                              styles.itemLinkedExpenseBadgeText,
-                              linkedTx.type === 'income' && { color: isDark ? '#6EE7B7' : '#059669' },
-                              linkedTx.type === 'transfer' && { color: colors.brand.primaryText },
-                              linkedTx.type === 'memo' && { color: isDark ? '#C4B5FD' : '#7C3AED' },
+                              styles.itemLinkedExpenseBadge,
+                              linkedTx.type === 'income' && { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ECFDF5', borderColor: isDark ? 'rgba(16, 185, 129, 0.35)' : '#A7F3D0' },
+                              linkedTx.type === 'transfer' && { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder },
+                              linkedTx.type === 'memo' && { backgroundColor: isDark ? 'rgba(168, 85, 247, 0.15)' : '#F5F3FF', borderColor: isDark ? 'rgba(168, 85, 247, 0.35)' : '#DDD6FE' },
                             ]}
-                            maxFontSizeMultiplier={1.08}
+                            activeOpacity={0.7}
+                            onPress={(e) => {
+                              e.stopPropagation?.();
+                              setLastViewedMemoId(linkedTx.id);
+                              onEditMemo(linkedTx);
+                            }}
                           >
-                            {formatLinkedTransactionSummary(linkedTx)}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
+                            <Text
+                              style={[
+                                styles.itemLinkedExpenseBadgeText,
+                                linkedTx.type === 'income' && { color: isDark ? '#6EE7B7' : '#059669' },
+                                linkedTx.type === 'transfer' && { color: colors.brand.primaryText },
+                                linkedTx.type === 'memo' && { color: isDark ? '#C4B5FD' : '#7C3AED' },
+                              ]}
+                              maxFontSizeMultiplier={1.08}
+                            >
+                              {formatLinkedTransactionSummary(linkedTx)}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      });
+                      return nodes;
+                    })()}
 
                     {/* 底部資訊 */}
                     <View style={styles.itemFooterRow}>
@@ -1384,6 +1451,10 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                           completerId: item.completed_by || completer?.id,
                           completedDate: formatMemoCompletedDate(item.completed_at, item.updated_at),
                         })}
+                        {!isCompleted && isRecurringMemo(item) ? (() => {
+                          const lastTxt = formatRecurringLastCheckInSummary(item, completer, item.updated_at);
+                          return lastTxt ? ` · ${lastTxt}` : '';
+                        })() : ''}
                       </Text>
                       <Text style={[styles.itemHint, isCompleted && styles.itemHintCompleted]} maxFontSizeMultiplier={1.08}>
                         ›

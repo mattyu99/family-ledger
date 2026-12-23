@@ -343,7 +343,7 @@ function advanceOneLunarMonth(
 /**
  * 單步推算下一個週期提醒日期 (YYYY-MM-DD)
  */
-function stepNextReminderDate(
+export function stepNextReminderDate(
   baseYmd: string,
   frequency: MemoRepeatFrequency,
   calendar: CalendarSystem,
@@ -458,6 +458,169 @@ export function getNextMemoReminderDate(
   }
 
   return candidate;
+}
+
+export interface RecurringMemoScheduleState {
+  rawYmd: string;
+  effectiveYmd: string;
+  nextYmd: string;
+  isOverdue: boolean;
+  isGraceOverdue: boolean;
+  overdueDays: number;
+  rolledOverCount: number;
+}
+
+function diffYmdDays(laterYmd: string, earlierYmd: string): number {
+  const a = parseSolarYmd(laterYmd);
+  const b = parseSolarYmd(earlierYmd);
+  const utcA = Date.UTC(a.year, a.month - 1, a.day);
+  const utcB = Date.UTC(b.year, b.month - 1, b.day);
+  return Math.round((utcA - utcB) / 86400000);
+}
+
+/**
+ * 做法 3：寬限期保留逾期 ＋ 跨期自動接棒
+ * - 若原提醒日 >= 今天：effectiveYmd = 原提醒日，nextYmd = 下一期
+ * - 若原提醒日 < 今天：自動推進至「最後一個 <= 今天」的週期日作為 effectiveYmd，
+ *   並將 nextYmd 設為第一個 > 今天 的週期日。
+ *   如此寬限期內（effectiveYmd < 今天 < nextYmd）保留最近一期逾期提醒，跨入下一期立即無縫接棒不卡死！
+ */
+export function resolveRecurringMemoSchedule(
+  rawReminderYmd: string,
+  frequency?: MemoRepeatFrequency,
+  calendar: CalendarSystem = 'solar',
+  todayYmd?: string
+): RecurringMemoScheduleState | null {
+  if (!rawReminderYmd || !frequency || frequency === 'once') {
+    return null;
+  }
+
+  const effectiveCal: CalendarSystem =
+    frequency === 'lunar_1_15' || frequency === 'lunar_2_16' ? 'lunar' : calendar;
+
+  const anchorDay =
+    effectiveCal === 'lunar'
+      ? solarToLunar(rawReminderYmd).lunarDay
+      : parseSolarYmd(rawReminderYmd).day;
+
+  const now = new Date();
+  const minDateYmd = todayYmd || formatSolarYmd(now.getFullYear(), now.getMonth() + 1, now.getDate());
+
+  if (rawReminderYmd >= minDateYmd) {
+    const nextYmd = stepNextReminderDate(rawReminderYmd, frequency, effectiveCal, anchorDay);
+    return {
+      rawYmd: rawReminderYmd,
+      effectiveYmd: rawReminderYmd,
+      nextYmd,
+      isOverdue: false,
+      isGraceOverdue: false,
+      overdueDays: 0,
+      rolledOverCount: 0,
+    };
+  }
+
+  let curr = rawReminderYmd;
+  let nxt = stepNextReminderDate(curr, frequency, effectiveCal, anchorDay);
+  let rolledOverCount = 0;
+  let safetyCounter = 0;
+
+  while (nxt <= minDateYmd && nxt > curr && safetyCounter < 60) {
+    curr = nxt;
+    nxt = stepNextReminderDate(curr, frequency, effectiveCal, anchorDay);
+    rolledOverCount++;
+    safetyCounter++;
+  }
+
+  const overdueDays = Math.max(0, diffYmdDays(minDateYmd, curr));
+  const isOverdue = curr < minDateYmd;
+  const isGraceOverdue = isOverdue && minDateYmd < nxt;
+
+  return {
+    rawYmd: rawReminderYmd,
+    effectiveYmd: curr,
+    nextYmd: nxt,
+    isOverdue,
+    isGraceOverdue,
+    overdueDays,
+    rolledOverCount,
+  };
+}
+
+/**
+ * 取得未來即將到來的 N 個週期提醒日期 (YYYY-MM-DD)，供本機推播預排多期使用
+ */
+export function getUpcomingRecurringDates(
+  rawReminderYmd: string,
+  frequency?: MemoRepeatFrequency,
+  calendar: CalendarSystem = 'solar',
+  todayYmd?: string,
+  count = 3
+): string[] {
+  if (count <= 0) return [];
+  const state = resolveRecurringMemoSchedule(rawReminderYmd, frequency, calendar, todayYmd);
+  if (!state) return [];
+
+  const effectiveCal: CalendarSystem =
+    frequency === 'lunar_1_15' || frequency === 'lunar_2_16' ? 'lunar' : calendar;
+  const anchorDay =
+    effectiveCal === 'lunar'
+      ? solarToLunar(rawReminderYmd).lunarDay
+      : parseSolarYmd(rawReminderYmd).day;
+
+  const now = new Date();
+  const minDateYmd = todayYmd || formatSolarYmd(now.getFullYear(), now.getMonth() + 1, now.getDate());
+
+  const results: string[] = [];
+  let cursor = state.effectiveYmd >= minDateYmd ? state.effectiveYmd : state.nextYmd;
+  while (results.length < count && cursor) {
+    if (!results.includes(cursor)) {
+      results.push(cursor);
+    }
+    const next = stepNextReminderDate(cursor, frequency!, effectiveCal, anchorDay);
+    if (!next || next <= cursor) break;
+    cursor = next;
+  }
+  return results;
+}
+
+/**
+ * 取得落在 [startYmd, endYmd] 區間內的所有週期提醒日期 (YYYY-MM-DD)，供行事曆預標未來週期使用
+ */
+export function getRecurringDatesInRange(
+  rawReminderYmd: string,
+  frequency?: MemoRepeatFrequency,
+  calendar: CalendarSystem = 'solar',
+  startYmd?: string,
+  endYmd?: string,
+  todayYmd?: string
+): string[] {
+  if (!rawReminderYmd || !frequency || frequency === 'once' || !startYmd || !endYmd || startYmd > endYmd) {
+    return [];
+  }
+  const state = resolveRecurringMemoSchedule(rawReminderYmd, frequency, calendar, todayYmd);
+  if (!state) return [];
+
+  const effectiveCal: CalendarSystem =
+    frequency === 'lunar_1_15' || frequency === 'lunar_2_16' ? 'lunar' : calendar;
+  const anchorDay =
+    effectiveCal === 'lunar'
+      ? solarToLunar(rawReminderYmd).lunarDay
+      : parseSolarYmd(rawReminderYmd).day;
+
+  const results: string[] = [];
+  let cursor = state.effectiveYmd;
+  let safetyCounter = 0;
+
+  while (cursor <= endYmd && safetyCounter < 64) {
+    if (cursor >= startYmd && !results.includes(cursor)) {
+      results.push(cursor);
+    }
+    const next = stepNextReminderDate(cursor, frequency, effectiveCal, anchorDay);
+    if (!next || next <= cursor) break;
+    cursor = next;
+    safetyCounter++;
+  }
+  return results;
 }
 
 /**
