@@ -30,6 +30,7 @@ import {
   hasSchoolGridWeekend,
   PosterGridEventItem,
   PosterSharedTime,
+  PosterTimeBandRow,
   resolveNearestExam,
   TIMETABLE_DAY_KEYS,
   TIMETABLE_DAY_LABELS,
@@ -391,9 +392,39 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
   const memoRowMinHeight = Math.round(
     (memoRowData.maxItemsPerDay >= 2 ? 38 : 30) * (1 + Math.max(0, fontScale - 1) * 0.2)
   );
-  const timeBandMinHeight = Math.round(
-    (timeBandRows.length <= 2 ? 78 : 66) * (1 + Math.max(0, fontScale - 1) * 0.2)
-  );
+  const getTimeBandRowMinHeight = (band: PosterTimeBandRow) => {
+    const allBandEvents = Object.values(band.eventsByDay)
+      .flat()
+      .filter(Boolean) as PosterGridEventItem[];
+    const hasPerCardTime = showTimes && !band.sharedTime;
+    const hasSharedLeftTime = showTimes && Boolean(band.sharedTime);
+    const hasPerCardMeta =
+      showMeta &&
+      allBandEvents.some(
+        (ev) =>
+          Boolean(ev.location?.trim()) ||
+          (Array.isArray(ev.bringItems) && ev.bringItems.some((b) => b.trim()))
+      );
+    const hasPerCardPickup = allBandEvents.some((ev) => Boolean(ev.pickupShort));
+    const hasTwoLineTitle = allBandEvents.some(
+      (ev) => estimatePosterTextWidthUnits(ev.title) > (isSevenDays ? 3.2 : 3.8)
+    );
+    const hasMultiEvents = band.maxEventsPerDay >= 2;
+
+    let baseH: number;
+    if (hasMultiEvents) {
+      baseH = hasPerCardTime ? 72 : 62;
+    } else if (hasPerCardTime) {
+      baseH = hasPerCardMeta || hasPerCardPickup ? 64 : 56;
+    } else {
+      baseH = 44;
+      if (hasTwoLineTitle) baseH += 8;
+      if (hasPerCardMeta || hasPerCardPickup) baseH += 6;
+      if (hasSharedLeftTime) baseH = Math.max(baseH, 52);
+    }
+
+    return Math.round(baseH * (1 + Math.max(0, fontScale - 1) * 0.2));
+  };
   const metaFontSize =
     Math.round((isSevenDays ? 7.8 : isNarrowScreen ? 8.4 : 9.0) * metaScale * 10) / 10;
   const cardWidth = Math.min(460, Math.max(300, windowWidth - 16));
@@ -1346,13 +1377,15 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
               </Text>
             </View>
           ) : (
-            timeBandRows.map((band) => (
+            timeBandRows.map((band) => {
+              const rowMinHeight = getTimeBandRowMinHeight(band);
+              return (
               <View key={band.key} style={styles.gridDataRow}>
                 <View
                   style={[
                     styles.periodCell,
                     styles.afterSchoolPeriodCell,
-                    { width: periodColWidth, minHeight: timeBandMinHeight },
+                    { width: periodColWidth, minHeight: rowMinHeight },
                   ]}
                 >
                   {!showTimes ? (
@@ -1391,12 +1424,13 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                     `band-${band.key}-${dayKey}`,
                     band.eventsByDay[dayKey] || [],
                     band.sharedTime,
-                    timeBandMinHeight,
+                    rowMinHeight,
                     true
                   )
                 )}
               </View>
-            ))
+              );
+            })
           )}
         </View>
       ) : (
