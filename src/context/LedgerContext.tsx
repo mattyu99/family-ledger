@@ -4387,6 +4387,12 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           !lt.id.startsWith('40000000-0000-4000-8000')
         );
 
+        let sessionAuthUserId: string | undefined;
+        try {
+          const { data: { session } } = await supabase.auth.getSession();
+          sessionAuthUserId = session?.user?.id;
+        } catch {}
+
         for (const ut of unsyncedTx) {
           try {
             const safePaidBy = members.some(m => m.id === ut.paid_by)
@@ -4399,7 +4405,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             const syncPayload: any = {
               id: ut.id,
               ledger_id: ut.ledger_id,
-              creator_id: ut.creator_id && !ut.creator_id.startsWith('20000000') ? ut.creator_id : authUserId,
+              creator_id: ut.creator_id && !ut.creator_id.startsWith('20000000') ? ut.creator_id : (sessionAuthUserId || authUserId),
               category_id: safeCatId,
               amount: ut.amount,
               type: ut.type,
@@ -4408,13 +4414,43 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               note: ut.note,
               merchant: ut.merchant || null,
               is_settled: ut.is_settled,
+              reminder_target: ut.reminder_target || 'family',
+              reminder_date: ut.reminder_date || null,
             };
 
             if (ut.payment_method) syncPayload.payment_method = ut.payment_method;
             if (ut.account_id && !ut.account_id.startsWith('50000000')) syncPayload.account_id = ut.account_id;
             if (ut.is_reconciled !== undefined) syncPayload.is_reconciled = ut.is_reconciled;
 
-            const { error: insErr } = await supabase.from('transactions').insert(syncPayload);
+            const cleanSyncPayload = cleanTransactionForSync(
+              syncPayload,
+              syncPayload.creator_id,
+              ut.ledger_id
+            );
+
+            let insErr: any = null;
+            if (!sessionAuthUserId) {
+              const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_batch_add_transactions', {
+                p_transactions: [cleanSyncPayload],
+              });
+              if (rpcErr || rpcRes?.success === false) {
+                insErr = rpcErr || { message: rpcRes?.message || rpcRes?.error || 'RPC insert failed' };
+              }
+            } else {
+              const directRes = await supabase.from('transactions').insert(cleanSyncPayload);
+              insErr = directRes.error;
+              if (insErr) {
+                try {
+                  const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_batch_add_transactions', {
+                    p_transactions: [cleanSyncPayload],
+                  });
+                  if (!rpcErr && rpcRes && rpcRes.success !== false) {
+                    insErr = null;
+                  }
+                } catch {}
+              }
+            }
+
             if (!insErr) {
               delete (ut as any)._isPendingSync;
             } else {
@@ -10154,6 +10190,129 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       safeAlert('🔒 唯讀帳本保護中', `「${currentLedger.name}」已開啟唯讀封存保護，無法修改記帳。\n若需修改，請先至「切換帳本」解除唯讀鎖定。`);
       return false;
     }
+    let nextMemoTx: Transaction | null = null;
+    const buildNextMemoCleanPayload = (memo: Transaction): Record<string, any> => {
+      const rawPayload: any = {
+        id: memo.id,
+        ledger_id: memo.ledger_id,
+        creator_id: memo.creator_id,
+        category_id: memo.category_id,
+        amount: 0,
+        type: 'memo',
+        paid_by: memo.paid_by,
+        payment_method: memo.payment_method || 'cash',
+        transacted_at: memo.transacted_at,
+        is_settled: false,
+        is_reconciled: false,
+        merchant: memo.merchant || null,
+        note: stripMemoInternalTag(memo.note),
+        reminder_date: memo.reminder_date || null,
+        reminder_target: memo.reminder_target || 'family',
+      };
+      return cleanTransactionForSync(
+        rawPayload,
+        memo.creator_id || effectiveCurrentUser?.id || currentUser?.id,
+        memo.ledger_id || currentLedger.id
+      );
+    };
+    const enqueueNextMemoOffline = (memo: Transaction) => {
+      if (isDemoLedgerId(currentLedger.id)) return;
+      enqueueOfflineMutation({
+        type: 'insert_transaction',
+        ledgerId: currentLedger.id,
+        payload: { tx: buildNextMemoCleanPayload(memo) },
+      }).catch(() => {});
+    };
+    const syncNextMemoToCloud = async (memo: Transaction) => {
+      if (isDemoLedgerId(currentLedger.id)) return;
+      const clean = buildNextMemoCleanPayload(memo);
+      let nextErr: any = null;
+      try {
+        let authUserId: string | undefined;
+        try {
+          const { data: { session } } = await supabase.auth.getSession();
+          authUserId = session?.user?.id;
+        } catch {}
+
+        if (!authUserId) {
+          try {
+            const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_batch_add_transactions', {
+              p_transactions: [clean],
+            });
+            if (!rpcErr && rpcRes && rpcRes.success !== false) {
+              nextErr = null;
+            } else {
+              nextErr = rpcErr || { message: rpcRes?.message || rpcRes?.error || 'RPC insert failed' };
+            }
+          } catch (e: any) {
+            nextErr = e;
+          }
+        } else {
+          const insertRes = await supabase.from('transactions').insert(clean);
+          nextErr = insertRes.error;
+
+          if (nextErr && (nextErr.code === '23503' || nextErr.message?.includes('foreign key'))) {
+            const fkSafeClean = {
+              ...clean,
+              paid_by: clean.creator_id || authUserId,
+              category_id: null,
+            };
+            const retryFkRes = await supabase.from('transactions').insert(fkSafeClean);
+            nextErr = retryFkRes.error;
+          }
+
+          if (nextErr) {
+            try {
+              const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_batch_add_transactions', {
+                p_transactions: [clean],
+              });
+              if (!rpcErr && rpcRes && rpcRes.success !== false) {
+                nextErr = null;
+              }
+            } catch {}
+          }
+        }
+
+        if (nextErr) {
+          try {
+            const token = getStorageServiceToken();
+            const res = await fetch(`${getSupabaseUrl()}/rest/v1/transactions`, {
+              method: 'POST',
+              headers: {
+                apikey: token,
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json',
+                Prefer: 'resolution=merge-duplicates',
+              },
+              body: JSON.stringify(clean),
+            });
+            if (res.ok) {
+              nextErr = null;
+            }
+          } catch {}
+        }
+
+        if (nextErr) {
+          console.warn('雲端同步下一期週期記事失敗 (保留本地待補同步):', nextErr?.message || nextErr);
+          enqueueNextMemoOffline(memo);
+        } else {
+          delete (memo as any)._isPendingSync;
+          const baseList = transactionsRef.current && transactionsRef.current.length > 0 ? transactionsRef.current : transactions;
+          const clearedList = baseList.map(t => {
+            if (t.id !== memo.id) return t;
+            const copy: any = { ...t };
+            delete copy._isPendingSync;
+            return copy as Transaction;
+          });
+          transactionsRef.current = clearedList;
+          setTransactions(clearedList);
+          saveTransactionsToStorage(clearedList).catch(() => {});
+        }
+      } catch (nextSyncErr) {
+        console.warn('雲端同步下一期週期記事例外，已排入離線隊列:', nextSyncErr);
+        enqueueNextMemoOffline(memo);
+      }
+    };
     try {
       // 標記本機剛剛發起變更，避免收到 Realtime 回傳時產生自發自收之回音泡泡
       localMutatedTxIdsRef.current.set(id, Date.now());
@@ -10171,6 +10330,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       let effectiveReminder: string | undefined;
       let effectiveCalendar: CalendarSystem | undefined;
       let effectiveRepeat: MemoRepeatFrequency | undefined;
+      let effectiveReminderTarget: 'family' | 'personal' = 'family';
       let effectiveSettled: boolean | undefined;
       let effectivePinned: boolean | undefined;
       let effectiveRelay: boolean | undefined;
@@ -10179,6 +10339,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       let effectiveCompletedAt: string | undefined;
 
       if (isTargetMemo) {
+        const decodedTargetMemo = decodeMemoMerchantTag(targetTx?.merchant);
         effectiveSettled = data.is_settled !== undefined ? data.is_settled : targetTx?.is_settled;
         const effectiveCompletedBy = effectiveSettled
           ? (data.completed_by !== undefined ? data.completed_by : targetTx?.completed_by)
@@ -10208,7 +10369,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         effectiveReminder = data.reminder_date !== undefined
           ? (data.reminder_date && data.reminder_date.trim() ? data.reminder_date.trim() : undefined)
-          : targetTx?.reminder_date;
+          : (targetTx?.reminder_date || decodedTargetMemo.reminderDate);
 
         if (effectiveRelay && currentMemoNote) {
           const anchorDate = data.transacted_at || targetTx?.transacted_at || targetTx?.created_at;
@@ -10222,12 +10383,12 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? 'once'
           : (data.reminder_repeat !== undefined
               ? (data.reminder_repeat || undefined)
-              : (targetTx?.reminder_repeat || 'once'));
+              : (targetTx?.reminder_repeat || decodedTargetMemo.reminderRepeat || 'once'));
         const rawCal = effectiveRelay
           ? 'solar'
           : (data.reminder_calendar !== undefined
               ? (data.reminder_calendar || undefined)
-              : (targetTx?.reminder_calendar || 'solar'));
+              : (targetTx?.reminder_calendar || decodedTargetMemo.reminderCalendar || 'solar'));
 
         effectiveCalendar = effectiveReminder
           ? (rawRepeat === 'lunar_1_15' || rawRepeat === 'lunar_2_16' ? 'lunar' : (rawCal || 'solar'))
@@ -10236,11 +10397,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         effectivePinned = data.is_pinned !== undefined
           ? Boolean(data.is_pinned)
-          : (targetTx?.is_pinned !== undefined ? targetTx.is_pinned : decodeMemoMerchantTag(targetTx?.merchant).isPinned);
+          : (targetTx?.is_pinned !== undefined ? targetTx.is_pinned : decodedTargetMemo.isPinned);
 
-        const effectiveReminderTarget = data.reminder_target !== undefined
+        effectiveReminderTarget = data.reminder_target !== undefined
           ? (data.reminder_target || 'family')
-          : (targetTx?.reminder_target || decodeMemoMerchantTag(targetTx?.merchant).reminderTarget || 'family');
+          : (targetTx?.reminder_target || decodedTargetMemo.reminderTarget || 'family');
 
         cleanMerchant = encodeMemoMerchantTag({
           reminderDate: effectiveReminder,
@@ -10400,7 +10561,6 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
 
       // 辦妥週期提醒生活記事時，自動接力產生下一期未辦妥提醒
-      let nextMemoTx: Transaction | null = null;
       if (
         isTargetMemo &&
         targetTx &&
@@ -10429,6 +10589,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               reminderDate: nextReminderYmd,
               reminderCalendar: effectiveCalendar,
               reminderRepeat: effectiveRepeat,
+              reminderTarget: effectiveReminderTarget,
             });
             nextMemoTx = {
               id: generateUUID(),
@@ -10441,7 +10602,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               reminder_date: nextReminderYmd,
               reminder_calendar: effectiveCalendar,
               reminder_repeat: effectiveRepeat,
-              reminder_target: targetTx.reminder_target || 'family',
+              reminder_target: effectiveReminderTarget,
               completed_by: undefined,
               paid_by: targetTx.paid_by,
               payer_profile: targetTx.payer_profile,
@@ -10453,6 +10614,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               is_settled: false,
               created_at: new Date().toISOString(),
             };
+            if (!isDemoLedgerId(currentLedger.id)) {
+              (nextMemoTx as any)._isPendingSync = true;
+            }
           }
         }
       }
@@ -10653,29 +10817,15 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ledgerId: currentLedger.id,
             payload: { id, data: cleanQueuePayload },
           }).catch(() => {});
+          if (nextMemoTx) {
+            enqueueNextMemoOffline(nextMemoTx);
+          }
           return true;
         }
 
-        // 若有自動接力產生的下一期記事，一併同步寫入雲端
+        // 若有自動接力產生的下一期記事，透過安全 RPC + 三軌備援 + 離線隊列同步寫入雲端
         if (nextMemoTx) {
-          try {
-            const nextInsertPayload: any = {
-              id: nextMemoTx.id,
-              ledger_id: nextMemoTx.ledger_id,
-              creator_id: nextMemoTx.creator_id,
-              category_id: nextMemoTx.category_id,
-              amount: 0,
-              type: 'memo',
-              paid_by: nextMemoTx.paid_by,
-              transacted_at: nextMemoTx.transacted_at,
-              is_settled: false,
-              merchant: nextMemoTx.merchant || null,
-              note: stripMemoInternalTag(nextMemoTx.note),
-            };
-            await supabase.from('transactions').insert(nextInsertPayload);
-          } catch (nextSyncErr) {
-            console.warn('雲端同步下一期週期記事失敗:', nextSyncErr);
-          }
+          await syncNextMemoToCloud(nextMemoTx);
         }
       }
 
@@ -10692,6 +10842,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ledgerId: currentLedger.id,
           payload: { id, data: cleanTransactionForSync(normalizedOfflineData) },
         }).catch(() => {});
+        if (nextMemoTx) {
+          enqueueNextMemoOffline(nextMemoTx);
+        }
       }
 
       // 若為生活待辦記事，向紀錄者發送跨裝置溫馨即時推播，並向全家裝置發送背景靜默推播刷新桌面小工具
@@ -10812,6 +10965,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ledgerId: currentLedger.id,
         payload: { id, data: cleanTransactionForSync(normalizedCatchData) },
       }).catch(() => {});
+      if (nextMemoTx && !isDemoLedgerId(currentLedger.id)) {
+        enqueueNextMemoOffline(nextMemoTx);
+      }
       return true;
     }
   };

@@ -1,10 +1,16 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 import {
   parseSolarYmd,
   formatSolarYmd,
   solarToLunar,
   lunarToSolarYmd,
   getNextMemoReminderDate,
+  getNearestLunarPairDate,
 } from '../lunar';
+
+const fs = require('fs') as any;
+const path = require('path') as any;
+declare const __dirname: string;
 
 describe('國曆農曆轉換與節氣提醒推算模組 (lunar.ts)', () => {
   describe('國曆日期解析與格式化', () => {
@@ -63,9 +69,60 @@ describe('國曆農曆轉換與節氣提醒推算模組 (lunar.ts)', () => {
       expect(nextDate).toBe('2026-09-25');
     });
 
+    it('農曆初一與十五連續多期接力 (2026-10-13 起) 應穩定推進不中斷', () => {
+      const initial = getNearestLunarPairDate('2026-10-13', 'lunar_1_15');
+      expect(initial).toBe('2026-10-24');
+
+      const expectedChain = ['2026-11-09', '2026-11-23', '2026-12-09', '2026-12-23', '2027-01-08'];
+      let current = initial;
+      for (const expectedNext of expectedChain) {
+        const next = getNextMemoReminderDate(current, 'lunar_1_15', 'lunar', current);
+        expect(next).toBe(expectedNext);
+        current = next!;
+      }
+    });
+
     it('一次性待辦 (once) 應回傳 null (不自動續排)', () => {
       const nextDate = getNextMemoReminderDate('2026-11-05', 'once', 'solar', '2026-11-05');
       expect(nextDate).toBeNull();
+    });
+  });
+
+  describe('LedgerContext 週期記事接力寫入防呆守門', () => {
+    it('nextMemoTx 應包含 reminderTarget、_isPendingSync、安全 RPC 與離線補傳保護', () => {
+      const source = fs.readFileSync(
+        path.resolve(__dirname, '../../context/LedgerContext.tsx'),
+        'utf8'
+      );
+
+      // 1. 編碼 nextMerchantTag 時必須保留 reminderTarget
+      const encodeStart = source.indexOf('const nextMerchantTag = encodeMemoMerchantTag({');
+      expect(encodeStart).toBeGreaterThan(-1);
+      const encodeBlock = source.slice(encodeStart, encodeStart + 280);
+      expect(encodeBlock).toContain('reminderTarget: effectiveReminderTarget');
+
+      // 2. 建立 nextMemoTx 時非示範帳本必須標記 _isPendingSync = true
+      const buildStart = source.indexOf('nextMemoTx = {');
+      expect(buildStart).toBeGreaterThan(-1);
+      const buildBlock = source.slice(buildStart, buildStart + 1200);
+      expect(buildBlock).toContain('(nextMemoTx as any)._isPendingSync = true');
+
+      // 3. 接力雲端寫入必須走 secure_batch_add_transactions 安全 RPC 並具備離線隊列保護，不得退回裸 insert
+      const syncFnStart = source.indexOf('const syncNextMemoToCloud = async (memo: Transaction)');
+      expect(syncFnStart).toBeGreaterThan(-1);
+      const syncFnEnd = source.indexOf('// 標記本機剛剛發起變更', syncFnStart);
+      expect(syncFnEnd).toBeGreaterThan(syncFnStart);
+      const syncFnBlock = source.slice(syncFnStart, syncFnEnd);
+      expect(syncFnBlock).toContain("supabase.rpc('secure_batch_add_transactions'");
+      expect(syncFnBlock).toContain('enqueueNextMemoOffline(memo)');
+      expect(source).not.toContain("await supabase.from('transactions').insert(nextInsertPayload)");
+
+      // 4. 所有早退與離線分支皆需呼叫 enqueueNextMemoOffline(nextMemoTx)
+      const enqueueHelperStart = source.indexOf('const enqueueNextMemoOffline = (memo: Transaction)');
+      expect(enqueueHelperStart).toBeGreaterThan(-1);
+      const enqueueHelperBlock = source.slice(enqueueHelperStart, enqueueHelperStart + 320);
+      expect(enqueueHelperBlock).toContain("type: 'insert_transaction'");
+      expect(source.match(/enqueueNextMemoOffline\(nextMemoTx\)/g)?.length).toBeGreaterThanOrEqual(3);
     });
   });
 });
