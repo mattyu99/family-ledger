@@ -155,13 +155,29 @@ describe('lifeCalendar', () => {
     expect(data.eventDotDateSet.has('2027-01-20')).toBe(true);
   });
 
-  it('scope === mine 僅保留本人個人待辦與自己負責接送或本人的課表', () => {
+  it('scope === mine 保留本人個人專屬與本人記錄的全家提醒，並保留本人課表或負責接送的課表', () => {
     const txs: Transaction[] = [
       makeMemo({
-        id: 'm-family',
-        note: '全家採買',
+        id: 'm-family-mine',
+        note: '我記的全家牙醫提醒',
         reminder_date: '2026-12-21',
         reminder_target: 'family',
+        paid_by: members[0].id,
+      }),
+      makeMemo({
+        id: 'm-family-other',
+        note: '別人記的全家採買',
+        reminder_date: '2026-12-21',
+        reminder_target: 'family',
+        paid_by: members[1].id,
+      }),
+      makeMemo({
+        id: 'm-family-creator-fallback',
+        note: '無記錄成員但由我建立的全家提醒',
+        reminder_date: '2026-12-21',
+        reminder_target: 'family',
+        paid_by: '',
+        creator_id: members[0].id,
       }),
       makeMemo({
         id: 'm-my-personal',
@@ -188,7 +204,11 @@ describe('lifeCalendar', () => {
       now,
     });
 
-    expect(data.nearDaySections[0].todos.map((t) => t.id)).toEqual(['m-my-personal']);
+    expect(data.nearDaySections[0].todos.map((t) => t.id)).toEqual([
+      'm-family-mine',
+      'm-family-creator-fallback',
+      'm-my-personal',
+    ]);
     // 週一爸爸有負責接送英語補習班，故應顯示
     expect(data.nearDaySections[0].timetableSummaries).toHaveLength(1);
     // 週二無爸爸接送，故不應顯示

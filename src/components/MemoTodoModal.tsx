@@ -17,6 +17,7 @@ import { useLedger } from '../context/LedgerContext';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
 import { parseMemoNote, getLocalDateYmd, decodeMemoMerchantTag, parseMemoChecklist, formatMemoCompletedDate, formatMemoCompletedTime, formatMemoFooterAuthorText, isMemoPinned, checkMemoPinQuota, getItemDueDateBadge, getEffectiveMemoReminderDate, isMemoRelayEnabled, getMemoRelayOffsetDays, getSmartMemoRelaySuggestion, formatLinkedTransactionSummary, updateChecklistItemReply, buildReopenMemoConfirmPrompt, MemoChecklistItem } from '../lib/memo';
+import { doesMemoMatchScope } from '../lib/lifeCalendar';
 import { formatMemoReminderBadge } from '../lib/lunar';
 import { HorizontalScrollView } from './HorizontalScrollView';
 import {
@@ -238,15 +239,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
   const allMemos = useMemo(() => {
     return transactions.filter(t => {
       if (t.type !== 'memo') return false;
-      if (scopeFilter === 'mine') {
-        const isPersonal = t.reminder_target === 'personal';
-        if (!isPersonal) return false;
-        if (t.paid_by) {
-          return t.paid_by === currentUser?.id;
-        }
-        return !!t.creator_id && t.creator_id === currentUser?.id;
-      }
-      return true;
+      return doesMemoMatchScope(t, scopeFilter, currentUser?.id);
     });
   }, [transactions, scopeFilter, currentUser?.id]);
 

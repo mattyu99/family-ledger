@@ -106,14 +106,13 @@ function resolveMemberShortDisplay(
   return { name: cleanName, avatar };
 }
 
-function doesMemoMatchScope(
-  tx: Transaction,
+export function doesMemoMatchScope(
+  tx: Pick<Transaction, 'reminder_target' | 'paid_by' | 'creator_id'>,
   scope: LifeCalendarScope,
   currentUserId?: string | null
 ): boolean {
   if (scope === 'all') return true;
-  const isPersonal = tx.reminder_target === 'personal';
-  if (!isPersonal) return false;
+  if (!currentUserId) return false;
   if (tx.paid_by) {
     return tx.paid_by === currentUserId;
   }

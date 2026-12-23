@@ -33,7 +33,6 @@ import {
   canManageOtherMembersTimetables,
   formatLocalYmd,
   getTimetableDayKeyForDate,
-  shouldShowTomorrowTimetable,
 } from '../lib/timetable';
 import { LedgerTimetable, Transaction } from '../types/database';
 
@@ -116,10 +115,8 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
   const todayYmd = useMemo(() => formatLocalYmd(nowDate), [nowDate]);
   const todayDayKey = useMemo(() => getTimetableDayKeyForDate(nowDate), [nowDate]);
 
-  // 行事曆檢視狀態
-  const [calendarMode, setCalendarMode] = useState<CalendarViewMode>(() =>
-    shouldShowTomorrowTimetable(timetables, members, currentUser, nowDate) ? 'tomorrow' : 'today'
-  );
+  // 行事曆檢視狀態（預設「日程表」，一打開即可縱覽逾期、近 7 天與未來預定事項）
+  const [calendarMode, setCalendarMode] = useState<CalendarViewMode>('agenda');
   const [scope, setScope] = useState<LifeCalendarScope>('mine');
   const [isMiniCalOpen, setIsMiniCalOpen] = useState(false);
   const [selectedDateYmd, setSelectedDateYmd] = useState<string>(todayYmd);
@@ -250,11 +247,29 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
     setIsMiniCalOpen(false);
   };
 
-  const handleBackToToday = () => {
-    setCalYear(nowDate.getFullYear());
-    setCalMonth0(nowDate.getMonth());
-    setSelectedDateYmd(todayYmd);
-    setCalendarMode('today');
+  const calendarModeButtonLabel = useMemo(() => {
+    if (calendarMode === 'agenda') return '日程表';
+    if (calendarMode === 'today') return '今天';
+    if (calendarMode === 'tomorrow') return '明天';
+    return selectedDateYmd.slice(5);
+  }, [calendarMode, selectedDateYmd]);
+
+  const handleSelectQuickMode = (nextMode: 'today' | 'tomorrow' | 'agenda') => {
+    setCalendarMode(nextMode);
+    if (nextMode === 'today') {
+      setCalYear(nowDate.getFullYear());
+      setCalMonth0(nowDate.getMonth());
+      setSelectedDateYmd(calendarData.todayYmd);
+    } else if (nextMode === 'tomorrow') {
+      const tomorrowDt = new Date(
+        nowDate.getFullYear(),
+        nowDate.getMonth(),
+        nowDate.getDate() + 1
+      );
+      setCalYear(tomorrowDt.getFullYear());
+      setCalMonth0(tomorrowDt.getMonth());
+      setSelectedDateYmd(calendarData.tomorrowYmd);
+    }
     setIsMiniCalOpen(false);
   };
 
@@ -802,66 +817,13 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
       {/* ==================== 子頁 2：📅 行事曆 ==================== */}
       {activeSubTab === 'calendar' && (
         <View style={{ flex: 1 }}>
-          {/* 控制列：緊湊雙排確保 360px + 125% 長輩大字不爆版 */}
+          {/* 單排控制列：左為檢視／選日下拉鈕，右為全家／我的開關 */}
           <View style={styles.calControlBox}>
-            <View style={styles.calModeRow}>
-              <TouchableOpacity
-                style={[styles.calModeBtn, calendarMode === 'today' && styles.calModeBtnActive]}
-                activeOpacity={0.75}
-                onPress={() => {
-                  setCalendarMode('today');
-                  setSelectedDateYmd(calendarData.todayYmd);
-                }}
-              >
-                <Text
-                  style={[styles.calModeText, calendarMode === 'today' && styles.calModeTextActive]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.08}
-                >
-                  今天
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.calModeBtn, calendarMode === 'tomorrow' && styles.calModeBtnActive]}
-                activeOpacity={0.75}
-                onPress={() => {
-                  setCalendarMode('tomorrow');
-                  setSelectedDateYmd(calendarData.tomorrowYmd);
-                }}
-              >
-                <Text
-                  style={[
-                    styles.calModeText,
-                    calendarMode === 'tomorrow' && styles.calModeTextActive,
-                  ]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.08}
-                >
-                  明天
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.calModeBtn, calendarMode === 'agenda' && styles.calModeBtnActive]}
-                activeOpacity={0.75}
-                onPress={() => setCalendarMode('agenda')}
-              >
-                <Text
-                  style={[styles.calModeText, calendarMode === 'agenda' && styles.calModeTextActive]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.08}
-                >
-                  日程表
-                </Text>
-              </TouchableOpacity>
-            </View>
-
             <View style={styles.calFilterRow}>
               <TouchableOpacity
                 style={[
                   styles.datePickerToggleBtn,
-                  (isMiniCalOpen || calendarMode === 'date') && styles.datePickerToggleBtnActive,
+                  (isMiniCalOpen || calendarMode !== 'agenda') && styles.datePickerToggleBtnActive,
                 ]}
                 activeOpacity={0.75}
                 onPress={() => setIsMiniCalOpen((prev) => !prev)}
@@ -869,13 +831,12 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                 <Text
                   style={[
                     styles.datePickerToggleText,
-                    (isMiniCalOpen || calendarMode === 'date') && styles.datePickerToggleTextActive,
+                    (isMiniCalOpen || calendarMode !== 'agenda') && styles.datePickerToggleTextActive,
                   ]}
                   numberOfLines={1}
                   maxFontSizeMultiplier={1.06}
                 >
-                  📆 {calendarMode === 'date' ? selectedDateYmd.slice(5) : '選日'}{' '}
-                  {isMiniCalOpen ? '▴' : '▾'}
+                  📆 {calendarModeButtonLabel} {isMiniCalOpen ? '▴' : '▾'}
                 </Text>
               </TouchableOpacity>
 
@@ -909,9 +870,65 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
               </View>
             </View>
 
-            {/* 可收合迷你月曆（每週嚴格固定 7 欄 flex:1） */}
+            {/* 可收合選日面板（上方整合今天／明天／日程表快捷鍵，下方為固定 7 欄迷你月曆） */}
             {isMiniCalOpen && (
               <View style={styles.miniCalCard}>
+                <View style={styles.miniCalQuickRow}>
+                  <TouchableOpacity
+                    style={[styles.calModeBtn, calendarMode === 'today' && styles.calModeBtnActive]}
+                    activeOpacity={0.75}
+                    onPress={() => handleSelectQuickMode('today')}
+                  >
+                    <Text
+                      style={[
+                        styles.calModeText,
+                        calendarMode === 'today' && styles.calModeTextActive,
+                      ]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.08}
+                    >
+                      今天
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.calModeBtn,
+                      calendarMode === 'tomorrow' && styles.calModeBtnActive,
+                    ]}
+                    activeOpacity={0.75}
+                    onPress={() => handleSelectQuickMode('tomorrow')}
+                  >
+                    <Text
+                      style={[
+                        styles.calModeText,
+                        calendarMode === 'tomorrow' && styles.calModeTextActive,
+                      ]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.08}
+                    >
+                      明天
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[styles.calModeBtn, calendarMode === 'agenda' && styles.calModeBtnActive]}
+                    activeOpacity={0.75}
+                    onPress={() => handleSelectQuickMode('agenda')}
+                  >
+                    <Text
+                      style={[
+                        styles.calModeText,
+                        calendarMode === 'agenda' && styles.calModeTextActive,
+                      ]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.08}
+                    >
+                      日程表
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
                 <View style={styles.miniCalHeader}>
                   <TouchableOpacity
                     style={styles.miniCalNavBtn}
@@ -925,23 +942,13 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                     {calYear} 年 {calMonth0 + 1} 月
                   </Text>
 
-                  <View style={styles.miniCalRightControls}>
-                    <TouchableOpacity
-                      style={styles.miniCalTodayChip}
-                      onPress={handleBackToToday}
-                    >
-                      <Text style={styles.miniCalTodayChipText} maxFontSizeMultiplier={1.04}>
-                        回今天
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.miniCalNavBtn}
-                      onPress={() => handleShiftCalendarMonth(1)}
-                      hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }}
-                    >
-                      <Text style={styles.miniCalNavText}>▶</Text>
-                    </TouchableOpacity>
-                  </View>
+                  <TouchableOpacity
+                    style={styles.miniCalNavBtn}
+                    onPress={() => handleShiftCalendarMonth(1)}
+                    hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }}
+                  >
+                    <Text style={styles.miniCalNavText}>▶</Text>
+                  </TouchableOpacity>
                 </View>
 
                 {/* 星期列：嚴格 7 格 */}
@@ -1427,12 +1434,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderBottomColor: colors.border.default,
       gap: 8,
     },
-    calModeRow: {
+    miniCalQuickRow: {
       flexDirection: 'row',
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
+      backgroundColor: isDark ? colors.background.card : '#E2E8F0',
       borderRadius: 10,
       padding: 2,
       gap: 2,
+      marginBottom: 8,
     },
     calModeBtn: {
       flex: 1,
@@ -1466,6 +1474,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       backgroundColor: colors.background.cardSubtle,
       borderWidth: 1,
       borderColor: colors.border.default,
+      flexShrink: 1,
     },
     datePickerToggleBtnActive: {
       backgroundColor: colors.brand.primarySubtle,
@@ -1527,24 +1536,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontSize: 14,
       fontWeight: '800',
       color: colors.text.primary,
-    },
-    miniCalRightControls: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-    },
-    miniCalTodayChip: {
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: 8,
-      backgroundColor: colors.brand.primarySubtle,
-      borderWidth: 1,
-      borderColor: colors.brand.primaryBorder,
-    },
-    miniCalTodayChipText: {
-      fontSize: 11,
-      fontWeight: '700',
-      color: colors.brand.primaryText,
     },
     miniCalNavBtn: {
       width: 28,
