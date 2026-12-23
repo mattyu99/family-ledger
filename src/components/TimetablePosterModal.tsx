@@ -367,7 +367,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
     24 * (1 + Math.max(0, fontScale - 1) * 0.18)
   );
   const memoRowMinHeight = Math.round(
-    (memoRowData.maxItemsPerDay >= 2 ? 36 : 30) * (1 + Math.max(0, fontScale - 1) * 0.2)
+    (memoRowData.maxItemsPerDay >= 2 ? 38 : 30) * (1 + Math.max(0, fontScale - 1) * 0.2)
   );
   const timeBandMinHeight = Math.round(
     (timeBandRows.length <= 2 ? 78 : 66) * (1 + Math.max(0, fontScale - 1) * 0.2)
@@ -1133,28 +1133,23 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                 {!showTimes ? (
                   renderVerticalTwoCharLabel('備忘')
                 ) : (
-                  <>
-                    <Text
-                      style={[
-                        styles.periodNumText,
-                        styles.memoPeriodText,
-                        {
-                          fontSize: Math.round((isSevenDays ? 10.2 : 11.2) * headerScale * 10) / 10,
-                          lineHeight: Math.round(((isSevenDays ? 10.2 : 11.2) * headerScale + 1.5) * 10) / 10,
-                        },
-                      ]}
-                      disableScaling
-                      allowFontScaling={false}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.75}
-                    >
-                      備忘
-                    </Text>
-                    <Text style={styles.periodBandIcon} disableScaling allowFontScaling={false}>
-                      🎒
-                    </Text>
-                  </>
+                  <Text
+                    style={[
+                      styles.periodNumText,
+                      styles.memoPeriodText,
+                      {
+                        fontSize: Math.round((isSevenDays ? 10.2 : 11.2) * headerScale * 10) / 10,
+                        lineHeight: Math.round(((isSevenDays ? 10.2 : 11.2) * headerScale + 1.5) * 10) / 10,
+                      },
+                    ]}
+                    disableScaling
+                    allowFontScaling={false}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.75}
+                  >
+                    備忘
+                  </Text>
                 )}
               </View>
 
@@ -1173,16 +1168,9 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                     />
                   );
                 }
-                const maxItemUnits = Math.max(
-                  ...items.map((txt) => estimatePosterTextWidthUnits(txt))
-                );
                 const memoInnerWidth = Math.max(24, cellWidth - 5);
                 const memoBaseFontSize =
-                  (isSevenDays ? 7.4 : isNarrowScreen ? 8.2 : 8.8) * metaScale;
-                const memoMaxByWidth = memoInnerWidth / Math.max(3.6, maxItemUnits * 1.03);
-                const memoItemFontSize =
-                  Math.round(Math.max(6.8, Math.min(memoBaseFontSize, memoMaxByWidth)) * 10) / 10;
-                const memoItemLineHeight = Math.round((memoItemFontSize + 1.5) * 10) / 10;
+                  (isSevenDays ? 9.4 : isNarrowScreen ? 10.6 : 11.4) * headerScale;
 
                 return (
                   <View
@@ -1193,25 +1181,35 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                       { minHeight: memoRowMinHeight },
                     ]}
                   >
-                    {items.map((item, iIdx) => (
-                      <Text
-                        key={`memo-${dayKey}-${iIdx}`}
-                        style={[
-                          styles.memoValueText,
-                          {
-                            fontSize: memoItemFontSize,
-                            lineHeight: memoItemLineHeight,
-                          },
-                        ]}
-                        disableScaling
-                        allowFontScaling={false}
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                        minimumFontScale={0.62}
-                      >
-                        {item}
-                      </Text>
-                    ))}
+                    {items.map((item, iIdx) => {
+                      const itemUnits = estimatePosterTextWidthUnits(item);
+                      const memoMaxByWidth =
+                        memoInnerWidth / Math.max(2.6, itemUnits * 1.06 + 0.15);
+                      const memoItemFontSize =
+                        Math.round(
+                          Math.max(8.0, Math.min(memoBaseFontSize, memoMaxByWidth)) * 10
+                        ) / 10;
+                      const memoItemLineHeight = Math.round((memoItemFontSize + 1.8) * 10) / 10;
+                      return (
+                        <Text
+                          key={`memo-${dayKey}-${iIdx}`}
+                          style={[
+                            styles.memoValueText,
+                            {
+                              fontSize: memoItemFontSize,
+                              lineHeight: memoItemLineHeight,
+                            },
+                          ]}
+                          disableScaling
+                          allowFontScaling={false}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.72}
+                        >
+                          {item}
+                        </Text>
+                      );
+                    })}
                   </View>
                 );
               })}

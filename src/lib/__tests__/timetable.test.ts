@@ -40,6 +40,7 @@ import {
   serializeTimetableToCloudRow,
   shouldShowTomorrowTimetable,
   splitPosterTitleTwoLines,
+  stripPosterLeadingEmoji,
   TIMETABLE_PICKUP_GRACE_MINUTES,
 } from '../timetable';
 import { LedgerTimetable, Profile } from '../../types/database';
@@ -1218,7 +1219,17 @@ describe('一頁式課表海報純邏輯工具', () => {
     });
   });
 
-  test('buildPosterDailyMemoRowData 能依星期直欄彙整規則與課後攜帶物並去重', () => {
+  test('stripPosterLeadingEmoji 能去除開頭圖示且保留純文字與複合 Emoji 安全退回', () => {
+    expect(stripPosterLeadingEmoji('🧪 帶實驗本')).toBe('帶實驗本');
+    expect(stripPosterLeadingEmoji('🪈 帶樂器/直笛')).toBe('帶樂器/直笛');
+    expect(stripPosterLeadingEmoji('👕 穿運動服')).toBe('穿運動服');
+    expect(stripPosterLeadingEmoji('單字卡')).toBe('單字卡');
+    expect(stripPosterLeadingEmoji('👨‍👩‍👧 帶家長簽名')).toBe('帶家長簽名');
+    expect(stripPosterLeadingEmoji('🎒')).toBe('🎒');
+    expect(stripPosterLeadingEmoji('   ')).toBe('');
+  });
+
+  test('buildPosterDailyMemoRowData 能依星期直欄彙整規則與課後攜帶物、去除開頭圖示並去重', () => {
     const tt = createEmptyTimetable({
       ledgerId: LEDGER_ID,
       memberId: KID_3_ID,
@@ -1246,17 +1257,17 @@ describe('一頁式課表海報純邏輯工具', () => {
         endTime: '21:00',
         pickupMode: 'member',
         pickupMemberId: DAD_ID,
-        bringItems: ['🧪 帶實驗本', '單字卡'],
+        bringItems: ['帶實驗本', '單字卡'],
       },
     ];
 
     const memoRes = buildPosterDailyMemoRowData(tt, ['mon', 'tue', 'wed', 'thu', 'fri']);
     expect(memoRes.hasAny).toBe(true);
     expect(memoRes.maxItemsPerDay).toBe(2);
-    expect(memoRes.itemsByDay.mon).toEqual(['🧪 帶實驗本', '單字卡']);
-    expect(memoRes.itemsByDay.tue).toEqual(['🧪 帶實驗本', '👕 穿運動服']);
+    expect(memoRes.itemsByDay.mon).toEqual(['帶實驗本', '單字卡']);
+    expect(memoRes.itemsByDay.tue).toEqual(['帶實驗本', '穿運動服']);
     expect(memoRes.itemsByDay.wed).toBeUndefined();
-    expect(memoRes.itemsByDay.thu).toEqual(['🧪 帶實驗本', '🪈 帶樂器/直笛']);
-    expect(memoRes.itemsByDay.fri).toEqual(['👕 穿運動服']);
+    expect(memoRes.itemsByDay.thu).toEqual(['帶實驗本', '帶樂器/直笛']);
+    expect(memoRes.itemsByDay.fri).toEqual(['穿運動服']);
   });
 });

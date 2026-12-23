@@ -1923,6 +1923,16 @@ export function buildPosterDailyDismissalData(
   };
 }
 
+const POSTER_LEADING_EMOJI_RE =
+  /^(?:[\p{Extended_Pictographic}\p{Emoji_Presentation}\uFE0F\u200D\u20E3]+\s*)+/u;
+
+export function stripPosterLeadingEmoji(raw: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  const stripped = trimmed.replace(POSTER_LEADING_EMOJI_RE, '').trim();
+  return stripped || trimmed;
+}
+
 export interface PosterDailyMemoRowData {
   hasAny: boolean;
   maxItemsPerDay: number;
@@ -1945,7 +1955,7 @@ export function buildPosterDailyMemoRowData(
     const items: string[] = [];
     const seen = new Set<string>();
     const pushItem = (raw: string) => {
-      const clean = raw.trim();
+      const clean = stripPosterLeadingEmoji(raw);
       if (!clean || seen.has(clean)) return;
       seen.add(clean);
       items.push(clean);
