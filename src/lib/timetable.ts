@@ -564,10 +564,26 @@ export interface ResolvedDayScheduleSummary {
   nearestExam: ResolvedExamCountdown | null;
 }
 
-function compareTimeStrings(a?: string, b?: string): number {
+export function compareTimeStrings(a?: string, b?: string): number {
+  const minA = parseTimeHmToMinutes(a);
+  const minB = parseTimeHmToMinutes(b);
+  if (minA !== null && minB !== null) {
+    return minA - minB;
+  }
+  if (minA !== null) return -1;
+  if (minB !== null) return 1;
   const ta = (a || '99:99').trim();
   const tb = (b || '99:99').trim();
   return ta.localeCompare(tb);
+}
+
+export function compareEventTimes(
+  a: { startTime?: string; endTime?: string },
+  b: { startTime?: string; endTime?: string }
+): number {
+  const startDiff = compareTimeStrings(a.startTime, b.startTime);
+  if (startDiff !== 0) return startDiff;
+  return compareTimeStrings(a.endTime, b.endTime);
 }
 
 export function resolveNearestExam(
@@ -688,7 +704,7 @@ export function resolveDayScheduleSummary(
   // 4. 當日課後行程 / 純時段排程
   const rawEvents = (timetable.after_school_events || [])
     .filter((ev) => ev.day === dayKey)
-    .sort((a, b) => compareTimeStrings(a.startTime, b.startTime));
+    .sort(compareEventTimes);
 
   const events: ResolvedAfterSchoolEvent[] = rawEvents.map((ev) => {
     (ev.bringItems || []).forEach((item) => {
@@ -1610,6 +1626,7 @@ export interface PosterAfterSchoolDayGroup {
     title: string;
     location?: string;
     pickupShort?: string;
+    bringItems?: string[];
   }>;
 }
 
@@ -1624,7 +1641,7 @@ export function buildPosterAfterSchoolGroups(
   targetDays.forEach((dayKey) => {
     const dayEvents = (timetable.after_school_events || [])
       .filter((ev) => ev.day === dayKey)
-      .sort((a, b) => compareTimeStrings(a.startTime, b.startTime));
+      .sort(compareEventTimes);
     if (dayEvents.length === 0) return;
 
     groups.push({
@@ -1640,12 +1657,16 @@ export function buildPosterAfterSchoolGroups(
         } else if (ev.pickupMode === 'self') {
           pickupShort = '自返';
         }
+        const bringItems = Array.isArray(ev.bringItems)
+          ? ev.bringItems.map((i) => i.trim()).filter(Boolean)
+          : [];
         return {
           id: ev.id,
           timeLabel: ev.endTime ? `${ev.startTime}-${ev.endTime}` : ev.startTime,
           title: ev.title,
           ...(ev.location?.trim() ? { location: ev.location.trim() } : {}),
           ...(pickupShort ? { pickupShort } : {}),
+          ...(bringItems.length > 0 ? { bringItems } : {}),
         };
       }),
     });
@@ -1748,7 +1769,7 @@ export function buildPosterAfterSchoolRowData(
   targetDays.forEach((dayKey) => {
     const dayEvents = (timetable.after_school_events || [])
       .filter((ev) => ev.day === dayKey)
-      .sort((a, b) => compareTimeStrings(a.startTime, b.startTime))
+      .sort(compareEventTimes)
       .map((ev) => mapAfterSchoolEventToPosterItem(ev, members));
     if (dayEvents.length > 0) {
       eventsByDay[dayKey] = dayEvents;
@@ -1813,7 +1834,7 @@ export function buildPosterTimeBandGrid(
     targetDays.forEach((dayKey) => {
       const dayEvents = (timetable.after_school_events || [])
         .filter((ev) => ev.day === dayKey && classifyPosterTimeBand(ev.startTime) === meta.key)
-        .sort((a, b) => compareTimeStrings(a.startTime, b.startTime))
+        .sort(compareEventTimes)
         .map((ev) => mapAfterSchoolEventToPosterItem(ev, members));
       if (dayEvents.length > 0) {
         eventsByDay[dayKey] = dayEvents;
@@ -1862,6 +1883,7 @@ export interface PosterSubjectFontParams {
   hasSubMeta: boolean;
   isSevenDays?: boolean;
   compactDensity?: boolean;
+  preferWrapFourChar?: boolean;
 }
 
 export interface PosterDailyDismissalData {
@@ -1973,7 +1995,7 @@ export function buildPosterDailyMemoRowData(
 
     (timetable.after_school_events || [])
       .filter((ev) => ev.day === dayKey)
-      .sort((a, b) => compareTimeStrings(a.startTime, b.startTime))
+      .sort(compareEventTimes)
       .forEach((ev) => {
         (ev.bringItems || []).forEach((b) => pushItem(b));
       });
@@ -2013,9 +2035,13 @@ const POSTER_TITLE_SUFFIXES = [
 
 const POSTER_TITLE_CONJUNCTIONS = ['與', '暨', '及'];
 
-export function splitPosterTitleTwoLines(rawTitle: string): [string, string] | undefined {
+export function splitPosterTitleTwoLines(
+  rawTitle: string,
+  allowFourCharWrap = false
+): [string, string] | undefined {
   const trimmed = (rawTitle || '').trim();
-  if (!trimmed || estimatePosterTextWidthUnits(trimmed) <= 4.3) {
+  const minWrapUnits = allowFourCharWrap ? 3.2 : 4.3;
+  if (!trimmed || estimatePosterTextWidthUnits(trimmed) <= minWrapUnits) {
     return undefined;
   }
 
@@ -2140,16 +2166,23 @@ export function computePosterSubjectFontLayout(
 ): PosterSubjectFontLayout {
   const trimmed = (params.subject || '').trim();
   const units = estimatePosterTextWidthUnits(trimmed);
-  const numberOfLines: 1 | 2 = units > 4.3 ? 2 : 1;
+  const wrapThreshold = params.preferWrapFourChar ? 3.2 : 4.3;
+  const numberOfLines: 1 | 2 = units > wrapThreshold ? 2 : 1;
   const clampedScale = Math.max(0.85, Math.min(1.3, params.fontScale || 1));
 
-  const splitLines = numberOfLines === 2 ? splitPosterTitleTwoLines(trimmed) : undefined;
+  const splitLines =
+    numberOfLines === 2
+      ? splitPosterTitleTwoLines(trimmed, Boolean(params.preferWrapFourChar))
+      : undefined;
   const maxSegUnits = splitLines
     ? Math.max(
         estimatePosterTextWidthUnits(splitLines[0]),
         estimatePosterTextWidthUnits(splitLines[1])
       )
     : 0;
+  const isTwoByTwoWrap = Boolean(
+    params.preferWrapFourChar && splitLines && maxSegUnits <= 2.2
+  );
   const isCompactBalancedSplit = Boolean(splitLines && maxSegUnits <= 3.2);
 
   let base: number;
@@ -2157,6 +2190,8 @@ export function computePosterSubjectFontLayout(
     base = params.hasSubMeta ? 15.0 : 16.5;
   } else if (units <= 3.2) {
     base = params.hasSubMeta ? 13.0 : 14.5;
+  } else if (isTwoByTwoWrap) {
+    base = params.hasSubMeta ? 13.0 : 14.2;
   } else if (units <= 4.3) {
     base = params.hasSubMeta ? 11.8 : 12.8;
   } else if (isCompactBalancedSplit) {
@@ -2165,7 +2200,7 @@ export function computePosterSubjectFontLayout(
     base = params.hasSubMeta ? 10.2 : 11.2;
   }
 
-  if (params.compactDensity) {
+  if (params.compactDensity && !isTwoByTwoWrap) {
     base *= 0.93;
   }
 
@@ -2173,8 +2208,10 @@ export function computePosterSubjectFontLayout(
 
   let maxByWidth: number;
   if (splitLines) {
-    const innerWidth = Math.max(22, params.cellWidth - 8);
-    maxByWidth = innerWidth / Math.max(2.6, maxSegUnits * 1.2 + 0.25);
+    const innerWidth = Math.max(22, params.cellWidth - (isTwoByTwoWrap ? 6 : 8));
+    maxByWidth = isTwoByTwoWrap
+      ? innerWidth / Math.max(2.15, maxSegUnits * 1.12 + 0.15)
+      : innerWidth / Math.max(2.6, maxSegUnits * 1.2 + 0.25);
   } else if (numberOfLines === 2) {
     const innerWidth = Math.max(22, params.cellWidth - 8);
     maxByWidth = innerWidth / Math.max(3.6, (units / 2) * 1.2 + 0.45);
@@ -2190,6 +2227,8 @@ export function computePosterSubjectFontLayout(
         ? 14.0
         : units <= 3.2
         ? 12.0
+        : isTwoByTwoWrap
+        ? 12.6
         : isCompactBalancedSplit
         ? 10.8
         : 10.5;
@@ -2197,6 +2236,8 @@ export function computePosterSubjectFontLayout(
     maxByPreset = params.hasSubMeta ? 18.5 : 20.0;
   } else if (units <= 3.2) {
     maxByPreset = params.hasSubMeta ? 15.5 : 17.0;
+  } else if (isTwoByTwoWrap) {
+    maxByPreset = params.hasSubMeta ? 14.2 : 15.6;
   } else if (units <= 4.3) {
     maxByPreset = params.hasSubMeta ? 13.5 : 14.5;
   } else if (isCompactBalancedSplit) {

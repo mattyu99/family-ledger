@@ -31,6 +31,7 @@ import {
   canDeleteTimetable,
   canEditTimetable,
   canManageOtherMembersTimetables,
+  compareEventTimes,
   createEmptyTimetable,
   formatLocalYmd,
   getDisplayDayKeysForTimetable,
@@ -1362,7 +1363,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                           TIMETABLE_DAY_KEYS.map((dayKey) => {
                             const dayEvs = (selectedTimetable.after_school_events || [])
                               .filter((ev) => ev.day === dayKey)
-                              .sort((a, b) => a.startTime.localeCompare(b.startTime));
+                              .sort(compareEventTimes);
                             if (dayEvs.length === 0) return null;
                             return (
                               <View key={dayKey} style={styles.weeklyDayGroup}>
@@ -1435,7 +1436,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                       {TIMETABLE_DAY_KEYS.map((dayKey) => {
                         const dayEvs = (selectedTimetable.after_school_events || [])
                           .filter((ev) => ev.day === dayKey)
-                          .sort((a, b) => a.startTime.localeCompare(b.startTime));
+                          .sort(compareEventTimes);
                         return (
                           <View key={dayKey} style={styles.scheduleDayCard}>
                             <View style={styles.scheduleDayHeader}>

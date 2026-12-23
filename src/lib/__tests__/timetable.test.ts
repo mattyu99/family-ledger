@@ -17,6 +17,8 @@ import {
   classifyPosterTimeBand,
   classifySubjectToneKey,
   cloneTimetableForNewTerm,
+  compareEventTimes,
+  compareTimeStrings,
   computePosterSubjectFontLayout,
   createEmptyTimetable,
   deserializeTimetableFromCloudRow,
@@ -1269,5 +1271,82 @@ describe('一頁式課表海報純邏輯工具', () => {
     expect(memoRes.itemsByDay.wed).toBeUndefined();
     expect(memoRes.itemsByDay.thu).toEqual(['帶實驗本', '帶樂器/直笛']);
     expect(memoRes.itemsByDay.fri).toEqual(['穿運動服']);
+  });
+
+  test('compareTimeStrings / compareEventTimes 支援無補零時間數值排序（9:00 在 15:30 之前）', () => {
+    expect(compareTimeStrings('9:00', '15:30')).toBeLessThan(0);
+    expect(compareTimeStrings('15:30', '9:00')).toBeGreaterThan(0);
+    expect(compareTimeStrings('9:00', '09:00')).toBe(0);
+    expect(compareTimeStrings('9:00', undefined)).toBeLessThan(0);
+    expect(
+      compareEventTimes(
+        { startTime: '9:00', endTime: '10:00' },
+        { startTime: '09:00', endTime: '11:00' }
+      )
+    ).toBeLessThan(0);
+  });
+
+  test('buildPosterAfterSchoolGroups 依時間先後排序並帶出必帶物品', () => {
+    const tt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: MOM_ID,
+      title: '養生',
+      preset: 'adult_schedule',
+    });
+    tt.after_school_events = [
+      {
+        id: 'ev-pm',
+        day: 'sat',
+        title: '健身',
+        startTime: '15:30',
+        endTime: '16:30',
+        location: '大溪國小運動館',
+        pickupMode: 'none',
+        bringItems: ['水壺', '毛巾'],
+      },
+      {
+        id: 'ev-am',
+        day: 'sat',
+        title: '腰頸復健',
+        startTime: '9:00',
+        endTime: '11:00',
+        location: '長榮復健',
+        pickupMode: 'none',
+        bringItems: ['健保卡', ' 護腰 '],
+      },
+    ];
+
+    const groups = buildPosterAfterSchoolGroups(tt, MEMBERS, ['sat', 'sun']);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].day).toBe('sat');
+    expect(groups[0].events.map((e) => e.title)).toEqual(['腰頸復健', '健身']);
+    expect(groups[0].events[0].timeLabel).toBe('9:00-11:00');
+    expect(groups[0].events[0].bringItems).toEqual(['健保卡', '護腰']);
+    expect(groups[0].events[1].bringItems).toEqual(['水壺', '毛巾']);
+  });
+
+  test('一般排程七日窄欄支援 4 字標題 2+2 斷行且字體大於單行', () => {
+    expect(splitPosterTitleTwoLines('腰頸復健')).toBeUndefined();
+    expect(splitPosterTitleTwoLines('腰頸復健', true)).toEqual(['腰頸', '復健']);
+
+    const singleLine = computePosterSubjectFontLayout({
+      subject: '腰頸復健',
+      cellWidth: 48,
+      fontScale: 1,
+      hasSubMeta: true,
+      isSevenDays: true,
+    });
+    const wrapped = computePosterSubjectFontLayout({
+      subject: '腰頸復健',
+      cellWidth: 48,
+      fontScale: 1,
+      hasSubMeta: true,
+      isSevenDays: true,
+      preferWrapFourChar: true,
+    });
+
+    expect(wrapped.numberOfLines).toBe(2);
+    expect(wrapped.splitLines).toEqual(['腰頸', '復健']);
+    expect(wrapped.fontSize).toBeGreaterThan(singleLine.fontSize);
   });
 });

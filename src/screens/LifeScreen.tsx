@@ -30,6 +30,7 @@ import {
 } from '../lib/lifeCalendar';
 import {
   canManageOtherMembersTimetables,
+  compareEventTimes,
   formatLocalYmd,
   getDisplayDayKeysForTimetable,
   getTimetableDayKeyForDate,
@@ -1378,7 +1379,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                           TIMETABLE_DAY_KEYS.map((dayKey) => {
                             const dayEvs = (selectedWeeklyTimetable.after_school_events || [])
                               .filter((ev) => ev.day === dayKey)
-                              .sort((a, b) => a.startTime.localeCompare(b.startTime));
+                              .sort(compareEventTimes);
                             if (dayEvs.length === 0) return null;
                             return (
                               <View key={dayKey} style={styles.weeklyDayGroup}>
@@ -1427,7 +1428,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                       {TIMETABLE_DAY_KEYS.map((dayKey) => {
                         const dayEvs = (selectedWeeklyTimetable.after_school_events || [])
                           .filter((ev) => ev.day === dayKey)
-                          .sort((a, b) => a.startTime.localeCompare(b.startTime));
+                          .sort(compareEventTimes);
                         if (dayEvs.length === 0) return null;
                         return (
                           <View key={dayKey} style={styles.scheduleDayCard}>

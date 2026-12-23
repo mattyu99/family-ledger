@@ -85,7 +85,12 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
     const hasSchoolMeta = Object.values(timetable.school_grid || {}).some((dayCol) =>
       Object.values(dayCol || {}).some((c) => Boolean(c?.teacher?.trim() || c?.room?.trim()))
     );
-    setShowMeta(hasSchoolMeta);
+    const hasEventMeta = (timetable.after_school_events || []).some(
+      (ev) =>
+        Boolean(ev.location?.trim()) ||
+        (Array.isArray(ev.bringItems) && ev.bringItems.some((b) => b.trim()))
+    );
+    setShowMeta(hasSchoolMeta || hasEventMeta);
     setIncludeWeekend(
       timetable.mode === 'school'
         ? hasSchoolGridWeekend(timetable)
@@ -285,26 +290,43 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
     );
   }, [timetable, displayDayKeys, periods]);
 
-  const hasAnyLocationInAfterSchool = useMemo(() => {
-    if (!timetable) return false;
-    const daySet = new Set(displayDayKeys);
-    return (timetable.after_school_events || []).some(
-      (ev) =>
-        daySet.has(ev.day) &&
-        (Boolean(ev.location?.trim()) ||
-          (timetable.mode === 'schedule' &&
-            Array.isArray(ev.bringItems) &&
-            ev.bringItems.some((b) => b.trim())))
-    );
-  }, [timetable, displayDayKeys]);
+  const visibleEventDays = isGridView ? TIMETABLE_DAY_KEYS : displayDayKeys;
 
-  const hasAnyDetailToggle = hasAnyMetaInGrid || hasAnyLocationInAfterSchool;
+  const hasAnyLocationInEvents = useMemo(() => {
+    if (!timetable) return false;
+    const daySet = new Set(visibleEventDays);
+    return (timetable.after_school_events || []).some(
+      (ev) => daySet.has(ev.day) && Boolean(ev.location?.trim())
+    );
+  }, [timetable, visibleEventDays]);
+
+  const hasAnyBringInEvents = useMemo(() => {
+    if (!timetable) return false;
+    const daySet = new Set(visibleEventDays);
+    return (timetable.after_school_events || []).some((ev) => {
+      if (!daySet.has(ev.day)) return false;
+      const isWeekendFooterEvent =
+        timetable.mode === 'school' && !includeWeekend && (ev.day === 'sat' || ev.day === 'sun');
+      if (timetable.mode !== 'schedule' && !isWeekendFooterEvent) return false;
+      return Array.isArray(ev.bringItems) && ev.bringItems.some((b) => b.trim());
+    });
+  }, [timetable, visibleEventDays, includeWeekend]);
+
+  const hasAnyLocationInAfterSchool = hasAnyLocationInEvents || hasAnyBringInEvents;
+
+  const detailTypeCount =
+    (hasAnyMetaInGrid ? 1 : 0) +
+    (hasAnyLocationInEvents ? 1 : 0) +
+    (hasAnyBringInEvents ? 1 : 0);
+  const hasAnyDetailToggle = detailTypeCount > 0;
   const detailToggleLabel =
-    hasAnyMetaInGrid && hasAnyLocationInAfterSchool
+    detailTypeCount >= 2
       ? '🏷️ 細項'
       : hasAnyMetaInGrid
       ? '🏷️ 師室'
-      : '🏷️ 地點';
+      : hasAnyLocationInEvents
+      ? '🏷️ 地點'
+      : '🎒 必帶';
 
   if (!visible || !timetable) return null;
 
@@ -429,7 +451,10 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
     ));
   };
 
-  const renderLeftSharedTime = (sharedTime: PosterSharedTime) => (
+  const renderLeftSharedTime = (
+    sharedTime: PosterSharedTime,
+    showEndInSevenDays = false
+  ) => (
     <>
       <Text
         style={[
@@ -447,7 +472,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
       >
         {sharedTime.startTime}
       </Text>
-      {sharedTime.endTime && !isSevenDays && (
+      {sharedTime.endTime && (!isSevenDays || showEndInSevenDays) && (
         <Text
           style={[
             styles.periodTimeText,
@@ -497,39 +522,85 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
       >
         {dayEvents.map((ev) => {
           const tone = getSubjectPosterTone(ev.title, effectiveIsDark);
-          const detailLine = showMeta
-            ? ev.location || (isBandMode && ev.bringItems.length > 0 ? ev.bringItems.join('/') : '')
-            : '';
+          const locationText = showMeta ? ev.location?.trim() || '' : '';
+          const bringText =
+            showMeta && isBandMode && ev.bringItems.length > 0
+              ? ev.bringItems.join('、')
+              : '';
+          const preferWrapFourChar = Boolean(isBandMode && (isSevenDays || fontScale > 1.05));
           const baseLayout = computePosterSubjectFontLayout({
             subject: ev.title,
             cellWidth,
             fontScale,
-            hasSubMeta: Boolean((showTimes && !sharedTime) || detailLine || ev.pickupShort),
+            hasSubMeta: Boolean(
+              (showTimes && !sharedTime) || locationText || bringText || ev.pickupShort
+            ),
             isSevenDays,
             compactDensity: isStacked || compactDensity,
+            preferWrapFourChar,
           });
+          const maxTitleSize = isBandMode
+            ? isSevenDays
+              ? isStacked
+                ? 11.4
+                : 12.8
+              : isStacked
+              ? 11.6
+              : 14.2
+            : isStacked
+            ? 10.6
+            : 12.2;
+          const titleInnerWidth = Math.max(20, cellWidth - (isBandMode ? 6.5 : 6));
+          const maxLineUnits = baseLayout.splitLines
+            ? Math.max(
+                estimatePosterTextWidthUnits(baseLayout.splitLines[0]),
+                estimatePosterTextWidthUnits(baseLayout.splitLines[1])
+              )
+            : estimatePosterTextWidthUnits(ev.title);
+          const hardFitCap =
+            Math.floor((titleInnerWidth / Math.max(1, maxLineUnits * 1.06)) * 10) / 10;
           const titleFontSize = Math.round(
             Math.max(
-              isSevenDays ? 7.6 : 8.4,
-              Math.min(
-                isBandMode ? (isStacked ? 11.4 : 12.6) : isStacked ? 10.6 : 12.2,
-                baseLayout.fontSize
-              )
+              isSevenDays ? 7.8 : 8.6,
+              Math.min(maxTitleSize, baseLayout.fontSize, hardFitCap)
             ) * 10
           ) / 10;
           const titleLineHeight = Math.round((titleFontSize + 1.5) * 10) / 10;
+          const isBandSplitTime = Boolean(isBandMode && isSevenDays && ev.endTime);
           const evTimeText = isSevenDays ? ev.startTime : ev.timeLabel;
           const evTimeFontSize = Math.round(
             Math.max(
               6.6,
               Math.min(
-                isSevenDays ? 7.8 : isNarrowScreen ? 7.6 : 8.1,
-                (isSevenDays ? 7.2 : 7.6) * metaScale
+                isBandMode
+                  ? isSevenDays
+                    ? 8.6
+                    : 9.2
+                  : isSevenDays
+                  ? 7.8
+                  : isNarrowScreen
+                  ? 7.6
+                  : 8.1,
+                (isBandMode ? (isSevenDays ? 8.0 : 8.6) : isSevenDays ? 7.2 : 7.6) * metaScale
               )
             ) * 10
           ) / 10;
           const evMetaFontSize = Math.round(
-            Math.max(6.8, Math.min(isSevenDays ? 7.6 : 8.8, metaFontSize * 0.94)) * 10
+            Math.max(
+              6.6,
+              Math.min(
+                isBandMode
+                  ? isSevenDays
+                    ? isNarrowScreen
+                      ? 7.4
+                      : 8.0
+                    : 9.2
+                  : isSevenDays
+                  ? 7.6
+                  : 8.8,
+                metaFontSize * (isBandMode ? (isSevenDays && isNarrowScreen ? 0.88 : 0.96) : 0.94)
+              )
+            ) * 10
           ) / 10;
 
           return (
@@ -537,6 +608,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
               key={ev.id}
               style={[
                 styles.eventCard,
+                isBandMode && styles.eventCardBand,
                 {
                   backgroundColor: tone.bg,
                   borderColor: tone.border,
@@ -585,40 +657,99 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                 </Text>
               )}
               {showTimes && !sharedTime && (
-                <Text
-                  style={[
-                    styles.eventCardTime,
-                    {
-                      color: tone.subText,
-                      fontSize: evTimeFontSize,
-                      lineHeight: evTimeFontSize + 1.2,
-                    },
-                  ]}
-                  disableScaling
-                  allowFontScaling={false}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.72}
-                >
-                  {evTimeText}
-                </Text>
+                isBandSplitTime ? (
+                  <View style={styles.eventCardTimeStack}>
+                    <Text
+                      style={[
+                        styles.eventCardTime,
+                        styles.eventCardTimeFirst,
+                        {
+                          color: tone.subText,
+                          fontSize: evTimeFontSize,
+                          lineHeight: evTimeFontSize + 1.1,
+                        },
+                      ]}
+                      disableScaling
+                      allowFontScaling={false}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.76}
+                    >
+                      {ev.startTime}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.eventCardTime,
+                        styles.eventCardTimeEnd,
+                        {
+                          color: tone.subText,
+                          fontSize: Math.max(7.0, Math.round((evTimeFontSize - 0.5) * 10) / 10),
+                          lineHeight: evTimeFontSize + 0.6,
+                        },
+                      ]}
+                      disableScaling
+                      allowFontScaling={false}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.74}
+                    >
+                      ~{ev.endTime}
+                    </Text>
+                  </View>
+                ) : (
+                  <Text
+                    style={[
+                      styles.eventCardTime,
+                      {
+                        color: tone.subText,
+                        fontSize: evTimeFontSize,
+                        lineHeight: evTimeFontSize + 1.2,
+                      },
+                    ]}
+                    disableScaling
+                    allowFontScaling={false}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.72}
+                  >
+                    {evTimeText}
+                  </Text>
+                )
               )}
-              {detailLine ? (
+              {locationText ? (
                 <Text
                   style={[
                     styles.eventCardMeta,
                     {
                       color: tone.subText,
                       fontSize: evMetaFontSize,
-                      lineHeight: evMetaFontSize + 1.1,
+                      lineHeight: evMetaFontSize + 1.3,
                     },
                   ]}
                   disableScaling
                   allowFontScaling={false}
-                  numberOfLines={1}
+                  numberOfLines={isBandMode ? 3 : 1}
                   ellipsizeMode="tail"
                 >
-                  {detailLine}
+                  {locationText}
+                </Text>
+              ) : null}
+              {bringText ? (
+                <Text
+                  style={[
+                    styles.eventCardBring,
+                    {
+                      color: tone.text,
+                      fontSize: evMetaFontSize,
+                      lineHeight: evMetaFontSize + 1.4,
+                    },
+                  ]}
+                  disableScaling
+                  allowFontScaling={false}
+                  numberOfLines={3}
+                  ellipsizeMode="tail"
+                >
+                  🎒 {bringText}
                 </Text>
               ) : null}
               {ev.pickupShort ? (
@@ -1260,7 +1391,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                         {band.label}
                       </Text>
                       {band.sharedTime ? (
-                        renderLeftSharedTime(band.sharedTime)
+                        renderLeftSharedTime(band.sharedTime, true)
                       ) : (
                         <Text style={styles.periodBandIcon} disableScaling allowFontScaling={false}>
                           {band.icon}
@@ -1290,9 +1421,6 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
           {TIMETABLE_DAY_KEYS.map((dayKey) => {
             const isToday = dayKey === todayDayKey;
             const dayGroup = afterSchoolGroups.find((g) => g.day === dayKey);
-            const rawEvents = (timetable.after_school_events || [])
-              .filter((ev) => ev.day === dayKey)
-              .sort((a, b) => a.startTime.localeCompare(b.startTime));
 
             return (
               <View
@@ -1321,14 +1449,14 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                 </View>
 
                 <View style={styles.scheduleEventsCol}>
-                  {!dayGroup || rawEvents.length === 0 ? (
+                  {!dayGroup || dayGroup.events.length === 0 ? (
                     <Text style={styles.scheduleEmptyText} disableScaling allowFontScaling={false}>
                       休息日
                     </Text>
                   ) : (
-                    dayGroup.events.map((ev, eIdx) => {
+                    dayGroup.events.map((ev) => {
                       const tone = getSubjectPosterTone(ev.title, effectiveIsDark);
-                      const bring = rawEvents[eIdx]?.bringItems?.filter(Boolean) || [];
+                      const bring = ev.bringItems || [];
                       return (
                         <View
                           key={ev.id}
@@ -1351,11 +1479,10 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                             style={[styles.scheduleEventTitle, { color: tone.text }]}
                             disableScaling
                             allowFontScaling={false}
-                            numberOfLines={1}
                           >
                             {ev.title}
                             {ev.location ? ` · ${ev.location}` : ''}
-                            {bring.length > 0 ? ` (${bring.join('/')})` : ''}
+                            {bring.length > 0 ? ` · 🎒 ${bring.join('、')}` : ''}
                           </Text>
                         </View>
                       );
@@ -1390,13 +1517,17 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                         style={styles.afterSchoolEventLine}
                         disableScaling
                         allowFontScaling={false}
-                        numberOfLines={1}
                       >
                         <Text style={styles.afterSchoolTimeStrong} disableScaling allowFontScaling={false}>
                           {ev.timeLabel}
                         </Text>{' '}
                         {ev.title}
-                        {ev.location ? ` (${ev.location})` : ''}
+                        {showMeta && ev.location ? ` (${ev.location})` : ''}
+                        {showMeta && ev.bringItems && ev.bringItems.length > 0 ? (
+                          <Text style={styles.afterSchoolBringTag} disableScaling allowFontScaling={false}>
+                            {` · 🎒 ${ev.bringItems.join('、')}`}
+                          </Text>
+                        ) : null}
                         {ev.pickupShort ? (
                           <Text style={styles.afterSchoolPickupTag} disableScaling allowFontScaling={false}>
                             {` · ${ev.pickupShort}`}
@@ -1925,6 +2056,10 @@ const getStyles = (
       paddingHorizontal: 1.5,
       paddingVertical: 2.5,
     },
+    eventCardBand: {
+      paddingHorizontal: 1.5,
+      paddingVertical: 4,
+    },
     eventCardSingle: {
       flex: 1,
     },
@@ -1933,16 +2068,33 @@ const getStyles = (
       fontWeight: '800',
       textAlign: 'center',
     },
+    eventCardTimeStack: {
+      alignItems: 'center',
+      marginTop: 1.5,
+    },
     eventCardTime: {
       fontWeight: '700',
       textAlign: 'center',
       marginTop: 1,
     },
+    eventCardTimeFirst: {
+      marginTop: 0,
+    },
+    eventCardTimeEnd: {
+      marginTop: 0,
+      opacity: 0.85,
+    },
     eventCardMeta: {
       fontWeight: '600',
       textAlign: 'center',
-      marginTop: 0.5,
+      marginTop: 1.5,
       opacity: 0.9,
+    },
+    eventCardBring: {
+      fontWeight: '700',
+      textAlign: 'center',
+      marginTop: 1.5,
+      opacity: 0.92,
     },
     eventCardPickup: {
       fontWeight: '800',
@@ -2045,7 +2197,7 @@ const getStyles = (
     },
     afterSchoolRow: {
       flexDirection: 'row',
-      alignItems: 'center',
+      alignItems: 'flex-start',
       gap: 5,
     },
     afterSchoolDayPill: {
@@ -2058,6 +2210,7 @@ const getStyles = (
       alignItems: 'center',
       justifyContent: 'center',
       flexShrink: 0,
+      marginTop: 1,
     },
     afterSchoolDayText: {
       fontSize: sf(9.5),
@@ -2078,6 +2231,11 @@ const getStyles = (
       fontSize: sf(9.8),
       fontWeight: '800',
       color: colors.text.secondary,
+    },
+    afterSchoolBringTag: {
+      fontSize: sf(9.8),
+      fontWeight: '700',
+      color: isDark ? '#FCD34D' : '#92400E',
     },
     afterSchoolPickupTag: {
       fontSize: sf(9.8),
