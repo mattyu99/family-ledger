@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.20';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.20 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 32;
+export const APP_BUILD_REVISION = 33;
 
-// 完整版本字串 (例如 "1.0.20.32")
+// 完整版本字串 (例如 "1.0.20.33")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -20,9 +20,10 @@ export interface ChangelogItem {
 export const CHANGELOG_HISTORY: ChangelogItem[] = [
   {
     version: '1.0.20',
-    date: '2026-12-16 ~ 2026-12-22',
+    date: '2026-12-16 ~ 2026-12-23',
     title: '家庭學校與課後課表管家、分角色推播提醒、拍照雲端防護與 LINE 明日上學快報',
     highlights: [
+      '🔐 Google 登入同步與公帳身分保護：登入狀態過期時會清楚引導重新登入並守住原有公帳清單，重新登入後自動對應本人稱謂與管理員權限，不再誤判訪客或只剩示範帳本。',
       '👨‍👩‍👧 家庭成員名單精簡並排：將帳號保護標籤精簡為綠色小鎖頭並優化膠囊間距，標準與長輩大字下皆可一行並排多位成員、保留管理員醒目標示，同時修正深色模式本人姓名對比度。',
       '🗓️ 全新「生活」獨立分頁與個人視角篩選：依序整合「待辦、行事曆、週課表」三大分頁，各頁支援全家／我的快速切換（待辦預設全家、行事曆與週課表預設我的），串聯當日課表與未來待辦並支援迷你月曆選日。',
       '🖼️ 一頁式課表海報整合課後與三段式週表：一屏瀏覽分色正課並將平日課後補習直接納入表底（週末精簡列於表下），純時段與寒暑假課表支援早午晚三段直欄表格與同格多堂堆疊，兼顧大字、白底與純淨截圖。',

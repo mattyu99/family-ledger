@@ -316,6 +316,19 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
                       setIsSyncingLedgers(false);
                       if (res.success) {
                         showAlert('同步完成', `已成功重新整理公帳清單！名下共有 ${res.count} 本家庭公帳。`);
+                      } else if (res.requiresReauth) {
+                        showConfirmBase(
+                          'Google 登入驗證已過期',
+                          '您的 Google 登入階段已逾時，請立即重新使用 Google 帳號一鍵登入，以還原並同步名下的所有家庭公帳。',
+                          async () => {
+                            const loginRes = await signInWithGoogle();
+                            if (!loginRes.success && loginRes.message) {
+                              showAlert('提示', loginRes.message);
+                            }
+                          },
+                          undefined,
+                          { destructive: false }
+                        );
                       } else {
                         showAlert('提示', res.message || '連線逾時，請稍後重試');
                       }

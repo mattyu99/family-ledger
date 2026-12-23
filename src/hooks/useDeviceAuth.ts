@@ -910,6 +910,23 @@ export function useDeviceAuth({
       await supabase.auth.signOut();
       setIsGoogleAuthenticated(false);
       setGoogleUserEmail(null);
+      await AsyncStorage.removeItem(getScopedStorageKey('@family_ledger_google_email')).catch(() => {});
+      try {
+        const userKey = getScopedStorageKey(STORAGE_KEYS.CURRENT_USER);
+        const savedUserStr = await AsyncStorage.getItem(userKey);
+        if (savedUserStr) {
+          const parsed = JSON.parse(savedUserStr);
+          if (parsed && typeof parsed === 'object' && (parsed.auth_email || parsed.auth_provider)) {
+            const stripped: Profile = {
+              ...parsed,
+              auth_email: undefined,
+              auth_provider: null,
+            };
+            await AsyncStorage.setItem(userKey, JSON.stringify(stripped));
+            setCurrentUser(stripped);
+          }
+        }
+      } catch {}
       const { data: anonData } = await supabase.auth.signInAnonymously();
       if (anonData?.session) {
         await initLedger();
@@ -926,7 +943,7 @@ export function useDeviceAuth({
     } catch (err) {
       console.warn('Google 登出失敗:', err);
     }
-  }, [supabase, initLedger, triggerLiveToast]);
+  }, [supabase, initLedger, triggerLiveToast, setCurrentUser]);
 
   const switchCurrentUser = useCallback(async (member: Profile, inputPin?: string): Promise<{ success: boolean; message?: string }> => {
     try {

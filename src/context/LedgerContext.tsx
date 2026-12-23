@@ -147,6 +147,9 @@ import {
   resolveRealtimeUpdatedMerchant,
   stripNoteDerivedInvoiceFieldsForRealtime,
   resolvePreservedCloudFieldsOnFetch,
+  isUnverifiedSessionRpcResult,
+  mergeLedgerListSafely,
+  resolveMemberMatchEmail,
 } from '../lib/ledgerUtils';
 import {
   deduplicateCategories,
@@ -704,7 +707,7 @@ interface LedgerContextType {
   offlineCountByLedgerMap: Record<string, number>; // 各帳本待補傳筆數字典
   isProcessingQueue: boolean;
   processOfflineQueue: () => Promise<{ success: boolean; syncedCount: number; failedCount: number }>;
-  refreshLedgerList: () => Promise<{ success: boolean; count: number; message?: string }>;
+  refreshLedgerList: () => Promise<{ success: boolean; count: number; message?: string; requiresReauth?: boolean }>;
   isDemoLedger: boolean;
   isLocalHydrated: boolean;
   resetDemoLedger: () => Promise<void>;
@@ -3174,7 +3177,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   // 讀取指定帳本的成員連線裝置清單
-  const loadLedgerData = async (targetLedger: Ledger, authUserId: string) => {
+  const loadLedgerData = async (
+    targetLedger: Ledger,
+    authUserId: string,
+    verifiedGoogleEmail?: string | null
+  ) => {
     setCurrentLedger(targetLedger);
     activeLoadingLedgerIdRef.current = targetLedger.id;
     setHistorySyncProgress(null);
@@ -3893,7 +3900,22 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       // 1. 最高信賴度：此裝置已登入 Google 帳號，且此帳本名冊中有綁定相同 Google 信箱的成員
-      const userGoogleEmail = currentUser?.auth_email || targetSavedUser?.auth_email;
+      let sessionOAuthEmail: string | null = null;
+      if (!verifiedGoogleEmail && !googleUserEmailRef.current && isConfigured) {
+        try {
+          const { data: { session: liveSession } } = await supabase.auth.getSession();
+          const liveUser = liveSession?.user;
+          if (liveUser && !liveUser.is_anonymous && isRealAuthEmail(liveUser.email)) {
+            sessionOAuthEmail = liveUser.email!.trim().toLowerCase();
+          }
+        } catch {}
+      }
+      const userGoogleEmail = resolveMemberMatchEmail({
+        verifiedSessionEmail: verifiedGoogleEmail || sessionOAuthEmail,
+        googleUserEmail: googleUserEmailRef.current,
+        currentUserAuthEmail: currentUserRef.current?.auth_email || currentUser?.auth_email,
+        targetSavedUserAuthEmail: targetSavedUser?.auth_email,
+      });
       if (userGoogleEmail) {
         canonicalMe = dedupedMembers.find(
           m => (m.auth_email || '').trim().toLowerCase() === userGoogleEmail.trim().toLowerCase() &&
@@ -5203,27 +5225,29 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   // 重新向雲端拉取並刷新當前使用者名下的所有公帳清單 (支援 Google 信箱全庫自動反查與跨裝置同步)
-  const refreshLedgerList = async (): Promise<{ success: boolean; count: number; message?: string }> => {
+  const refreshLedgerList = async (): Promise<{ success: boolean; count: number; message?: string; requiresReauth?: boolean }> => {
     try {
       if (!isConfigured) return { success: false, count: 0, message: '未連線至雲端資料庫' };
       let { data: { session } } = await supabase.auth.getSession();
       const authUser = session?.user;
+      const sessionOAuthEmail =
+        authUser?.email && !authUser.is_anonymous && isRealAuthEmail(authUser.email)
+          ? authUser.email.trim().toLowerCase()
+          : null;
 
       let candidateUserIds = authUser ? [authUser.id] : [];
-      let lookupEmail: string | undefined = undefined;
+      let lookupEmail: string | undefined = sessionOAuthEmail || undefined;
 
-      if (authUser?.email && !authUser.email.endsWith('@family.local') && !authUser.email.includes('anonymous')) {
-        lookupEmail = authUser.email;
-      }
-
-      if (!lookupEmail && googleUserEmail && !googleUserEmail.endsWith('@family.local')) {
-        lookupEmail = googleUserEmail;
+      if (!lookupEmail && googleUserEmail && isRealAuthEmail(googleUserEmail)) {
+        lookupEmail = googleUserEmail.trim().toLowerCase();
       }
 
       if (!lookupEmail) {
         try {
           const savedGoogleEmail = await AsyncStorage.getItem(scopedKey('@family_ledger_google_email'));
-          if (savedGoogleEmail && !savedGoogleEmail.endsWith('@family.local')) lookupEmail = savedGoogleEmail;
+          if (savedGoogleEmail && isRealAuthEmail(savedGoogleEmail)) {
+            lookupEmail = savedGoogleEmail.trim().toLowerCase();
+          }
         } catch {}
       }
 
@@ -5232,8 +5256,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const savedUserStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.CURRENT_USER));
           if (savedUserStr) {
             const u = JSON.parse(savedUserStr);
-            if (u?.auth_email && !u.auth_email.endsWith('@family.local')) {
-              lookupEmail = u.auth_email;
+            if (u?.auth_email && isRealAuthEmail(u.auth_email)) {
+              lookupEmail = u.auth_email.trim().toLowerCase();
             }
           }
         } catch {}
@@ -5246,8 +5270,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             .select('auth_email')
             .eq('id', authUser.id)
             .maybeSingle();
-          if (myProf?.auth_email && !myProf.auth_email.endsWith('@family.local')) {
-            lookupEmail = myProf.auth_email;
+          if (myProf?.auth_email && isRealAuthEmail(myProf.auth_email)) {
+            lookupEmail = myProf.auth_email.trim().toLowerCase();
           }
         } catch {}
       }
@@ -5256,6 +5280,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return { success: false, count: 0, message: '尚未登入或未連結 Google 帳號' };
       }
 
+      let rpcFailureMessage = '';
       if (lookupEmail) {
         // 🚀 優先走「專屬安全通行管道 (RPC)」一次性拉取名下全部授權公帳清單
         try {
@@ -5263,7 +5288,29 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             p_email: lookupEmail.toLowerCase(),
             p_link_user_id: authUser?.id || null,
           });
+          if (!rpcErr && isUnverifiedSessionRpcResult(rpcRes)) {
+            setIsGoogleAuthenticated(false);
+            setGoogleUserEmail(null);
+            googleUserEmailRef.current = null;
+            AsyncStorage.removeItem(scopedKey('@family_ledger_google_email')).catch(() => {});
+            return {
+              success: false,
+              count: 0,
+              requiresReauth: true,
+              message: 'Google 登入驗證已過期，請重新點擊「使用 Google 帳號一鍵登入」以同步名下家庭公帳。',
+            };
+          }
           if (!rpcErr && rpcRes?.success && Array.isArray(rpcRes.ledgers) && rpcRes.ledgers.length > 0) {
+            const verifiedEmail =
+              (typeof rpcRes.email === 'string' && isRealAuthEmail(rpcRes.email)
+                ? rpcRes.email
+                : lookupEmail
+              ).trim().toLowerCase();
+            setIsGoogleAuthenticated(true);
+            setGoogleUserEmail(verifiedEmail);
+            googleUserEmailRef.current = verifiedEmail;
+            AsyncStorage.setItem(scopedKey('@family_ledger_google_email'), verifiedEmail).catch(() => {});
+
             const mappedLedgers: Ledger[] = rpcRes.ledgers.map((l: any) => ({
               ...l,
               userRole: l.userRole || (authUser && l.created_by === authUser.id ? 'owner' : 'member'),
@@ -5272,16 +5319,19 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }));
 
             setLedgers(prev => {
-              const map = new Map<string, Ledger>();
-              (prev || []).forEach(l => { if (l && l.id) map.set(l.id, l); });
-              mappedLedgers.forEach(l => { if (l && l.id) map.set(l.id, l); });
-              const merged = Array.from(map.values());
+              const merged = mergeLedgerListSafely(prev, mappedLedgers);
               AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGERS), JSON.stringify(merged)).catch(() => {});
               return merged;
             });
             return { success: true, count: mappedLedgers.length };
           }
-        } catch (rpcEx) {
+          if (rpcErr?.message) {
+            rpcFailureMessage = rpcErr.message;
+          } else if (rpcRes && rpcRes.success === false && rpcRes.message) {
+            rpcFailureMessage = String(rpcRes.message);
+          }
+        } catch (rpcEx: any) {
+          rpcFailureMessage = rpcEx?.message || 'rpc_error';
           console.warn('專屬安全通行管道呼叫失敗，啟用備援通道:', rpcEx);
         }
 
@@ -5455,13 +5505,16 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }));
 
       if (allUserLedgers.length > 0) {
+        const onlyDemoReturned = !allUserLedgers.some(l => !isDemoLedgerId(l.id));
+        if (!sessionOAuthEmail && rpcFailureMessage && onlyDemoReturned) {
+          return {
+            success: false,
+            count: 0,
+            message: rpcFailureMessage || '連線逾時，請稍後重試',
+          };
+        }
         setLedgers(prev => {
-          const map = new Map<string, Ledger>();
-          // 先登記本機快取的已知帳本 (防止網路同步時差導致剛建立或剛加入的帳本閃退)
-          (prev || []).forEach(l => { if (l && l.id) map.set(l.id, l); });
-          // 雲端最新權威名冊覆蓋與補充
-          allUserLedgers.forEach(l => { if (l && l.id) map.set(l.id, l); });
-          const merged = Array.from(map.values());
+          const merged = mergeLedgerListSafely(prev, allUserLedgers);
           AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGERS), JSON.stringify(merged)).catch(() => {});
           return merged;
         });
@@ -5551,20 +5604,32 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const savedUserStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.CURRENT_USER));
           if (savedUserStr) {
             const u = JSON.parse(savedUserStr);
-            if (u?.auth_email && !u.auth_email.endsWith('@family.local')) {
-              savedGoogleEmail = u.auth_email;
+            if (u?.auth_email && isRealAuthEmail(u.auth_email)) {
+              savedGoogleEmail = u.auth_email.trim().toLowerCase();
             }
           }
+        } else if (!isRealAuthEmail(savedGoogleEmail)) {
+          savedGoogleEmail = '';
+        } else {
+          savedGoogleEmail = savedGoogleEmail.trim().toLowerCase();
         }
       } catch {}
 
-      const effectiveGoogleEmail = (authUser?.email && !authUser.email.endsWith('@family.local') && !authUser.is_anonymous)
-        ? authUser.email
-        : (savedGoogleEmail || null);
+      const sessionOAuthEmail =
+        authUser?.email && !authUser.is_anonymous && isRealAuthEmail(authUser.email)
+          ? authUser.email.trim().toLowerCase()
+          : null;
 
-      const isRealGoogle = Boolean(effectiveGoogleEmail && !effectiveGoogleEmail.endsWith('@family.local'));
-      setIsGoogleAuthenticated(isRealGoogle);
-      setGoogleUserEmail(effectiveGoogleEmail);
+      if (sessionOAuthEmail) {
+        setIsGoogleAuthenticated(true);
+        setGoogleUserEmail(sessionOAuthEmail);
+        googleUserEmailRef.current = sessionOAuthEmail;
+        AsyncStorage.setItem(scopedKey('@family_ledger_google_email'), sessionOAuthEmail).catch(() => {});
+      } else {
+        setIsGoogleAuthenticated(false);
+        setGoogleUserEmail(null);
+        googleUserEmailRef.current = null;
+      }
 
         // 使用者 Profile 初始化
         let savedLocalName = '';
@@ -5652,24 +5717,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         // 查詢該用戶目前已加入的帳本清單 (依加入時間新到舊排序)
         // 跨裝置 Google 帳號整合：若當前登入者具備 Google 信箱，反查全庫所有綁定此信箱的身分 ID，實現多帳本全自動反查！
         let candidateUserIds = [authUser.id];
-        let lookupEmail: string | undefined = undefined;
+        let lookupEmail: string | undefined = sessionOAuthEmail || savedGoogleEmail || undefined;
 
-        if (authUser?.email && !authUser.email.endsWith('@family.local') && !authUser.email.includes('anonymous')) {
-          lookupEmail = authUser.email;
-        }
-
-        // 若 authUser 無真實 Google email（例如手機端為匿名 Session），反查本機快取或該 Session 在 profiles 中綁定的 Google 信箱
-        if (!lookupEmail) {
-          try {
-            const savedUserStr = await AsyncStorage.getItem(scopedKey(STORAGE_KEYS.CURRENT_USER));
-            if (savedUserStr) {
-              const u = JSON.parse(savedUserStr);
-              if (u?.auth_email && !u.auth_email.endsWith('@family.local')) {
-                lookupEmail = u.auth_email;
-              }
-            }
-          } catch {}
-        }
         if (!lookupEmail && authUser?.id) {
           try {
             const { data: myProf } = await supabase
@@ -5677,13 +5726,15 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               .select('auth_email')
               .eq('id', authUser.id)
               .maybeSingle();
-            if (myProf?.auth_email && !myProf.auth_email.endsWith('@family.local')) {
-              lookupEmail = myProf.auth_email;
+            if (myProf?.auth_email && isRealAuthEmail(myProf.auth_email)) {
+              lookupEmail = myProf.auth_email.trim().toLowerCase();
             }
           } catch {}
         }
 
         let validMemberLedgers: any[] = [];
+        let isSessionUnverified = false;
+        let verifiedGoogleEmail: string | null = sessionOAuthEmail;
 
         if (lookupEmail) {
           // 🚀 核心升級：initialize 優先走專屬安全通行管道 (RPC)，一次性拉取名下全部授權公帳
@@ -5692,7 +5743,25 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               p_email: lookupEmail.toLowerCase(),
               p_link_user_id: authUser?.id || null,
             });
-            if (!rpcErr && rpcRes?.success && Array.isArray(rpcRes.ledgers) && rpcRes.ledgers.length > 0) {
+            if (!rpcErr && isUnverifiedSessionRpcResult(rpcRes)) {
+              isSessionUnverified = true;
+              verifiedGoogleEmail = null;
+              setIsGoogleAuthenticated(false);
+              setGoogleUserEmail(null);
+              googleUserEmailRef.current = null;
+              AsyncStorage.removeItem(scopedKey('@family_ledger_google_email')).catch(() => {});
+            } else if (!rpcErr && rpcRes?.success && Array.isArray(rpcRes.ledgers) && rpcRes.ledgers.length > 0) {
+              verifiedGoogleEmail =
+                (typeof rpcRes.email === 'string' && isRealAuthEmail(rpcRes.email)
+                  ? rpcRes.email
+                  : lookupEmail
+                ).trim().toLowerCase() || null;
+              if (verifiedGoogleEmail) {
+                setIsGoogleAuthenticated(true);
+                setGoogleUserEmail(verifiedGoogleEmail);
+                googleUserEmailRef.current = verifiedGoogleEmail;
+                AsyncStorage.setItem(scopedKey('@family_ledger_google_email'), verifiedGoogleEmail).catch(() => {});
+              }
               validMemberLedgers = rpcRes.ledgers.map((l: any) => ({
                 ledger_id: l.id,
                 role: l.userRole || (l.created_by === authUser.id ? 'owner' : 'member'),
@@ -5702,7 +5771,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   id: authUser.id,
                   display_name: l.userDisplayName || '',
                   avatar_url: l.userAvatar || '',
-                  auth_email: lookupEmail,
+                  auth_email: verifiedGoogleEmail || lookupEmail,
                 },
               }));
             }
@@ -5710,21 +5779,27 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             console.warn('initialize 專屬安全通道 RPC 失敗，啟用備援通道:', rpcErr);
           }
 
-          try {
-            const { data: boundProfiles } = await supabase
-              .from('profiles')
-              .select('id')
-              .eq('auth_email', lookupEmail.toLowerCase());
-            if (boundProfiles && boundProfiles.length > 0) {
-              candidateUserIds = [...new Set([...candidateUserIds, ...boundProfiles.map(p => p.id)])];
+          if (!isSessionUnverified) {
+            try {
+              const { data: boundProfiles } = await supabase
+                .from('profiles')
+                .select('id')
+                .eq('auth_email', lookupEmail.toLowerCase());
+              if (boundProfiles && boundProfiles.length > 0) {
+                candidateUserIds = [...new Set([...candidateUserIds, ...boundProfiles.map(p => p.id)])];
+              }
+            } catch (e) {
+              console.warn('反查 Google 綁定帳本身分失敗:', e);
             }
-          } catch (e) {
-            console.warn('反查 Google 綁定帳本身分失敗:', e);
           }
+        } else if (!sessionOAuthEmail) {
+          setIsGoogleAuthenticated(false);
+          setGoogleUserEmail(null);
+          googleUserEmailRef.current = null;
         }
 
-        // 若專屬通道未取得帳本，才走舊式查詢作為備援
-        if (validMemberLedgers.length === 0) {
+        // 若專屬通道未取得帳本且非驗證失效狀態，才走舊式查詢作為備援（避免匿名帳號透過 SWEETHOME 開放 RLS 撈回 1 本示範帳本誤覆蓋清單）
+        if (validMemberLedgers.length === 0 && !isSessionUnverified) {
           const { data: memberLedgers } = await supabase
             .from('ledger_members')
             .select('ledger_id, role, joined_at, ledgers(*), profiles(*)')
@@ -6028,7 +6103,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           };
         }));
         if (allUserLedgers.length > 0) {
-          setLedgers(allUserLedgers);
+          setLedgers(prev => {
+            const merged = mergeLedgerListSafely(prev, allUserLedgers);
+            AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGERS), JSON.stringify(merged)).catch(() => {});
+            return merged;
+          });
         }
 
         // 情境 A：網址自帶邀請碼
@@ -6100,7 +6179,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.USER_ROLE), role);
             if (!isMountedRef.current) return;
 
-            await loadLedgerData(activeLedger, authUser.id);
+            await loadLedgerData(activeLedger, authUser.id, verifiedGoogleEmail);
             processOfflineQueueRef.current().catch(() => {});
             setHasJoinedLedger(true);
             await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.HAS_JOINED), 'true');
@@ -6114,11 +6193,15 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               const cachedLedger = JSON.parse(savedLedgerStr);
               if (cachedLedger && isValidUUID(cachedLedger.id) && !isDemoLedgerId(cachedLedger.id)) {
                 console.log('雲端未查詢到即時名冊，但本機具備有效帳本快取：維持本地離線優先狀態，絕不踢出帳本');
-                setLedgers([cachedLedger]);
+                setLedgers(prev => {
+                  const merged = mergeLedgerListSafely(prev, [cachedLedger]);
+                  AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGERS), JSON.stringify(merged)).catch(() => {});
+                  return merged;
+                });
                 setCurrentLedger(cachedLedger);
                 setHasJoinedLedger(true);
                 setIsCloudSynced(false);
-                await loadLedgerData(cachedLedger, authUser.id);
+                await loadLedgerData(cachedLedger, authUser.id, verifiedGoogleEmail);
                 return;
               }
             } catch {}
@@ -7960,7 +8043,17 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.HAS_JOINED), 'true');
       setHasJoinedLedger(true);
-      setLedgers(prev => [{ ...targetLedger, userRole: assignedRole, userDisplayName: finalDisplayName, userAvatar: finalAvatar }, ...prev.filter(l => l.id !== targetLedger.id)]);
+      setLedgers(prev => {
+        const nextList = mergeLedgerListSafely(prev, [
+          { ...targetLedger, userRole: assignedRole, userDisplayName: finalDisplayName, userAvatar: finalAvatar },
+        ]);
+        const sorted = [
+          nextList.find(l => l.id === targetLedger.id)!,
+          ...nextList.filter(l => l.id !== targetLedger.id),
+        ];
+        AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGERS), JSON.stringify(sorted)).catch(() => {});
+        return sorted;
+      });
 
       await loadLedgerData(targetLedger, authUserId);
       if (Platform.OS === 'web' && typeof window !== 'undefined' && window.history) {

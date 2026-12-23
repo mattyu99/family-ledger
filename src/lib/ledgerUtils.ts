@@ -1,4 +1,4 @@
-import { Profile, Transaction, CustomPaymentMethod } from '../types/database';
+import { Ledger, Profile, Transaction, CustomPaymentMethod } from '../types/database';
 import { showAlert } from './alert';
 import {
   decodeInvoiceTag,
@@ -12,6 +12,7 @@ import {
   DEMO_USER_MOM,
   DEMO_USER_KID,
 } from '../constants/ledgerDefaults';
+import { isDemoLedgerId } from '../constants/sweethomeDemo';
 
 export const safeAlert = (title: string, message: string) => {
   showAlert(title, message);
@@ -727,5 +728,121 @@ export const mergeLedgerTxCounts = (params: {
   }
 
   return merged;
+};
+
+/**
+ * 判斷雲端授權帳本查詢 RPC（如 get_user_authorized_ledgers）是否回報連線驗證失敗或過期。
+ */
+export const isUnverifiedSessionRpcResult = (rpcRes: unknown): boolean => {
+  if (!rpcRes || typeof rpcRes !== 'object') {
+    return false;
+  }
+  const res = rpcRes as { success?: unknown; error?: unknown };
+  if (res.success !== false) {
+    return false;
+  }
+  return (
+    res.error === 'unverified_session' ||
+    res.error === 'unauthorized' ||
+    res.error === 'email_mismatch'
+  );
+};
+
+/**
+ * 安全合併家庭公帳清單並防止單一示範帳本誤覆蓋既有真實公帳：
+ * - 過濾缺少 id 的無效項目。
+ * - 若 incoming 為空陣列，直接回傳去重後的 prev。
+ * - 若 prev 含有真實家庭公帳，但 incoming 僅含示範帳本，保留 prev 所有真實公帳不覆蓋。
+ * - 一般合併時保留既有 userDisplayName / userAvatar（當 incoming 該欄為空時）。
+ */
+export const mergeLedgerListSafely = (
+  prevLedgers: Ledger[] | null | undefined,
+  incomingLedgers: Ledger[] | null | undefined
+): Ledger[] => {
+  const prev = Array.isArray(prevLedgers)
+    ? prevLedgers.filter((l): l is Ledger => Boolean(l && l.id))
+    : [];
+  const incoming = Array.isArray(incomingLedgers)
+    ? incomingLedgers.filter((l): l is Ledger => Boolean(l && l.id))
+    : [];
+
+  const dedupePrev = (): Ledger[] => {
+    const map = new Map<string, Ledger>();
+    prev.forEach((l) => {
+      if (!map.has(l.id)) {
+        map.set(l.id, l);
+      }
+    });
+    return Array.from(map.values());
+  };
+
+  if (incoming.length === 0) {
+    return dedupePrev();
+  }
+
+  const prevHasReal = prev.some((l) => !isDemoLedgerId(l.id));
+  const incomingHasReal = incoming.some((l) => !isDemoLedgerId(l.id));
+  const mergedMap = new Map<string, Ledger>();
+
+  prev.forEach((l) => {
+    mergedMap.set(l.id, l);
+  });
+
+  if (prevHasReal && !incomingHasReal) {
+    incoming.forEach((l) => {
+      if (!mergedMap.has(l.id)) {
+        mergedMap.set(l.id, l);
+      } else {
+        const existing = mergedMap.get(l.id)!;
+        mergedMap.set(l.id, {
+          ...existing,
+          ...l,
+          userDisplayName: l.userDisplayName || existing.userDisplayName,
+          userAvatar: l.userAvatar || existing.userAvatar,
+        });
+      }
+    });
+    return Array.from(mergedMap.values());
+  }
+
+  incoming.forEach((l) => {
+    const existing = mergedMap.get(l.id);
+    if (!existing) {
+      mergedMap.set(l.id, l);
+      return;
+    }
+    mergedMap.set(l.id, {
+      ...existing,
+      ...l,
+      userDisplayName: l.userDisplayName || existing.userDisplayName,
+      userAvatar: l.userAvatar || existing.userAvatar,
+    });
+  });
+
+  return Array.from(mergedMap.values());
+};
+
+/**
+ * 解析用於比對帳本成員身分的真實 Google 信箱（自動過濾 @family.local 與 anonymous）。
+ * 優先序：verifiedSessionEmail > googleUserEmail > currentUserAuthEmail > targetSavedUserAuthEmail
+ */
+export const resolveMemberMatchEmail = (params: {
+  verifiedSessionEmail?: string | null;
+  googleUserEmail?: string | null;
+  currentUserAuthEmail?: string | null;
+  targetSavedUserAuthEmail?: string | null;
+}): string | undefined => {
+  const candidates = [
+    params.verifiedSessionEmail,
+    params.googleUserEmail,
+    params.currentUserAuthEmail,
+    params.targetSavedUserAuthEmail,
+  ];
+  for (const candidate of candidates) {
+    if (candidate && isRealAuthEmail(candidate)) {
+      return candidate.trim().toLowerCase();
+    }
+  }
+  return undefined;
 };
 
