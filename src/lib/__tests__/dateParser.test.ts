@@ -233,6 +233,7 @@ describe('智慧日期解析引擎 (dateParser)', () => {
       const note = `[💊 慢箋接力] 智116/1/9早28號心臟科\n- [ ] 115/12/6第3次慢箋\n- [ ] 115/11/8第2次慢箋`;
       const schedule = analyzeMemoRelaySchedule(note, baseRefDate);
       expect(schedule.hasDatedChecklistItems).toBe(true);
+      expect(schedule.canRelay).toBe(true);
       expect(schedule.pendingStops.map(s => s.ymd)).toEqual(['2026-11-08', '2026-12-06']);
       expect(schedule.pendingStops[0].shortDate).toBe('11/8');
       expect(schedule.headerStop?.ymd).toBe('2027-01-09');
@@ -250,12 +251,28 @@ describe('智慧日期解析引擎 (dateParser)', () => {
       expect(schedule.nextDateYmd).toBe('2027-01-09');
     });
 
-    it('純文字記事或子項目不含日期時，hasDatedChecklistItems 應為 false', () => {
+    it('僅單一帶日期子項目（無主標題日期或與主標題同日）時，hasDatedChecklistItems 為 true 但 canRelay 為 false', () => {
+      const singleNote = '- [ ] 智星辰牙醫116/1/19晚8：30';
+      const singleSchedule = analyzeMemoRelaySchedule(singleNote, baseRefDate);
+      expect(singleSchedule.hasDatedChecklistItems).toBe(true);
+      expect(singleSchedule.canRelay).toBe(false);
+
+      const sameDayNote = '116/1/19 牙醫\n- [ ] 116/1/19 洗牙';
+      const sameDaySchedule = analyzeMemoRelaySchedule(sameDayNote, baseRefDate);
+      expect(sameDaySchedule.hasDatedChecklistItems).toBe(true);
+      expect(sameDaySchedule.canRelay).toBe(false);
+    });
+
+    it('純文字記事或子項目不含日期時，hasDatedChecklistItems 與 canRelay 皆應為 false', () => {
       const plainNote = `[📅 行程安排] 12/25 聖誕聚餐`;
-      expect(analyzeMemoRelaySchedule(plainNote, baseRefDate).hasDatedChecklistItems).toBe(false);
+      const plainSchedule = analyzeMemoRelaySchedule(plainNote, baseRefDate);
+      expect(plainSchedule.hasDatedChecklistItems).toBe(false);
+      expect(plainSchedule.canRelay).toBe(false);
 
       const noDateChecklist = `[🛒 採買清單]\n- [ ] 鮮奶\n- [ ] 雞蛋`;
-      expect(analyzeMemoRelaySchedule(noDateChecklist, baseRefDate).hasDatedChecklistItems).toBe(false);
+      const noDateSchedule = analyzeMemoRelaySchedule(noDateChecklist, baseRefDate);
+      expect(noDateSchedule.hasDatedChecklistItems).toBe(false);
+      expect(noDateSchedule.canRelay).toBe(false);
     });
   });
 
@@ -410,6 +427,26 @@ describe('智慧日期解析引擎 (dateParser)', () => {
         getSmartMemoRelaySuggestion({
           note: singleStopNote,
           reminderDate: '',
+          referenceDate: baseRefDate,
+          context: 'card',
+        })
+      ).toBeNull();
+    });
+
+    it('僅單一帶日期子項目且固定提醒日較晚時，editor 與 card 皆不應提示多站接力', () => {
+      const singleStopNote = '- [ ] 11/15 買蘋果';
+      expect(
+        getSmartMemoRelaySuggestion({
+          note: singleStopNote,
+          reminderDate: '2026-11-20',
+          referenceDate: baseRefDate,
+          context: 'editor',
+        })
+      ).toBeNull();
+      expect(
+        getSmartMemoRelaySuggestion({
+          note: singleStopNote,
+          reminderDate: '2026-11-20',
           referenceDate: baseRefDate,
           context: 'card',
         })

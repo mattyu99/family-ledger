@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.20';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.20 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 40;
+export const APP_BUILD_REVISION = 41;
 
-// 完整版本字串 (例如 "1.0.20.40")
+// 完整版本字串 (例如 "1.0.20.41")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-16 ~ 2026-12-23',
     title: '家庭學校與課後課表管家、分角色推播提醒、拍照雲端防護與 LINE 明日上學快報',
     highlights: [
+      '💡 生活備忘日期辨識與接力提示優化：單一日期記事不再出現多站接力開關；未套用的辨識日期改以低調建議樣式標示「可一鍵改用／套用」，並將清除提醒歸位至待辦提醒日期列，清楚區分實際排定日期不混淆。',
       '🗓️ 課表管理與生活週課表整併升級：移除重複的今日總覽並支援從生活週課表一鍵直達管理，課表列與工具列皆加入滑動箭頭指引，並統一兩頁排程排版與完整副標題。',
       '🗓️ 一頁課表海報清晰與配色升級：預設顯示地點與必帶、純時段格高依內容自動緊湊並智慧放大長標題；統一空白格與時段欄底色不偏色，並支援海報內一鍵切換淺色／深色預覽。',
       '🔐 Google 登入同步與公帳身分保護：登入狀態過期時會清楚引導重新登入並守住原有公帳清單，重新登入後自動對應本人稱謂與管理員權限，不再誤判訪客或只剩示範帳本。',

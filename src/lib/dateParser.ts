@@ -390,6 +390,7 @@ export interface MemoRelayStop {
 
 export interface MemoRelaySchedule {
   hasDatedChecklistItems: boolean;
+  canRelay: boolean;
   pendingStops: MemoRelayStop[];
   completedStops: MemoRelayStop[];
   headerStop: MemoRelayStop | null;
@@ -416,6 +417,7 @@ export function analyzeMemoRelaySchedule(
   if (!noteText || typeof noteText !== 'string') {
     return {
       hasDatedChecklistItems: false,
+      canRelay: false,
       pendingStops: [],
       completedStops: [],
       headerStop: null,
@@ -488,10 +490,16 @@ export function analyzeMemoRelaySchedule(
   }
 
   const hasDatedChecklistItems = pendingStops.length > 0 || completedStops.length > 0;
+  const uniqueStopDates = new Set<string>();
+  for (const stop of pendingStops) uniqueStopDates.add(stop.ymd);
+  for (const stop of completedStops) uniqueStopDates.add(stop.ymd);
+  if (headerStop) uniqueStopDates.add(headerStop.ymd);
+  const canRelay = hasDatedChecklistItems && uniqueStopDates.size >= 2;
   const nextStop = pendingStops[0] || headerStop || null;
 
   return {
     hasDatedChecklistItems,
+    canRelay,
     pendingStops,
     completedStops,
     headerStop,
@@ -567,7 +575,7 @@ export function getSmartMemoRelaySuggestion(params: {
 
   const refDate = referenceDate || new Date();
   const schedule = analyzeMemoRelaySchedule(note, refDate, anchorDate);
-  if (schedule.pendingStops.length === 0) {
+  if (!schedule.canRelay || schedule.pendingStops.length === 0) {
     return null;
   }
 

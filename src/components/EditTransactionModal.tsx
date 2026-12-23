@@ -2655,7 +2655,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 </View>
 
                 {/* 🔁 單一接力提醒卡（整合智慧提示與每站設定，上移至輸入框下方原地切換不跳動） */}
-                {(relaySchedule?.hasDatedChecklistItems || memoReminderRelay || Boolean(smartRelaySuggestion)) && (() => {
+                {(relaySchedule?.canRelay || memoReminderRelay || Boolean(smartRelaySuggestion)) && (() => {
                   const isSmartSuggested = Boolean(canEdit && !isSettled && !transaction?.is_settled && !memoReminderRelay && smartRelaySuggestion);
                   const routeStops = [
                     ...(relaySchedule?.pendingStops || []),
@@ -2758,122 +2758,150 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 })()}
 
                 {/* 💡 智慧即時日期辨識膠囊 (僅在固定提醒模式下顯示，供一鍵套用或提前) */}
-                {canEdit && !memoReminderRelay && detectedMemoDate && (
-                  <View style={styles.autoDetectedDateCard}>
-                    <View style={styles.autoDetectedDateHeader}>
-                      <Text style={styles.autoDetectedDateTitle} maxFontSizeMultiplier={1.08}>
-                        💡 辨識到日期：<Text style={{ fontWeight: 'bold', color: isDark ? '#FDE68A' : '#B45309' }}>{detectedMemoDate.formattedYmd}</Text>
-                        {detectedMemoDate.isRocYear ? ` (${detectedMemoDate.rawMatch})` : ''}
-                      </Text>
-                      {!!memoReminderDate ? (
+                {canEdit && !memoReminderRelay && detectedMemoDate && (() => {
+                  const sameDayYmd = detectedMemoDate.formattedYmd;
+                  const minus1Ymd = offsetDateYmd(sameDayYmd, -1);
+                  const minus3Ymd = offsetDateYmd(sameDayYmd, -3);
+                  const isSameDaySelected = memoReminderDate === sameDayYmd;
+                  const isMinus1Selected = memoReminderDate === minus1Ymd;
+                  const isMinus3Selected = memoReminderDate === minus3Ymd;
+                  const isDetectedApplied = isSameDaySelected || isMinus1Selected || isMinus3Selected;
+
+                  return (
+                    <View
+                      style={[
+                        styles.autoDetectedDateCard,
+                        !isDetectedApplied && styles.autoDetectedDateCardMuted,
+                      ]}
+                    >
+                      <View style={styles.autoDetectedDateHeader}>
+                        <Text
+                          style={[
+                            styles.autoDetectedDateTitle,
+                            !isDetectedApplied && styles.autoDetectedDateTitleMuted,
+                          ]}
+                          maxFontSizeMultiplier={1.08}
+                        >
+                          💡 辨識到日期：
+                          <Text
+                            style={{
+                              fontWeight: 'bold',
+                              color: isDetectedApplied
+                                ? (isDark ? '#FDE68A' : '#B45309')
+                                : colors.text.primary,
+                            }}
+                          >
+                            {sameDayYmd}
+                          </Text>
+                          {detectedMemoDate.isRocYear ? ` (${detectedMemoDate.rawMatch})` : ''}
+                        </Text>
+                        {isDetectedApplied ? (
+                          <View style={styles.autoDetectedAppliedBadge}>
+                            <Text style={styles.autoDetectedAppliedBadgeText} maxFontSizeMultiplier={1.08}>
+                              ✓ 已套用
+                            </Text>
+                          </View>
+                        ) : (
+                          <View style={styles.autoDetectedDismissedBadge}>
+                            <Text style={styles.autoDetectedDismissedBadgeText} maxFontSizeMultiplier={1.08}>
+                              {memoReminderDate ? '可一鍵改用' : '可一鍵套用'}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                      <View style={styles.autoDetectedDateBtnsRow}>
                         <TouchableOpacity
-                          style={styles.autoDetectedCancelBtn}
+                          style={[
+                            styles.autoDetectedDateActionBtn,
+                            !isDetectedApplied && styles.autoDetectedDateActionBtnMuted,
+                            isSameDaySelected && styles.autoDetectedDateActionBtnActive,
+                          ]}
                           onPress={() => {
-                            setMemoReminderDate('');
+                            setMemoReminderDate(sameDayYmd);
                             setMemoReminderRepeat('once');
+                            setMemoReminderCalendar('solar');
                             setMemoReminderRelay(false);
                             setMemoReminderRelayOffset(undefined);
                             userManuallySetReminderRef.current = true;
                           }}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                           activeOpacity={0.7}
                         >
-                          <Text style={styles.autoDetectedCancelBtnText} maxFontSizeMultiplier={1.08}>
-                            ✕ 取消提醒
+                          <Text
+                            style={[
+                              styles.autoDetectedDateActionBtnText,
+                              !isDetectedApplied && styles.autoDetectedDateActionBtnTextMuted,
+                              isSameDaySelected && styles.autoDetectedDateActionBtnTextActive,
+                            ]}
+                            maxFontSizeMultiplier={1.08}
+                          >
+                            當天 ({detectedMemoDate.month}/{detectedMemoDate.day})
                           </Text>
                         </TouchableOpacity>
-                      ) : (
-                        <View style={styles.autoDetectedDismissedBadge}>
-                          <Text style={styles.autoDetectedDismissedBadgeText}>未設提醒</Text>
-                        </View>
-                      )}
-                    </View>
-                    <View style={styles.autoDetectedDateBtnsRow}>
-                      <TouchableOpacity
-                        style={[
-                          styles.autoDetectedDateActionBtn,
-                          memoReminderDate === detectedMemoDate.formattedYmd && styles.autoDetectedDateActionBtnActive,
-                        ]}
-                        onPress={() => {
-                          setMemoReminderDate(detectedMemoDate.formattedYmd);
-                          setMemoReminderRepeat('once');
-                          setMemoReminderCalendar('solar');
-                          setMemoReminderRelay(false);
-                          setMemoReminderRelayOffset(undefined);
-                          userManuallySetReminderRef.current = true;
-                        }}
-                        activeOpacity={0.7}
-                      >
-                        <Text
-                          style={[
-                            styles.autoDetectedDateActionBtnText,
-                            memoReminderDate === detectedMemoDate.formattedYmd && styles.autoDetectedDateActionBtnTextActive,
-                          ]}
-                          maxFontSizeMultiplier={1.08}
-                        >
-                          當天 ({detectedMemoDate.month}/{detectedMemoDate.day})
-                        </Text>
-                      </TouchableOpacity>
 
-                      <TouchableOpacity
-                        style={[
-                          styles.autoDetectedDateActionBtn,
-                          memoReminderDate === offsetDateYmd(detectedMemoDate.formattedYmd, -1) && styles.autoDetectedDateActionBtnActive,
-                        ]}
-                        onPress={() => {
-                          setMemoReminderDate(offsetDateYmd(detectedMemoDate.formattedYmd, -1));
-                          setMemoReminderRepeat('once');
-                          setMemoReminderCalendar('solar');
-                          setMemoReminderRelay(false);
-                          setMemoReminderRelayOffset(undefined);
-                          userManuallySetReminderRef.current = true;
-                        }}
-                        activeOpacity={0.7}
-                      >
-                        <Text
+                        <TouchableOpacity
                           style={[
-                            styles.autoDetectedDateActionBtnText,
-                            memoReminderDate === offsetDateYmd(detectedMemoDate.formattedYmd, -1) && styles.autoDetectedDateActionBtnTextActive,
+                            styles.autoDetectedDateActionBtn,
+                            !isDetectedApplied && styles.autoDetectedDateActionBtnMuted,
+                            isMinus1Selected && styles.autoDetectedDateActionBtnActive,
                           ]}
-                          maxFontSizeMultiplier={1.08}
+                          onPress={() => {
+                            setMemoReminderDate(minus1Ymd);
+                            setMemoReminderRepeat('once');
+                            setMemoReminderCalendar('solar');
+                            setMemoReminderRelay(false);
+                            setMemoReminderRelayOffset(undefined);
+                            userManuallySetReminderRef.current = true;
+                          }}
+                          activeOpacity={0.7}
                         >
-                          提前 1 天
-                        </Text>
-                      </TouchableOpacity>
+                          <Text
+                            style={[
+                              styles.autoDetectedDateActionBtnText,
+                              !isDetectedApplied && styles.autoDetectedDateActionBtnTextMuted,
+                              isMinus1Selected && styles.autoDetectedDateActionBtnTextActive,
+                            ]}
+                            maxFontSizeMultiplier={1.08}
+                          >
+                            提前 1 天
+                          </Text>
+                        </TouchableOpacity>
 
-                      <TouchableOpacity
-                        style={[
-                          styles.autoDetectedDateActionBtn,
-                          memoReminderDate === offsetDateYmd(detectedMemoDate.formattedYmd, -3) && styles.autoDetectedDateActionBtnActive,
-                        ]}
-                        onPress={() => {
-                          setMemoReminderDate(offsetDateYmd(detectedMemoDate.formattedYmd, -3));
-                          setMemoReminderRepeat('once');
-                          setMemoReminderCalendar('solar');
-                          setMemoReminderRelay(false);
-                          setMemoReminderRelayOffset(undefined);
-                          userManuallySetReminderRef.current = true;
-                        }}
-                        activeOpacity={0.7}
-                      >
-                        <Text
+                        <TouchableOpacity
                           style={[
-                            styles.autoDetectedDateActionBtnText,
-                            memoReminderDate === offsetDateYmd(detectedMemoDate.formattedYmd, -3) && styles.autoDetectedDateActionBtnTextActive,
+                            styles.autoDetectedDateActionBtn,
+                            !isDetectedApplied && styles.autoDetectedDateActionBtnMuted,
+                            isMinus3Selected && styles.autoDetectedDateActionBtnActive,
                           ]}
-                          maxFontSizeMultiplier={1.08}
+                          onPress={() => {
+                            setMemoReminderDate(minus3Ymd);
+                            setMemoReminderRepeat('once');
+                            setMemoReminderCalendar('solar');
+                            setMemoReminderRelay(false);
+                            setMemoReminderRelayOffset(undefined);
+                            userManuallySetReminderRef.current = true;
+                          }}
+                          activeOpacity={0.7}
                         >
-                          提前 3 天
-                        </Text>
-                      </TouchableOpacity>
+                          <Text
+                            style={[
+                              styles.autoDetectedDateActionBtnText,
+                              !isDetectedApplied && styles.autoDetectedDateActionBtnTextMuted,
+                              isMinus3Selected && styles.autoDetectedDateActionBtnTextActive,
+                            ]}
+                            maxFontSizeMultiplier={1.08}
+                          >
+                            提前 3 天
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
                     </View>
-                  </View>
-                )}
+                  );
+                })()}
 
                 {/* ⏰ 待辦提醒日期 (選填，精簡 4 顆晶片) */}
                 <View style={[styles.sectionLabelRow, styles.reminderSectionLabelRow]}>
                   <Text style={styles.sectionLabel} maxFontSizeMultiplier={1.15}>⏰ 待辦提醒日期 (選填)</Text>
-                  {canEdit && !!memoReminderDate && (memoReminderRelay || !detectedMemoDate) && (
+                  {canEdit && !!memoReminderDate && (
                     <TouchableOpacity
                       onPress={() => {
                         setMemoReminderDate('');
@@ -6255,10 +6283,15 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     padding: 10,
     marginBottom: 12,
   },
+  autoDetectedDateCardMuted: {
+    backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+    borderColor: isDark ? colors.border.default : '#E2E8F0',
+  },
   autoDetectedDateHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
     marginBottom: 8,
   },
   autoDetectedDateTitle: {
@@ -6267,43 +6300,35 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '600',
     flex: 1,
   },
+  autoDetectedDateTitleMuted: {
+    color: colors.text.secondary,
+  },
   autoDetectedAppliedBadge: {
     backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#DCFCE7',
     borderColor: isDark ? '#059669' : '#86EFAC',
     borderWidth: 1,
     borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    flexShrink: 0,
   },
   autoDetectedAppliedBadgeText: {
-    fontSize: 10,
+    fontSize: 11,
     color: isDark ? '#34D399' : '#15803D',
     fontWeight: '700',
   },
-  autoDetectedCancelBtn: {
-    backgroundColor: isDark ? 'rgba(239, 68, 68, 0.2)' : '#FEE2E2',
-    borderColor: isDark ? '#DC2626' : '#FCA5A5',
-    borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  autoDetectedCancelBtnText: {
-    fontSize: 11,
-    color: isDark ? '#FCA5A5' : '#B91C1C',
-    fontWeight: '700',
-  },
   autoDetectedDismissedBadge: {
-    backgroundColor: isDark ? 'rgba(156, 163, 175, 0.2)' : '#F3F4F6',
-    borderColor: isDark ? '#6B7280' : '#D1D5DB',
+    backgroundColor: isDark ? 'rgba(156, 163, 175, 0.16)' : '#F1F5F9',
+    borderColor: isDark ? colors.border.default : '#CBD5E1',
     borderWidth: 1,
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 3,
+    flexShrink: 0,
   },
   autoDetectedDismissedBadgeText: {
     fontSize: 11,
-    color: isDark ? '#9CA3AF' : '#6B7280',
+    color: colors.text.secondary,
     fontWeight: '600',
   },
   autoDetectedDateBtnsRow: {
@@ -6322,6 +6347,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  autoDetectedDateActionBtnMuted: {
+    borderColor: isDark ? colors.border.default : '#CBD5E1',
+    backgroundColor: isDark ? colors.background.card : '#FFFFFF',
+  },
   autoDetectedDateActionBtnActive: {
     borderColor: '#F59E0B',
     backgroundColor: '#F59E0B',
@@ -6330,6 +6359,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 12,
     color: isDark ? '#FDE68A' : '#B45309',
     fontWeight: '700',
+  },
+  autoDetectedDateActionBtnTextMuted: {
+    color: colors.text.primary,
+    fontWeight: '600',
   },
   autoDetectedDateActionBtnTextActive: {
     color: '#FFFFFF',
