@@ -63,7 +63,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
   const headerScale = Math.max(0.9, Math.min(1.22, fontScale));
   const metaScale = Math.max(0.9, Math.min(1.15, fontScale));
 
-  const [paperLightMode, setPaperLightMode] = useState(false);
+  const [invertAppearance, setInvertAppearance] = useState(false);
   const [showTimes, setShowTimes] = useState(true);
   const [showMeta, setShowMeta] = useState(true);
   const [includeWeekend, setIncludeWeekend] = useState(false);
@@ -79,7 +79,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
     setLastOpenedKey(currentOpenKey);
     setPureMode(false);
     setHintVisible(false);
-    setPaperLightMode(false);
+    setInvertAppearance(false);
     setShowTimes(true);
     setScheduleLayout('grid');
     const hasSchoolMeta = Object.values(timetable.school_grid || {}).some((dayCol) =>
@@ -159,16 +159,16 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
     setPureMode(false);
   };
 
-  // 配色：清爽白底模式會強制採用目前主題的亮色版
-  const effectiveIsDark = paperLightMode ? false : isDark;
+  // 配色：支援海報內雙向切換淺色／深色預覽（預設跟隨目前 App 外觀）
+  const effectiveIsDark = invertAppearance ? !isDark : isDark;
   const posterColors: ThemeColors = useMemo(() => {
     const palette = THEME_PALETTES[themePreset] || THEME_PALETTES.indigo;
     return effectiveIsDark ? palette.dark : palette.light;
   }, [themePreset, effectiveIsDark]);
 
   const styles = useMemo(
-    () => getStyles(effectiveIsDark, paperLightMode, posterColors, posterUiScale),
-    [effectiveIsDark, paperLightMode, posterColors, posterUiScale]
+    () => getStyles(effectiveIsDark, posterColors, posterUiScale),
+    [effectiveIsDark, posterColors, posterUiScale]
   );
 
   const member = useMemo(
@@ -498,7 +498,6 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
     keyPrefix: string,
     dayEvents: PosterGridEventItem[],
     sharedTime: PosterSharedTime | null,
-    isToday: boolean,
     minHeight: number,
     isBandMode: boolean
   ) => {
@@ -506,11 +505,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
       return (
         <View
           key={keyPrefix}
-          style={[
-            styles.subjectCell,
-            { minHeight },
-            isToday && styles.subjectCellEmptyToday,
-          ]}
+          style={[styles.subjectCell, { minHeight }]}
         />
       );
     }
@@ -993,7 +988,6 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                     {displayDayKeys.map((dayKey) => {
                       const cell = timetable.school_grid?.[dayKey]?.[period.key];
                       const subject = cell?.subject?.trim() || '';
-                      const isToday = dayKey === todayDayKey;
                       const tone = subject
                         ? getSubjectPosterTone(subject, effectiveIsDark)
                         : null;
@@ -1031,7 +1025,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                                   backgroundColor: tone.bg,
                                   borderColor: tone.border,
                                 }
-                              : isToday && styles.subjectCellEmptyToday,
+                              : undefined,
                           ]}
                         >
                           {subject && tone ? (
@@ -1148,16 +1142,13 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
               </View>
               {displayDayKeys.map((dayKey) => {
                 const dTime = dismissalRowData.timeByDay[dayKey];
-                const isToday = dayKey === todayDayKey;
                 return (
                   <View
                     key={`dis-${dayKey}`}
                     style={[
                       styles.subjectCell,
                       { minHeight: dismissalRowMinHeight },
-                      dTime
-                        ? styles.dismissalValueCell
-                        : isToday && styles.subjectCellEmptyToday,
+                      dTime ? styles.dismissalValueCell : undefined,
                     ]}
                   >
                     {dTime ? (
@@ -1243,7 +1234,6 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                   `as-${dayKey}`,
                   afterSchoolRowData.eventsByDay[dayKey] || [],
                   afterSchoolRowData.sharedTime,
-                  dayKey === todayDayKey,
                   afterSchoolRowMinHeight,
                   false
                 )
@@ -1286,16 +1276,11 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
 
               {displayDayKeys.map((dayKey) => {
                 const items = memoRowData.itemsByDay[dayKey] || [];
-                const isToday = dayKey === todayDayKey;
                 if (items.length === 0) {
                   return (
                     <View
                       key={`memo-${dayKey}`}
-                      style={[
-                        styles.subjectCell,
-                        { minHeight: memoRowMinHeight },
-                        isToday && styles.subjectCellEmptyToday,
-                      ]}
+                      style={[styles.subjectCell, { minHeight: memoRowMinHeight }]}
                     />
                   );
                 }
@@ -1406,7 +1391,6 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                     `band-${band.key}-${dayKey}`,
                     band.eventsByDay[dayKey] || [],
                     band.sharedTime,
-                    dayKey === todayDayKey,
                     timeBandMinHeight,
                     true
                   )
@@ -1602,19 +1586,19 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                 contentContainerStyle={styles.controlChipsScroll}
               >
                 <TouchableOpacity
-                  style={[styles.ctrlChip, paperLightMode && styles.ctrlChipActive]}
-                  onPress={() => setPaperLightMode((prev) => !prev)}
+                  style={[styles.ctrlChip, invertAppearance && styles.ctrlChipActive]}
+                  onPress={() => setInvertAppearance((prev) => !prev)}
                   activeOpacity={0.75}
                 >
                   <Text
                     style={[
                       styles.ctrlChipText,
-                      paperLightMode && styles.ctrlChipTextActive,
+                      invertAppearance && styles.ctrlChipTextActive,
                     ]}
                     disableScaling
                     numberOfLines={1}
                   >
-                    {paperLightMode ? '📄 白底' : '🎨 主題'}
+                    {effectiveIsDark ? '🌙 深色' : '☀️ 淺色'}
                   </Text>
                 </TouchableOpacity>
 
@@ -1733,7 +1717,6 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
 
 const getStyles = (
   isDark: boolean,
-  paperLightMode: boolean,
   colors: ThemeColors,
   posterUiScale: number = 1
 ) => {
@@ -1741,7 +1724,7 @@ const getStyles = (
   return StyleSheet.create({
     safeRoot: {
       flex: 1,
-      backgroundColor: paperLightMode ? '#EEF2F6' : colors.background.canvas,
+      backgroundColor: colors.background.canvas,
       paddingTop: getAndroidTopInset(),
     },
     mainContainer: {
@@ -1770,9 +1753,9 @@ const getStyles = (
       alignSelf: 'center',
       borderRadius: 18,
       overflow: 'hidden',
-      backgroundColor: paperLightMode ? '#FFFFFF' : colors.background.card,
+      backgroundColor: colors.background.card,
       borderWidth: 1,
-      borderColor: paperLightMode ? '#E2E8F0' : colors.border.default,
+      borderColor: colors.border.default,
       shadowColor: '#000',
       shadowOffset: { width: 0, height: 6 },
       shadowOpacity: isDark ? 0.35 : 0.08,
@@ -2016,9 +1999,6 @@ const getStyles = (
       paddingHorizontal: 1.5,
       paddingVertical: 2,
     },
-    subjectCellEmptyToday: {
-      backgroundColor: isDark ? 'rgba(99,102,241,0.05)' : 'rgba(99,102,241,0.03)',
-    },
     subjectText: {
       fontWeight: '800',
       textAlign: 'center',
@@ -2034,7 +2014,7 @@ const getStyles = (
       opacity: 0.78,
     },
     afterSchoolPeriodCell: {
-      backgroundColor: isDark ? 'rgba(99,102,241,0.08)' : '#F1F5F9',
+      backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F1F5F9',
     },
     periodBandIcon: {
       fontSize: 10.5,
@@ -2277,9 +2257,9 @@ const getStyles = (
       paddingHorizontal: 8,
       paddingTop: 7,
       paddingBottom: Platform.OS === 'ios' ? 7 : 9,
-      backgroundColor: paperLightMode ? '#FFFFFF' : colors.background.card,
+      backgroundColor: colors.background.card,
       borderTopWidth: 1,
-      borderTopColor: paperLightMode ? '#E2E8F0' : colors.border.default,
+      borderTopColor: colors.border.default,
     },
     controlChipsScroll: {
       gap: 3.5,
@@ -2290,9 +2270,9 @@ const getStyles = (
       paddingHorizontal: 6.5,
       paddingVertical: 5.5,
       borderRadius: 9,
-      backgroundColor: paperLightMode ? '#F1F5F9' : colors.background.cardSubtle,
+      backgroundColor: colors.background.cardSubtle,
       borderWidth: 1,
-      borderColor: paperLightMode ? '#CBD5E1' : colors.border.default,
+      borderColor: colors.border.default,
     },
     ctrlChipActive: {
       backgroundColor: colors.brand.primarySubtle,
@@ -2328,9 +2308,9 @@ const getStyles = (
       width: 28,
       height: 28,
       borderRadius: 14,
-      backgroundColor: paperLightMode ? '#F1F5F9' : colors.background.cardSubtle,
+      backgroundColor: colors.background.cardSubtle,
       borderWidth: 1,
-      borderColor: paperLightMode ? '#CBD5E1' : colors.border.default,
+      borderColor: colors.border.default,
       alignItems: 'center',
       justifyContent: 'center',
     },
