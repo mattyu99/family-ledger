@@ -11,6 +11,7 @@ import { HorizontalScrollView } from '../components/HorizontalScrollView';
 import { MemoTodoModal } from '../components/MemoTodoModal';
 import { TimetableEditorModal, TimetableEditorRequest } from '../components/TimetableEditorModal';
 import { TimetablePosterModal } from '../components/TimetablePosterModal';
+import { TimetableWeeklyContent } from '../components/TimetableWeeklyContent';
 import { useLedger } from '../context/LedgerContext';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
@@ -30,13 +31,9 @@ import {
 } from '../lib/lifeCalendar';
 import {
   canManageOtherMembersTimetables,
-  compareEventTimes,
   formatLocalYmd,
-  getDisplayDayKeysForTimetable,
   getTimetableDayKeyForDate,
   shouldShowTomorrowTimetable,
-  TIMETABLE_DAY_KEYS,
-  TIMETABLE_DAY_LABELS,
 } from '../lib/timetable';
 import { LedgerTimetable, Transaction } from '../types/database';
 
@@ -63,7 +60,7 @@ export interface LifeScreenProps {
     note?: string;
     merchant?: string;
   }) => void;
-  onOpenTimetableSettings: () => void;
+  onOpenTimetableSettings: (initialTimetableId?: string) => void;
 }
 
 export const LifeScreen: React.FC<LifeScreenProps> = ({
@@ -713,7 +710,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                 <TouchableOpacity
                   style={styles.emptySecondaryBtn}
                   activeOpacity={0.75}
-                  onPress={onOpenTimetableSettings}
+                  onPress={() => onOpenTimetableSettings()}
                 >
                   <Text style={styles.emptySecondaryBtnText} maxFontSizeMultiplier={1.06}>
                     ⚙️ 前往設定建立課表
@@ -1079,7 +1076,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
               <TouchableOpacity
                 style={styles.setupGuideBanner}
                 activeOpacity={0.75}
-                onPress={onOpenTimetableSettings}
+                onPress={() => onOpenTimetableSettings()}
               >
                 <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
                   <Text style={styles.setupGuideTitle} maxFontSizeMultiplier={1.1}>
@@ -1129,7 +1126,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                 <TouchableOpacity
                   style={styles.emptyWeeklyBtn}
                   activeOpacity={0.78}
-                  onPress={onOpenTimetableSettings}
+                  onPress={() => onOpenTimetableSettings()}
                 >
                   <Text style={styles.emptyWeeklyBtnText} maxFontSizeMultiplier={1.1}>
                     ⚙️ 前往設定建立課表
@@ -1142,25 +1139,36 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
               {/* 固定控制區：工具列（一頁海報 ＋ 全家／我的開關）與啟用中課表切換列 */}
               <View style={styles.weeklyControlBar}>
                 <View style={styles.weeklyToolsRow}>
-                  {selectedWeeklyTimetable ? (
+                  <View style={styles.weeklyToolsLeft}>
+                    {selectedWeeklyTimetable && (
+                      <TouchableOpacity
+                        style={styles.posterToolBtn}
+                        activeOpacity={0.75}
+                        onPress={() => setPosterTimetable(selectedWeeklyTimetable)}
+                      >
+                        <Text
+                          style={styles.posterToolBtnText}
+                          maxFontSizeMultiplier={1.06}
+                          numberOfLines={1}
+                        >
+                          🗓️ 一頁課表
+                        </Text>
+                      </TouchableOpacity>
+                    )}
                     <TouchableOpacity
-                      style={styles.posterToolBtn}
+                      style={styles.manageToolBtn}
                       activeOpacity={0.75}
-                      onPress={() => setPosterTimetable(selectedWeeklyTimetable)}
+                      onPress={() => onOpenTimetableSettings(selectedWeeklyTimetable?.id)}
                     >
-                      <Text style={styles.posterToolBtnText} maxFontSizeMultiplier={1.06}>
-                        🗓️ 一頁課表
+                      <Text
+                        style={styles.manageToolBtnText}
+                        maxFontSizeMultiplier={1.06}
+                        numberOfLines={1}
+                      >
+                        ⚙️ 管理
                       </Text>
                     </TouchableOpacity>
-                  ) : (
-                    <Text
-                      style={styles.weeklyEmptyHintLabel}
-                      maxFontSizeMultiplier={1.06}
-                      numberOfLines={1}
-                    >
-                      🗓️ 我的課表
-                    </Text>
-                  )}
+                  </View>
 
                   <View style={styles.scopeSwitch}>
                     <TouchableOpacity
@@ -1195,6 +1203,8 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                 {filteredWeeklyTimetables.length > 0 && (
                   <HorizontalScrollView
                     showsHorizontalScrollIndicator={false}
+                    showScrollHints
+                    scrollHintBgColor={colors.background.card}
                     contentContainerStyle={styles.weeklySwitcherContent}
                   >
                     {filteredWeeklyTimetables.map((tt) => {
@@ -1243,7 +1253,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                       <TouchableOpacity
                         style={styles.emptySecondaryBtn}
                         activeOpacity={0.78}
-                        onPress={onOpenTimetableSettings}
+                        onPress={() => onOpenTimetableSettings()}
                       >
                         <Text style={styles.emptySecondaryBtnText} maxFontSizeMultiplier={1.08}>
                           ⚙️ 前往設定建立課表
@@ -1259,216 +1269,15 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                     contentContainerStyle={styles.scrollContent}
                     showsVerticalScrollIndicator={false}
                   >
-
-                  {selectedWeeklyTimetable.mode === 'school' ? (
-                    <>
-                      <Text style={styles.weeklyHint} maxFontSizeMultiplier={1.06}>
-                        👁️ 唯讀檢視（左右滑動看週一～
-                        {getDisplayDayKeysForTimetable(selectedWeeklyTimetable).length > 5
-                          ? '週日'
-                          : '週五'}
-                        ）
-                      </Text>
-
-                      <HorizontalScrollView showsHorizontalScrollIndicator style={styles.gridScrollBox}>
-                        <View>
-                          {/* 表頭 */}
-                          <View style={styles.gridRow}>
-                            <View style={[styles.periodHeaderCell, styles.gridHeaderCell]}>
-                              <Text style={styles.gridHeaderText} maxFontSizeMultiplier={1.04}>
-                                節次
-                              </Text>
-                            </View>
-                            {getDisplayDayKeysForTimetable(selectedWeeklyTimetable).map((dayKey) => {
-                              const isToday = dayKey === todayDayKey;
-                              return (
-                                <View
-                                  key={dayKey}
-                                  style={[
-                                    styles.dayHeaderCell,
-                                    styles.gridHeaderCell,
-                                    isToday && styles.gridHeaderCellToday,
-                                  ]}
-                                >
-                                  <Text
-                                    style={[
-                                      styles.gridHeaderText,
-                                      isToday && styles.gridHeaderTextToday,
-                                    ]}
-                                    maxFontSizeMultiplier={1.04}
-                                  >
-                                    {TIMETABLE_DAY_LABELS[dayKey]}
-                                    {isToday ? '·今' : ''}
-                                  </Text>
-                                </View>
-                              );
-                            })}
-                          </View>
-
-                          {/* 各節次列（純瀏覽） */}
-                          {(selectedWeeklyTimetable.periods || []).map((period) => (
-                            <View key={period.key} style={styles.gridRow}>
-                              <View style={styles.periodHeaderCell}>
-                                <Text
-                                  style={styles.periodLabelText}
-                                  maxFontSizeMultiplier={1.04}
-                                  numberOfLines={1}
-                                  adjustsFontSizeToFit
-                                  minimumFontScale={0.78}
-                                >
-                                  {period.label}
-                                </Text>
-                                <Text style={styles.periodTimeText} maxFontSizeMultiplier={1.0}>
-                                  {period.startTime}
-                                </Text>
-                              </View>
-                              {getDisplayDayKeysForTimetable(selectedWeeklyTimetable).map(
-                                (dayKey) => {
-                                  const cell = selectedWeeklyTimetable.school_grid?.[dayKey]?.[period.key];
-                                  const isToday = dayKey === todayDayKey;
-                                  const subMeta = [cell?.teacher, cell?.room]
-                                    .filter(Boolean)
-                                    .join(' · ');
-                                  return (
-                                    <View
-                                      key={`${dayKey}-${period.key}`}
-                                      style={[
-                                        styles.subjectCell,
-                                        isToday && styles.subjectCellToday,
-                                        cell?.subject && styles.subjectCellFilled,
-                                      ]}
-                                    >
-                                      <Text
-                                        style={[
-                                          styles.subjectCellText,
-                                          !cell?.subject && styles.subjectCellEmptyText,
-                                        ]}
-                                        maxFontSizeMultiplier={1.06}
-                                        numberOfLines={2}
-                                      >
-                                        {cell?.subject || '—'}
-                                      </Text>
-                                      {subMeta ? (
-                                        <Text
-                                          style={styles.subjectCellSubText}
-                                          maxFontSizeMultiplier={1.0}
-                                          numberOfLines={1}
-                                        >
-                                          {subMeta}
-                                        </Text>
-                                      ) : null}
-                                    </View>
-                                  );
-                                }
-                              )}
-                            </View>
-                          ))}
-                        </View>
-                      </HorizontalScrollView>
-
-                      {/* 放學後與週末固定行程 */}
-                      <View style={styles.weeklySectionBlock}>
-                        <Text style={styles.weeklySectionTitle} maxFontSizeMultiplier={1.1}>
-                          🌙 放學後與週末行程 ({selectedWeeklyTimetable.after_school_events.length})
-                        </Text>
-                        {selectedWeeklyTimetable.after_school_events.length === 0 ? (
-                          <Text style={styles.weeklyEmptyNote} maxFontSizeMultiplier={1.06}>
-                            目前尚未安排課後補習或週末才藝行程。
-                          </Text>
-                        ) : (
-                          TIMETABLE_DAY_KEYS.map((dayKey) => {
-                            const dayEvs = (selectedWeeklyTimetable.after_school_events || [])
-                              .filter((ev) => ev.day === dayKey)
-                              .sort(compareEventTimes);
-                            if (dayEvs.length === 0) return null;
-                            return (
-                              <View key={dayKey} style={styles.weeklyDayGroup}>
-                                <Text style={styles.weeklyDayLabel} maxFontSizeMultiplier={1.06}>
-                                  {TIMETABLE_DAY_LABELS[dayKey]}
-                                </Text>
-                                {dayEvs.map((ev) => (
-                                  <View key={ev.id} style={styles.weeklyEventRow}>
-                                    <Text
-                                      style={styles.weeklyEventTime}
-                                      maxFontSizeMultiplier={1.06}
-                                      numberOfLines={1}
-                                    >
-                                      {ev.startTime}
-                                      {ev.endTime ? `~${ev.endTime}` : ''}
-                                    </Text>
-                                    <Text
-                                      style={styles.weeklyEventTitle}
-                                      maxFontSizeMultiplier={1.08}
-                                      numberOfLines={1}
-                                    >
-                                      {ev.title}
-                                      {ev.location ? ` · ${ev.location}` : ''}
-                                    </Text>
-                                    <Text style={styles.weeklyEventPickup} maxFontSizeMultiplier={1.04}>
-                                      {ev.pickupMode === 'member' && ev.pickupMemberId
-                                        ? `🚗 ${getMemberShortLabel(ev.pickupMemberId).replace(/^[^\s]+\s*/, '')}`
-                                        : ev.pickupMode === 'self'
-                                        ? '🚌 自返'
-                                        : ''}
-                                    </Text>
-                                  </View>
-                                ))}
-                              </View>
-                            );
-                          })
-                        )}
-                      </View>
-                    </>
-                  ) : (
-                    /* 純時段模式（大人固定排程唯讀） */
-                    <View style={styles.weeklySectionBlock}>
-                      <Text style={styles.weeklySectionTitle} maxFontSizeMultiplier={1.1}>
-                        🗓️ 每週固定時段排程 ({selectedWeeklyTimetable.after_school_events.length})
-                      </Text>
-                      {TIMETABLE_DAY_KEYS.map((dayKey) => {
-                        const dayEvs = (selectedWeeklyTimetable.after_school_events || [])
-                          .filter((ev) => ev.day === dayKey)
-                          .sort(compareEventTimes);
-                        if (dayEvs.length === 0) return null;
-                        return (
-                          <View key={dayKey} style={styles.scheduleDayCard}>
-                            <Text
-                              style={[
-                                styles.scheduleDayTitle,
-                                dayKey === todayDayKey && { color: colors.brand.primaryText },
-                              ]}
-                              maxFontSizeMultiplier={1.08}
-                            >
-                              {TIMETABLE_DAY_LABELS[dayKey]}
-                              {dayKey === todayDayKey ? '（今天）' : ''}
-                            </Text>
-                            {dayEvs.map((ev) => (
-                              <View key={ev.id} style={styles.weeklyEventRow}>
-                                <Text
-                                  style={styles.weeklyEventTime}
-                                  maxFontSizeMultiplier={1.06}
-                                  numberOfLines={1}
-                                >
-                                  {ev.startTime}
-                                  {ev.endTime ? `~${ev.endTime}` : ''}
-                                </Text>
-                                <Text style={styles.weeklyEventTitle} maxFontSizeMultiplier={1.08}>
-                                  {ev.title}
-                                  {ev.location ? ` · ${ev.location}` : ''}
-                                </Text>
-                              </View>
-                            ))}
-                          </View>
-                        );
-                      })}
-                      {selectedWeeklyTimetable.after_school_events.length === 0 && (
-                        <Text style={styles.weeklyEmptyNote} maxFontSizeMultiplier={1.06}>
-                          目前尚未排定固定時段，可至「家庭設定 → 課表與固定日程管理」新增。
-                        </Text>
-                      )}
-                    </View>
-                  )}
-                </ScrollView>
+                    <TimetableWeeklyContent
+                      timetable={selectedWeeklyTimetable}
+                      todayDayKey={todayDayKey}
+                      editable={false}
+                      getMemberShortLabel={getMemberShortLabel}
+                      scrollHintBgColor={colors.background.card}
+                      emptyScheduleHint="目前尚未排定固定時段，可點上方「⚙️ 管理」新增。"
+                    />
+                  </ScrollView>
                 )
               )}
             </>
@@ -2429,11 +2238,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingHorizontal: 12,
       gap: 8,
     },
-    weeklyEmptyHintLabel: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: colors.text.secondary,
-    },
     ttPill: {
       paddingHorizontal: 12,
       paddingVertical: 7,
@@ -2460,10 +2264,17 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       alignItems: 'center',
       justifyContent: 'space-between',
       paddingHorizontal: 12,
-      gap: 8,
+      gap: 6,
+    },
+    weeklyToolsLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      flexShrink: 1,
     },
     posterToolBtn: {
-      paddingHorizontal: 12,
+      flexShrink: 0,
+      paddingHorizontal: 10,
       paddingVertical: 6,
       borderRadius: 10,
       backgroundColor: colors.brand.primarySubtle,
@@ -2475,157 +2286,18 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: '800',
       color: colors.brand.primaryText,
     },
-    weeklyHint: {
-      fontSize: 11.5,
-      color: colors.text.muted,
-    },
-    gridScrollBox: {
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: colors.border.default,
-      backgroundColor: colors.background.card,
-    },
-    gridRow: {
-      flexDirection: 'row',
-      borderBottomWidth: 1,
-      borderBottomColor: colors.border.default,
-    },
-    gridHeaderCell: {
-      backgroundColor: colors.background.cardSubtle,
-      paddingVertical: 8,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    gridHeaderCellToday: {
-      backgroundColor: colors.brand.primarySubtle,
-    },
-    gridHeaderText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: colors.text.primary,
-    },
-    gridHeaderTextToday: {
-      color: colors.brand.primaryText,
-    },
-    periodHeaderCell: {
-      width: 62,
-      paddingVertical: 7,
-      paddingHorizontal: 4,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: colors.background.cardSubtle,
-      borderRightWidth: 1,
-      borderRightColor: colors.border.default,
-    },
-    periodLabelText: {
-      fontSize: 11.5,
-      fontWeight: '800',
-      color: colors.text.primary,
-    },
-    periodTimeText: {
-      fontSize: 10,
-      color: colors.text.muted,
-      marginTop: 1,
-    },
-    dayHeaderCell: {
-      width: 78,
-      borderRightWidth: 1,
-      borderRightColor: colors.border.default,
-    },
-    subjectCell: {
-      width: 78,
-      minHeight: 54,
-      paddingHorizontal: 4,
-      paddingVertical: 6,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderRightWidth: 1,
-      borderRightColor: colors.border.default,
-    },
-    subjectCellToday: {
-      backgroundColor: isDark ? 'rgba(99, 102, 241, 0.12)' : '#F5F3FF',
-    },
-    subjectCellFilled: {
-      backgroundColor: isDark ? 'rgba(148, 163, 184, 0.08)' : '#FAFAFA',
-    },
-    subjectCellText: {
-      fontSize: 12.5,
-      fontWeight: '700',
-      color: colors.text.primary,
-      textAlign: 'center',
-    },
-    subjectCellEmptyText: {
-      color: colors.text.muted,
-      fontWeight: '400',
-    },
-    subjectCellSubText: {
-      fontSize: 10,
-      color: colors.text.secondary,
-      marginTop: 2,
-      textAlign: 'center',
-    },
-    weeklySectionBlock: {
-      borderRadius: 14,
-      backgroundColor: colors.background.card,
-      borderWidth: 1,
-      borderColor: colors.border.default,
-      padding: 12,
-      gap: 8,
-    },
-    weeklySectionTitle: {
-      fontSize: 14,
-      fontWeight: '800',
-      color: colors.text.primary,
-    },
-    weeklyEmptyNote: {
-      fontSize: 12.5,
-      color: colors.text.muted,
-    },
-    weeklyDayGroup: {
-      gap: 4,
-      marginTop: 2,
-    },
-    weeklyDayLabel: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: colors.brand.primaryText,
-    },
-    weeklyEventRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      paddingVertical: 6,
-      paddingHorizontal: 8,
-      borderRadius: 8,
-      backgroundColor: colors.background.cardSubtle,
-    },
-    weeklyEventTime: {
+    manageToolBtn: {
       flexShrink: 0,
-      fontSize: 11.5,
-      fontWeight: '700',
-      color: colors.text.secondary,
-    },
-    weeklyEventTitle: {
-      flex: 1,
-      minWidth: 0,
-      fontSize: 12.5,
-      fontWeight: '700',
-      color: colors.text.primary,
-    },
-    weeklyEventPickup: {
-      fontSize: 11.5,
-      fontWeight: '700',
-      color: isDark ? '#5EEAD4' : '#0F766E',
-    },
-    scheduleDayCard: {
+      paddingHorizontal: 10,
+      paddingVertical: 6,
       borderRadius: 10,
       backgroundColor: colors.background.cardSubtle,
-      padding: 9,
-      gap: 5,
+      borderWidth: 1,
+      borderColor: colors.border.default,
     },
-    scheduleDayTitle: {
+    manageToolBtnText: {
       fontSize: 12.5,
-      fontWeight: '800',
-      color: colors.text.primary,
+      fontWeight: '700',
+      color: colors.text.secondary,
     },
   });

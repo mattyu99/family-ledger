@@ -448,6 +448,7 @@ const AppContent: React.FC = () => {
 
   // 生活記事待辦與家庭課表設定彈窗狀態
   const [timetableModalVisible, setTimetableModalVisible] = useState(false);
+  const [timetableModalInitialId, setTimetableModalInitialId] = useState<string | undefined>(undefined);
   const [completedDemoQuestIds, setCompletedDemoQuestIds] = useState<string[]>([]);
   const [completingMemo, setCompletingMemo] = useState<Transaction | null>(null);
   const [completionTempNote, setCompletionTempNote] = useState<string>('');
@@ -1297,8 +1298,8 @@ const AppContent: React.FC = () => {
               setModalRecipientId(undefined);
               setModalVisible(true);
             }}
-            onOpenTimetableSettings={() => {
-              setActiveTab('family');
+            onOpenTimetableSettings={(initialTimetableId) => {
+              setTimetableModalInitialId(initialTimetableId);
               setTimetableModalVisible(true);
             }}
           />
@@ -1391,7 +1392,10 @@ const AppContent: React.FC = () => {
             onCheckForUpdates={handleCheckForUpdates}
             isCheckingUpdate={isCheckingUpdate}
             onOpenCloudInvoiceModal={() => setCloudInvoiceModalVisible(true)}
-            onOpenTimetableModal={() => setTimetableModalVisible(true)}
+            onOpenTimetableModal={() => {
+              setTimetableModalInitialId(undefined);
+              setTimetableModalVisible(true);
+            }}
             onTriggerLiveToastDemo={() => {
               triggerLiveToast({
                 id: `demo-${Date.now()}`,
@@ -2011,28 +2015,10 @@ const AppContent: React.FC = () => {
       <FamilyTimetableModal
         visible={timetableModalVisible}
         isCovered={Boolean(modalVisible || editingTransaction)}
-        onClose={() => setTimetableModalVisible(false)}
-        onQuickAddExpense={({ payerId, note, merchant }) => {
-          setModalDefaultPayerId(payerId);
-          setModalDefaultNote(note);
-          setModalDefaultMerchant(merchant);
-          setModalLinkedMemoId(undefined);
-          setModalLinkedCompletionNote(undefined);
-          setModalResetKey(prev => prev + 1);
-          setModalMode('expense');
-          setModalRecipientId(undefined);
-          setModalVisible(true);
-        }}
-        onQuickAddMemo={({ payerId, note }) => {
-          setModalDefaultPayerId(payerId);
-          setModalDefaultNote(note);
-          setModalDefaultMerchant(undefined);
-          setModalLinkedMemoId(undefined);
-          setModalLinkedCompletionNote(undefined);
-          setModalResetKey(prev => prev + 1);
-          setModalMode('memo');
-          setModalRecipientId(undefined);
-          setModalVisible(true);
+        initialTimetableId={timetableModalInitialId}
+        onClose={() => {
+          setTimetableModalVisible(false);
+          setTimetableModalInitialId(undefined);
         }}
       />
 
