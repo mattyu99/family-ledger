@@ -1864,32 +1864,153 @@ export interface PosterSubjectFontParams {
   compactDensity?: boolean;
 }
 
-export function computePosterSubjectFontLayout(
-  params: PosterSubjectFontParams
-): PosterSubjectFontLayout {
-  const trimmed = (params.subject || '').trim();
-  const units = estimatePosterTextWidthUnits(trimmed);
-  const numberOfLines: 1 | 2 = units > 4.3 ? 2 : 1;
-  const clampedScale = Math.max(0.85, Math.min(1.3, params.fontScale || 1));
+export interface PosterDailyDismissalData {
+  hasAny: boolean;
+  sharedTime: string | null;
+  timeByDay: Partial<Record<TimetableDayKey, string>>;
+  groups: PosterDismissalGroup[];
+}
 
-  let base: number;
-  if (units <= 2.2) {
-    base = params.hasSubMeta ? 15.0 : 16.5;
-  } else if (units <= 3.2) {
-    base = params.hasSubMeta ? 13.0 : 14.5;
-  } else if (units <= 4.3) {
-    base = params.hasSubMeta ? 11.8 : 12.8;
-  } else {
-    base = params.hasSubMeta ? 10.2 : 11.2;
+export function buildPosterDailyDismissalData(
+  timetable: LedgerTimetable,
+  dayKeys?: TimetableDayKey[]
+): PosterDailyDismissalData {
+  if (timetable.mode !== 'school') {
+    return { hasAny: false, sharedTime: null, timeByDay: {}, groups: [] };
+  }
+  const targetDays = dayKeys && dayKeys.length > 0 ? dayKeys : getDisplayDayKeysForTimetable(timetable);
+  const periods = timetable.periods || [];
+  const timeByDay: Partial<Record<TimetableDayKey, string>> = {};
+  const byTime = new Map<string, TimetableDayKey[]>();
+  const orderedTimes: string[] = [];
+
+  targetDays.forEach((dayKey) => {
+    const manualTime = timetable.daily_dismissal?.[dayKey]?.time?.trim();
+    let effectiveTime = manualTime || '';
+    if (!effectiveTime) {
+      const dayCells = timetable.school_grid?.[dayKey] || {};
+      for (let i = periods.length - 1; i >= 0; i -= 1) {
+        const slot = periods[i];
+        if (dayCells[slot.key]?.subject?.trim()) {
+          effectiveTime = slot.endTime?.trim() || '';
+          break;
+        }
+      }
+    }
+    if (!effectiveTime) return;
+    timeByDay[dayKey] = effectiveTime;
+    if (!byTime.has(effectiveTime)) {
+      byTime.set(effectiveTime, []);
+      orderedTimes.push(effectiveTime);
+    }
+    byTime.get(effectiveTime)!.push(dayKey);
+  });
+
+  const groups: PosterDismissalGroup[] = orderedTimes.map((time) => {
+    const days = byTime.get(time)!;
+    return {
+      time,
+      days,
+      daysLabel: formatDayRangeShortLabel(days, targetDays),
+    };
+  });
+
+  return {
+    hasAny: groups.length > 0,
+    sharedTime: groups.length === 1 ? groups[0].time : null,
+    timeByDay,
+    groups,
+  };
+}
+
+export interface PosterDailyMemoRowData {
+  hasAny: boolean;
+  maxItemsPerDay: number;
+  itemsByDay: Partial<Record<TimetableDayKey, string[]>>;
+}
+
+export function buildPosterDailyMemoRowData(
+  timetable: LedgerTimetable,
+  dayKeys?: TimetableDayKey[]
+): PosterDailyMemoRowData {
+  if (timetable.mode !== 'school') {
+    return { hasAny: false, maxItemsPerDay: 0, itemsByDay: {} };
+  }
+  const targetDays = dayKeys && dayKeys.length > 0 ? dayKeys : getDisplayDayKeysForTimetable(timetable);
+  const rules = Array.isArray(timetable.subject_rules) ? timetable.subject_rules : [];
+  const itemsByDay: Partial<Record<TimetableDayKey, string[]>> = {};
+  let maxItemsPerDay = 0;
+
+  targetDays.forEach((dayKey) => {
+    const items: string[] = [];
+    const seen = new Set<string>();
+    const pushItem = (raw: string) => {
+      const clean = raw.trim();
+      if (!clean || seen.has(clean)) return;
+      seen.add(clean);
+      items.push(clean);
+    };
+
+    const dayCells = timetable.school_grid?.[dayKey];
+    if (dayCells && rules.length > 0) {
+      const subjects = Object.values(dayCells)
+        .map((cell) => cell?.subject?.trim() || '')
+        .filter(Boolean);
+      if (subjects.length > 0) {
+        matchSubjectRules(subjects, rules).forEach(pushItem);
+      }
+    }
+
+    (timetable.after_school_events || [])
+      .filter((ev) => ev.day === dayKey)
+      .sort((a, b) => compareTimeStrings(a.startTime, b.startTime))
+      .forEach((ev) => {
+        (ev.bringItems || []).forEach((b) => pushItem(b));
+      });
+
+    if (items.length > 0) {
+      itemsByDay[dayKey] = items;
+      if (items.length > maxItemsPerDay) {
+        maxItemsPerDay = items.length;
+      }
+    }
+  });
+
+  return {
+    hasAny: maxItemsPerDay > 0,
+    maxItemsPerDay,
+    itemsByDay,
+  };
+}
+
+const POSTER_TITLE_PREFIXES = [
+  '小一', '小二', '小三', '小四', '小五', '小六',
+  '國一', '國二', '國三', '高一', '高二', '高三',
+  '幼幼', '小班', '中班', '大班', '幼兒', '兒童',
+  '國小', '國中', '高中', '暑期', '寒假', '假日',
+  '平日', '晚間', '課後', '先修', '基礎', '進階',
+  '全科', '會考', '學測', '分科', '自然', '社會',
+  '英語', '英文', '數學', '國文', '理化',
+];
+
+const POSTER_TITLE_SUFFIXES = [
+  '加強班', '衝刺班', '先修班', '資優班', '複習班', '特訓班',
+  '安親班', '才藝班', '作文班', '正音班', '實驗班', '讀書會',
+  '自習課', '英文班', '英語班', '數學班', '理化班', '文科班',
+  '國文班', '自然班', '社會班', '輔導課', '練習課', '實驗課',
+  '加強', '衝刺', '複習', '家教', '補習', '課輔', '訓練', '課程',
+];
+
+const POSTER_TITLE_CONJUNCTIONS = ['與', '暨', '及'];
+
+export function splitPosterTitleTwoLines(rawTitle: string): [string, string] | undefined {
+  const trimmed = (rawTitle || '').trim();
+  if (!trimmed || estimatePosterTextWidthUnits(trimmed) <= 4.3) {
+    return undefined;
   }
 
-  if (params.compactDensity) {
-    base *= 0.93;
-  }
-
-  const scaled = base * clampedScale;
-  let splitLines: [string, string] | undefined;
-  if (numberOfLines === 2 && trimmed.includes('/')) {
+  // 第 1 層：明確符號斷點（斜線 / 間隔號 / 空白 / 括號）
+  if (trimmed.includes('/')) {
     const slashIdx = trimmed.indexOf('/');
     const rawBefore = trimmed.slice(0, slashIdx).trim();
     const rawAfter = trimmed.slice(slashIdx + 1).trim();
@@ -1899,17 +2020,150 @@ export function computePosterSubjectFontLayout(
         estimatePosterTextWidthUnits(rawAfter)
       );
       const line1 = maxRawUnits > 3.2 ? rawBefore : `${rawBefore}/`;
-      splitLines = [line1, rawAfter];
+      return [line1, rawAfter];
     }
   }
+
+  const sepCandidates: number[] = [];
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i];
+    if (ch === '·' || ch === '・' || ch === ' ' || ch === '　') {
+      sepCandidates.push(i);
+    }
+  }
+  if (sepCandidates.length > 0) {
+    const totalUnits = estimatePosterTextWidthUnits(trimmed);
+    let bestSep: [string, string] | undefined;
+    let bestDiff = Infinity;
+    for (const idx of sepCandidates) {
+      const left = trimmed.slice(0, idx).trim();
+      const right = trimmed.slice(idx + 1).trim();
+      if (!left || !right) continue;
+      const diff = Math.abs(estimatePosterTextWidthUnits(left) - totalUnits / 2);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestSep = [left, right];
+      }
+    }
+    if (bestSep) return bestSep;
+  }
+
+  for (let i = 2; i < trimmed.length; i += 1) {
+    const ch = trimmed[i];
+    if (ch === '(' || ch === '（') {
+      const left = trimmed.slice(0, i).trim();
+      const right = trimmed.slice(i).trim();
+      if (left && right) {
+        return [left, right];
+      }
+    }
+  }
+
+  const pickBestSplit = (indices: number[], requireBalance: boolean): [string, string] | undefined => {
+    let best: [string, string] | undefined;
+    let bestDiff = Infinity;
+    let bestLeftUnits = Infinity;
+    for (const idx of indices) {
+      if (idx <= 0 || idx >= trimmed.length) continue;
+      const left = trimmed.slice(0, idx).trim();
+      const right = trimmed.slice(idx).trim();
+      if (!left || !right) continue;
+      const u1 = estimatePosterTextWidthUnits(left);
+      const u2 = estimatePosterTextWidthUnits(right);
+      if (requireBalance) {
+        if (u1 < 1.8 || u2 < 1.8) continue;
+        if (Math.abs(u1 - u2) > 2.2) continue;
+      }
+      const diff = Math.abs(u1 - u2);
+      if (
+        diff < bestDiff - 1e-6 ||
+        (Math.abs(diff - bestDiff) <= 1e-6 && u1 < bestLeftUnits)
+      ) {
+        bestDiff = diff;
+        bestLeftUnits = u1;
+        best = [left, right];
+      }
+    }
+    return best;
+  };
+
+  // 第 2 層：常見語意前綴 / 後綴 / 連接詞斷點
+  const semanticIndices: number[] = [];
+  const seenIdx = new Set<number>();
+  const addIdx = (idx: number) => {
+    if (idx > 0 && idx < trimmed.length && !seenIdx.has(idx)) {
+      seenIdx.add(idx);
+      semanticIndices.push(idx);
+    }
+  };
+
+  for (const prefix of POSTER_TITLE_PREFIXES) {
+    if (trimmed.startsWith(prefix)) {
+      addIdx(prefix.length);
+    }
+  }
+  for (const suffix of POSTER_TITLE_SUFFIXES) {
+    if (trimmed.endsWith(suffix)) {
+      addIdx(trimmed.length - suffix.length);
+    }
+  }
+  for (const conj of POSTER_TITLE_CONJUNCTIONS) {
+    const pos = trimmed.indexOf(conj);
+    if (pos >= 2) {
+      addIdx(pos);
+    }
+  }
+
+  const semanticPick = pickBestSplit(semanticIndices, true);
+  if (semanticPick) return semanticPick;
+
+  // 第 3 層：均分兜底（避免孤字，平手偏好上短下長如 2+3）
+  const allIndices: number[] = [];
+  for (let i = 1; i < trimmed.length; i += 1) {
+    allIndices.push(i);
+  }
+  return pickBestSplit(allIndices, true) || pickBestSplit(allIndices, false);
+}
+
+export function computePosterSubjectFontLayout(
+  params: PosterSubjectFontParams
+): PosterSubjectFontLayout {
+  const trimmed = (params.subject || '').trim();
+  const units = estimatePosterTextWidthUnits(trimmed);
+  const numberOfLines: 1 | 2 = units > 4.3 ? 2 : 1;
+  const clampedScale = Math.max(0.85, Math.min(1.3, params.fontScale || 1));
+
+  const splitLines = numberOfLines === 2 ? splitPosterTitleTwoLines(trimmed) : undefined;
+  const maxSegUnits = splitLines
+    ? Math.max(
+        estimatePosterTextWidthUnits(splitLines[0]),
+        estimatePosterTextWidthUnits(splitLines[1])
+      )
+    : 0;
+  const isCompactBalancedSplit = Boolean(splitLines && maxSegUnits <= 3.2);
+
+  let base: number;
+  if (units <= 2.2) {
+    base = params.hasSubMeta ? 15.0 : 16.5;
+  } else if (units <= 3.2) {
+    base = params.hasSubMeta ? 13.0 : 14.5;
+  } else if (units <= 4.3) {
+    base = params.hasSubMeta ? 11.8 : 12.8;
+  } else if (isCompactBalancedSplit) {
+    base = params.hasSubMeta ? 11.6 : 12.8;
+  } else {
+    base = params.hasSubMeta ? 10.2 : 11.2;
+  }
+
+  if (params.compactDensity) {
+    base *= 0.93;
+  }
+
+  const scaled = base * clampedScale;
 
   let maxByWidth: number;
   if (splitLines) {
     const innerWidth = Math.max(22, params.cellWidth - 8);
-    const maxSegUnits = Math.max(
-      estimatePosterTextWidthUnits(splitLines[0]),
-      estimatePosterTextWidthUnits(splitLines[1])
-    );
     maxByWidth = innerWidth / Math.max(2.6, maxSegUnits * 1.2 + 0.25);
   } else if (numberOfLines === 2) {
     const innerWidth = Math.max(22, params.cellWidth - 8);
@@ -1921,13 +2175,22 @@ export function computePosterSubjectFontLayout(
 
   let maxByPreset: number;
   if (params.isSevenDays) {
-    maxByPreset = units <= 2.2 ? 14.0 : units <= 3.2 ? 12.0 : 10.5;
+    maxByPreset =
+      units <= 2.2
+        ? 14.0
+        : units <= 3.2
+        ? 12.0
+        : isCompactBalancedSplit
+        ? 10.8
+        : 10.5;
   } else if (units <= 2.2) {
     maxByPreset = params.hasSubMeta ? 18.5 : 20.0;
   } else if (units <= 3.2) {
     maxByPreset = params.hasSubMeta ? 15.5 : 17.0;
   } else if (units <= 4.3) {
     maxByPreset = params.hasSubMeta ? 13.5 : 14.5;
+  } else if (isCompactBalancedSplit) {
+    maxByPreset = params.hasSubMeta ? 13.0 : 14.2;
   } else {
     maxByPreset = params.hasSubMeta ? 11.8 : 12.8;
   }

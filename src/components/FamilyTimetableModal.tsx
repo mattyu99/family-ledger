@@ -1003,7 +1003,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                             onPress={() => setPosterTimetable(sum.timetable)}
                           >
                             <Text style={styles.cardActionChipText} maxFontSizeMultiplier={1.06}>
-                              🖼️ 海報
+                              🖼️ 一頁課表
                             </Text>
                           </TouchableOpacity>
 
@@ -1125,7 +1125,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                         onPress={() => setPosterTimetable(selectedTimetable)}
                       >
                         <Text style={styles.toolAccentChipText} maxFontSizeMultiplier={1.08}>
-                          🖼️ 一頁海報
+                          🖼️ 一頁課表
                         </Text>
                       </TouchableOpacity>
                       <TouchableOpacity
@@ -1190,7 +1190,7 @@ export const FamilyTimetableModal: React.FC<FamilyTimetableModalProps> = ({
                           onPress={() => setPosterTimetable(selectedTimetable)}
                         >
                           <Text style={styles.toolAccentChipText} maxFontSizeMultiplier={1.08}>
-                            🖼️ 一頁海報（可截圖備忘）
+                            🖼️ 一頁課表（可截圖備忘）
                           </Text>
                         </TouchableOpacity>
                       </View>

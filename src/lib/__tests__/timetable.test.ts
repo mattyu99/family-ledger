@@ -4,6 +4,8 @@ import {
   buildPeriodsForPreset,
   buildPosterAfterSchoolGroups,
   buildPosterAfterSchoolRowData,
+  buildPosterDailyDismissalData,
+  buildPosterDailyMemoRowData,
   buildPosterTimeBandGrid,
   buildSmartNoticeTimetableSummary,
   buildTimetableRuleDaySummaries,
@@ -37,6 +39,7 @@ import {
   sanitizePeriodSlots,
   serializeTimetableToCloudRow,
   shouldShowTomorrowTimetable,
+  splitPosterTitleTwoLines,
   TIMETABLE_PICKUP_GRACE_MINUTES,
 } from '../timetable';
 import { LedgerTimetable, Profile } from '../../types/database';
@@ -1133,5 +1136,127 @@ describe('一頁式課表海報純邏輯工具', () => {
     expect(rows[1].sharedTime).toBeNull();
     expect(rows[1].maxEventsPerDay).toBe(2);
     expect(rows[1].eventsByDay.wed?.map((e) => e.id)).toEqual(['e1', 'e2']);
+  });
+
+  test('splitPosterTitleTwoLines 能對所有 5 字以上標題進行智慧兩行斷點且避免孤字', () => {
+    // 4 字以內維持單行
+    expect(splitPosterTitleTwoLines('國文')).toBeUndefined();
+    expect(splitPosterTitleTwoLines('生活科技')).toBeUndefined();
+    expect(splitPosterTitleTwoLines('班級經營')).toBeUndefined();
+
+    // 第 1 層：符號斷點
+    expect(splitPosterTitleTwoLines('天地(雙)/仁人(單)')).toEqual(['天地(雙)', '仁人(單)']);
+    expect(splitPosterTitleTwoLines('理化/地科')).toEqual(['理化/', '地科']);
+    expect(splitPosterTitleTwoLines('羽球 進階')).toEqual(['羽球', '進階']);
+    expect(splitPosterTitleTwoLines('英語會話(上)')).toEqual(['英語會話', '(上)']);
+
+    // 第 2 層：語意前綴 / 後綴 / 連接詞
+    expect(splitPosterTitleTwoLines('國三英文班')).toEqual(['國三', '英文班']);
+    expect(splitPosterTitleTwoLines('國三文科班')).toEqual(['國三', '文科班']);
+    expect(splitPosterTitleTwoLines('國三數學班')).toEqual(['國三', '數學班']);
+    expect(splitPosterTitleTwoLines('國三理化班')).toEqual(['國三', '理化班']);
+    expect(splitPosterTitleTwoLines('自然理化加強班')).toEqual(['自然理化', '加強班']);
+    expect(splitPosterTitleTwoLines('健康與體育')).toEqual(['健康', '與體育']);
+
+    // 第 3 層：均分兜底（無孤字，平手偏好 2+3）
+    expect(splitPosterTitleTwoLines('甲乙丙丁戊')).toEqual(['甲乙', '丙丁戊']);
+    expect(splitPosterTitleTwoLines('甲乙丙丁戊己')).toEqual(['甲乙丙', '丁戊己']);
+    expect(splitPosterTitleTwoLines('甲乙丙丁戊己庚')).toEqual(['甲乙丙', '丁戊己庚']);
+
+    // 確認 2+3 平衡斷行後的 5 字課後標題能比舊版 4 字單行計算更寬鬆且放大字級
+    const balancedLayout = computePosterSubjectFontLayout({
+      subject: '國三英文班',
+      cellWidth: 64,
+      fontScale: 1.0,
+      hasSubMeta: true,
+    });
+    expect(balancedLayout.splitLines).toEqual(['國三', '英文班']);
+    expect(balancedLayout.fontSize).toBeGreaterThanOrEqual(11.0);
+  });
+
+  test('buildPosterDailyDismissalData 能辨識全週相同放學時間與異放學時間', () => {
+    const sameTt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_3_ID,
+      title: '同放學測試',
+      preset: 'junior_high',
+    });
+    sameTt.daily_dismissal = {
+      mon: { time: '16:45' },
+      tue: { time: '16:45' },
+      wed: { time: '16:45' },
+      thu: { time: '16:45' },
+      fri: { time: '16:45' },
+    };
+    const sameRes = buildPosterDailyDismissalData(sameTt, ['mon', 'tue', 'wed', 'thu', 'fri']);
+    expect(sameRes.hasAny).toBe(true);
+    expect(sameRes.sharedTime).toBe('16:45');
+    expect(sameRes.timeByDay.mon).toBe('16:45');
+
+    const mixedTt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_3_ID,
+      title: '異放學測試',
+      preset: 'elementary',
+    });
+    mixedTt.daily_dismissal = {
+      mon: { time: '16:00' },
+      tue: { time: '12:40' },
+      wed: { time: '12:40' },
+      thu: { time: '16:00' },
+      fri: { time: '12:40' },
+    };
+    const mixedRes = buildPosterDailyDismissalData(mixedTt, ['mon', 'tue', 'wed', 'thu', 'fri']);
+    expect(mixedRes.hasAny).toBe(true);
+    expect(mixedRes.sharedTime).toBeNull();
+    expect(mixedRes.timeByDay).toEqual({
+      mon: '16:00',
+      tue: '12:40',
+      wed: '12:40',
+      thu: '16:00',
+      fri: '12:40',
+    });
+  });
+
+  test('buildPosterDailyMemoRowData 能依星期直欄彙整規則與課後攜帶物並去重', () => {
+    const tt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_3_ID,
+      title: '備忘列測試',
+      preset: 'junior_high',
+    });
+    tt.subject_rules = [
+      { id: 'r1', keyword: '實驗,理化', badge: '🧪 帶實驗本' },
+      { id: 'r2', keyword: '體育', badge: '👕 穿運動服' },
+      { id: 'r3', keyword: '音樂', badge: '🪈 帶樂器/直笛' },
+    ];
+    tt.school_grid = {
+      mon: { '1': { subject: '理化' } },
+      tue: { '1': { subject: '理化' }, '2': { subject: '體育' } },
+      wed: { '1': { subject: '數學' } },
+      thu: { '1': { subject: '理化' }, '2': { subject: '音樂' } },
+      fri: { '1': { subject: '體育' } },
+    };
+    tt.after_school_events = [
+      {
+        id: 'ev1',
+        day: 'mon',
+        title: '國三英文班',
+        startTime: '18:00',
+        endTime: '21:00',
+        pickupMode: 'member',
+        pickupMemberId: DAD_ID,
+        bringItems: ['🧪 帶實驗本', '單字卡'],
+      },
+    ];
+
+    const memoRes = buildPosterDailyMemoRowData(tt, ['mon', 'tue', 'wed', 'thu', 'fri']);
+    expect(memoRes.hasAny).toBe(true);
+    expect(memoRes.maxItemsPerDay).toBe(2);
+    expect(memoRes.itemsByDay.mon).toEqual(['🧪 帶實驗本', '單字卡']);
+    expect(memoRes.itemsByDay.tue).toEqual(['🧪 帶實驗本', '👕 穿運動服']);
+    expect(memoRes.itemsByDay.wed).toBeUndefined();
+    expect(memoRes.itemsByDay.thu).toEqual(['🧪 帶實驗本', '🪈 帶樂器/直笛']);
+    expect(memoRes.itemsByDay.fri).toEqual(['👕 穿運動服']);
   });
 });

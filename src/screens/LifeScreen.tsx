@@ -655,7 +655,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                   onPress={() => setPosterTimetable(sum.timetable)}
                 >
                   <Text style={styles.cardActionChipText} maxFontSizeMultiplier={1.04}>
-                    🖼️ 海報
+                    🗓️ 課表
                   </Text>
                 </TouchableOpacity>
 
@@ -1148,7 +1148,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                       onPress={() => setPosterTimetable(selectedWeeklyTimetable)}
                     >
                       <Text style={styles.posterToolBtnText} maxFontSizeMultiplier={1.06}>
-                        🖼️ 一頁海報
+                        🗓️ 一頁課表
                       </Text>
                     </TouchableOpacity>
                   ) : (
