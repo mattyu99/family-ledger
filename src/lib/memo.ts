@@ -1918,6 +1918,47 @@ export interface MemoCheckInRecord {
 }
 
 const CHECKIN_LINE_REGEX = /^✓\s*(\d{4})[/-](\d{2})[/-](\d{2})\s+([^·\[\n]+?)辦妥(?:\s*\[期:(\d{4}-\d{2}-\d{2})\])?(?:\s*·\s*(.+))?$/;
+const CHECKIN_ENTRY_PREFIX_REGEX = /^✓\s*\d{4}[/-]\d{2}[/-]\d{2}\s+[^·\[\n]+?辦妥(?:\s*\[期:\d{4}-\d{2}-\d{2}\])?/;
+const CHECKIN_LINKED_TAIL_REGEX = /(?:^|\s·\s*)(連動(?:支出|收入|轉帳)\s+\$[\d,]+)\s*$/;
+
+/**
+ * 淨化週期打卡備註：過濾誤帶入的歷史打卡履歷（含多行或單行壓平字串），
+ * 若與既有履歷相同亦清空；若壓平舊履歷尾端仍附帶連動金額摘要則僅保留該摘要。
+ */
+export function sanitizeRecurringCheckInNote(
+  rawNote?: string | null,
+  existingLog?: string | null
+): string {
+  if (!rawNote || !rawNote.trim()) return '';
+  const keptLines = rawNote
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(l => l.length > 0 && !CHECKIN_LINE_REGEX.test(l));
+  if (keptLines.length === 0) return '';
+
+  const flattened = keptLines.join(' ').replace(/\s+/g, ' ').trim();
+  if (!flattened) return '';
+
+  if (existingLog && existingLog.trim()) {
+    const normalizedExisting = existingLog
+      .split(/\r?\n/)
+      .map(l => l.trim())
+      .filter(Boolean)
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (normalizedExisting && flattened === normalizedExisting) {
+      return '';
+    }
+  }
+
+  if (CHECKIN_ENTRY_PREFIX_REGEX.test(flattened)) {
+    const tailMatch = flattened.match(CHECKIN_LINKED_TAIL_REGEX);
+    return tailMatch ? tailMatch[1].trim() : '';
+  }
+
+  return flattened;
+}
 
 /**
  * 解析存在 completion_note 中的近期週期打卡履歷（由新到舊排序）
@@ -1932,12 +1973,19 @@ export function parseRecurringCheckInLog(completionNote?: string | null): MemoCh
     const match = line.match(CHECKIN_LINE_REGEX);
     if (!match) continue;
     const [, y, m, d, namePart, periodYmd, notePart] = match;
+    const memberName = (namePart || '成員').trim();
+    const rawNotePart = notePart?.trim() || '';
+    const cleanNote = sanitizeRecurringCheckInNote(rawNotePart);
+    const cleanedRawLine =
+      cleanNote !== rawNotePart
+        ? `✓ ${y}/${m}/${d} ${memberName}辦妥${periodYmd ? ` [期:${periodYmd}]` : ''}${cleanNote ? ` · ${cleanNote}` : ''}`
+        : line;
     records.push({
       dateYmd: `${y}-${m}-${d}`,
-      memberName: (namePart || '成員').trim(),
+      memberName,
       periodYmd: periodYmd || undefined,
-      note: notePart?.trim() || undefined,
-      rawLine: line,
+      note: cleanNote || undefined,
+      rawLine: cleanedRawLine,
     });
   }
   return records;
@@ -1988,7 +2036,7 @@ export function appendRecurringCheckInLog(
 ): string {
   const dateSlash = entry.dateYmd.trim().slice(0, 10).replace(/-/g, '/');
   const cleanName = (entry.memberName || '成員').trim().replace(/\s+/g, ' ');
-  const cleanNote = (entry.note || '').replace(/\r?\n/g, ' ').trim();
+  const cleanNote = sanitizeRecurringCheckInNote(entry.note, existingNote);
   const periodPart = entry.periodYmd && /^\d{4}-\d{2}-\d{2}$/.test(entry.periodYmd)
     ? ` [期:${entry.periodYmd}]`
     : '';

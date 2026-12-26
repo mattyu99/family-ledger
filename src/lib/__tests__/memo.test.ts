@@ -24,6 +24,7 @@ import {
   appendRecurringCheckInLog,
   parseRecurringCheckInLog,
   removeLatestRecurringCheckInLog,
+  sanitizeRecurringCheckInNote,
   findMergeableLegacyRecurringMemos,
   MAX_RECURRING_CHECKIN_LOGS,
   BUILTIN_MEMO_TEMPLATES,
@@ -1050,6 +1051,57 @@ describe('生活備忘與待辦清單核心模組測試 (memo.ts)', () => {
         expect(undone.removed?.dateYmd).toBe('2026-11-24');
         expect(undone.previousRecord?.dateYmd).toBe('2026-11-23');
         expect(parseRecurringCheckInLog(undone.remainingNote)).toHaveLength(MAX_RECURRING_CHECKIN_LOGS - 1);
+      });
+
+      it('sanitizeRecurringCheckInNote 與 appendRecurringCheckInLog 應濾除誤帶入的舊履歷並保留正常備註', () => {
+        const existingLog = [
+          '✓ 2026/12/20 瑩媽辦妥 [期:2026-12-19]',
+          '✓ 2026/12/14 瑩媽辦妥 [期:2026-12-12]',
+        ].join('\n');
+
+        // 傳入完整多行舊履歷作為 note -> 應完全濾除
+        const logFromMultiline = appendRecurringCheckInLog(existingLog, {
+          dateYmd: '2026-12-26',
+          memberName: '智爸',
+          periodYmd: '2026-12-26',
+          note: existingLog,
+        });
+        const parsedMultiline = parseRecurringCheckInLog(logFromMultiline);
+        expect(parsedMultiline[0].note).toBeUndefined();
+        expect(parsedMultiline[0].rawLine).toBe('✓ 2026/12/26 智爸辦妥 [期:2026-12-26]');
+
+        // 傳入壓平後的舊履歷 + 尾端連動支出 -> 濾除舊履歷，保留連動支出
+        const flattenedWithLinked = '✓ 2026/12/20 瑩媽辦妥 [期:2026-12-19] ✓ 2026/12/14 瑩媽辦妥 [期:2026-12-12] · 連動支出 $180';
+        expect(sanitizeRecurringCheckInNote(flattenedWithLinked, existingLog)).toBe('連動支出 $180');
+
+        const logWithLinked = appendRecurringCheckInLog(existingLog, {
+          dateYmd: '2026-12-26',
+          memberName: '智爸',
+          periodYmd: '2026-12-26',
+          note: flattenedWithLinked,
+        });
+        expect(parseRecurringCheckInLog(logWithLinked)[0].note).toBe('連動支出 $180');
+
+        // 一般正常備註與連動支出組合 -> 原樣保留
+        const normalLog = appendRecurringCheckInLog(existingLog, {
+          dateYmd: '2026-12-26',
+          memberName: '智爸',
+          periodYmd: '2026-12-26',
+          note: '全聯買兩瓶 · 連動支出 $180',
+        });
+        expect(parseRecurringCheckInLog(normalLog)[0].note).toBe('全聯買兩瓶 · 連動支出 $180');
+      });
+
+      it('parseRecurringCheckInLog 解析已被舊版汙染的打卡行時應自動淨化 note 與 rawLine', () => {
+        const polluted = [
+          '✓ 2026/12/26 瑩媽辦妥 [期:2026-12-26] · ✓ 2026/12/20 瑩媽辦妥 [期:2026-12-19] ✓ 2026/12/14 瑩媽辦妥 [期:2026-12-12]',
+          '✓ 2026/12/20 瑩媽辦妥 [期:2026-12-19]',
+        ].join('\n');
+        const parsed = parseRecurringCheckInLog(polluted);
+        expect(parsed).toHaveLength(2);
+        expect(parsed[0].note).toBeUndefined();
+        expect(parsed[0].rawLine).toBe('✓ 2026/12/26 瑩媽辦妥 [期:2026-12-26]');
+        expect(parsed[1].rawLine).toBe('✓ 2026/12/20 瑩媽辦妥 [期:2026-12-19]');
       });
 
       it('findMergeableLegacyRecurringMemos 應嚴格排除有照片、有連動或被反向連動的舊卡', () => {

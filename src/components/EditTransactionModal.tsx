@@ -352,7 +352,13 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   });
   const [isSettled, setIsSettled] = useState<boolean>(() => !!transaction?.is_settled);
   const [isPinned, setIsPinned] = useState<boolean>(() => (transaction ? isMemoPinned(transaction) : false));
-  const [completionNote, setCompletionNote] = useState<string>(() => transaction?.completion_note || '');
+  const [completionNote, setCompletionNote] = useState<string>(() => {
+    const isInitRecurring = Boolean(transaction && transaction.type === 'memo' && isRecurringMemo(transaction));
+    return isInitRecurring ? '' : (transaction?.completion_note || '');
+  });
+  const [recurringCheckInLog, setRecurringCheckInLog] = useState<string | null>(() => (
+    transaction?.type === 'memo' ? (transaction.completion_note || '') : null
+  ));
   const [linkedTxId, setLinkedTxId] = useState<string>(() => transaction?.linked_transaction_id || '');
   const [showAllCheckIns, setShowAllCheckIns] = useState<boolean>(false);
   const [showAllLinkedExpenses, setShowAllLinkedExpenses] = useState<boolean>(false);
@@ -1221,13 +1227,18 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     return false;
   }, [transaction, currentUser, canEdit, isReadOnly, currentLedger?.is_read_only]);
 
+  const isActiveRecurringTx = React.useMemo(
+    () => Boolean(transaction && transaction.type === 'memo' && isRecurringMemo(transaction)),
+    [transaction]
+  );
+
   // 他人生活備忘回報模式：僅在進度狀態或回報文字實際發生變動時才顯示「儲存回報」按鈕
   const hasCompletionChanges = React.useMemo(() => {
     if (!transaction || transaction.type !== 'memo' || !canEditCompletion) return false;
     const initialSettled = Boolean(transaction.is_settled);
-    const initialNote = (transaction.completion_note || '').trim();
+    const initialNote = isActiveRecurringTx ? '' : (transaction.completion_note || '').trim();
     return isSettled !== initialSettled || completionNote.trim() !== initialNote;
-  }, [transaction, canEditCompletion, isSettled, completionNote]);
+  }, [transaction, canEditCompletion, isSettled, completionNote, isActiveRecurringTx]);
 
   // 取得生活記事關聯之所有明細項目 (支援多筆支出、收入、轉帳與接力待辦，涵蓋正反向連動)
   const linkedExpenses = React.useMemo<Transaction[]>(() => {
@@ -1249,19 +1260,18 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     return list.sort((a, b) => new Date(b.transacted_at || 0).getTime() - new Date(a.transacted_at || 0).getTime());
   }, [transaction, linkedTxId, transactions]);
 
-  const isActiveRecurringTx = React.useMemo(
-    () => Boolean(transaction && transaction.type === 'memo' && isRecurringMemo(transaction)),
-    [transaction]
-  );
-
   const recurringScheduleInfo = React.useMemo(
     () => (transaction && isActiveRecurringTx ? getRecurringMemoScheduleInfo(transaction) : null),
     [transaction, isActiveRecurringTx]
   );
 
   const checkInRecords = React.useMemo(
-    () => (transaction?.type === 'memo' ? parseRecurringCheckInLog(completionNote || transaction.completion_note) : []),
-    [transaction?.type, transaction?.completion_note, completionNote]
+    () => (
+      transaction?.type === 'memo'
+        ? parseRecurringCheckInLog(recurringCheckInLog !== null ? recurringCheckInLog : transaction.completion_note)
+        : []
+    ),
+    [transaction?.type, transaction?.completion_note, recurringCheckInLog]
   );
 
   const mergeableLegacyMemos = React.useMemo(
@@ -1418,8 +1428,10 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       baseReminderCalendarRef.current = (initialRep === 'lunar_1_15' || initialRep === 'lunar_2_16') ? 'solar' : initialCal;
       setMemoReminderTarget(transaction.reminder_target || 'family');
       setReminderPickerInitialMode(initialCal);
+      const initialIsActiveRecurring = Boolean(transaction.type === 'memo' && isRecurringMemo(transaction));
       setIsSettled(!!transaction.is_settled);
-      setCompletionNote(transaction.completion_note || '');
+      setCompletionNote(initialIsActiveRecurring ? '' : (transaction.completion_note || ''));
+      setRecurringCheckInLog(transaction.type === 'memo' ? (transaction.completion_note || '') : null);
       setLinkedTxId(transaction.linked_transaction_id || '');
       setShowAllCheckIns(false);
       setShowAllLinkedExpenses(false);
@@ -1717,9 +1729,12 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const handleLinkExpensePress = async () => {
     if (!transaction) return;
     const noteToSave = completionNote.trim();
-    const effectiveCompleter = isSettled
-      ? (transaction.completed_by || currentUser?.id)
-      : (currentUser?.id);
+    const effectiveCompleter = isActiveRecurringTx
+      ? currentUser?.id
+      : (isSettled
+        ? (transaction.completed_by || currentUser?.id)
+        : currentUser?.id);
+    const effectiveCompletedAt = isActiveRecurringTx ? new Date().toISOString() : undefined;
 
     // 立即自動保存使用者剛剛輸入的辦妥說明與狀態，絕不丟失任何輸入內容！
     try {
@@ -1734,12 +1749,16 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           reminder_relay_offset: memoReminderRelay ? (memoReminderRelayOffset === undefined ? null : memoReminderRelayOffset) : null,
           is_settled: true,
           completed_by: effectiveCompleter,
+          ...(effectiveCompletedAt ? { completed_at: effectiveCompletedAt } : {}),
+          ...(isActiveRecurringTx ? { recurringAction: 'complete_period' as const } : {}),
           completion_note: noteToSave,
         });
       } else if (canEditCompletion) {
         await updateTransaction(transaction.id, {
           is_settled: true,
           completed_by: effectiveCompleter,
+          ...(effectiveCompletedAt ? { completed_at: effectiveCompletedAt } : {}),
+          ...(isActiveRecurringTx ? { recurringAction: 'complete_period' as const } : {}),
           completion_note: noteToSave,
         });
       }
@@ -1764,16 +1783,17 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         setIsSubmitting(true);
         try {
           const effectiveCompleter = isSettled
-            ? (transaction.completed_by || currentUser?.id)
+            ? (isActiveRecurringTx ? currentUser?.id : (transaction.completed_by || currentUser?.id))
             : undefined;
           const effectiveCompletedAt = isSettled
-            ? (transaction.completed_at || new Date().toISOString())
+            ? (isActiveRecurringTx ? new Date().toISOString() : (transaction.completed_at || new Date().toISOString()))
             : undefined;
           const success = await updateTransaction(transaction.id, {
             is_settled: isSettled,
             completed_by: effectiveCompleter,
             completed_at: effectiveCompletedAt,
-            completion_note: completionNote.trim(),
+            ...(isActiveRecurringTx && !isSettled ? {} : { completion_note: completionNote.trim() }),
+            ...(isActiveRecurringTx && isSettled ? { recurringAction: 'complete_period' as const } : {}),
             linked_transaction_id: linkedTxId || undefined,
             is_pinned: isSettled ? false : undefined,
           });
@@ -1847,6 +1867,17 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           !finalImageUrl.startsWith('https://') &&
           !isDemoLedgerId(currentLedger?.id);
 
+        const isCompletingRecurringPeriod = Boolean(
+          isActiveRecurringTx &&
+          isSettled &&
+          memoReminderDate &&
+          memoReminderRepeat !== 'once' &&
+          !memoReminderRelay
+        );
+        const existingLogText = recurringCheckInLog !== null ? recurringCheckInLog : (transaction.completion_note || '');
+        const trimmedInputNote = completionNote.trim();
+        const manualStopCompletionNote = [existingLogText.trim(), trimmedInputNote].filter(Boolean).join('\n');
+
         const success = await updateTransaction(transaction.id, {
           amount: 0,
           type: 'memo',
@@ -1862,9 +1893,22 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           reminder_relay_offset: memoReminderRelay ? (memoReminderRelayOffset === undefined ? null : memoReminderRelayOffset) : null,
           transacted_at: transactedAt || transaction.transacted_at,
           is_settled: isSettled,
-          completed_by: isSettled ? (transaction.completed_by || currentUser?.id) : undefined,
-          completed_at: isSettled ? (transaction.completed_at || new Date().toISOString()) : undefined,
-          completion_note: completionNote.trim(),
+          completed_by: isSettled
+            ? (isCompletingRecurringPeriod ? currentUser?.id : (transaction.completed_by || currentUser?.id))
+            : undefined,
+          completed_at: isSettled
+            ? (isCompletingRecurringPeriod ? new Date().toISOString() : (transaction.completed_at || new Date().toISOString()))
+            : undefined,
+          ...(isCompletingRecurringPeriod
+            ? {
+                recurringAction: 'complete_period' as const,
+                completion_note: trimmedInputNote,
+              }
+            : isActiveRecurringTx && !isSettled
+              ? {}
+              : isActiveRecurringTx && isSettled
+                ? { completion_note: manualStopCompletionNote }
+                : { completion_note: trimmedInputNote }),
           linked_transaction_id: linkedTxId || undefined,
           is_pinned: isSettled ? false : isPinned,
         });
@@ -2301,9 +2345,11 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   </View>
                   {isSettled && (
                     <Text style={styles.memoCompleterHint} maxFontSizeMultiplier={1.08}>
-                      {transaction.completed_by
-                        ? `✓ 由 ${getMemberById(transaction.completed_by)?.display_name || '家庭成員'}${formatMemoCompletedTime(transaction.completed_at, transaction.updated_at) ? ` 於 ${formatMemoCompletedTime(transaction.completed_at, transaction.updated_at)}` : ''} 打勾辦妥`
-                        : `✓ 儲存後將標記由 ${currentUser?.display_name || '本人'} 辦妥`}
+                      {isActiveRecurringTx
+                        ? `✓ 儲存後將登記由 ${currentUser?.display_name || '本人'} 完成本期打卡並推進下期`
+                        : transaction.completed_by
+                          ? `✓ 由 ${getMemberById(transaction.completed_by)?.display_name || '家庭成員'}${formatMemoCompletedTime(transaction.completed_at, transaction.updated_at) ? ` 於 ${formatMemoCompletedTime(transaction.completed_at, transaction.updated_at)}` : ''} 打勾辦妥`
+                          : `✓ 儲存後將標記由 ${currentUser?.display_name || '本人'} 辦妥`}
                     </Text>
                   )}
                 </View>
@@ -2357,7 +2403,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                                         });
                                         if (ok) {
                                           const remaining = checkInRecords.slice(1).map(r => r.rawLine).join('\n');
-                                          setCompletionNote(remaining);
+                                          setRecurringCheckInLog(remaining);
                                           if (rec.periodYmd) {
                                             setMemoReminderDate(rec.periodYmd);
                                           }

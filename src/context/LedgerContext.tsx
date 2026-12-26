@@ -52,6 +52,7 @@ import {
   appendRecurringCheckInLog,
   removeLatestRecurringCheckInLog,
   parseRecurringCheckInLog,
+  sanitizeRecurringCheckInNote,
   findMergeableLegacyRecurringMemos,
   formatMemoCompletedDate,
 } from '../lib/memo';
@@ -10359,7 +10360,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           effectivePinned = false;
           effectiveCompletedBy = data.completed_by || effectiveCurrentUser?.id || currentUser?.id;
           effectiveCompletedAt = data.completed_at || new Date().toISOString();
-          const stopExtra = (data.completion_note || '').trim();
+          const stopExtra = sanitizeRecurringCheckInNote(data.completion_note, targetTx?.completion_note);
           const existingLog = targetTx?.completion_note || '';
           if (stopExtra && stopExtra !== existingLog) {
             effectiveCompletionNote = existingLog ? `${existingLog}\n${stopExtra}` : stopExtra;
@@ -10435,7 +10436,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             const amt = Number(linkedTx.amount || 0).toLocaleString('zh-TW');
             return `${linkedTx.type === 'income' ? '連動收入' : linkedTx.type === 'transfer' ? '連動轉帳' : '連動支出'} $${amt}`;
           })() : '';
-          const userExtraNote = (data.completion_note || '').trim();
+          const userExtraNote = sanitizeRecurringCheckInNote(data.completion_note, targetTx?.completion_note);
           const combinedNote = [userExtraNote, linkedNoteHint].filter(Boolean).join(' · ');
           effectiveCompletionNote = appendRecurringCheckInLog(targetTx?.completion_note, {
             dateYmd: todayYmd,
