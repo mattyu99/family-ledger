@@ -42,6 +42,9 @@ export interface DemoQuestBannerProps {
   onOpenMemos: () => void;
   onOpenRelayMemo?: () => void;
   onOpenPublicMemo?: () => void;
+  onOpenTimetable?: () => void;
+  onOpenRecurringMemo?: () => void;
+  onOpenRecycleBin?: () => void;
   onCreateLedger: () => void;
   onResetDemo: () => void;
 }
@@ -58,6 +61,9 @@ const DEMO_QUEST_IDS = [
   'quest_memo',
   'quest_relay_memo',
   'quest_public_memo',
+  'quest_timetable',
+  'quest_recurring_memo',
+  'quest_recycle_bin',
 ] as const;
 
 const TOTAL_DEMO_QUESTS = DEMO_QUEST_IDS.length;
@@ -213,6 +219,9 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
   onOpenMemos,
   onOpenRelayMemo,
   onOpenPublicMemo,
+  onOpenTimetable,
+  onOpenRecurringMemo,
+  onOpenRecycleBin,
   onCreateLedger,
   onResetDemo,
 }) => {
@@ -408,6 +417,30 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
       desc: '在迎賓留言板留下試用心得，或發布生活記事至全台看板',
       actionText: '寫留言',
       action: () => handleQuestAction('quest_public_memo', () => (onOpenPublicMemo ? onOpenPublicMemo() : onAddExpense())),
+    },
+    {
+      id: 'quest_timetable',
+      tag: '🎒 任務 10',
+      title: '探索生活課表與一頁海報',
+      desc: '查看國小、國中與成人排程，體驗必帶提醒與一頁課表海報',
+      actionText: '看課表',
+      action: () => handleQuestAction('quest_timetable', () => (onOpenTimetable ? onOpenTimetable() : onOpenMemos())),
+    },
+    {
+      id: 'quest_recurring_memo',
+      tag: '🔄 任務 11',
+      title: '試玩週期記事原地打卡',
+      desc: '辦妥後同一張卡原地推進下期不洗版，可查打卡履歷與撤銷',
+      actionText: '去打卡',
+      action: () => handleQuestAction('quest_recurring_memo', () => (onOpenRecurringMemo ? onOpenRecurringMemo() : onOpenMemos())),
+    },
+    {
+      id: 'quest_recycle_bin',
+      tag: '🗑️ 任務 12',
+      title: '體驗交易回收桶還原',
+      desc: '已預留一筆誤刪悠遊卡消費，試試 30 天內一鍵救回明細',
+      actionText: '救明細',
+      action: () => handleQuestAction('quest_recycle_bin', () => onOpenRecycleBin?.()),
     },
   ];
 
@@ -734,7 +767,7 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
               太棒了！您已通關全套體驗！
             </Text>
             <Text style={[styles.celebrationBody, isDark && styles.textMutedDark]}>
-              您已經親自體驗了改名、九款佈景換色、極速記帳、發票對獎、水電銷帳、信用卡對帳、共享生活手帳、慢箋自動接力與全台看板交流。{'\n\n'}
+              您已經親自體驗了改名、九款佈景換色、極速記帳、發票對獎、水電銷帳、信用卡對帳、共享生活手帳、慢箋自動接力、全台看板交流、家庭課表與一頁海報、週期原地打卡與交易回收桶還原。{'\n\n'}
               記帳不再是一個人孤軍奮戰，現在就為您的家人建立一個溫馨專屬的家庭記帳本吧！
             </Text>
 

@@ -2,7 +2,11 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LedgerTimetable, TimetableDayOverride } from '../types/database';
 import { STORAGE_KEYS, isValidUUID } from '../constants/ledgerDefaults';
-import { getSweethomeTimetables, isDemoLedgerId } from '../constants/sweethomeDemo';
+import {
+  getSweethomeTimetables,
+  isDemoLedgerId,
+  upgradeLegacyDemoTimetables,
+} from '../constants/sweethomeDemo';
 import { getScopedStorageKey, getSupabaseAnonKey, getSupabaseUrl } from '../lib/supabase';
 import {
   cloneTimetableForNewTerm,
@@ -75,12 +79,20 @@ export function useLedgerTimetables({
         }
 
         if (isDemoLedgerId(targetLedgerId)) {
-          const demoInitial =
-            localParsed && localParsed.length > 0 ? localParsed : getSweethomeTimetables();
+          let demoInitial: LedgerTimetable[];
+          let shouldPersist = false;
+          if (localParsed && localParsed.length > 0) {
+            const upgraded = upgradeLegacyDemoTimetables(localParsed);
+            demoInitial = upgraded.list;
+            shouldPersist = upgraded.changed;
+          } else {
+            demoInitial = getSweethomeTimetables();
+            shouldPersist = true;
+          }
           if (activeLedgerIdRef.current === targetLedgerId) {
             setTimetables(demoInitial);
           }
-          if (!localParsed || localParsed.length === 0) {
+          if (shouldPersist) {
             await persistTimetablesLocally(targetLedgerId, demoInitial);
           }
           return;

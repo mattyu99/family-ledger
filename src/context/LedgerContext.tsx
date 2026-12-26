@@ -115,8 +115,6 @@ import {
 
 import {
   SWEETHOME_LEDGER_ID,
-  SWEETHOME_VOTE_MEMO_ID,
-  SWEETHOME_RELAY_MEMO_ID,
   SWEETHOME_INVITE_CODE,
   SWEETHOME_LEDGER,
   SWEETHOME_CATEGORIES,
@@ -125,14 +123,14 @@ import {
   getSweethomeInitialTransactions,
   getSweethomeRecurringRules,
   getSweethomeTimetables,
+  getSweethomeInitialDeletedTransactions,
   isDemoLedgerId,
   isDemoPublicVisitorMemo,
   sanitizeSweethomeMembers,
-  isLegacyDemoRelayMemo,
-  upgradeLegacyDemoRelayMemo,
-  isLegacyDemoVoteMemo,
-  upgradeLegacyDemoVoteMemo,
+  upgradeLegacyDemoTransactions,
 } from '../constants/sweethomeDemo';
+
+const DEMO_RECYCLE_BIN_SEEDED_KEY = '@sweethome_recycle_bin_seeded_v1';
 
 export interface InviteMeta {
   expiresAt: string | null;
@@ -1632,7 +1630,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const parsed =
           Array.isArray(parsedRaw) &&
           (parsedLedgerId === SWEETHOME_LEDGER_ID || parsedRaw.some((t: any) => t?.ledger_id === SWEETHOME_LEDGER_ID))
-            ? upgradeLegacyDemoVoteMemo(upgradeLegacyDemoRelayMemo(parsedRaw))
+            ? upgradeLegacyDemoTransactions(parsedRaw)
             : parsedRaw;
         const validTx = parsed
           .filter((t: any) => isValidUUID(t.id) && isValidUUID(t.ledger_id))
@@ -3375,7 +3373,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               if (idx0026 !== -1 && fresh0026 && (!matching[idx0026].note?.includes('Costco') && !matching[idx0026].note?.includes('好市多'))) {
                 matching[idx0026] = { ...fresh0026 };
               }
-              matching = upgradeLegacyDemoVoteMemo(upgradeLegacyDemoRelayMemo(matching, freshDemoTxs), freshDemoTxs);
+              matching = upgradeLegacyDemoTransactions(matching, freshDemoTxs);
               // 清理協作看板舊版置頂殘留 (協作活動天然常駐首頁最上方，不需也不佔置頂名額)
               matching = matching.map((t: any) => {
                 if (t.id === 'ee400000-0000-4000-8000-000000000031' || t.id === 'ee400000-0000-4000-8000-000000000032') {
@@ -4509,16 +4507,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (idx0026 !== -1 && fresh0026 && (!finalTx[idx0026].note?.includes('Costco') && !finalTx[idx0026].note?.includes('好市多'))) {
           finalTx[idx0026] = transformSingleTx(fresh0026);
         }
-        const fresh0036 = freshDemoTxs.find(t => t.id === SWEETHOME_RELAY_MEMO_ID);
-        const idx0036 = finalTx.findIndex(t => t.id === SWEETHOME_RELAY_MEMO_ID);
-        if (idx0036 !== -1 && fresh0036 && isLegacyDemoRelayMemo(finalTx[idx0036])) {
-          finalTx[idx0036] = transformSingleTx(fresh0036);
-        }
-        const fresh0033 = freshDemoTxs.find(t => t.id === SWEETHOME_VOTE_MEMO_ID);
-        const idx0033 = finalTx.findIndex(t => t.id === SWEETHOME_VOTE_MEMO_ID);
-        if (idx0033 !== -1 && fresh0033 && isLegacyDemoVoteMemo(finalTx[idx0033])) {
-          finalTx[idx0033] = transformSingleTx(fresh0033);
-        }
+        finalTx = upgradeLegacyDemoTransactions(finalTx, freshDemoTxs);
         finalTx = finalTx.map(t => {
           if (t.id === 'ee400000-0000-4000-8000-000000000031' || t.id === 'ee400000-0000-4000-8000-000000000032') {
             return { ...t, is_pinned: false, merchant: t.merchant === '📌 置頂' ? (t.id === 'ee400000-0000-4000-8000-000000000031' ? '🧋 宵夜點餐' : '🧹 家事挑戰') : t.merchant };
@@ -5610,6 +5599,23 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       await AsyncStorage.setItem(scopedKey(`${STORAGE_KEYS.TIMETABLES}_${SWEETHOME_LEDGER_ID}`), JSON.stringify(demoTimetables));
       await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${SWEETHOME_LEDGER_ID}`, JSON.stringify(SWEETHOME_MEMBERS));
       await AsyncStorage.setItem(`${STORAGE_KEYS.CURRENT_USER}_${SWEETHOME_LEDGER_ID}`, JSON.stringify(SWEETHOME_MEMBERS[0]));
+      const demoDeleted = getSweethomeInitialDeletedTransactions();
+      const activeDemoId =
+        currentLedgerRef.current?.id && isDemoLedgerId(currentLedgerRef.current.id)
+          ? currentLedgerRef.current.id
+          : SWEETHOME_LEDGER_ID;
+      const demoIdsToReset = Array.from(new Set([SWEETHOME_LEDGER_ID, activeDemoId]));
+      for (const dId of demoIdsToReset) {
+        const scopedDeleted = demoDeleted.map((r) => ({
+          ...r,
+          ledger_id: dId,
+          snapshot: r.snapshot ? { ...r.snapshot, ledger_id: dId } : r.snapshot,
+        }));
+        await AsyncStorage.setItem(`${STORAGE_KEYS.DELETED_TX_SNAPSHOTS}_${dId}`, JSON.stringify(scopedDeleted));
+        await AsyncStorage.setItem(`${DEMO_RECYCLE_BIN_SEEDED_KEY}_${dId}`, '1');
+        await AsyncStorage.setItem(`${STORAGE_KEYS.DELETED_TX_IDS}_${dId}`, JSON.stringify([]));
+      }
+      deletedTxIdsRef.current.clear();
 
       triggerLiveToast({
         id: `reset-demo-${Date.now()}`,
@@ -9870,6 +9876,26 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
 
     if (!isConfigured || isDemoLedgerId(ledgerId)) {
+      if (isDemoLedgerId(ledgerId)) {
+        try {
+          const seededKey = `${DEMO_RECYCLE_BIN_SEEDED_KEY}_${ledgerId}`;
+          const [rawSnaps, seededFlag] = await Promise.all([
+            AsyncStorage.getItem(snapKey),
+            AsyncStorage.getItem(seededKey),
+          ]);
+          if (rawSnaps === null && seededFlag !== '1') {
+            const seededDemo = getSweethomeInitialDeletedTransactions().map((r) => ({
+              ...r,
+              ledger_id: ledgerId,
+              snapshot: r.snapshot ? { ...r.snapshot, ledger_id: ledgerId } : r.snapshot,
+            }));
+            await AsyncStorage.setItem(snapKey, JSON.stringify(seededDemo));
+            await AsyncStorage.setItem(seededKey, '1');
+            const visibleSeeded = seededDemo.filter((r) => canViewDeletedTransactionRecord(r, viewerId));
+            return { items: visibleSeeded, schemaUpgraded: true };
+          }
+        } catch {}
+      }
       const localItems = await readLocalSnaps();
       return { items: localItems, schemaUpgraded: true };
     }
@@ -10087,6 +10113,20 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           },
         });
       } catch {}
+    }
+
+    if (isDemoLedgerId(activeLedger.id)) {
+      AsyncStorage.getItem('@sweethome_completed_quests')
+        .then((raw) => {
+          const parsed = raw ? JSON.parse(raw) : [];
+          if (Array.isArray(parsed) && !parsed.includes('quest_recycle_bin')) {
+            AsyncStorage.setItem(
+              '@sweethome_completed_quests',
+              JSON.stringify([...parsed, 'quest_recycle_bin'])
+            ).catch(() => {});
+          }
+        })
+        .catch(() => {});
     }
 
     return { success: true };
@@ -10408,6 +10448,19 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }
           isRecurringInPlaceAction = true;
           isRecurringNewlyCheckedIn = true;
+          if (isDemoLedgerId(currentLedger?.id)) {
+            AsyncStorage.getItem('@sweethome_completed_quests')
+              .then((raw) => {
+                const parsed = raw ? JSON.parse(raw) : [];
+                if (Array.isArray(parsed) && !parsed.includes('quest_recurring_memo')) {
+                  AsyncStorage.setItem(
+                    '@sweethome_completed_quests',
+                    JSON.stringify([...parsed, 'quest_recurring_memo'])
+                  ).catch(() => {});
+                }
+              })
+              .catch(() => {});
+          }
           const nextBadge = formatMemoReminderBadge(effectiveReminder, effectiveCalendar, effectiveRepeat);
           recurringToast = {
             title: '🔄 已打卡並推進下一期提醒！',

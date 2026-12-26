@@ -140,7 +140,8 @@
 
 ## 📋 歷次功能演進與重大更新記錄 (Changelog)
 
-### 🚀 v1.0.20 (當前最新版本: v1.0.20.43 / Android versionCode 21)
+### 🚀 v1.0.20 (當前最新版本: v1.0.20.44 / Android versionCode 21)
+* **🎮 示範帳本範本與 12 大新手任務升級**：新增每週重複打卡履歷、個人專屬提醒、段考獎學金、國小與國中雙學制課表及回收桶預載誤刪紀錄，並補齊課表、週期打卡與回收桶三大探索任務，同步修正示範分類歸屬。
 * **🖼️ 一頁式課表海報整合課後與三段式週表**：一屏瀏覽分色正課並將平日課後補習直接納入表底（週末精簡列於表下），純時段與寒暑假課表支援早午晚三段直欄表格與同格多堂堆疊，兼顧大字、白底與純淨截圖。
 * **🔍 檢視收據避開狀態列與支援放大拖曳**：修復收據照片上方與系統列重疊無法點選關閉或移除的問題，並新增雙指捏合、連點兩下與按鈕縮放功能，細看發票與單據小字更輕鬆。
 * **🗑️ 交易回收桶與誤刪一鍵還原**：設定頁新增交易回收桶，自動保留近 30 天刪除明細、操作人與刪除原因，支援一鍵還原並同步回復卡片餘額，永久清除限管理員模式守護帳本安全。
@@ -392,7 +393,7 @@ family-ledger/
 │   │   └── index.ts              # 通用介面與篩選器型別定義
 │   ├── constants/
 │   │   ├── ledgerDefaults.ts     # 預設分類圖示、示範資料與系統預設常數
-│   │   ├── sweethomeDemo.ts      # SWEETHOME 示範體驗帳本唯讀母本常數與 9 大新手任務引導定義
+│   │   ├── sweethomeDemo.ts      # SWEETHOME 示範體驗帳本唯讀母本常數與 12 大新手任務引導定義
 │   │   └── version.ts            # 應用程式版本常數與精簡更新歷程 (Changelog)
 │   ├── context/
 │   │   ├── LedgerContext.tsx     # 全域帳本狀態中樞 (整合 5 大領域 Hooks 與即時 WebSocket 同步)
@@ -460,7 +461,7 @@ family-ledger/
 │   │   ├── CreditCardReconciliationModal.tsx # 雙分頁智慧對帳看板 (信用卡歷期帳單 vs 悠遊卡自然月)
 │   │   ├── StoredValueWidget.tsx    # 悠遊卡/儲值卡即時餘額與通用動態加值小工具
 │   │   ├── LiveToastBanner.tsx      # 跨裝置即時動態感知泡泡通知
-│   │   ├── DemoQuestBanner.tsx      # SWEETHOME 示範體驗 9 大新手任務引導橫幅
+│   │   ├── DemoQuestBanner.tsx      # SWEETHOME 示範體驗 12 大新手任務引導橫幅
 │   │   ├── ProductGuideModal.tsx & ChangelogModal.tsx # 產品指南與更新日誌彈窗
 │   │   ├── settings/                # 家庭設定專屬設定視窗群 (邀請門禁、手機推播、LINE 日報、隱私鎖、字型、小工具、備份、系統維護)
 │   │   └── modals/                  # 專屬功能彈窗群 (成員管理、PIN碼、備份匯出、換帳本、點餐投票補助彈窗等)

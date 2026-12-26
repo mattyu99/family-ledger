@@ -1,19 +1,36 @@
 import {
+  SWEETHOME_ACCOUNTS,
   SWEETHOME_CATEGORIES,
+  SWEETHOME_CATEGORY_IDS,
+  SWEETHOME_DELETED_TX_ID,
+  SWEETHOME_KID1_TIMETABLE_ID,
+  SWEETHOME_KID3_TIMETABLE_ID,
   SWEETHOME_LEDGER_ID,
+  SWEETHOME_LUNAR_RECURRING_MEMO_ID,
   SWEETHOME_MEMBERS,
-  SWEETHOME_VOTE_MEMO_ID,
+  SWEETHOME_PERSONAL_MEMO_ID,
   SWEETHOME_RELAY_MEMO_ID,
+  SWEETHOME_SCHOOL_MEETING_MEMO_ID,
+  SWEETHOME_VOTE_MEMO_ID,
+  SWEETHOME_WEEKLY_RECURRING_MEMO_ID,
+  getSweethomeInitialDeletedTransactions,
   getSweethomeInitialTransactions,
+  getSweethomeRecurringRules,
+  getSweethomeTimetables,
   isDemoLedgerId,
   isDemoPublicVisitorMemo,
   isLegacyDemoRelayMemo,
-  upgradeLegacyDemoRelayMemo,
   isLegacyDemoVoteMemo,
-  upgradeLegacyDemoVoteMemo,
   sanitizeSweethomeMembers,
+  upgradeLegacyDemoRelayMemo,
+  upgradeLegacyDemoTimetables,
+  upgradeLegacyDemoTransactions,
+  upgradeLegacyDemoVoteMemo,
 } from '../../constants/sweethomeDemo';
-import { Transaction } from '../../types/database';
+import { isRecurringMemo, parseRecurringCheckInLog } from '../memo';
+import { computeRestoreBalanceDeltas, isWithinRecycleBinWindow } from '../recycleBin';
+import { buildPeriodsForPreset, DEFAULT_SUBJECT_RULES } from '../timetable';
+import { LedgerTimetable, Transaction } from '../../types/database';
 
 describe('SWEETHOME 示範慢箋舊版快取升級 (sweethomeDemo)', () => {
   it('舊版無子項目純文字慢箋 (2026-11-18) 應判定為舊版並自動升級為可打勾接力版本', () => {
@@ -150,5 +167,173 @@ describe('SWEETHOME 示範慢箋舊版快取升級 (sweethomeDemo)', () => {
     expect(isDemoPublicVisitorMemo({ merchant: '🧋 宵夜點餐', note: '[🧋 點餐開團] 香雞排' })).toBe(false);
     expect(isDemoPublicVisitorMemo({ merchant: '全聯', note: '買牛奶' })).toBe(false);
     expect(isDemoPublicVisitorMemo(null)).toBe(false);
+  });
+
+  it('所有示範交易與週期規則的分類 ID 皆正確對應 SWEETHOME_CATEGORIES 且修正薪資／配息／獎勵金／記事錯位', () => {
+    const txs = getSweethomeInitialTransactions();
+    const rules = getSweethomeRecurringRules();
+    const categoryMap = new Map(SWEETHOME_CATEGORIES.map((c) => [c.id, c]));
+
+    txs.forEach((tx) => {
+      const cat = categoryMap.get(tx.category_id);
+      expect(cat).toBeDefined();
+      if (tx.type === 'income') {
+        expect(cat!.type).toBe('income');
+      } else if (tx.type === 'expense') {
+        expect(cat!.type).toBe('expense');
+      } else if (tx.type === 'memo') {
+        expect(tx.category_id).toBe(SWEETHOME_CATEGORY_IDS.memo);
+      }
+    });
+
+    rules.forEach((r) => {
+      expect(categoryMap.get(r.category_id)).toBeDefined();
+    });
+
+    expect(txs.find((t) => t.id === 'ee400000-0000-4000-8000-000000000006')?.category_id).toBe(SWEETHOME_CATEGORY_IDS.salary);
+    expect(txs.find((t) => t.id === 'ee400000-0000-4000-8000-000000000007')?.category_id).toBe(SWEETHOME_CATEGORY_IDS.salary);
+    expect(txs.find((t) => t.id === 'ee400000-0000-4000-8000-000000000022')?.category_id).toBe(SWEETHOME_CATEGORY_IDS.investment);
+    expect(txs.find((t) => t.id === 'ee400000-0000-4000-8000-000000000029')?.category_id).toBe(SWEETHOME_CATEGORY_IDS.allowance);
+  });
+
+  it('農曆土地公拜拜 (0038) 與每週藥盒整理 (0039) 應為進行中週期記事且預載至少 2 筆打卡履歷', () => {
+    const txs = getSweethomeInitialTransactions();
+    const lunarMemo = txs.find((t) => t.id === SWEETHOME_LUNAR_RECURRING_MEMO_ID)!;
+    const weeklyMemo = txs.find((t) => t.id === SWEETHOME_WEEKLY_RECURRING_MEMO_ID)!;
+
+    expect(lunarMemo).toBeDefined();
+    expect(lunarMemo.is_settled).toBe(false);
+    expect(isRecurringMemo(lunarMemo)).toBe(true);
+    expect(parseRecurringCheckInLog(lunarMemo.completion_note).length).toBeGreaterThanOrEqual(2);
+
+    expect(weeklyMemo).toBeDefined();
+    expect(weeklyMemo.is_settled).toBe(false);
+    expect(weeklyMemo.reminder_calendar).toBe('solar');
+    expect(weeklyMemo.reminder_repeat).toBe('weekly');
+    expect(isRecurringMemo(weeklyMemo)).toBe(true);
+    expect(parseRecurringCheckInLog(weeklyMemo.completion_note).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('智爸個人專屬提醒 (0040) 應標記為 personal 且歸屬智爸本人', () => {
+    const txs = getSweethomeInitialTransactions();
+    const personalMemo = txs.find((t) => t.id === SWEETHOME_PERSONAL_MEMO_ID)!;
+
+    expect(personalMemo).toBeDefined();
+    expect(personalMemo.reminder_target).toBe('personal');
+    expect(personalMemo.paid_by).toBe(SWEETHOME_MEMBERS[0].id);
+    expect(personalMemo.creator_id).toBe(SWEETHOME_MEMBERS[0].id);
+  });
+
+  it('示範課表應涵蓋國小 (7 節)、國中 (8 節含教室/老師)、成人純時段三種模式', () => {
+    const timetables = getSweethomeTimetables();
+    expect(timetables).toHaveLength(3);
+
+    const kid3 = timetables.find((t) => t.id === SWEETHOME_KID3_TIMETABLE_ID)!;
+    const kid1 = timetables.find((t) => t.id === SWEETHOME_KID1_TIMETABLE_ID)!;
+    const dad = timetables.find((t) => t.preset === 'adult_schedule')!;
+
+    expect(kid3.preset).toBe('junior_high');
+    expect(kid3.periods).toHaveLength(9); // 早自習 + 第 1~8 節
+    expect(kid3.periods.some((p) => p.key === '8')).toBe(true);
+    expect(kid3.school_grid.mon?.['4']?.room).toBe('理化實驗室');
+    expect(kid3.school_grid.mon?.['4']?.teacher).toBe('林老師');
+
+    expect(kid1.preset).toBe('elementary');
+    expect(kid1.periods).toHaveLength(7);
+    expect(kid1.title).toContain('國小四年級');
+    expect(kid1.subject_rules.some((r) => r.badge.includes('直笛'))).toBe(true);
+
+    expect(dad.mode).toBe('schedule');
+    expect(dad.periods).toHaveLength(0);
+  });
+
+  it('回收桶示範快照應有效且位於 30 天內，還原差額應扣除洋洋悠遊卡 65 元', () => {
+    const deletedList = getSweethomeInitialDeletedTransactions();
+    expect(deletedList).toHaveLength(1);
+
+    const record = deletedList[0];
+    expect(record.id).toBe(SWEETHOME_DELETED_TX_ID);
+    expect(isWithinRecycleBinWindow(record.deleted_at)).toBe(true);
+
+    const deltas = computeRestoreBalanceDeltas(record.snapshot!, SWEETHOME_ACCOUNTS);
+    const easyCardId = SWEETHOME_ACCOUNTS[4].id;
+    expect(deltas.get(easyCardId)).toBe(-65);
+  });
+
+  it('upgradeLegacyDemoTransactions 與 upgradeLegacyDemoTimetables 應非破壞式升級舊快取並保留自訂進度', () => {
+    const freshTxs = getSweethomeInitialTransactions();
+    const legacyTxs: Transaction[] = [
+      {
+        ...freshTxs.find((t) => t.id === 'ee400000-0000-4000-8000-000000000006')!,
+        category_id: SWEETHOME_CATEGORY_IDS.finance,
+      },
+      {
+        ...freshTxs.find((t) => t.id === 'ee400000-0000-4000-8000-000000000022')!,
+        category_id: SWEETHOME_CATEGORY_IDS.gift,
+      },
+      {
+        ...freshTxs.find((t) => t.id === 'ee400000-0000-4000-8000-000000000029')!,
+        category_id: SWEETHOME_CATEGORY_IDS.salary,
+      },
+      {
+        ...freshTxs.find((t) => t.id === SWEETHOME_LUNAR_RECURRING_MEMO_ID)!,
+        category_id: SWEETHOME_CATEGORY_IDS.investment,
+        completion_note: undefined,
+        completed_by: undefined,
+        completed_at: undefined,
+      },
+      {
+        ...freshTxs.find((t) => t.id === SWEETHOME_SCHOOL_MEETING_MEMO_ID)!,
+        merchant: '🏫 幼兒園座談會',
+        note: '[🎒 學校親子] 下週四豆豆幼稚園家長座談會',
+      },
+    ];
+
+    const upgradedTxs = upgradeLegacyDemoTransactions(legacyTxs, freshTxs);
+    expect(upgradedTxs.find((t) => t.id === 'ee400000-0000-4000-8000-000000000006')?.category_id).toBe(SWEETHOME_CATEGORY_IDS.salary);
+    expect(upgradedTxs.find((t) => t.id === 'ee400000-0000-4000-8000-000000000022')?.category_id).toBe(SWEETHOME_CATEGORY_IDS.investment);
+    expect(upgradedTxs.find((t) => t.id === 'ee400000-0000-4000-8000-000000000029')?.category_id).toBe(SWEETHOME_CATEGORY_IDS.allowance);
+    const upgradedLunar = upgradedTxs.find((t) => t.id === SWEETHOME_LUNAR_RECURRING_MEMO_ID)!;
+    expect(upgradedLunar.category_id).toBe(SWEETHOME_CATEGORY_IDS.memo);
+    expect(parseRecurringCheckInLog(upgradedLunar.completion_note).length).toBe(2);
+    expect(upgradedTxs.find((t) => t.id === SWEETHOME_SCHOOL_MEETING_MEMO_ID)?.merchant).toBe('🏫 國小親師座談會');
+
+    // 已有使用者自訂履歷時絕不覆蓋
+    const customLunar: Transaction = {
+      ...upgradedLunar,
+      completion_note: '✓ 2026/12/20 瑩媽辦妥 · 使用者自訂紀錄',
+    };
+    const preserved = upgradeLegacyDemoTransactions([customLunar], freshTxs);
+    expect(preserved[0]).toBe(customLunar);
+
+    // 舊版示範課表升級測試
+    const freshTimetables = getSweethomeTimetables();
+    const customOverride = { id: 'override-1', date: '2026-12-26', note: '自訂備註' };
+    const legacyTimetables: LedgerTimetable[] = [
+      {
+        ...freshTimetables.find((t) => t.id === SWEETHOME_KID3_TIMETABLE_ID)!,
+        school_grid: {
+          mon: { '4': { subject: '理化實驗' }, '6': { subject: '體育' } },
+        },
+        day_overrides: [customOverride],
+      },
+      {
+        ...freshTimetables.find((t) => t.id === SWEETHOME_KID1_TIMETABLE_ID)!,
+        title: '115上 · 國一課表',
+        preset: 'junior_high',
+        periods: buildPeriodsForPreset('junior_high'),
+        subject_rules: DEFAULT_SUBJECT_RULES.map((r) => ({ ...r })),
+        day_overrides: [customOverride],
+      },
+    ];
+
+    const { list: upgradedTT, changed } = upgradeLegacyDemoTimetables(legacyTimetables, freshTimetables);
+    expect(changed).toBe(true);
+    const upKid3 = upgradedTT.find((t) => t.id === SWEETHOME_KID3_TIMETABLE_ID)!;
+    expect(upKid3.school_grid.mon?.['4']?.room).toBe('理化實驗室');
+    expect(upKid3.day_overrides).toEqual([customOverride]);
+    const upKid1 = upgradedTT.find((t) => t.id === SWEETHOME_KID1_TIMETABLE_ID)!;
+    expect(upKid1.preset).toBe('elementary');
+    expect(upKid1.day_overrides).toEqual([customOverride]);
   });
 });

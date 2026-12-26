@@ -99,8 +99,9 @@ import { CloudLedgerManagerModal } from './src/components/CloudLedgerManagerModa
 import { ImageViewerModal } from './src/components/ImageViewerModal';
 import { LiveToastBanner } from './src/components/LiveToastBanner';
 import { AppLockOverlay } from './src/components/AppLockOverlay';
-import { AppearanceThemeModal, CloudBackendConfigModal } from './src/components/settings';
+import { AppearanceThemeModal, CloudBackendConfigModal, DeletedTransactionsModal } from './src/components/settings';
 import { DemoQuestBanner, STORAGE_KEY_QUESTS } from './src/components/DemoQuestBanner';
+import { SWEETHOME_WEEKLY_RECURRING_MEMO_ID } from './src/constants/sweethomeDemo';
 import { getLatestDrawnPeriodKey } from './src/lib/invoice';
 import { computeGroupOrderSummary, generateGroupOrderSettlementNote, getGroupOrderSettlementStats } from './src/lib/groupOrder';
 
@@ -175,6 +176,12 @@ const AppContent: React.FC = () => {
     switchCurrentUser,
     activeEndpoint,
     isCustomBackend,
+    categories,
+    paymentMethods,
+    paymentAccounts,
+    fetchDeletedTransactions,
+    restoreDeletedTransaction,
+    purgeDeletedSnapshot,
   } = useLedger();
 
   // 僅在本機快取讀取完成後才顯示體驗帳本紫色導覽 UI，防止更新或冷啟動瞬間閃爍
@@ -186,6 +193,7 @@ const AppContent: React.FC = () => {
   const [lifeFocusMemoId, setLifeFocusMemoId] = useState<string | null>(null);
   const [appearanceModalVisible, setAppearanceModalVisible] = useState<boolean>(false);
   const [cloudBackendModalVisible, setCloudBackendModalVisible] = useState<boolean>(false);
+  const [demoRecycleBinModalVisible, setDemoRecycleBinModalVisible] = useState<boolean>(false);
 
   // 明細篩選狀態
   const [filterMonth, setFilterMonth] = useState<string>(() => {
@@ -1164,6 +1172,7 @@ const AppContent: React.FC = () => {
               reconcileModalVisible ||
               createLedgerModalVisible ||
               appearanceModalVisible ||
+              demoRecycleBinModalVisible ||
               !!editingTransaction ||
               !!completingMemo
             }
@@ -1215,6 +1224,16 @@ const AppContent: React.FC = () => {
               setModalAutoOpenScanner(false);
               setModalVisible(true);
             }}
+            onOpenTimetable={() => {
+              setLifeSubTab('weekly');
+              setActiveTab('life');
+            }}
+            onOpenRecurringMemo={() => {
+              setLifeFocusMemoId(SWEETHOME_WEEKLY_RECURRING_MEMO_ID);
+              setLifeSubTab('todo');
+              setActiveTab('life');
+            }}
+            onOpenRecycleBin={() => setDemoRecycleBinModalVisible(true)}
             onCreateLedger={() => setCreateLedgerModalVisible(true)}
             onResetDemo={() => {
               setCompletedDemoQuestIds([]);
@@ -2029,6 +2048,26 @@ const AppContent: React.FC = () => {
       <AppearanceThemeModal
         visible={appearanceModalVisible}
         onClose={() => setAppearanceModalVisible(false)}
+      />
+
+      {/* 🗑️ 示範帳本探索任務直達之交易回收桶彈窗 */}
+      <DeletedTransactionsModal
+        visible={demoRecycleBinModalVisible}
+        onClose={() => setDemoRecycleBinModalVisible(false)}
+        ledgerName={currentLedger?.name || '家庭公帳'}
+        isReadOnly={Boolean(currentLedger?.is_read_only)}
+        isAdminMode={isAdminMode}
+        categories={categories}
+        paymentMethods={paymentMethods}
+        paymentAccounts={paymentAccounts}
+        getMemberById={getMemberById}
+        fetchDeletedTransactions={fetchDeletedTransactions}
+        restoreDeletedTransaction={async (rec) => {
+          const res = await restoreDeletedTransaction(rec);
+          if (res.success && showDemoUi) handleMarkQuestCompleted('quest_recycle_bin');
+          return res;
+        }}
+        purgeDeletedSnapshot={purgeDeletedSnapshot}
       />
 
       {/* 🔐 全域生物辨識 / PIN 碼安全防護鎖 */}

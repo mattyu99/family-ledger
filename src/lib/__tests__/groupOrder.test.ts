@@ -33,7 +33,10 @@ import {
   isScholarshipBountyMemo,
   formatCollaborativeItemDisplayText,
 } from '../groupOrder';
-import { getSweethomeInitialTransactions } from '../../constants/sweethomeDemo';
+import {
+  getSweethomeInitialTransactions,
+  SWEETHOME_SCHOLARSHIP_MEMO_ID,
+} from '../../constants/sweethomeDemo';
 
 describe('groupOrder 工具庫單元測試', () => {
   describe('isGroupOrderMemo 辨識開團記事', () => {
@@ -1100,12 +1103,12 @@ describe('groupOrder 工具庫單元測試', () => {
 
     it('SWEETHOME 示範帳本內建五大記事協作看板範例應完整解析各模式與結算統計', () => {
       const txs = getSweethomeInitialTransactions();
-      expect(txs.length).toBe(38);
+      expect(txs.length).toBe(41);
 
       const memos = txs.filter(t => t.type === 'memo');
-      expect(memos.length).toBe(11);
-      // 驗證 11 筆備忘（包含五大協作看板與新增任務）初始皆為未辦妥，可立即供使用者體驗
-      expect(memos.filter(m => !m.is_settled).length).toBe(11);
+      expect(memos.length).toBe(14);
+      // 驗證 14 筆備忘（包含五大協作看板、段考獎學金、週期記事與個人提醒）初始皆為未辦妥，可立即供使用者體驗
+      expect(memos.filter(m => !m.is_settled).length).toBe(14);
 
       const modesFound = new Set<string>();
       for (const m of memos) {
@@ -1128,6 +1131,16 @@ describe('groupOrder 工具庫單元測試', () => {
       const choreStats = getGroupOrderSettlementStats(choreSummary);
       expect(choreStats.effectiveCount).toBe(2);
       expect(choreStats.effectiveAmount).toBe(80);
+
+      // 驗證段考獎學金懸賞範例（0041）辨識與已核發統計 ($100 + $100 = $200)
+      const scholarshipTx = memos.find(t => t.id === SWEETHOME_SCHOLARSHIP_MEMO_ID);
+      expect(scholarshipTx).toBeDefined();
+      expect(isScholarshipBountyMemo(scholarshipTx!.merchant, scholarshipTx!.note)).toBe(true);
+      const scholarshipSummary = computeGroupOrderSummary(scholarshipTx!.note, scholarshipTx!.merchant);
+      expect(scholarshipSummary.mode).toBe('chore');
+      const scholarshipStats = getGroupOrderSettlementStats(scholarshipSummary);
+      expect(scholarshipStats.effectiveCount).toBe(2);
+      expect(scholarshipStats.effectiveAmount).toBe(200);
     });
 
     it('getCollaborativeBoardUiMeta 應為五大模式產生對應圖示、摘要與雙按鈕文案且隱藏通用佔位名稱', () => {
