@@ -1,5 +1,6 @@
 import { LedgerTimetable, Profile, Transaction } from '../../types/database';
 import {
+  buildDayTimelineModel,
   buildLifeCalendarData,
   buildMiniCalendarMatrix,
   buildSingleDayCalendarSection,
@@ -380,5 +381,215 @@ describe('lifeCalendar', () => {
       now,
     });
     expect(nextWeekDetail.todos.some((t) => t.tx.id === 'rec-milk' && t.isProjectedRecurring)).toBe(true);
+  });
+
+  it('規則 A 跨手機一致性：小孩切看爸爸與爸爸自己看爸爸看到的待辦與行程相同，僅接送稱謂依登入者變化且不混入小孩正課/段考', () => {
+    const dadPersonalTodo = makeMemo({
+      id: 'm-dad-personal',
+      note: '爸爸個人體檢',
+      reminder_date: '2026-12-21',
+      reminder_target: 'personal',
+      paid_by: members[0].id,
+    });
+    const childPersonalTodo = makeMemo({
+      id: 'm-child-personal',
+      note: '小寶秘密驚喜',
+      reminder_date: '2026-12-21',
+      reminder_target: 'personal',
+      paid_by: members[1].id,
+    });
+    const dadSchedule: LedgerTimetable = {
+      ...makeTimetable(),
+      id: '40000000-0000-4000-8000-000000000010',
+      member_id: members[0].id,
+      title: '爸爸日常',
+      mode: 'schedule',
+      school_grid: {},
+      exam_countdowns: [],
+      day_overrides: [],
+      after_school_events: [
+        {
+          id: 'dad-ev-1',
+          day: 'mon',
+          startTime: '7:30',
+          endTime: '8:30',
+          title: '散步',
+          pickupMode: 'none',
+        },
+      ],
+    };
+
+    const dadViewsDad = buildLifeCalendarData({
+      transactions: [dadPersonalTodo, childPersonalTodo],
+      timetables: [makeTimetable(), dadSchedule],
+      members,
+      currentUser: members[0],
+      memberFilter: members[0].id,
+      now,
+    });
+    const childViewsDad = buildLifeCalendarData({
+      transactions: [dadPersonalTodo, childPersonalTodo],
+      timetables: [makeTimetable(), dadSchedule],
+      members,
+      currentUser: members[1],
+      memberFilter: members[0].id,
+      now,
+    });
+
+    // 兩者看到的待辦完全相同（皆含爸爸個人待辦，不含小寶個人待辦）
+    expect(dadViewsDad.nearDaySections[0].todos.map((t) => t.id)).toEqual(['m-dad-personal']);
+    expect(childViewsDad.nearDaySections[0].todos.map((t) => t.id)).toEqual(['m-dad-personal']);
+
+    // 轉成路線 B 時間軸模型後，項目一致且不混入小寶學校正課/放學/段考
+    const dadModel = buildDayTimelineModel(dadViewsDad.nearDaySections[0], {
+      targetMemberId: members[0].id,
+    });
+    const childModel = buildDayTimelineModel(childViewsDad.nearDaySections[0], {
+      targetMemberId: members[0].id,
+    });
+
+    expect(dadModel.schoolStrips).toHaveLength(0);
+    expect(childModel.schoolStrips).toHaveLength(0);
+    expect(dadModel.examCountdowns).toHaveLength(0);
+    expect(childModel.examCountdowns).toHaveLength(0);
+
+    expect(dadModel.timelineItems.map((i) => i.title)).toEqual(['散步', '英語補習班']);
+    expect(childModel.timelineItems.map((i) => i.title)).toEqual(['散步', '英語補習班']);
+
+    // 英語補習班皆標記為外部接送任務，但稱謂依拿手機的登入者切換
+    const dadPickup = dadModel.timelineItems.find((i) => i.title === '英語補習班');
+    const childPickup = childModel.timelineItems.find((i) => i.title === '英語補習班');
+    expect(dadPickup?.isExternalPickupTask).toBe(true);
+    expect(dadPickup?.isPickupByCurrentUser).toBe(true);
+    expect(dadPickup?.pickupDisplayText).toBe('🚗 輪到你接');
+
+    expect(childPickup?.isExternalPickupTask).toBe(true);
+    expect(childPickup?.isPickupByCurrentUser).toBe(false);
+    expect(childPickup?.pickupDisplayText).toBe('🚗 爸爸接');
+  });
+
+  it('規則 A 全家視角隱私：看全家時只顯示全家待辦與拿手機者自己的個人待辦', () => {
+    const familyTodo = makeMemo({
+      id: 'm-family',
+      note: '全家倒垃圾',
+      reminder_date: '2026-12-21',
+      reminder_target: 'family',
+      paid_by: members[0].id,
+    });
+    const dadPersonal = makeMemo({
+      id: 'm-dad-p',
+      note: '爸爸私事',
+      reminder_date: '2026-12-21',
+      reminder_target: 'personal',
+      paid_by: members[0].id,
+    });
+    const childPersonal = makeMemo({
+      id: 'm-child-p',
+      note: '小寶私事',
+      reminder_date: '2026-12-21',
+      reminder_target: 'personal',
+      paid_by: members[1].id,
+    });
+
+    const dadAllView = buildLifeCalendarData({
+      transactions: [familyTodo, dadPersonal, childPersonal],
+      timetables: [],
+      members,
+      currentUser: members[0],
+      memberFilter: 'all',
+      now,
+    });
+    const childAllView = buildLifeCalendarData({
+      transactions: [familyTodo, dadPersonal, childPersonal],
+      timetables: [],
+      members,
+      currentUser: members[1],
+      memberFilter: 'all',
+      now,
+    });
+
+    expect(dadAllView.nearDaySections[0].todos.map((t) => t.id)).toEqual(['m-family', 'm-dad-p']);
+    expect(childAllView.nearDaySections[0].todos.map((t) => t.id)).toEqual(['m-family', 'm-child-p']);
+  });
+
+  it('buildDayTimelineModel 嚴格依時間由早到晚排序（含單數位小時與放學時間）', () => {
+    const childTt: LedgerTimetable = {
+      ...makeTimetable(),
+      periods: [
+        { key: '1', label: '第一節', startTime: '08:40', endTime: '09:20' },
+        { key: '8', label: '第八節', startTime: '16:00', endTime: '16:45' },
+      ],
+      school_grid: {
+        mon: {
+          '1': { subject: '數學' },
+          '8': { subject: '理化' },
+        },
+      },
+      after_school_events: [
+        {
+          id: 'ev-eng',
+          day: 'mon',
+          startTime: '18:00',
+          endTime: '21:00',
+          title: '國三英文班',
+          pickupMode: 'member',
+          pickupMemberId: members[0].id,
+        },
+      ],
+    };
+    const dadTt: LedgerTimetable = {
+      ...makeTimetable(),
+      id: '40000000-0000-4000-8000-000000000020',
+      member_id: members[0].id,
+      title: '爸爸排程',
+      mode: 'schedule',
+      school_grid: {},
+      exam_countdowns: [],
+      day_overrides: [],
+      after_school_events: [
+        {
+          id: 'ev-night',
+          day: 'mon',
+          startTime: '22:00',
+          endTime: '22:20',
+          title: '仰臥起坐',
+          pickupMode: 'none',
+        },
+        {
+          id: 'ev-walk',
+          day: 'mon',
+          startTime: '7:30',
+          endTime: '8:30',
+          title: '散步',
+          pickupMode: 'none',
+        },
+        {
+          id: 'ev-stairs',
+          day: 'mon',
+          startTime: '08:30',
+          endTime: '08:40',
+          title: '爬樓梯',
+          pickupMode: 'none',
+        },
+      ],
+    };
+
+    const data = buildLifeCalendarData({
+      transactions: [],
+      timetables: [childTt, dadTt],
+      members,
+      currentUser: members[0],
+      memberFilter: 'all',
+      now,
+    });
+
+    const model = buildDayTimelineModel(data.nearDaySections[0], { targetMemberId: null });
+    expect(model.timelineItems.map((i) => `${i.sortTime} ${i.title}`)).toEqual([
+      '07:30 散步',
+      '08:30 爬樓梯',
+      '16:45 放學 · 含第8節',
+      '18:00 國三英文班',
+      '22:00 仰臥起坐',
+    ]);
   });
 });

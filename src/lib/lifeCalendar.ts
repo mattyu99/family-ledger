@@ -1,4 +1,4 @@
-import { LedgerTimetable, Profile, TimetableDayKey, Transaction } from '../types/database';
+import { LedgerTimetable, Profile, TimetableDayKey, TimetableDayOverride, Transaction } from '../types/database';
 import {
   getEffectiveMemoReminderDate,
   getRecurringMemoScheduleInfo,
@@ -12,12 +12,80 @@ import {
   formatLocalYmd,
   getTimetableDayKeyForDate,
   parseLocalYmd,
+  ResolvedAfterSchoolEvent,
   resolveDayScheduleSummary,
   ResolvedDayScheduleSummary,
   TIMETABLE_DAY_SHORT_LABELS,
 } from './timetable';
 
 export type LifeCalendarScope = 'all' | 'mine';
+export type LifeCalendarMemberFilter = 'all' | string;
+
+export interface CalendarAllDayExamCountdown {
+  key: string;
+  timetableId: string;
+  memberId: string;
+  memberName: string;
+  memberAvatar: string;
+  title: string;
+  daysRemaining: number;
+}
+
+export interface CalendarAllDayBringItem {
+  key: string;
+  memberId: string;
+  memberName: string;
+  memberAvatar: string;
+  label: string;
+}
+
+export interface CalendarAllDayOverrideItem {
+  key: string;
+  timetable: LedgerTimetable;
+  override: TimetableDayOverride;
+  memberId: string;
+  memberName: string;
+  memberAvatar: string;
+}
+
+export interface CalendarSchoolStripItem {
+  key: string;
+  timetable: LedgerTimetable;
+  summary: ResolvedDayScheduleSummary;
+  memberId: string;
+  memberName: string;
+  memberAvatar: string;
+}
+
+export interface CalendarTimelineItem {
+  key: string;
+  kind: 'dismissal' | 'event';
+  sortTime: string; // HH:MM（補零成 5 碼供穩定排序）
+  startTime: string;
+  endTime?: string;
+  title: string;
+  subtitle?: string;
+  location?: string;
+  pickupDisplayText?: string;
+  isPickupByCurrentUser: boolean;
+  isOverriddenPickup: boolean;
+  needsDinnerFee: boolean;
+  isExternalPickupTask: boolean; // 個人視角下因接送任務從他人課表撈入之項目
+  timetable: LedgerTimetable;
+  summary: ResolvedDayScheduleSummary;
+  event?: ResolvedAfterSchoolEvent;
+  memberId: string;
+  memberName: string;
+  memberAvatar: string;
+}
+
+export interface CalendarDayTimelineModel {
+  examCountdowns: CalendarAllDayExamCountdown[];
+  bringItems: CalendarAllDayBringItem[];
+  overrides: CalendarAllDayOverrideItem[];
+  schoolStrips: CalendarSchoolStripItem[];
+  timelineItems: CalendarTimelineItem[];
+}
 
 export interface CalendarTodoItem {
   id: string;
@@ -114,46 +182,253 @@ function resolveMemberShortDisplay(
   return { name: cleanName, avatar };
 }
 
+export function resolveEffectiveMemberFilter(
+  scope: LifeCalendarScope,
+  memberFilter?: LifeCalendarMemberFilter,
+  currentUserId?: string | null
+): string | null {
+  if (memberFilter === 'all') return null;
+  if (memberFilter && memberFilter.trim()) return memberFilter;
+  if (scope === 'mine' && currentUserId) return currentUserId;
+  return null;
+}
+
+function doesTxBelongToMember(
+  tx: Pick<Transaction, 'paid_by' | 'creator_id'>,
+  memberId: string
+): boolean {
+  if (tx.paid_by) {
+    return tx.paid_by === memberId;
+  }
+  return Boolean(tx.creator_id && tx.creator_id === memberId);
+}
+
 export function doesMemoMatchScope(
   tx: Pick<Transaction, 'reminder_target' | 'paid_by' | 'creator_id'>,
   scope: LifeCalendarScope,
-  currentUserId?: string | null
+  currentUserId?: string | null,
+  memberFilter?: LifeCalendarMemberFilter
 ): boolean {
-  if (scope === 'all') return true;
-  if (!currentUserId) return false;
-  if (tx.paid_by) {
-    return tx.paid_by === currentUserId;
+  const targetMemberId = resolveEffectiveMemberFilter(scope, memberFilter, currentUserId);
+  if (targetMemberId === null) {
+    // 全家視角（規則 A）：別人的個人專屬待辦隱藏，保留全家待辦與自己的個人待辦
+    if (tx.reminder_target === 'personal' && currentUserId) {
+      return doesTxBelongToMember(tx, currentUserId);
+    }
+    return true;
   }
-  return Boolean(tx.creator_id && tx.creator_id === currentUserId);
+  // 指定成員視角（規則 A）：顯示歸屬該成員的所有待辦（含全家與個人）
+  return doesTxBelongToMember(tx, targetMemberId);
 }
 
-function doesTimetableMatchScope(
+function doesTimetableMatchMemberFilter(
   timetable: LedgerTimetable,
   summary: ResolvedDayScheduleSummary,
-  scope: LifeCalendarScope,
-  currentUserId?: string | null
+  targetMemberId: string | null
 ): boolean {
-  if (scope === 'all') return true;
-  if (!currentUserId) return true;
-  if (timetable.member_id === currentUserId) return true;
-  return summary.events.some((ev) => ev.isPickupByCurrentUser);
+  if (targetMemberId === null) return true;
+  if (timetable.member_id === targetMemberId) return true;
+  return summary.events.some((ev) => ev.pickupMemberId === targetMemberId);
+}
+
+function normalizeTimeKey(rawTime?: string): string {
+  if (!rawTime) return '99:99';
+  const match = rawTime.trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return '99:99';
+  return `${match[1].padStart(2, '0')}:${match[2]}`;
+}
+
+/**
+ * 將單日行事曆區塊轉換為路線 B「上全天提醒帶 ＋ 下統一時間軸」顯示模型
+ */
+export function buildDayTimelineModel(
+  section: CalendarDaySection,
+  options?: {
+    targetMemberId?: string | null;
+    isFutureCompact?: boolean;
+  }
+): CalendarDayTimelineModel {
+  const targetMemberId = options?.targetMemberId ?? null;
+  const isFutureCompact = Boolean(options?.isFutureCompact);
+
+  const examCountdowns: CalendarAllDayExamCountdown[] = [];
+  const bringItems: CalendarAllDayBringItem[] = [];
+  const overrides: CalendarAllDayOverrideItem[] = [];
+  const schoolStrips: CalendarSchoolStripItem[] = [];
+  const timelineItems: CalendarTimelineItem[] = [];
+
+  const seenExamTimetables = new Set<string>();
+  const seenBringKeys = new Set<string>();
+
+  section.timetableSummaries.forEach((sum) => {
+    const cleanMemberName = sum.memberName.replace(/\s*\(.*?\)\s*/g, '').trim() || sum.memberName;
+    const isExternalPickupOnly = Boolean(
+      targetMemberId && sum.timetable.member_id !== targetMemberId
+    );
+
+    if (isExternalPickupOnly) {
+      if (!isFutureCompact) {
+        sum.events
+          .filter((ev) => ev.pickupMemberId === targetMemberId)
+          .forEach((ev) => {
+            timelineItems.push({
+              key: `${section.dateYmd}::ext::${sum.timetable.id}::${ev.id}`,
+              kind: 'event',
+              sortTime: normalizeTimeKey(ev.startTime),
+              startTime: ev.startTime,
+              endTime: ev.endTime,
+              title: ev.title,
+              location: ev.location,
+              pickupDisplayText: ev.pickupDisplayText,
+              isPickupByCurrentUser: ev.isPickupByCurrentUser,
+              isOverriddenPickup: ev.isOverriddenPickup,
+              needsDinnerFee: Boolean(ev.needsDinnerFee),
+              isExternalPickupTask: true,
+              timetable: sum.timetable,
+              summary: sum,
+              event: ev,
+              memberId: sum.timetable.member_id,
+              memberName: cleanMemberName,
+              memberAvatar: sum.memberAvatar,
+            });
+          });
+      }
+      return;
+    }
+
+    // 單日臨時異動：近遠期皆顯示
+    sum.dayOverrides.forEach((ov) => {
+      overrides.push({
+        key: `${section.dateYmd}::ov::${sum.timetable.id}::${ov.id}`,
+        timetable: sum.timetable,
+        override: ov,
+        memberId: sum.timetable.member_id,
+        memberName: cleanMemberName,
+        memberAvatar: sum.memberAvatar,
+      });
+    });
+
+    if (isFutureCompact) return;
+
+    if (sum.nearestExam && !seenExamTimetables.has(sum.timetable.id)) {
+      seenExamTimetables.add(sum.timetable.id);
+      examCountdowns.push({
+        key: `${section.dateYmd}::examcd::${sum.timetable.id}`,
+        timetableId: sum.timetable.id,
+        memberId: sum.timetable.member_id,
+        memberName: cleanMemberName,
+        memberAvatar: sum.memberAvatar,
+        title: sum.nearestExam.title,
+        daysRemaining: sum.nearestExam.daysRemaining,
+      });
+    }
+
+    sum.bringReminders.forEach((rawLabel) => {
+      const label = rawLabel.trim();
+      if (!label) return;
+      const dedupeKey = `${sum.timetable.member_id}::${label}`;
+      if (seenBringKeys.has(dedupeKey)) return;
+      seenBringKeys.add(dedupeKey);
+      bringItems.push({
+        key: `${section.dateYmd}::bring::${dedupeKey}`,
+        memberId: sum.timetable.member_id,
+        memberName: cleanMemberName,
+        memberAvatar: sum.memberAvatar,
+        label,
+      });
+    });
+
+    if (sum.timetable.mode === 'school' && sum.schoolClasses.length > 0) {
+      schoolStrips.push({
+        key: `${section.dateYmd}::${sum.timetable.id}`,
+        timetable: sum.timetable,
+        summary: sum,
+        memberId: sum.timetable.member_id,
+        memberName: cleanMemberName,
+        memberAvatar: sum.memberAvatar,
+      });
+    }
+
+    if (sum.timetable.mode === 'school' && sum.dismissalInfo.time) {
+      timelineItems.push({
+        key: `${section.dateYmd}::dismissal::${sum.timetable.id}`,
+        kind: 'dismissal',
+        sortTime: normalizeTimeKey(sum.dismissalInfo.time),
+        startTime: sum.dismissalInfo.time,
+        title: sum.dismissalInfo.label
+          ? `放學 · ${sum.dismissalInfo.label}`
+          : '放學',
+        subtitle: sum.dismissalInfo.source === 'override' ? '單日臨調' : undefined,
+        isPickupByCurrentUser: false,
+        isOverriddenPickup: sum.dismissalInfo.source === 'override',
+        needsDinnerFee: false,
+        isExternalPickupTask: false,
+        timetable: sum.timetable,
+        summary: sum,
+        memberId: sum.timetable.member_id,
+        memberName: cleanMemberName,
+        memberAvatar: sum.memberAvatar,
+      });
+    }
+
+    sum.events.forEach((ev) => {
+      timelineItems.push({
+        key: `${section.dateYmd}::ev::${sum.timetable.id}::${ev.id}`,
+        kind: 'event',
+        sortTime: normalizeTimeKey(ev.startTime),
+        startTime: ev.startTime,
+        endTime: ev.endTime,
+        title: ev.title,
+        location: ev.location,
+        pickupDisplayText: ev.pickupDisplayText,
+        isPickupByCurrentUser: ev.isPickupByCurrentUser,
+        isOverriddenPickup: ev.isOverriddenPickup,
+        needsDinnerFee: Boolean(ev.needsDinnerFee),
+        isExternalPickupTask: false,
+        timetable: sum.timetable,
+        summary: sum,
+        event: ev,
+        memberId: sum.timetable.member_id,
+        memberName: cleanMemberName,
+        memberAvatar: sum.memberAvatar,
+      });
+    });
+  });
+
+  timelineItems.sort((a, b) => {
+    const timeCmp = a.sortTime.localeCompare(b.sortTime);
+    if (timeCmp !== 0) return timeCmp;
+    if (a.kind !== b.kind) return a.kind === 'dismissal' ? -1 : 1;
+    const nameCmp = a.memberName.localeCompare(b.memberName);
+    if (nameCmp !== 0) return nameCmp;
+    return a.title.localeCompare(b.title);
+  });
+
+  return {
+    examCountdowns,
+    bringItems,
+    overrides,
+    schoolStrips,
+    timelineItems,
+  };
 }
 
 /**
  * 解析單筆待辦在行事曆上的有效提醒日期 (YYYY-MM-DD)；
- * 僅回傳未完成之 memo 且符合 scope 條件者。
+ * 僅回傳未完成之 memo 且符合 scope / memberFilter 條件者。
  */
 export function resolveTodoEffectiveYmd(
   tx: Transaction,
   options?: {
     scope?: LifeCalendarScope;
+    memberFilter?: LifeCalendarMemberFilter;
     currentUserId?: string | null;
     referenceDate?: Date;
   }
 ): string | null {
   if (!tx || tx.type !== 'memo' || tx.is_settled) return null;
   const scope = options?.scope || 'all';
-  if (!doesMemoMatchScope(tx, scope, options?.currentUserId)) return null;
+  if (!doesMemoMatchScope(tx, scope, options?.currentUserId, options?.memberFilter)) return null;
   const eff = getEffectiveMemoReminderDate(tx, options?.referenceDate);
   if (!eff || !VALID_YMD_REGEX.test(eff)) return null;
   return eff;
@@ -221,12 +496,11 @@ function sortCalendarTodoItems(a: CalendarTodoItem, b: CalendarTodoItem): number
 function collectExamsByDate(
   activeTimetables: LedgerTimetable[],
   members: Profile[],
-  scope: LifeCalendarScope,
-  currentUserId?: string | null
+  targetMemberId: string | null
 ): Map<string, CalendarExamItem[]> {
   const map = new Map<string, CalendarExamItem[]>();
   activeTimetables.forEach((tt) => {
-    if (scope === 'mine' && currentUserId && tt.member_id !== currentUserId) {
+    if (targetMemberId !== null && tt.member_id !== targetMemberId) {
       return;
     }
     const memberInfo = resolveMemberShortDisplay(members, tt.member_id);
@@ -256,10 +530,13 @@ export function buildSingleDayCalendarSection(params: {
   timetables: LedgerTimetable[];
   members: Profile[];
   currentUser?: Profile | null;
-  scope: LifeCalendarScope;
+  scope?: LifeCalendarScope;
+  memberFilter?: LifeCalendarMemberFilter;
   now?: Date;
 }): CalendarDaySection {
-  const { dateYmd, transactions, timetables, members, currentUser, scope } = params;
+  const { dateYmd, transactions, timetables, members, currentUser, memberFilter } = params;
+  const scope: LifeCalendarScope = params.scope || 'all';
+  const targetMemberId = resolveEffectiveMemberFilter(scope, memberFilter, currentUser?.id);
   const now = params.now || new Date();
   const todayMid = getLocalMidnight(now);
   const todayYmd = formatLocalYmd(todayMid);
@@ -269,12 +546,13 @@ export function buildSingleDayCalendarSection(params: {
   const diffDays = diffLocalDays(targetDate, todayMid);
 
   const activeTimetables = timetables.filter((t) => !t.is_archived);
-  const examsByDate = collectExamsByDate(activeTimetables, members, scope, currentUser?.id);
+  const examsByDate = collectExamsByDate(activeTimetables, members, targetMemberId);
 
   const todos: CalendarTodoItem[] = [];
   transactions.forEach((tx) => {
     const effYmd = resolveTodoEffectiveYmd(tx, {
       scope,
+      memberFilter,
       currentUserId: currentUser?.id,
       referenceDate: now,
     });
@@ -304,7 +582,7 @@ export function buildSingleDayCalendarSection(params: {
   const timetableSummaries: ResolvedDayScheduleSummary[] = [];
   activeTimetables.forEach((tt) => {
     const sum = resolveDayScheduleSummary(tt, targetDate, members, currentUser?.id);
-    if (!doesTimetableMatchScope(tt, sum, scope, currentUser?.id)) return;
+    if (!doesTimetableMatchMemberFilter(tt, sum, targetMemberId)) return;
     const hasContent =
       sum.schoolClasses.length > 0 ||
       sum.events.length > 0 ||
@@ -342,11 +620,14 @@ export function buildLifeCalendarData(params: {
   timetables: LedgerTimetable[];
   members: Profile[];
   currentUser?: Profile | null;
-  scope: LifeCalendarScope;
+  scope?: LifeCalendarScope;
+  memberFilter?: LifeCalendarMemberFilter;
   now?: Date;
   nearDays?: number;
 }): LifeCalendarOverview {
-  const { transactions, timetables, members, currentUser, scope } = params;
+  const { transactions, timetables, members, currentUser, memberFilter } = params;
+  const scope: LifeCalendarScope = params.scope || 'all';
+  const targetMemberId = resolveEffectiveMemberFilter(scope, memberFilter, currentUser?.id);
   const now = params.now || new Date();
   const nearDays = Math.max(1, params.nearDays ?? 7);
   const todayMid = getLocalMidnight(now);
@@ -364,6 +645,7 @@ export function buildLifeCalendarData(params: {
   transactions.forEach((tx) => {
     const effYmd = resolveTodoEffectiveYmd(tx, {
       scope,
+      memberFilter,
       currentUserId: currentUser?.id,
       referenceDate: now,
     });
@@ -406,14 +688,14 @@ export function buildLifeCalendarData(params: {
   overdueTodos.sort(sortCalendarTodoItems);
   todosByDate.forEach((list) => list.sort(sortCalendarTodoItems));
 
-  const examsByDate = collectExamsByDate(activeTimetables, members, scope, currentUser?.id);
+  const examsByDate = collectExamsByDate(activeTimetables, members, targetMemberId);
   examsByDate.forEach((_list, ymd) => {
     eventDotDateSet.add(ymd);
   });
 
   const overrideDates = new Set<string>();
   activeTimetables.forEach((tt) => {
-    if (scope === 'mine' && currentUser?.id && tt.member_id !== currentUser.id) {
+    if (targetMemberId !== null && tt.member_id !== targetMemberId) {
       return;
     }
     (tt.day_overrides || []).forEach((ov) => {
@@ -434,7 +716,7 @@ export function buildLifeCalendarData(params: {
 
     activeTimetables.forEach((tt) => {
       const sum = resolveDayScheduleSummary(tt, dt, members, currentUser?.id);
-      if (!doesTimetableMatchScope(tt, sum, scope, currentUser?.id)) return;
+      if (!doesTimetableMatchMemberFilter(tt, sum, targetMemberId)) return;
       const hasContent =
         sum.schoolClasses.length > 0 ||
         sum.events.length > 0 ||
@@ -480,10 +762,10 @@ export function buildLifeCalendarData(params: {
     const overrideSummaries: ResolvedDayScheduleSummary[] = [];
     if (overrideDates.has(ymd)) {
       activeTimetables.forEach((tt) => {
+        if (targetMemberId !== null && tt.member_id !== targetMemberId) return;
         const hasOv = (tt.day_overrides || []).some((ov) => ov.date === ymd);
         if (!hasOv) return;
         const sum = resolveDayScheduleSummary(tt, dt, members, currentUser?.id);
-        if (!doesTimetableMatchScope(tt, sum, scope, currentUser?.id)) return;
         overrideSummaries.push(sum);
       });
     }

@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AppState,
+  Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
@@ -20,13 +22,16 @@ import { isDemoLedgerId } from '../constants/sweethomeDemo';
 import { sendFamilyPushNotification } from '../lib/pushDispatcher';
 import { buildPickupReassignmentPushPayload } from '../lib/timetableNotifications';
 import {
+  buildDayTimelineModel,
   buildLifeCalendarData,
   buildMiniCalendarMatrix,
   buildSingleDayCalendarSection,
   CalendarDaySection,
+  CalendarTimelineItem,
   CalendarTodoItem,
   computeLifeTabBadgeCount,
   filterWeeklyTimetablesByScope,
+  LifeCalendarMemberFilter,
   LifeCalendarScope,
 } from '../lib/lifeCalendar';
 import {
@@ -40,6 +45,29 @@ export type LifeSubTab = 'todo' | 'calendar' | 'weekly';
 type CalendarViewMode = 'today' | 'tomorrow' | 'agenda' | 'date';
 
 const WEEKDAY_HEADERS = ['日', '一', '二', '三', '四', '五', '六'];
+
+// 全家時間軸成員左側色條色票（柔和、深淺雙色調高對比）
+const MEMBER_ACCENT_LIGHT = [
+  '#3B82F6', // 藍
+  '#F97316', // 橘
+  '#8B5CF6', // 紫
+  '#EC4899', // 粉
+  '#D97706', // 琥珀
+  '#4F46E5', // 靛青
+];
+const MEMBER_ACCENT_DARK = [
+  '#60A5FA',
+  '#FB923C',
+  '#A78BFA',
+  '#F472B6',
+  '#FBBF24',
+  '#818CF8',
+];
+
+function stripMemberParen(rawName?: string | null): string {
+  const safe = (rawName || '家人').trim() || '家人';
+  return safe.replace(/\s*\(.*?\)\s*/g, '').trim() || safe;
+}
 
 export interface LifeScreenProps {
   activeSubTab: LifeSubTab;
@@ -115,14 +143,89 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
   const todayYmd = useMemo(() => formatLocalYmd(nowDate), [nowDate]);
   const todayDayKey = useMemo(() => getTimetableDayKeyForDate(nowDate), [nowDate]);
 
-  // 行事曆檢視狀態（預設「日程表」，一打開即可縱覽逾期、近 7 天與未來預定事項）
+  // 行事曆檢視狀態（預設「日程表」與本人視角，對齊明細頁單排成員下拉＋一鍵快切）
   const [calendarMode, setCalendarMode] = useState<CalendarViewMode>('agenda');
-  const [scope, setScope] = useState<LifeCalendarScope>('mine');
+  const [calendarMemberFilter, setCalendarMemberFilter] = useState<LifeCalendarMemberFilter>(
+    () => currentUser?.id || 'all'
+  );
   const [isMiniCalOpen, setIsMiniCalOpen] = useState(false);
   const [selectedDateYmd, setSelectedDateYmd] = useState<string>(todayYmd);
   const [calYear, setCalYear] = useState<number>(() => nowDate.getFullYear());
   const [calMonth0, setCalMonth0] = useState<number>(() => nowDate.getMonth());
   const [expandedSchoolKeys, setExpandedSchoolKeys] = useState<Record<string, boolean>>({});
+
+  // 輕量底部動作面板狀態
+  const [isMemberPickerOpen, setIsMemberPickerOpen] = useState(false);
+  const [activeTimelineAction, setActiveTimelineAction] = useState<{
+    dateYmd: string;
+    item: CalendarTimelineItem;
+  } | null>(null);
+  const [addDayPickerSection, setAddDayPickerSection] = useState<CalendarDaySection | null>(null);
+
+  // 帳本切換或已選成員不存在時，安全重置回本機登入者（或全家）
+  useEffect(() => {
+    const fallback = currentUser?.id || 'all';
+    setCalendarMemberFilter((prev) => {
+      if (prev === 'all') return prev;
+      const stillExists =
+        members.some((m) => m.id === prev) || currentUser?.id === prev;
+      return stillExists ? prev : fallback;
+    });
+  }, [currentLedger.id, currentUser?.id, members]);
+
+  const isViewingAllMembers = calendarMemberFilter === 'all';
+  const targetMemberId = isViewingAllMembers ? null : calendarMemberFilter;
+  const defaultMemberFilter = currentUser?.id || 'all';
+
+  const selectedCalendarMember = useMemo(() => {
+    if (isViewingAllMembers) return undefined;
+    if (currentUser?.id === calendarMemberFilter) return currentUser;
+    return members.find((m) => m.id === calendarMemberFilter);
+  }, [isViewingAllMembers, calendarMemberFilter, currentUser, members]);
+
+  const orderedMembersForPicker = useMemo(() => {
+    if (!currentUser?.id) return members;
+    const mine = members.filter((m) => m.id === currentUser.id);
+    const others = members.filter((m) => m.id !== currentUser.id);
+    return mine.length > 0 ? [...mine, ...others] : [currentUser, ...others];
+  }, [members, currentUser]);
+
+  const memberAccentMap = useMemo(() => {
+    const palette = isDark ? MEMBER_ACCENT_DARK : MEMBER_ACCENT_LIGHT;
+    const map = new Map<string, string>();
+    orderedMembersForPicker.forEach((m, idx) => {
+      map.set(m.id, palette[idx % palette.length]);
+    });
+    return map;
+  }, [orderedMembersForPicker, isDark]);
+
+  const getMemberAccentColor = useCallback(
+    (memberId: string) =>
+      memberAccentMap.get(memberId) || (isDark ? MEMBER_ACCENT_DARK[0] : MEMBER_ACCENT_LIGHT[0]),
+    [memberAccentMap, isDark]
+  );
+
+  const memberPillAvatar = useMemo(() => {
+    if (isViewingAllMembers) return '👨‍👩‍👧';
+    return (
+      selectedCalendarMember?.custom_avatar ||
+      selectedCalendarMember?.avatar_url ||
+      '👤'
+    ).trim();
+  }, [isViewingAllMembers, selectedCalendarMember]);
+
+  const memberPillLabel = useMemo(() => {
+    if (isViewingAllMembers) return '全部成員';
+    const rawName =
+      selectedCalendarMember?.custom_name ||
+      selectedCalendarMember?.display_name ||
+      '指定成員';
+    const clean = stripMemberParen(rawName);
+    if (calendarMemberFilter === currentUser?.id) {
+      return `${clean} (我)`;
+    }
+    return clean;
+  }, [isViewingAllMembers, selectedCalendarMember, calendarMemberFilter, currentUser?.id]);
 
   // 週課表唯讀檢視狀態（預設「我的」）
   const [weeklyScope, setWeeklyScope] = useState<LifeCalendarScope>('mine');
@@ -169,9 +272,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
       const m = members.find((mem) => mem.id === memberId);
       if (!m) return '成員';
       const avatar = (m.custom_avatar || m.avatar_url || '👤').trim();
-      const name = (m.custom_name || m.display_name || '成員')
-        .replace(/\s*\(.*?\)\s*/g, '')
-        .trim();
+      const name = stripMemberParen(m.custom_name || m.display_name || '成員');
       return `${avatar} ${name}`;
     },
     [members]
@@ -185,11 +286,11 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
         timetables,
         members,
         currentUser,
-        scope,
+        memberFilter: calendarMemberFilter,
         now: nowDate,
         nearDays: 7,
       }),
-    [transactions, timetables, members, currentUser, scope, nowDate]
+    [transactions, timetables, members, currentUser, calendarMemberFilter, nowDate]
   );
 
   const selectedDaySection = useMemo(() => {
@@ -202,7 +303,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
         timetables,
         members,
         currentUser,
-        scope,
+        memberFilter: calendarMemberFilter,
         now: nowDate,
       });
     }
@@ -215,7 +316,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
     timetables,
     members,
     currentUser,
-    scope,
+    calendarMemberFilter,
     nowDate,
   ]);
 
@@ -352,12 +453,34 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
     );
   };
 
+  const handlePressAddDay = (section: CalendarDaySection) => {
+    if (activeTimetables.length === 0) {
+      onAddMemo({
+        defaultReminderDate: section.dateYmd,
+        defaultPayerId: targetMemberId || undefined,
+      });
+      return;
+    }
+    setAddDayPickerSection(section);
+  };
+
   const renderDaySection = (section: CalendarDaySection, options?: { isFutureCompact?: boolean }) => {
     const isFutureCompact = Boolean(options?.isFutureCompact);
+    const model = buildDayTimelineModel(section, {
+      targetMemberId,
+      isFutureCompact,
+    });
+
+    const hasExamsOnDate = section.examsOnDate.length > 0;
+    const hasCountdowns = model.examCountdowns.length > 0;
+    const hasBringItems = model.bringItems.length > 0;
+    const hasOverrides = model.overrides.length > 0;
     const hasTodos = section.todos.length > 0;
-    const hasExams = section.examsOnDate.length > 0;
-    const hasTimetables = section.timetableSummaries.length > 0;
-    const hasAnything = hasTodos || hasExams || hasTimetables;
+    const hasSchoolStrips = model.schoolStrips.length > 0;
+    const hasAllDay =
+      hasExamsOnDate || hasCountdowns || hasBringItems || hasOverrides || hasTodos || hasSchoolStrips;
+    const hasTimeline = model.timelineItems.length > 0;
+    const hasAnything = hasAllDay || hasTimeline;
 
     return (
       <View key={section.dateYmd} style={styles.daySectionWrap}>
@@ -398,7 +521,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
           <TouchableOpacity
             style={styles.addDayMemoBtn}
             activeOpacity={0.75}
-            onPress={() => onAddMemo({ defaultReminderDate: section.dateYmd })}
+            onPress={() => handlePressAddDay(section)}
           >
             <Text style={styles.addDayMemoBtnText} maxFontSizeMultiplier={1.06} numberOfLines={1}>
               ＋ 記這天
@@ -406,316 +529,297 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
           </TouchableOpacity>
         </View>
 
-        {/* 當日考試與待辦提醒 */}
-        {(hasExams || hasTodos) && (
-          <View style={styles.dayTodoCard}>
-            {hasExams && (
-              <View style={styles.examDayList}>
-                {section.examsOnDate.map((ex) => (
-                  <View key={`${ex.timetableId}-${ex.title}`} style={styles.examDayBanner}>
-                    <Text style={styles.examDayBannerText} maxFontSizeMultiplier={1.08}>
-                      🎯 {ex.title}（{ex.memberAvatar} {ex.memberName}）
-                    </Text>
+        {/* 路線 B 單日輕量卡片容器：上【全天提醒帶】＋ 下【統一時間軸】 */}
+        {hasAnything ? (
+          <View style={styles.dayUnifiedCard}>
+            {/* A. 上方全天提醒帶 */}
+            {hasAllDay && (
+              <View style={styles.allDaySection}>
+                {/* 當日考試橫幅 */}
+                {hasExamsOnDate && (
+                  <View style={styles.examDayList}>
+                    {section.examsOnDate.map((ex) => (
+                      <View key={`${ex.timetableId}-${ex.title}`} style={styles.examDayBanner}>
+                        <Text style={styles.examDayBannerText} maxFontSizeMultiplier={1.08}>
+                          🎯 {isViewingAllMembers ? `${ex.memberAvatar} ${ex.memberName} · ` : ''}
+                          {ex.title}
+                        </Text>
+                      </View>
+                    ))}
                   </View>
-                ))}
-              </View>
-            )}
-            {section.todos.map((item) => renderTodoCompactRow(item, false))}
-          </View>
-        )}
+                )}
 
-        {/* 當日課表／固定排程／臨時異動卡片 */}
-        {section.timetableSummaries.map((sum) => {
-          const expandKey = `${section.dateYmd}::${sum.timetable.id}`;
-          const isSchoolExpanded = Boolean(expandedSchoolKeys[expandKey]);
-          const hasDinnerEvent = sum.events.some((e) => e.needsDinnerFee);
-          const cleanMemberName = sum.memberName.replace(/\s*\(.*?\)\s*/g, '').trim();
-
-          return (
-            <View key={expandKey} style={styles.memberCard}>
-              {/* 卡片頭部 */}
-              <View style={styles.memberCardHeader}>
-                <View style={styles.memberTitleLeft}>
-                  <Text style={styles.memberAvatar}>{sum.memberAvatar}</Text>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={styles.memberName} maxFontSizeMultiplier={1.12} numberOfLines={1}>
-                      {cleanMemberName}
-                    </Text>
-                    <Text style={styles.timetableSubTitle} maxFontSizeMultiplier={1.06} numberOfLines={1}>
-                      {sum.timetable.title}
-                    </Text>
+                {/* 段考倒數與必帶物品輕量膠囊 */}
+                {(hasCountdowns || hasBringItems) && (
+                  <View style={styles.allDayPillRow}>
+                    {model.examCountdowns.map((cd) => (
+                      <View key={cd.key} style={styles.examBadge}>
+                        <Text style={styles.examBadgeText} maxFontSizeMultiplier={1.05}>
+                          🎯 {isViewingAllMembers ? `${cd.memberAvatar} ` : ''}
+                          {cd.title} {cd.daysRemaining === 0 ? '今天' : `${cd.daysRemaining}天`}
+                        </Text>
+                      </View>
+                    ))}
+                    {model.bringItems.map((br) => (
+                      <View key={br.key} style={styles.bringPill}>
+                        <Text style={styles.bringPillText} maxFontSizeMultiplier={1.05}>
+                          {isViewingAllMembers ? `${br.memberAvatar} ` : ''}
+                          {br.label}
+                        </Text>
+                      </View>
+                    ))}
                   </View>
-                </View>
+                )}
 
-                {sum.nearestExam && !isFutureCompact && (
-                  <View style={styles.examBadge}>
-                    <Text style={styles.examBadgeText} maxFontSizeMultiplier={1.04} numberOfLines={1}>
-                      🎯 {sum.nearestExam.title}{' '}
-                      {sum.nearestExam.daysRemaining === 0
-                        ? '今天'
-                        : `${sum.nearestExam.daysRemaining}天`}
-                    </Text>
+                {/* 單日臨時異動提醒 */}
+                {hasOverrides && (
+                  <View style={styles.overrideList}>
+                    {model.overrides.map((ovItem) => (
+                      <View key={ovItem.key} style={styles.overrideBanner}>
+                        <TouchableOpacity
+                          style={{ flex: 1, minWidth: 0 }}
+                          activeOpacity={0.75}
+                          onPress={() =>
+                            setOverrideEditorReq({
+                              kind: 'override',
+                              timetable: ovItem.timetable,
+                              dateYmd: section.dateYmd,
+                              override: ovItem.override,
+                            })
+                          }
+                        >
+                          <Text style={styles.overrideText} maxFontSizeMultiplier={1.08}>
+                            📌 {isViewingAllMembers ? `${ovItem.memberAvatar} ${ovItem.memberName} · ` : ''}
+                            臨時異動：{ovItem.override.note}
+                            {ovItem.override.dismissalTimeOverride
+                              ? `（放學改 ${ovItem.override.dismissalTimeOverride}）`
+                              : ''}
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          onPress={() =>
+                            handleDeleteOverride(
+                              ovItem.timetable.id,
+                              ovItem.override.id,
+                              ovItem.override.note
+                            )
+                          }
+                        >
+                          <Text style={styles.overrideDeleteText}>✕</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
+                {/* 當日待辦提醒 */}
+                {hasTodos && (
+                  <View style={styles.allDayTodoList}>
+                    {section.todos.map((item) => renderTodoCompactRow(item, false))}
+                  </View>
+                )}
+
+                {/* 學校當日正課極簡折疊條 */}
+                {hasSchoolStrips && (
+                  <View style={styles.schoolStripList}>
+                    {model.schoolStrips.map((strip) => {
+                      const isExpanded = Boolean(expandedSchoolKeys[strip.key]);
+                      return (
+                        <TouchableOpacity
+                          key={strip.key}
+                          style={styles.schoolStripInline}
+                          activeOpacity={0.75}
+                          onPress={() =>
+                            setExpandedSchoolKeys((prev) => ({
+                              ...prev,
+                              [strip.key]: !prev[strip.key],
+                            }))
+                          }
+                        >
+                          <View style={styles.schoolStripHeader}>
+                            <Text
+                              style={styles.schoolStripTitle}
+                              maxFontSizeMultiplier={1.06}
+                              numberOfLines={1}
+                            >
+                              📚 {isViewingAllMembers ? `${strip.memberAvatar} ${strip.memberName} ` : ''}
+                              當日課程 ({strip.summary.schoolClasses.length} 節)
+                            </Text>
+                            <Text style={styles.schoolStripToggle} maxFontSizeMultiplier={1.04}>
+                              {isExpanded ? '收合 ▲' : '明細 ▾'}
+                            </Text>
+                          </View>
+                          {isExpanded ? (
+                            <View style={styles.schoolDetailGrid}>
+                              {strip.summary.schoolClasses.map((sc) => {
+                                const metaText = [sc.cell.teacher, sc.cell.room]
+                                  .filter(Boolean)
+                                  .join(' · ');
+                                return (
+                                  <View key={sc.periodKey} style={styles.schoolDetailChip}>
+                                    <Text style={styles.schoolDetailPeriod} maxFontSizeMultiplier={1.04}>
+                                      {sc.periodLabel}
+                                    </Text>
+                                    <Text style={styles.schoolDetailSubject} maxFontSizeMultiplier={1.08}>
+                                      {sc.cell.subject}
+                                    </Text>
+                                    {metaText ? (
+                                      <Text style={styles.schoolDetailMeta} maxFontSizeMultiplier={1.0}>
+                                        ({metaText})
+                                      </Text>
+                                    ) : null}
+                                  </View>
+                                );
+                              })}
+                            </View>
+                          ) : (
+                            <Text
+                              style={styles.schoolCompactText}
+                              maxFontSizeMultiplier={1.08}
+                              numberOfLines={2}
+                              ellipsizeMode="tail"
+                            >
+                              {strip.summary.schoolClasses
+                                .map((sc) => `${sc.periodKey === 'early' ? '早' : sc.periodKey}:${sc.cell.subject}`)
+                                .join(' · ')}
+                            </Text>
+                          )}
+                        </TouchableOpacity>
+                      );
+                    })}
                   </View>
                 )}
               </View>
+            )}
 
-              {/* 放學時間與必帶膠囊（遠期純異動預告模式可精簡隱藏正課膠囊） */}
-              {!isFutureCompact && (
-                <View style={styles.statusPillRow}>
-                  {sum.timetable.mode === 'school' ? (
-                    sum.dismissalInfo.time ? (
-                      <View style={styles.dismissalPill}>
-                        <Text style={styles.dismissalPillText} maxFontSizeMultiplier={1.06}>
-                          🕔 {sum.dismissalInfo.time} 放學
-                          {sum.dismissalInfo.label ? ` · ${sum.dismissalInfo.label}` : ''}
-                        </Text>
-                      </View>
-                    ) : (
-                      <View style={styles.neutralPill}>
-                        <Text style={styles.neutralPillText} maxFontSizeMultiplier={1.06}>
-                          🌿 {sum.dayLabel}無學校正課
-                        </Text>
-                      </View>
-                    )
-                  ) : (
-                    <View style={styles.neutralPill}>
-                      <Text style={styles.neutralPillText} maxFontSizeMultiplier={1.06}>
-                        🗓️ {sum.events.length} 項排程
-                      </Text>
-                    </View>
-                  )}
+            {/* B. 下方統一時間軸（嚴格依時間由早到晚排列） */}
+            {hasTimeline && (
+              <View
+                style={[
+                  styles.unifiedTimelineWrap,
+                  hasAllDay && styles.unifiedTimelineBorderTop,
+                ]}
+              >
+                {model.timelineItems.map((item, idx) => {
+                  const showMemberPrefix = isViewingAllMembers || item.isExternalPickupTask;
+                  const accentColor = item.isPickupByCurrentUser
+                    ? '#14B8A6'
+                    : isViewingAllMembers
+                    ? getMemberAccentColor(item.memberId)
+                    : item.isExternalPickupTask
+                    ? isDark
+                      ? '#2DD4BF'
+                      : '#0D9488'
+                    : item.kind === 'dismissal'
+                    ? isDark
+                      ? '#2DD4BF'
+                      : '#0F766E'
+                    : colors.brand.primary;
 
-                  {sum.bringReminders.map((badge) => (
-                    <View key={badge} style={styles.bringPill}>
-                      <Text style={styles.bringPillText} maxFontSizeMultiplier={1.06}>
-                        {badge}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-              )}
-
-              {/* 學校當日節次摘錄 */}
-              {!isFutureCompact && sum.timetable.mode === 'school' && sum.schoolClasses.length > 0 && (
-                <TouchableOpacity
-                  style={styles.schoolStripBox}
-                  activeOpacity={0.75}
-                  onPress={() =>
-                    setExpandedSchoolKeys((prev) => ({
-                      ...prev,
-                      [expandKey]: !prev[expandKey],
-                    }))
-                  }
-                >
-                  <View style={styles.schoolStripHeader}>
-                    <Text style={styles.schoolStripTitle} maxFontSizeMultiplier={1.06}>
-                      📚 當日課程 ({sum.schoolClasses.length} 節)
-                    </Text>
-                    <Text style={styles.schoolStripToggle} maxFontSizeMultiplier={1.04}>
-                      {isSchoolExpanded ? '收合 ▲' : '展開明細 ▼'}
-                    </Text>
-                  </View>
-                  {isSchoolExpanded ? (
-                    <View style={styles.schoolDetailGrid}>
-                      {sum.schoolClasses.map((sc) => {
-                        const metaText = [sc.cell.teacher, sc.cell.room]
-                          .filter(Boolean)
-                          .join(' · ');
-                        return (
-                          <View key={sc.periodKey} style={styles.schoolDetailChip}>
-                            <Text style={styles.schoolDetailPeriod} maxFontSizeMultiplier={1.04}>
-                              {sc.periodLabel}
-                            </Text>
-                            <Text style={styles.schoolDetailSubject} maxFontSizeMultiplier={1.08}>
-                              {sc.cell.subject}
-                            </Text>
-                            {metaText ? (
-                              <Text style={styles.schoolDetailMeta} maxFontSizeMultiplier={1.0}>
-                                ({metaText})
-                              </Text>
-                            ) : null}
-                          </View>
-                        );
-                      })}
-                    </View>
-                  ) : (
-                    <Text
-                      style={styles.schoolCompactText}
-                      maxFontSizeMultiplier={1.08}
-                      numberOfLines={2}
-                    >
-                      {sum.schoolClasses
-                        .map((sc) => `${sc.periodKey === 'early' ? '早' : sc.periodKey}:${sc.cell.subject}`)
-                        .join(' · ')}
-                    </Text>
-                  )}
-                </TouchableOpacity>
-              )}
-
-              {/* 放學後／大人固定時段排程（純瀏覽防誤觸，單日調課請用下方「記異動」） */}
-              {!isFutureCompact && sum.events.length > 0 && (
-                <View style={styles.timelineSection}>
-                  {sum.events.map((ev) => (
-                    <View
-                      key={ev.id}
+                  return (
+                    <TouchableOpacity
+                      key={item.key}
                       style={[
-                        styles.eventRow,
-                        ev.isPickupByCurrentUser && styles.eventRowMyPickup,
+                        styles.timelineRow,
+                        idx > 0 && styles.timelineRowDivider,
+                        item.isPickupByCurrentUser && styles.timelineRowMyPickup,
                       ]}
+                      activeOpacity={0.72}
+                      onPress={() =>
+                        setActiveTimelineAction({
+                          dateYmd: section.dateYmd,
+                          item,
+                        })
+                      }
                     >
-                      <View style={styles.eventTimeCol}>
-                        <Text style={styles.eventTimeText} maxFontSizeMultiplier={1.06}>
-                          {ev.startTime}
+                      {/* 左側時間欄 */}
+                      <View style={styles.timelineTimeCol}>
+                        <Text
+                          style={[
+                            styles.timelineTimeText,
+                            item.isPickupByCurrentUser && styles.timelineTimeTextHighlight,
+                          ]}
+                          maxFontSizeMultiplier={1.06}
+                          numberOfLines={1}
+                        >
+                          {item.startTime}
                         </Text>
-                        {ev.endTime ? (
-                          <Text style={styles.eventEndTimeText} maxFontSizeMultiplier={1.02}>
-                            ~{ev.endTime}
+                        {item.endTime ? (
+                          <Text
+                            style={styles.timelineEndTimeText}
+                            maxFontSizeMultiplier={1.02}
+                            numberOfLines={1}
+                          >
+                            ~{item.endTime}
                           </Text>
                         ) : null}
                       </View>
-                      <View style={styles.eventBodyCol}>
-                        <Text style={styles.eventTitleText} maxFontSizeMultiplier={1.1}>
-                          {ev.title}
+
+                      {/* 垂直識別色條 */}
+                      <View style={[styles.timelineAccentBar, { backgroundColor: accentColor }]} />
+
+                      {/* 右側標題與副資訊 */}
+                      <View style={styles.timelineBodyCol}>
+                        <Text
+                          style={[
+                            styles.timelineTitleText,
+                            item.kind === 'dismissal' && styles.timelineTitleDismissal,
+                          ]}
+                          maxFontSizeMultiplier={1.1}
+                        >
+                          {showMemberPrefix ? `${item.memberAvatar} ${item.memberName} · ` : ''}
+                          {item.title}
                         </Text>
-                        {(ev.location || ev.pickupDisplayText) ? (
+
+                        {(item.location || item.pickupDisplayText || item.subtitle) ? (
                           <View style={styles.eventMetaWrap}>
-                            {ev.location ? (
+                            {item.location ? (
                               <Text style={styles.eventLocText} maxFontSizeMultiplier={1.06}>
-                                📍 {ev.location}
+                                📍 {item.location}
                               </Text>
                             ) : null}
-                            {ev.pickupDisplayText ? (
+                            {item.subtitle ? (
+                              <View style={styles.subtleMetaTag}>
+                                <Text style={styles.subtleMetaTagText} maxFontSizeMultiplier={1.02}>
+                                  {item.subtitle}
+                                </Text>
+                              </View>
+                            ) : null}
+                            {item.pickupDisplayText ? (
                               <View
                                 style={[
                                   styles.pickupBadge,
-                                  ev.isPickupByCurrentUser && styles.pickupBadgeHighlight,
+                                  item.isPickupByCurrentUser && styles.pickupBadgeHighlight,
                                 ]}
                               >
                                 <Text
                                   style={[
                                     styles.pickupBadgeText,
-                                    ev.isPickupByCurrentUser && styles.pickupBadgeTextHighlight,
+                                    item.isPickupByCurrentUser && styles.pickupBadgeTextHighlight,
                                   ]}
-                                  maxFontSizeMultiplier={1.06}
+                                  maxFontSizeMultiplier={1.05}
                                 >
-                                  {ev.pickupDisplayText}
-                                  {ev.isOverriddenPickup ? ' (臨調)' : ''}
+                                  {item.pickupDisplayText}
+                                  {item.isOverriddenPickup ? ' (臨調)' : ''}
                                 </Text>
                               </View>
                             ) : null}
                           </View>
                         ) : null}
                       </View>
-                    </View>
-                  ))}
-                </View>
-              )}
 
-              {/* 單日臨時異動列表 */}
-              {sum.dayOverrides.length > 0 && (
-                <View style={styles.overrideList}>
-                  {sum.dayOverrides.map((ov) => (
-                    <View key={ov.id} style={styles.overrideBanner}>
-                      <TouchableOpacity
-                        style={{ flex: 1, minWidth: 0 }}
-                        activeOpacity={0.75}
-                        onPress={() =>
-                          setOverrideEditorReq({
-                            kind: 'override',
-                            timetable: sum.timetable,
-                            dateYmd: section.dateYmd,
-                            override: ov,
-                          })
-                        }
-                      >
-                        <Text style={styles.overrideText} maxFontSizeMultiplier={1.08}>
-                          📌 臨時異動：{ov.note}
-                          {ov.dismissalTimeOverride ? `（放學改 ${ov.dismissalTimeOverride}）` : ''}
-                        </Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        onPress={() => handleDeleteOverride(sum.timetable.id, ov.id, ov.note)}
-                      >
-                        <Text style={styles.overrideDeleteText}>✕</Text>
-                      </TouchableOpacity>
-                    </View>
-                  ))}
-                </View>
-              )}
-
-              {/* 日常高頻動作列（完成後皆停留在原地） */}
-              <View style={styles.cardActionRow}>
-                <TouchableOpacity
-                  style={styles.cardActionChip}
-                  activeOpacity={0.75}
-                  onPress={() =>
-                    setOverrideEditorReq({
-                      kind: 'override',
-                      timetable: sum.timetable,
-                      dateYmd: section.dateYmd,
-                    })
-                  }
-                >
-                  <Text style={styles.cardActionChipText} maxFontSizeMultiplier={1.04}>
-                    📌 記異動
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.cardActionChip}
-                  activeOpacity={0.75}
-                  onPress={() => setPosterTimetable(sum.timetable)}
-                >
-                  <Text style={styles.cardActionChipText} maxFontSizeMultiplier={1.04}>
-                    🗓️ 課表
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.cardActionChip}
-                  activeOpacity={0.75}
-                  onPress={() => {
-                    onQuickAddExpense({
-                      payerId: sum.timetable.member_id,
-                      note: hasDinnerEvent
-                        ? `${cleanMemberName} 課後晚餐／便當`
-                        : `${cleanMemberName} 學校／課程支出`,
-                      merchant: sum.events[0]?.location || '學校／補習班',
-                    });
-                  }}
-                >
-                  <Text style={styles.cardActionChipText} maxFontSizeMultiplier={1.04}>
-                    {hasDinnerEvent ? '🍱 記餐費' : '💸 記支出'}
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.cardActionChip}
-                  activeOpacity={0.75}
-                  onPress={() => {
-                    const itemsHint =
-                      sum.bringReminders.length > 0
-                        ? sum.bringReminders.join('、')
-                        : '文具／教材';
-                    onAddMemo({
-                      defaultReminderDate: section.dateYmd,
-                      defaultPayerId: sum.timetable.member_id,
-                      defaultNote: `[🎒 學校親子] ${cleanMemberName} 準備：${itemsHint}`,
-                    });
-                  }}
-                >
-                  <Text style={styles.cardActionChipText} maxFontSizeMultiplier={1.04}>
-                    📋 轉待辦
-                  </Text>
-                </TouchableOpacity>
+                      {/* 極簡操作暗示箭頭 */}
+                      <Text style={styles.timelineChevron} maxFontSizeMultiplier={1.05}>
+                        ›
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
-            </View>
-          );
-        })}
-
-        {/* 當天無任何行程與待辦 */}
-        {!hasAnything && (
+            )}
+          </View>
+        ) : (
           <View style={styles.emptyDayCard}>
             <Text style={styles.emptyDayText} maxFontSizeMultiplier={1.08}>
               🌿 這一天沒有安排固定課表或待辦提醒
@@ -739,16 +843,21 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
     );
   };
 
-  // 日程表模式下：若某天 (第 2~6 天) 完全空白且非今天/明天，精簡折疊不洗版
+  // 日程表模式下：若某天 (第 2~6 天) 在目前視角完全空白且非今天/明天，精簡折疊不洗版
   const visibleAgendaNearDays = useMemo(() => {
-    return calendarData.nearDaySections.filter(
-      (sec) =>
-        sec.diffDays <= 1 ||
-        sec.todos.length > 0 ||
-        sec.examsOnDate.length > 0 ||
-        sec.timetableSummaries.length > 0
-    );
-  }, [calendarData.nearDaySections]);
+    return calendarData.nearDaySections.filter((sec) => {
+      if (sec.diffDays <= 1) return true;
+      if (sec.todos.length > 0 || sec.examsOnDate.length > 0) return true;
+      const m = buildDayTimelineModel(sec, { targetMemberId });
+      return (
+        m.examCountdowns.length > 0 ||
+        m.bringItems.length > 0 ||
+        m.overrides.length > 0 ||
+        m.schoolStrips.length > 0 ||
+        m.timelineItems.length > 0
+      );
+    });
+  }, [calendarData.nearDaySections, targetMemberId]);
 
   return (
     <View style={styles.root}>
@@ -817,58 +926,90 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
       {/* ==================== 子頁 2：📅 行事曆 ==================== */}
       {activeSubTab === 'calendar' && (
         <View style={{ flex: 1 }}>
-          {/* 單排控制列：左為檢視／選日下拉鈕，右為全家／我的開關 */}
+          {/* 單排控制列（對齊明細頁）：檢視／選日下拉 ＋ 成員下拉 ＋ 一鍵看全家／只看我 */}
           <View style={styles.calControlBox}>
-            <View style={styles.calFilterRow}>
+            <HorizontalScrollView
+              showsHorizontalScrollIndicator={false}
+              showScrollHints
+              scrollHintBgColor={colors.background.card}
+              contentContainerStyle={styles.calFilterScrollContent}
+            >
               <TouchableOpacity
                 style={[
-                  styles.datePickerToggleBtn,
-                  (isMiniCalOpen || calendarMode !== 'agenda') && styles.datePickerToggleBtnActive,
+                  styles.filterChip,
+                  (isMiniCalOpen || calendarMode !== 'agenda') && styles.filterChipActive,
                 ]}
-                activeOpacity={0.75}
+                activeOpacity={0.72}
                 onPress={() => setIsMiniCalOpen((prev) => !prev)}
               >
+                <Text style={styles.filterChipIcon}>📆</Text>
                 <Text
                   style={[
-                    styles.datePickerToggleText,
-                    (isMiniCalOpen || calendarMode !== 'agenda') && styles.datePickerToggleTextActive,
+                    styles.filterChipText,
+                    (isMiniCalOpen || calendarMode !== 'agenda') && styles.filterChipTextActive,
                   ]}
                   numberOfLines={1}
-                  maxFontSizeMultiplier={1.06}
+                  maxFontSizeMultiplier={1.08}
                 >
-                  📆 {calendarModeButtonLabel} {isMiniCalOpen ? '▴' : '▾'}
+                  {calendarModeButtonLabel}
+                </Text>
+                <Text
+                  style={[
+                    styles.filterChipArrow,
+                    (isMiniCalOpen || calendarMode !== 'agenda') && styles.filterChipArrowActive,
+                  ]}
+                >
+                  {isMiniCalOpen ? '▴' : '▾'}
                 </Text>
               </TouchableOpacity>
 
-              <View style={styles.scopeSwitch}>
+              <TouchableOpacity
+                style={[
+                  styles.filterChip,
+                  calendarMemberFilter !== defaultMemberFilter && styles.filterChipActive,
+                ]}
+                activeOpacity={0.72}
+                onPress={() => setIsMemberPickerOpen(true)}
+              >
+                <Text style={styles.filterChipIcon}>{memberPillAvatar}</Text>
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    calendarMemberFilter !== defaultMemberFilter && styles.filterChipTextActive,
+                  ]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.08}
+                >
+                  {memberPillLabel}
+                </Text>
+                <Text
+                  style={[
+                    styles.filterChipArrow,
+                    calendarMemberFilter !== defaultMemberFilter && styles.filterChipArrowActive,
+                  ]}
+                >
+                  ▾
+                </Text>
+              </TouchableOpacity>
+
+              {members.length > 1 && !!currentUser?.id && (
                 <TouchableOpacity
-                  style={[styles.scopeBtn, scope === 'all' && styles.scopeBtnActive]}
-                  activeOpacity={0.75}
-                  onPress={() => setScope('all')}
+                  style={styles.filterQuickToggleChip}
+                  activeOpacity={0.72}
+                  onPress={() =>
+                    setCalendarMemberFilter(isViewingAllMembers ? currentUser.id : 'all')
+                  }
                 >
                   <Text
-                    style={[styles.scopeText, scope === 'all' && styles.scopeTextActive]}
+                    style={styles.filterQuickToggleText}
                     numberOfLines={1}
                     maxFontSizeMultiplier={1.06}
                   >
-                    全家
+                    {isViewingAllMembers ? '👤 只看我' : '👨‍👩‍👧 看全家'}
                   </Text>
                 </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.scopeBtn, scope === 'mine' && styles.scopeBtnActive]}
-                  activeOpacity={0.75}
-                  onPress={() => setScope('mine')}
-                >
-                  <Text
-                    style={[styles.scopeText, scope === 'mine' && styles.scopeTextActive]}
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={1.06}
-                  >
-                    我的
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
+              )}
+            </HorizontalScrollView>
 
             {/* 可收合選日面板（上方整合今天／明天／日程表快捷鍵，下方為固定 7 欄迷你月曆） */}
             {isMiniCalOpen && (
@@ -1351,6 +1492,441 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
         members={members}
         onClose={() => setPosterTimetable(null)}
       />
+
+      {/* ==================== 選擇行事曆成員 Bottom Sheet（風格對齊明細頁） ==================== */}
+      <Modal
+        visible={isMemberPickerOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setIsMemberPickerOpen(false)}
+      >
+        <View style={styles.sheetOverlay}>
+          <TouchableOpacity
+            style={styles.sheetBackdrop}
+            activeOpacity={1}
+            onPress={() => setIsMemberPickerOpen(false)}
+          />
+          <View style={styles.sheetCard}>
+            <View style={styles.sheetHeader}>
+              <View style={{ flex: 1, minWidth: 0, paddingRight: 8 }}>
+                <Text style={styles.sheetTitle} maxFontSizeMultiplier={1.12}>
+                  👤 選擇行事曆成員
+                </Text>
+                <Text style={styles.sheetSubtitle} maxFontSizeMultiplier={1.06}>
+                  可檢視全家時間軸，或單獨查看指定家人的日程與課表
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setIsMemberPickerOpen(false)}
+                style={styles.sheetCloseBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={styles.sheetCloseText} maxFontSizeMultiplier={1.1}>
+                  ✕
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.sheetScroll} showsVerticalScrollIndicator={false}>
+              <View style={styles.sheetOptionList}>
+                {/* 全部成員 */}
+                <TouchableOpacity
+                  style={[
+                    styles.sheetOptionItem,
+                    isViewingAllMembers && styles.sheetOptionItemActive,
+                  ]}
+                  activeOpacity={0.75}
+                  onPress={() => {
+                    setCalendarMemberFilter('all');
+                    setIsMemberPickerOpen(false);
+                  }}
+                >
+                  <View style={styles.sheetOptionLeft}>
+                    <View
+                      style={[
+                        styles.sheetOptionIconBox,
+                        isViewingAllMembers && styles.sheetOptionIconBoxActive,
+                      ]}
+                    >
+                      <Text style={styles.sheetOptionIcon}>👨‍👩‍👧</Text>
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text
+                        style={[
+                          styles.sheetOptionLabel,
+                          isViewingAllMembers && styles.sheetOptionLabelActive,
+                        ]}
+                        maxFontSizeMultiplier={1.1}
+                      >
+                        全部成員
+                      </Text>
+                      <Text style={styles.sheetOptionSub} maxFontSizeMultiplier={1.05}>
+                        合併顯示全家行程、課表與提醒
+                      </Text>
+                    </View>
+                  </View>
+                  {isViewingAllMembers && <Text style={styles.sheetCheckIcon}>✓</Text>}
+                </TouchableOpacity>
+
+                {/* 各家庭成員（本人置頂） */}
+                {orderedMembersForPicker.map((mem) => {
+                  const isMe = mem.id === currentUser?.id;
+                  const isSelected = calendarMemberFilter === mem.id;
+                  const memAvatar = (mem.custom_avatar || mem.avatar_url || '👤').trim();
+                  const memCleanName = stripMemberParen(mem.custom_name || mem.display_name || '家人');
+                  const memTimetables = activeTimetables.filter((t) => t.member_id === mem.id);
+                  const subText =
+                    memTimetables.length > 0
+                      ? memTimetables.map((t) => t.title).join('、')
+                      : '個人待辦與接送行程';
+
+                  return (
+                    <TouchableOpacity
+                      key={mem.id}
+                      style={[
+                        styles.sheetOptionItem,
+                        isSelected && styles.sheetOptionItemActive,
+                      ]}
+                      activeOpacity={0.75}
+                      onPress={() => {
+                        setCalendarMemberFilter(mem.id);
+                        setIsMemberPickerOpen(false);
+                      }}
+                    >
+                      <View style={styles.sheetOptionLeft}>
+                        <View
+                          style={[
+                            styles.sheetOptionIconBox,
+                            isSelected && styles.sheetOptionIconBoxActive,
+                          ]}
+                        >
+                          <Text style={styles.sheetOptionIcon}>{memAvatar}</Text>
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text
+                            style={[
+                              styles.sheetOptionLabel,
+                              isSelected && styles.sheetOptionLabelActive,
+                            ]}
+                            maxFontSizeMultiplier={1.1}
+                          >
+                            {memCleanName}
+                            {isMe ? ' (我)' : ''}
+                          </Text>
+                          <Text
+                            style={styles.sheetOptionSub}
+                            maxFontSizeMultiplier={1.05}
+                            numberOfLines={1}
+                          >
+                            {subText}
+                          </Text>
+                        </View>
+                      </View>
+                      {isSelected && <Text style={styles.sheetCheckIcon}>✓</Text>}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ==================== 時間軸事件快捷動作 Bottom Sheet ==================== */}
+      <Modal
+        visible={Boolean(activeTimelineAction)}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setActiveTimelineAction(null)}
+      >
+        <View style={styles.sheetOverlay}>
+          <TouchableOpacity
+            style={styles.sheetBackdrop}
+            activeOpacity={1}
+            onPress={() => setActiveTimelineAction(null)}
+          />
+          {activeTimelineAction && (() => {
+            const { dateYmd, item } = activeTimelineAction;
+            const isSchoolMode = item.timetable.mode === 'school';
+            const cleanName = item.memberName;
+            const metaParts: string[] = [];
+            metaParts.push(`${dateYmd.slice(5)} ${item.startTime}${item.endTime ? `~${item.endTime}` : ''}`);
+            if (item.location) metaParts.push(`📍 ${item.location}`);
+            if (item.pickupDisplayText) metaParts.push(item.pickupDisplayText);
+
+            return (
+              <View style={styles.sheetCard}>
+                <View style={styles.sheetHeader}>
+                  <View style={{ flex: 1, minWidth: 0, paddingRight: 8 }}>
+                    <Text style={styles.sheetTitle} maxFontSizeMultiplier={1.12} numberOfLines={2}>
+                      {item.memberAvatar} {cleanName} · {item.title}
+                    </Text>
+                    <Text style={styles.sheetSubtitle} maxFontSizeMultiplier={1.06}>
+                      {metaParts.join(' · ')}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => setActiveTimelineAction(null)}
+                    style={styles.sheetCloseBtn}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Text style={styles.sheetCloseText} maxFontSizeMultiplier={1.1}>
+                      ✕
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.sheetOptionList}>
+                  <TouchableOpacity
+                    style={styles.sheetActionBtn}
+                    activeOpacity={0.75}
+                    onPress={() => {
+                      const targetTt = item.timetable;
+                      setActiveTimelineAction(null);
+                      setOverrideEditorReq({
+                        kind: 'override',
+                        timetable: targetTt,
+                        dateYmd,
+                      });
+                    }}
+                  >
+                    <Text style={styles.sheetActionIcon}>📌</Text>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.sheetActionLabel} maxFontSizeMultiplier={1.1}>
+                        {isSchoolMode ? '記這天異動／換人接' : '登記這天異動'}
+                      </Text>
+                      <Text style={styles.sheetActionSub} maxFontSizeMultiplier={1.04}>
+                        {isSchoolMode
+                          ? '調整放學時間、臨時停課或改派家人接送'
+                          : '記錄這一天臨時改時間、請假或停一次'}
+                      </Text>
+                    </View>
+                    <Text style={styles.sheetActionArrow}>›</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.sheetActionBtn}
+                    activeOpacity={0.75}
+                    onPress={() => {
+                      setActiveTimelineAction(null);
+                      if (item.needsDinnerFee) {
+                        onQuickAddExpense({
+                          payerId: item.timetable.member_id,
+                          note: `${cleanName} ${item.title}晚餐／便當`,
+                          merchant: item.location || item.title,
+                        });
+                      } else if (isSchoolMode) {
+                        onQuickAddExpense({
+                          payerId: item.timetable.member_id,
+                          note: `${cleanName} ${item.title}支出`,
+                          merchant: item.location || item.title,
+                        });
+                      } else {
+                        onQuickAddExpense({
+                          payerId: item.timetable.member_id,
+                          note: `${cleanName} ${item.title}`,
+                          merchant: item.location || item.title,
+                        });
+                      }
+                    }}
+                  >
+                    <Text style={styles.sheetActionIcon}>
+                      {item.needsDinnerFee ? '🍱' : '💸'}
+                    </Text>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.sheetActionLabel} maxFontSizeMultiplier={1.1}>
+                        {item.needsDinnerFee
+                          ? '記這堂餐費'
+                          : isSchoolMode
+                          ? '記學校／課程支出'
+                          : '記這筆行程支出'}
+                      </Text>
+                      <Text style={styles.sheetActionSub} maxFontSizeMultiplier={1.04}>
+                        自動帶入成員與項目名稱，快速新增記帳
+                      </Text>
+                    </View>
+                    <Text style={styles.sheetActionArrow}>›</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.sheetActionBtn}
+                    activeOpacity={0.75}
+                    onPress={() => {
+                      const targetTt = item.timetable;
+                      setActiveTimelineAction(null);
+                      setPosterTimetable(targetTt);
+                    }}
+                  >
+                    <Text style={styles.sheetActionIcon}>🗓️</Text>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.sheetActionLabel} maxFontSizeMultiplier={1.1}>
+                        {isSchoolMode ? '查看完整一頁課表' : '查看完整排程表'}
+                      </Text>
+                      <Text style={styles.sheetActionSub} maxFontSizeMultiplier={1.04}>
+                        開啟「{item.timetable.title}」一頁總覽
+                      </Text>
+                    </View>
+                    <Text style={styles.sheetActionArrow}>›</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.sheetActionBtn}
+                    activeOpacity={0.75}
+                    onPress={() => {
+                      setActiveTimelineAction(null);
+                      if (isSchoolMode) {
+                        const bringHint =
+                          item.summary.bringReminders.length > 0
+                            ? item.summary.bringReminders.join('、')
+                            : item.title;
+                        onAddMemo({
+                          defaultReminderDate: dateYmd,
+                          defaultPayerId: item.timetable.member_id,
+                          defaultNote: `[🎒 學校親子] ${cleanName} 準備：${bringHint}`,
+                        });
+                      } else {
+                        onAddMemo({
+                          defaultReminderDate: dateYmd,
+                          defaultPayerId: item.timetable.member_id,
+                          defaultNote: `${cleanName} ${item.title}`,
+                        });
+                      }
+                    }}
+                  >
+                    <Text style={styles.sheetActionIcon}>📋</Text>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.sheetActionLabel} maxFontSizeMultiplier={1.1}>
+                        轉為待辦提醒
+                      </Text>
+                      <Text style={styles.sheetActionSub} maxFontSizeMultiplier={1.04}>
+                        在 {dateYmd.slice(5)} 建立一筆可勾選的待辦事項
+                      </Text>
+                    </View>
+                    <Text style={styles.sheetActionArrow}>›</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            );
+          })()}
+        </View>
+      </Modal>
+
+      {/* ==================== 「＋ 記這天」輕量選擇 Bottom Sheet ==================== */}
+      <Modal
+        visible={Boolean(addDayPickerSection)}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setAddDayPickerSection(null)}
+      >
+        <View style={styles.sheetOverlay}>
+          <TouchableOpacity
+            style={styles.sheetBackdrop}
+            activeOpacity={1}
+            onPress={() => setAddDayPickerSection(null)}
+          />
+          {addDayPickerSection && (() => {
+            const targetDate = addDayPickerSection.dateYmd;
+            const relevantTimetables = targetMemberId
+              ? activeTimetables.filter(
+                  (tt) =>
+                    tt.member_id === targetMemberId ||
+                    addDayPickerSection.timetableSummaries.some(
+                      (s) => s.timetable.id === tt.id
+                    )
+                )
+              : activeTimetables;
+            const overrideCandidates =
+              relevantTimetables.length > 0 ? relevantTimetables : activeTimetables;
+
+            return (
+              <View style={styles.sheetCard}>
+                <View style={styles.sheetHeader}>
+                  <View style={{ flex: 1, minWidth: 0, paddingRight: 8 }}>
+                    <Text style={styles.sheetTitle} maxFontSizeMultiplier={1.12}>
+                      ＋ 記 {addDayPickerSection.shortDateLabel} ({addDayPickerSection.dayLabel})
+                    </Text>
+                    <Text style={styles.sheetSubtitle} maxFontSizeMultiplier={1.06}>
+                      選擇要新增這天的待辦提醒或課表臨時異動
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => setAddDayPickerSection(null)}
+                    style={styles.sheetCloseBtn}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Text style={styles.sheetCloseText} maxFontSizeMultiplier={1.1}>
+                      ✕
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView style={styles.sheetScroll} showsVerticalScrollIndicator={false}>
+                  <View style={styles.sheetOptionList}>
+                    <TouchableOpacity
+                      style={styles.sheetActionBtn}
+                      activeOpacity={0.75}
+                      onPress={() => {
+                        setAddDayPickerSection(null);
+                        onAddMemo({
+                          defaultReminderDate: targetDate,
+                          defaultPayerId: targetMemberId || undefined,
+                        });
+                      }}
+                    >
+                      <Text style={styles.sheetActionIcon}>📋</Text>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={styles.sheetActionLabel} maxFontSizeMultiplier={1.1}>
+                          新增這天待辦提醒
+                        </Text>
+                        <Text style={styles.sheetActionSub} maxFontSizeMultiplier={1.04}>
+                          記錄繳費、購買、回診或家務提醒
+                        </Text>
+                      </View>
+                      <Text style={styles.sheetActionArrow}>›</Text>
+                    </TouchableOpacity>
+
+                    {overrideCandidates.map((tt) => {
+                      const mem = members.find((m) => m.id === tt.member_id);
+                      const av = (mem?.custom_avatar || mem?.avatar_url || '👤').trim();
+                      const nm = stripMemberParen(mem?.custom_name || mem?.display_name || '成員');
+                      return (
+                        <TouchableOpacity
+                          key={tt.id}
+                          style={styles.sheetActionBtn}
+                          activeOpacity={0.75}
+                          onPress={() => {
+                            setAddDayPickerSection(null);
+                            setOverrideEditorReq({
+                              kind: 'override',
+                              timetable: tt,
+                              dateYmd: targetDate,
+                            });
+                          }}
+                        >
+                          <Text style={styles.sheetActionIcon}>📌</Text>
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={styles.sheetActionLabel} maxFontSizeMultiplier={1.1}>
+                              登記異動：{av} {nm}
+                            </Text>
+                            <Text
+                              style={styles.sheetActionSub}
+                              maxFontSizeMultiplier={1.04}
+                              numberOfLines={1}
+                            >
+                              {tt.title}
+                            </Text>
+                          </View>
+                          <Text style={styles.sheetActionArrow}>›</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </ScrollView>
+              </View>
+            );
+          })()}
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -1427,12 +2003,68 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     // 行事曆控制列
     calControlBox: {
       backgroundColor: colors.background.card,
-      paddingHorizontal: 12,
       paddingTop: 8,
       paddingBottom: 10,
       borderBottomWidth: 1,
       borderBottomColor: colors.border.default,
       gap: 8,
+    },
+    calFilterScrollContent: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 12,
+      gap: 6,
+    },
+    filterChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: isDark ? colors.background.cardSubtle : colors.background.canvas,
+      paddingVertical: 6,
+      paddingHorizontal: 10,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: colors.border.default,
+      gap: 4,
+      flexShrink: 0,
+    },
+    filterChipActive: {
+      backgroundColor: colors.brand.primarySubtle,
+      borderColor: colors.brand.primary,
+    },
+    filterChipIcon: {
+      fontSize: 13.5,
+    },
+    filterChipText: {
+      fontSize: 12.5,
+      fontWeight: '700',
+      color: colors.text.primary,
+    },
+    filterChipTextActive: {
+      color: colors.brand.primaryText,
+      fontWeight: '800',
+    },
+    filterChipArrow: {
+      fontSize: 11,
+      color: colors.text.muted,
+    },
+    filterChipArrowActive: {
+      color: colors.brand.primaryText,
+    },
+    filterQuickToggleChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: isDark ? colors.background.cardSubtle : colors.background.canvas,
+      paddingVertical: 6,
+      paddingHorizontal: 10,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: colors.border.default,
+      flexShrink: 0,
+    },
+    filterQuickToggleText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.text.secondary,
     },
     miniCalQuickRow: {
       flexDirection: 'row',
@@ -1459,34 +2091,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     calModeTextActive: {
       color: colors.brand.onPrimary,
-      fontWeight: '800',
-    },
-    calFilterRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 8,
-    },
-    datePickerToggleBtn: {
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-      borderRadius: 10,
-      backgroundColor: colors.background.cardSubtle,
-      borderWidth: 1,
-      borderColor: colors.border.default,
-      flexShrink: 1,
-    },
-    datePickerToggleBtnActive: {
-      backgroundColor: colors.brand.primarySubtle,
-      borderColor: colors.brand.primaryBorder,
-    },
-    datePickerToggleText: {
-      fontSize: 12.5,
-      fontWeight: '700',
-      color: colors.text.primary,
-    },
-    datePickerToggleTextActive: {
-      color: colors.brand.primaryText,
       fontWeight: '800',
     },
     scopeSwitch: {
@@ -1518,6 +2122,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     // 迷你月曆（嚴格 7 欄）
     miniCalCard: {
       marginTop: 2,
+      marginHorizontal: 12,
       borderRadius: 14,
       backgroundColor: colors.background.cardSubtle,
       borderWidth: 1,
@@ -1812,130 +2417,178 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.text.muted,
     },
 
-    // 成員課表卡片
-    memberCard: {
+    // 路線 B 單日輕量卡片容器（上全天提醒帶 ＋ 下統一時間軸）
+    dayUnifiedCard: {
       borderRadius: 14,
       backgroundColor: colors.background.card,
       borderWidth: 1,
       borderColor: colors.border.default,
-      padding: 12,
-      gap: 8,
+      overflow: 'hidden',
     },
-    memberCardHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 8,
+    allDaySection: {
+      paddingHorizontal: 10,
+      paddingVertical: 9,
+      gap: 7,
+      backgroundColor: isDark ? colors.background.cardSubtle : '#FAFBFD',
     },
-    memberTitleLeft: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      flex: 1,
-      minWidth: 0,
-    },
-    memberAvatar: {
-      fontSize: 24,
-    },
-    memberName: {
-      fontSize: 14.5,
-      fontWeight: '800',
-      color: colors.text.primary,
-    },
-    timetableSubTitle: {
-      fontSize: 11.5,
-      color: colors.text.secondary,
-    },
-    examBadge: {
-      paddingHorizontal: 8,
-      paddingVertical: 4,
-      borderRadius: 10,
-      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7',
-      borderWidth: 1,
-      borderColor: isDark ? 'rgba(251, 191, 36, 0.45)' : '#FCD34D',
-      flexShrink: 0,
-    },
-    examBadgeText: {
-      fontSize: 11,
-      fontWeight: '800',
-      color: isDark ? '#FCD34D' : '#92400E',
-    },
-    statusPillRow: {
+    allDayPillRow: {
       flexDirection: 'row',
       flexWrap: 'wrap',
       gap: 6,
     },
-    dismissalPill: {
-      paddingHorizontal: 9,
-      paddingVertical: 4,
-      borderRadius: 10,
-      backgroundColor: isDark ? 'rgba(20, 184, 166, 0.18)' : '#CCFBF1',
-      borderWidth: 1,
-      borderColor: isDark ? 'rgba(45, 212, 191, 0.4)' : '#5EEAD4',
+    allDayTodoList: {
+      gap: 5,
     },
-    dismissalPillText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: isDark ? '#5EEAD4' : '#0F766E',
+    schoolStripList: {
+      gap: 5,
     },
-    neutralPill: {
-      paddingHorizontal: 9,
-      paddingVertical: 4,
-      borderRadius: 10,
-      backgroundColor: colors.background.cardSubtle,
+    schoolStripInline: {
+      borderRadius: 9,
+      backgroundColor: colors.background.card,
       borderWidth: 1,
       borderColor: colors.border.default,
+      paddingHorizontal: 9,
+      paddingVertical: 6,
+      gap: 4,
     },
-    neutralPillText: {
-      fontSize: 12,
+    unifiedTimelineWrap: {
+      backgroundColor: colors.background.card,
+    },
+    unifiedTimelineBorderTop: {
+      borderTopWidth: 1,
+      borderTopColor: colors.border.default,
+    },
+    timelineRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingVertical: 9,
+      paddingHorizontal: 11,
+      gap: 10,
+    },
+    timelineRowDivider: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border.default,
+    },
+    timelineRowMyPickup: {
+      backgroundColor: isDark ? 'rgba(20, 184, 166, 0.14)' : '#F0FDFA',
+    },
+    timelineTimeCol: {
+      width: 52,
+      flexShrink: 0,
+      alignItems: 'flex-end',
+    },
+    timelineTimeText: {
+      fontSize: 13,
+      fontWeight: '800',
+      color: colors.text.primary,
+    },
+    timelineTimeTextHighlight: {
+      color: isDark ? '#5EEAD4' : '#0F766E',
+    },
+    timelineEndTimeText: {
+      fontSize: 11,
+      color: colors.text.muted,
+      marginTop: 1,
+    },
+    timelineAccentBar: {
+      width: 3.5,
+      alignSelf: 'stretch',
+      minHeight: 22,
+      borderRadius: 2,
+      flexShrink: 0,
+    },
+    timelineBodyCol: {
+      flex: 1,
+      minWidth: 0,
+      gap: 3,
+    },
+    timelineTitleText: {
+      fontSize: 13.5,
       fontWeight: '700',
-      color: colors.text.secondary,
+      color: colors.text.primary,
+      lineHeight: 19,
+    },
+    timelineTitleDismissal: {
+      color: isDark ? '#5EEAD4' : '#0F766E',
+      fontWeight: '800',
+    },
+    timelineChevron: {
+      fontSize: 18,
+      fontWeight: '600',
+      color: colors.text.muted,
+      flexShrink: 0,
+      paddingLeft: 2,
+    },
+    subtleMetaTag: {
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+      borderRadius: 6,
+      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.18)' : '#FEF3C7',
+    },
+    subtleMetaTagText: {
+      fontSize: 10.5,
+      fontWeight: '700',
+      color: isDark ? '#FCD34D' : '#92400E',
+    },
+
+    // 膠囊樣式
+    examBadge: {
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 9,
+      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7',
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(251, 191, 36, 0.45)' : '#FCD34D',
+      flexShrink: 1,
+    },
+    examBadgeText: {
+      fontSize: 11.5,
+      fontWeight: '800',
+      color: isDark ? '#FCD34D' : '#92400E',
     },
     bringPill: {
-      paddingHorizontal: 9,
-      paddingVertical: 4,
-      borderRadius: 10,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 9,
       backgroundColor: colors.brand.primarySubtle,
       borderWidth: 1,
       borderColor: colors.brand.primaryBorder,
+      flexShrink: 1,
     },
     bringPillText: {
-      fontSize: 12,
+      fontSize: 11.5,
       fontWeight: '700',
       color: colors.brand.primaryText,
-    },
-    schoolStripBox: {
-      borderRadius: 10,
-      backgroundColor: colors.background.cardSubtle,
-      borderWidth: 1,
-      borderColor: colors.border.default,
-      padding: 9,
-      gap: 6,
     },
     schoolStripHeader: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      gap: 8,
     },
     schoolStripTitle: {
       fontSize: 12,
       fontWeight: '800',
       color: colors.text.primary,
+      flex: 1,
+      minWidth: 0,
     },
     schoolStripToggle: {
       fontSize: 11.5,
       fontWeight: '700',
       color: colors.brand.primaryText,
+      flexShrink: 0,
     },
     schoolCompactText: {
-      fontSize: 12.5,
+      fontSize: 12,
       color: colors.text.secondary,
-      lineHeight: 18,
+      lineHeight: 17,
     },
     schoolDetailGrid: {
       flexDirection: 'row',
       flexWrap: 'wrap',
       gap: 6,
+      marginTop: 4,
     },
     schoolDetailChip: {
       flexDirection: 'row',
@@ -1944,7 +2597,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingHorizontal: 8,
       paddingVertical: 4,
       borderRadius: 8,
-      backgroundColor: colors.background.card,
+      backgroundColor: colors.background.cardSubtle,
       borderWidth: 1,
       borderColor: colors.border.default,
     },
@@ -1962,47 +2615,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontSize: 11,
       color: colors.text.secondary,
     },
-    timelineSection: {
-      gap: 6,
-    },
-    eventRow: {
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      gap: 10,
-      paddingVertical: 7,
-      paddingHorizontal: 9,
-      borderRadius: 10,
-      backgroundColor: colors.background.cardSubtle,
-      borderLeftWidth: 3,
-      borderLeftColor: colors.brand.primary,
-    },
-    eventRowMyPickup: {
-      borderLeftColor: '#14B8A6',
-      backgroundColor: isDark ? 'rgba(20, 184, 166, 0.14)' : '#F0FDFA',
-    },
-    eventTimeCol: {
-      width: 52,
-      flexShrink: 0,
-    },
-    eventTimeText: {
-      fontSize: 12.5,
-      fontWeight: '800',
-      color: colors.text.primary,
-    },
-    eventEndTimeText: {
-      fontSize: 11,
-      color: colors.text.muted,
-    },
-    eventBodyCol: {
-      flex: 1,
-      minWidth: 0,
-      gap: 3,
-    },
-    eventTitleText: {
-      fontSize: 13.5,
-      fontWeight: '700',
-      color: colors.text.primary,
-    },
     eventMetaWrap: {
       flexDirection: 'row',
       flexWrap: 'wrap',
@@ -2017,7 +2629,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingHorizontal: 7,
       paddingVertical: 2,
       borderRadius: 7,
-      backgroundColor: colors.background.card,
+      backgroundColor: colors.background.cardSubtle,
       borderWidth: 1,
       borderColor: colors.border.default,
     },
@@ -2026,7 +2638,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderColor: isDark ? 'rgba(45, 212, 191, 0.5)' : '#5EEAD4',
     },
     pickupBadgeText: {
-      fontSize: 11.5,
+      fontSize: 11,
       fontWeight: '700',
       color: colors.text.secondary,
     },
@@ -2059,24 +2671,155 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: '800',
       color: isDark ? '#FCA5A5' : '#DC2626',
     },
-    cardActionRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 6,
-      paddingTop: 2,
+
+    // 底部輕量 Bottom Sheet 共用樣式
+    sheetOverlay: {
+      flex: 1,
+      backgroundColor: 'rgba(15, 23, 42, 0.55)',
+      justifyContent: 'flex-end',
     },
-    cardActionChip: {
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-      borderRadius: 10,
+    sheetBackdrop: {
+      flex: 1,
+    },
+    sheetCard: {
+      backgroundColor: colors.background.card,
+      borderTopLeftRadius: 20,
+      borderTopRightRadius: 20,
+      borderTopWidth: 1,
+      borderColor: colors.border.default,
+      paddingHorizontal: 16,
+      paddingTop: 16,
+      paddingBottom: Platform.OS === 'ios' ? 30 : 20,
+      maxHeight: '75%',
+    },
+    sheetHeader: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      marginBottom: 12,
+    },
+    sheetTitle: {
+      fontSize: 16,
+      fontWeight: '800',
+      color: colors.text.primary,
+    },
+    sheetSubtitle: {
+      fontSize: 12,
+      color: colors.text.secondary,
+      marginTop: 3,
+      lineHeight: 17,
+    },
+    sheetCloseBtn: {
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      backgroundColor: colors.background.cardSubtle,
+      borderWidth: 1,
+      borderColor: colors.border.default,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    sheetCloseText: {
+      fontSize: 13,
+      fontWeight: '800',
+      color: colors.text.secondary,
+    },
+    sheetScroll: {
+      maxHeight: 360,
+    },
+    sheetOptionList: {
+      gap: 8,
+    },
+    sheetOptionItem: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 11,
+      borderRadius: 13,
       backgroundColor: colors.background.cardSubtle,
       borderWidth: 1,
       borderColor: colors.border.default,
     },
-    cardActionChipText: {
-      fontSize: 12,
-      fontWeight: '700',
+    sheetOptionItemActive: {
+      backgroundColor: colors.brand.primarySubtle,
+      borderColor: colors.brand.primary,
+    },
+    sheetOptionLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      flex: 1,
+      minWidth: 0,
+    },
+    sheetOptionIconBox: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      backgroundColor: colors.background.card,
+      borderWidth: 1,
+      borderColor: colors.border.default,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    sheetOptionIconBoxActive: {
+      borderColor: colors.brand.primary,
+    },
+    sheetOptionIcon: {
+      fontSize: 19,
+    },
+    sheetOptionLabel: {
+      fontSize: 14,
+      fontWeight: '800',
       color: colors.text.primary,
+    },
+    sheetOptionLabelActive: {
+      color: colors.brand.primaryText,
+    },
+    sheetOptionSub: {
+      fontSize: 12,
+      color: colors.text.secondary,
+      marginTop: 1,
+    },
+    sheetCheckIcon: {
+      fontSize: 16,
+      fontWeight: '900',
+      color: colors.brand.primaryText,
+      flexShrink: 0,
+    },
+    sheetActionBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 12,
+      borderRadius: 13,
+      backgroundColor: colors.background.cardSubtle,
+      borderWidth: 1,
+      borderColor: colors.border.default,
+    },
+    sheetActionIcon: {
+      fontSize: 20,
+      flexShrink: 0,
+    },
+    sheetActionLabel: {
+      fontSize: 14,
+      fontWeight: '800',
+      color: colors.text.primary,
+    },
+    sheetActionSub: {
+      fontSize: 12,
+      color: colors.text.secondary,
+      marginTop: 1,
+    },
+    sheetActionArrow: {
+      fontSize: 18,
+      fontWeight: '700',
+      color: colors.text.muted,
+      flexShrink: 0,
     },
 
     // 空狀態 & 未來分隔
