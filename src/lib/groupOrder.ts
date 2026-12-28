@@ -119,6 +119,7 @@ export function detectCollaborativeOrderMode(title?: string, content?: string): 
   }
 
   const choreKeywords = [
+    '🏅 任務獎勵', '🏅 獎勵', '任務獎勵',
     '🧹 家庭家務', '🧹 家事懸賞', '🧹 家事', '🧹 大掃除', '🧹 打掃', '🧹 清潔',
     '🏆 獎學金懸賞', '🏆 獎學金', '🏆 懸賞',
     '【家事】', '【懸賞】', '【大掃除】', '【任務】', '【打掃】', '【清潔】', '【分工】', '【獎學金】', '【獎勵】',
@@ -132,6 +133,7 @@ export function detectCollaborativeOrderMode(title?: string, content?: string): 
   }
 
   const parcelKeywords = [
+    '📦 網購包裹', '網購包裹',
     '📦 網購湊單', '📦 包裹代領', '📦 網購', '📦 包裹', '📦 取貨', '📦 湊免運',
     '【網購】', '【湊單】', '【湊免運】', '【包裹】', '【取貨】', '【代領】',
     '[網購]', '[湊單]', '[湊免運]', '[包裹]', '[取貨]', '[代領]',
@@ -202,10 +204,12 @@ export function isGroupOrderMemo(title?: string, content?: string): boolean {
     '【我要買】', '[我要買]', '【+我要買】', '[+我要買]',
     '我要買', '+我要買', '＋我要買', '追加補貨', '採買補貨',
     '賣場：', '賣場:', '超市：', '超市:', '超商：', '超商:', '店家：', '店家:', '平台：', '平台:',
+    '📦 網購包裹', '網購包裹',
     '📦 網購湊單', '📦 包裹代領', '📦 網購', '📦 包裹', '📦 取貨', '📦 湊免運',
     '【網購】', '【湊單】', '【湊免運】', '【包裹】', '【取貨】', '【代領】',
     '[網購]', '[湊單]', '[湊免運]', '[包裹]', '[取貨]', '[代領]',
     '網購湊單', '包裹代領', '湊免運',
+    '🏅 任務獎勵', '🏅 獎勵', '任務獎勵',
     '🧹 家庭家務', '🧹 家事懸賞', '🧹 家事', '🧹 大掃除', '🧹 打掃', '🧹 清潔',
     '🏆 獎學金懸賞', '🏆 獎學金', '🏆 懸賞',
     '【家事】', '【懸賞】', '【大掃除】', '【任務】', '【打掃】', '【清潔】', '【分工】', '【獎學金】', '【獎勵】',
@@ -246,9 +250,9 @@ export function isGroupOrderMemo(title?: string, content?: string): boolean {
     '訂飲料', '訂便當', '團購',
     '採買清單', '補貨清單', '超市採買', '賣場採買', '我要買', '+我要買', '＋我要買', '買菜', '補貨',
     '好市多', 'costco', '全聯', '家樂福', '大潤發', '愛買', '美廉社',
-    '網購', '湊單', '湊免運', '包裹', '取貨', '代領', '店到店',
+    '網購', '網購包裹', '湊單', '湊免運', '包裹', '取貨', '代領', '店到店',
     '蝦皮', 'shopee', '酷澎', 'coupang', 'momo', 'pchome', '淘寶',
-    '家務', '家事', '大掃除', '打掃', '清潔', '懸賞', '分工', '跑腿',
+    '家務', '家事', '大掃除', '打掃', '清潔', '懸賞', '任務獎勵', '分工', '跑腿',
     '投票', '決策',
   ];
 
@@ -356,7 +360,7 @@ export function extractStoreNameFromMemo(title?: string, content?: string): stri
       .trim();
     const genericChoreTitles = [
       '生活記事', '生活備忘', '日常備忘', '日常記事', '待辦清單', '待辦事項', '備忘錄',
-      '家事懸賞', '任務懸賞', '家事分工', '家庭家務', '家庭任務',
+      '家事懸賞', '任務懸賞', '任務獎勵', '家事分工', '家庭家務', '家庭任務',
     ];
     if (cleanTitle && cleanTitle.length <= 24 && !genericChoreTitles.includes(cleanTitle)) {
       return cleanTitle;
@@ -2237,4 +2241,67 @@ export function getCollaborativeBoardUiMeta(
         appendBtnText: '＋ 我也要',
       };
   }
+}
+
+export interface CollaborativeBoardBadgeInfo {
+  mode: CollaborativeOrderMode;
+  isScholarship: boolean;
+  shortLabel: string;
+  boardName: string;
+  description: string;
+}
+
+/**
+ * 依據記事標題與內容即時回傳命中的協作看板徽章與說明資訊（編輯器右上角膠囊專用）
+ * 未命中任何協作看板時回傳 null
+ */
+export function getCollaborativeBoardBadgeInfo(
+  title?: string,
+  content?: string
+): CollaborativeBoardBadgeInfo | null {
+  if (!isGroupOrderMemo(title, content)) {
+    return null;
+  }
+  const mode = detectCollaborativeOrderMode(title, content);
+  const isScholarship = mode === 'chore' && isScholarshipBountyMemo(title, content);
+
+  let shortLabel = '⚡ 點餐開團';
+  let boardName = '🧋 點餐開團看板';
+
+  switch (mode) {
+    case 'grocery':
+      shortLabel = '⚡ 採買清單';
+      boardName = '🛒 採買清單看板';
+      break;
+    case 'parcel':
+      shortLabel = '⚡ 網購包裹';
+      boardName = '📦 網購包裹看板';
+      break;
+    case 'chore':
+      if (isScholarship) {
+        shortLabel = '⚡ 獎學金榜';
+        boardName = '🏆 獎學金懸賞榜';
+      } else {
+        shortLabel = '⚡ 任務獎勵';
+        boardName = '🏅 任務獎勵看板';
+      }
+      break;
+    case 'vote':
+      shortLabel = '⚡ 家庭投票';
+      boardName = '🗳️ 家庭投票看板';
+      break;
+    case 'food':
+    default:
+      shortLabel = '⚡ 點餐開團';
+      boardName = '🧋 點餐開團看板';
+      break;
+  }
+
+  return {
+    mode,
+    isScholarship,
+    shortLabel,
+    boardName,
+    description: `此記事已自動啟用「${boardName}」，儲存後會自動設為全家共享並常駐首頁最上方（不佔置頂名額）。\n\n若僅想記錄為一般生活記事，點下方「🏷️ 標籤」改選一般生活標籤即可取消看板模式。`,
+  };
 }

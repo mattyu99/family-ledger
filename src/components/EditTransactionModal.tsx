@@ -37,6 +37,10 @@ import {
 import { getCategoryIcon } from '../lib/icons';
 import {
   DEFAULT_MEMO_QUICK_TAGS,
+  COLLAB_MEMO_QUICK_TAGS,
+  GENERAL_MEMO_QUICK_TAGS,
+  COLLAB_KEYWORD_GUIDE_ITEMS,
+  isCollabMemoTag,
   getMergedMemoTags,
   toggleMemoTag,
   isMemoTagActive,
@@ -118,7 +122,7 @@ import {
   MAX_RECEIPT_FILE_BYTES,
 } from '../lib/receiptStorage';
 import { isDemoLedgerId } from '../constants/sweethomeDemo';
-import { isGroupOrderMemo } from '../lib/groupOrder';
+import { isGroupOrderMemo, getCollaborativeBoardBadgeInfo } from '../lib/groupOrder';
 import { showAlert, showConfirm, showDialog } from '../lib/alert';
 
 const QUICK_COMPLETION_TAGS = ['已在全聯買齊', '已送達家中', '已繳費完成', '發票已留存', '無額外花費'];
@@ -380,9 +384,24 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const [reminderDatePickerVisible, setReminderDatePickerVisible] = useState<boolean>(false);
   const [selectedSchoolSubject, setSelectedSchoolSubject] = useState<string>('國文');
   const [isMemoTagDrawerOpen, setIsMemoTagDrawerOpen] = useState<boolean>(false);
+  const [isCollabGuideExpanded, setIsCollabGuideExpanded] = useState<boolean>(false);
   const [isMemoTemplateDrawerOpen, setIsMemoTemplateDrawerOpen] = useState<boolean>(false);
   const [memoDrawerTab, setMemoDrawerTab] = useState<'templates' | 'quickBuilder'>('templates');
   const [selectedBuilderDomain, setSelectedBuilderDomain] = useState<string>('school');
+
+  const closeMemoTagDrawer = React.useCallback(() => {
+    setIsMemoTagDrawerOpen(false);
+    setIsCollabGuideExpanded(false);
+  }, []);
+
+  const customMemoTags = React.useMemo(() => {
+    return displayedMemoTags.filter(tag => !DEFAULT_MEMO_QUICK_TAGS.includes(tag));
+  }, [displayedMemoTags]);
+
+  const activeCollabBadge = React.useMemo(() => {
+    const parsed = parseMemoNote(note);
+    return getCollaborativeBoardBadgeInfo(parsed.title, note);
+  }, [note]);
 
   const activeMemoTag = React.useMemo(() => {
     return displayedMemoTags.find(tag => isMemoTagActive(note, tag));
@@ -2739,10 +2758,17 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                     <View style={styles.memoHeaderActionRow}>
                       {/* 📌 置頂重要記事切換 */}
                       {canEdit && !isSettled && (
-                        isGroupOrderMemo(parseMemoNote(note).title, note) ? (
-                          <View style={styles.memoHeaderPinBadgeAuto}>
-                            <Text style={styles.memoHeaderPinTextAuto} maxFontSizeMultiplier={1.05}>⚡ 協作常駐</Text>
-                          </View>
+                        activeCollabBadge ? (
+                          <TouchableOpacity
+                            style={styles.memoHeaderPinBadgeAuto}
+                            onPress={() => safeAlert(activeCollabBadge.boardName, activeCollabBadge.description)}
+                            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                            activeOpacity={0.75}
+                          >
+                            <Text style={styles.memoHeaderPinTextAuto} numberOfLines={1} maxFontSizeMultiplier={1.05}>
+                              {activeCollabBadge.shortLabel}
+                            </Text>
+                          </TouchableOpacity>
                         ) : (
                           <TouchableOpacity
                             style={[styles.memoHeaderPinBtn, isPinned && styles.memoHeaderPinBtnActive]}
@@ -2868,6 +2894,19 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                         <Text style={styles.memoToolbarBtnCameraIcon}>{isPdfAttachment ? '📄' : '📷'}</Text>
                       </TouchableOpacity>
                     </View>
+                  )}
+
+                  {/* 💡 空白記事時顯示輕量協作看板引導列（輸入內容或選擇標籤後自動隱藏） */}
+                  {canEdit && note.trim().length === 0 && (
+                    <TouchableOpacity
+                      style={styles.memoCollabHintBar}
+                      onPress={() => setIsMemoTagDrawerOpen(true)}
+                      activeOpacity={0.75}
+                    >
+                      <Text style={styles.memoCollabHintText} maxFontSizeMultiplier={1.08}>
+                        💡 開團／採買／網購／獎勵／投票？點「🏷️ 標籤」啟用看板
+                      </Text>
+                    </TouchableOpacity>
                   )}
 
                   {/* 📷 記事即時照片 / PDF 憑證縮圖列 (有附件才顯示，支援點擊檢視與一鍵移除) */}
@@ -4951,7 +4990,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           <TouchableOpacity
             style={styles.memoDrawerBackdrop}
             activeOpacity={1}
-            onPress={() => setIsMemoTagDrawerOpen(false)}
+            onPress={closeMemoTagDrawer}
           />
           <View style={styles.memoDrawerCard}>
             <View style={styles.memoDrawerHandle} />
@@ -4965,7 +5004,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   style={styles.memoDrawerClearBtn}
                   onPress={() => {
                     setNote(prev => removeMemoTag(prev));
-                    setIsMemoTagDrawerOpen(false);
+                    closeMemoTagDrawer();
                   }}
                   activeOpacity={0.7}
                 >
@@ -4974,7 +5013,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               )}
               <TouchableOpacity
                 style={styles.memoDrawerCloseBtn}
-                onPress={() => setIsMemoTagDrawerOpen(false)}
+                onPress={closeMemoTagDrawer}
                 activeOpacity={0.7}
               >
                 <Text style={styles.memoDrawerCloseBtnText}>✕</Text>
@@ -4982,36 +5021,174 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
             </View>
             <ScrollView
               style={styles.memoDrawerScrollBody}
-              contentContainerStyle={styles.memoDrawerTagGrid}
+              contentContainerStyle={styles.memoDrawerScrollContent}
               showsVerticalScrollIndicator={false}
             >
-              {displayedMemoTags.map((tag) => {
-                const active = isMemoTagActive(note, tag);
-                return (
-                  <TouchableOpacity
-                    key={tag}
-                    style={[styles.memoDrawerTagChip, active && styles.memoDrawerTagChipActive]}
-                    onPress={() => {
-                      if (active) {
-                        setNote(prev => removeMemoTag(prev));
-                      } else {
-                        setNote(prev => toggleMemoTag(prev, tag));
-                        recordMemoTag(tag, true);
-                      }
-                      setIsMemoTagDrawerOpen(false);
-                    }}
-                    onLongPress={() => handleLongPressMemoTag(tag)}
-                    activeOpacity={0.75}
+              {/* 第一區：五大協作看板（預設收合關鍵字小抄） */}
+              <View style={styles.memoDrawerSectionHeaderRow}>
+                <Text style={styles.memoDrawerSectionTitle} maxFontSizeMultiplier={1.08}>
+                  ⚡ 五大協作看板
+                </Text>
+                <TouchableOpacity
+                  style={[
+                    styles.memoDrawerGuideToggleBtn,
+                    isCollabGuideExpanded && styles.memoDrawerGuideToggleBtnActive,
+                  ]}
+                  onPress={() => setIsCollabGuideExpanded(prev => !prev)}
+                  activeOpacity={0.75}
+                >
+                  <Text
+                    style={[
+                      styles.memoDrawerGuideToggleText,
+                      isCollabGuideExpanded && styles.memoDrawerGuideToggleTextActive,
+                    ]}
+                    maxFontSizeMultiplier={1.05}
                   >
-                    <Text
-                      style={[styles.memoDrawerTagChipText, active && styles.memoDrawerTagChipTextActive]}
-                      maxFontSizeMultiplier={1.08}
+                    {isCollabGuideExpanded ? 'ℹ️ 收起說明 ▴' : 'ℹ️ 觸發關鍵字 ▾'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.memoDrawerTagGrid}>
+                {COLLAB_MEMO_QUICK_TAGS.map((tag) => {
+                  const active = isMemoTagActive(note, tag);
+                  return (
+                    <TouchableOpacity
+                      key={tag}
+                      style={[
+                        styles.memoDrawerTagChip,
+                        styles.memoDrawerTagChipCollab,
+                        active && styles.memoDrawerTagChipActive,
+                      ]}
+                      onPress={() => {
+                        if (active) {
+                          setNote(prev => removeMemoTag(prev));
+                        } else {
+                          setNote(prev => toggleMemoTag(prev, tag));
+                          recordMemoTag(tag, true);
+                        }
+                        closeMemoTagDrawer();
+                      }}
+                      activeOpacity={0.75}
                     >
-                      {tag}
+                      <Text
+                        style={[
+                          styles.memoDrawerTagChipText,
+                          styles.memoDrawerTagChipCollabText,
+                          active && styles.memoDrawerTagChipTextActive,
+                        ]}
+                        maxFontSizeMultiplier={1.08}
+                      >
+                        {tag}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {isCollabGuideExpanded && (
+                <View style={styles.memoDrawerGuideCard}>
+                  <Text style={styles.memoDrawerGuideCardTitle} maxFontSizeMultiplier={1.1}>
+                    ✏️ 直接輸入以下關鍵字也會自動啟動看板：
+                  </Text>
+                  {COLLAB_KEYWORD_GUIDE_ITEMS.map((item) => (
+                    <Text
+                      key={item.tag}
+                      style={styles.memoDrawerGuideCardItem}
+                      maxFontSizeMultiplier={1.12}
+                    >
+                      • <Text style={styles.memoDrawerGuideCardTag}>{item.tag}</Text>
+                      {item.scopeHint ? `（${item.scopeHint}）` : ''}：{item.keywords}
                     </Text>
-                  </TouchableOpacity>
-                );
-              })}
+                  ))}
+                </View>
+              )}
+
+              <View style={styles.memoDrawerSectionDivider} />
+
+              {/* 第二區：一般生活記事 */}
+              <View style={styles.memoDrawerSectionHeaderRow}>
+                <Text style={styles.memoDrawerSectionTitle} maxFontSizeMultiplier={1.08}>
+                  📝 一般生活記事
+                </Text>
+              </View>
+              <View style={styles.memoDrawerTagGrid}>
+                {GENERAL_MEMO_QUICK_TAGS.map((tag) => {
+                  const active = isMemoTagActive(note, tag);
+                  return (
+                    <TouchableOpacity
+                      key={tag}
+                      style={[styles.memoDrawerTagChip, active && styles.memoDrawerTagChipActive]}
+                      onPress={() => {
+                        if (active) {
+                          setNote(prev => removeMemoTag(prev));
+                        } else {
+                          setNote(prev => toggleMemoTag(prev, tag));
+                          recordMemoTag(tag, true);
+                        }
+                        closeMemoTagDrawer();
+                      }}
+                      activeOpacity={0.75}
+                    >
+                      <Text
+                        style={[styles.memoDrawerTagChipText, active && styles.memoDrawerTagChipTextActive]}
+                        maxFontSizeMultiplier={1.08}
+                      >
+                        {tag}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {/* 第三區：我的自訂標籤（長按移除，命中協作關鍵字者自動標記 ⚡） */}
+              {customMemoTags.length > 0 && (
+                <>
+                  <View style={styles.memoDrawerSectionDivider} />
+                  <View style={styles.memoDrawerSectionHeaderRow}>
+                    <Text style={styles.memoDrawerSectionTitle} maxFontSizeMultiplier={1.08}>
+                      🏷️ 我的自訂標籤（長按移除）
+                    </Text>
+                  </View>
+                  <View style={styles.memoDrawerTagGrid}>
+                    {customMemoTags.map((tag) => {
+                      const active = isMemoTagActive(note, tag);
+                      const isCollab = isCollabMemoTag(tag);
+                      return (
+                        <TouchableOpacity
+                          key={tag}
+                          style={[
+                            styles.memoDrawerTagChip,
+                            isCollab && styles.memoDrawerTagChipCollab,
+                            active && styles.memoDrawerTagChipActive,
+                          ]}
+                          onPress={() => {
+                            if (active) {
+                              setNote(prev => removeMemoTag(prev));
+                            } else {
+                              setNote(prev => toggleMemoTag(prev, tag));
+                              recordMemoTag(tag, true);
+                            }
+                            closeMemoTagDrawer();
+                          }}
+                          onLongPress={() => handleLongPressMemoTag(tag)}
+                          activeOpacity={0.75}
+                        >
+                          <Text
+                            style={[
+                              styles.memoDrawerTagChipText,
+                              isCollab && styles.memoDrawerTagChipCollabText,
+                              active && styles.memoDrawerTagChipTextActive,
+                            ]}
+                            maxFontSizeMultiplier={1.08}
+                          >
+                            {isCollab ? `${tag} ⚡` : tag}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </>
+              )}
             </ScrollView>
           </View>
         </View>
@@ -8010,12 +8187,82 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   memoDrawerScrollBody: {
     maxHeight: 460,
   },
+  memoDrawerScrollContent: {
+    paddingBottom: 24,
+  },
+  memoDrawerSectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 2,
+    marginBottom: 8,
+  },
+  memoDrawerSectionTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: colors.text.secondary,
+    flexShrink: 1,
+  },
+  memoDrawerSectionDivider: {
+    height: 1,
+    backgroundColor: colors.border.subtle,
+    marginVertical: 10,
+  },
+  memoDrawerGuideToggleBtn: {
+    backgroundColor: colors.background.cardSubtle,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  memoDrawerGuideToggleBtnActive: {
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
+  },
+  memoDrawerGuideToggleText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.text.secondary,
+  },
+  memoDrawerGuideToggleTextActive: {
+    color: colors.brand.primaryText,
+    fontWeight: '700',
+  },
+  memoDrawerGuideCard: {
+    backgroundColor: colors.background.cardSubtle,
+    borderWidth: 1,
+    borderColor: colors.brand.primaryBorder,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 6,
+    marginBottom: 4,
+    gap: 5,
+  },
+  memoDrawerGuideCardTitle: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: colors.text.primary,
+    marginBottom: 2,
+  },
+  memoDrawerGuideCardItem: {
+    fontSize: 11.5,
+    lineHeight: 17,
+    color: colors.text.secondary,
+  },
+  memoDrawerGuideCardTag: {
+    fontWeight: '700',
+    color: colors.brand.primaryText,
+  },
   memoDrawerTagGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    paddingVertical: 4,
-    paddingBottom: 24,
+    paddingVertical: 2,
+    paddingBottom: 4,
   },
   memoDrawerTagChip: {
     backgroundColor: colors.background.cardSubtle,
@@ -8024,6 +8271,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 10,
+  },
+  memoDrawerTagChipCollab: {
+    backgroundColor: colors.brand.primarySubtle,
+    borderColor: colors.brand.primaryBorder,
   },
   memoDrawerTagChipActive: {
     backgroundColor: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7',
@@ -8034,9 +8285,32 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '600',
     color: colors.text.primary,
   },
+  memoDrawerTagChipCollabText: {
+    color: colors.brand.primaryText,
+    fontWeight: '700',
+  },
   memoDrawerTagChipTextActive: {
     color: isDark ? '#FBBF24' : '#B45309',
     fontWeight: '700',
+  },
+  memoCollabHintBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.brand.primarySubtle,
+    borderWidth: 1,
+    borderColor: colors.brand.primaryBorder,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginTop: 6,
+    marginBottom: 8,
+  },
+  memoCollabHintText: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    color: colors.brand.primaryText,
+    fontWeight: '600',
+    flex: 1,
   },
   memoDrawerTabHeader: {
     flexDirection: 'row',

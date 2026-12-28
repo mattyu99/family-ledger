@@ -28,6 +28,7 @@ import {
   generateGroupOrderSettlementNote,
   getGroupOrderSettlementStats,
   getCollaborativeBoardUiMeta,
+  getCollaborativeBoardBadgeInfo,
   hasMemberVotedOption,
   findMemberByCollaborativeName,
   isScholarshipBountyMemo,
@@ -1590,6 +1591,50 @@ describe('groupOrder 工具庫單元測試', () => {
       ]);
       expect(favFromVote.familyTopFavorites).toEqual([]);
       expect(favFromVote.memberFavorites).toEqual([]);
+    });
+
+    it('支援新內建標籤 🏅 任務獎勵 與 📦 網購包裹，並 100% 向下相容舊標籤與即時徽章變身', () => {
+      // 新內建名稱精準辨識
+      expect(isGroupOrderMemo('🏅 任務獎勵', '[🏅 任務獎勵]\n- [ ] 洗碗 $50')).toBe(true);
+      expect(detectCollaborativeOrderMode('🏅 任務獎勵', '[🏅 任務獎勵]')).toBe('chore');
+      expect(isGroupOrderMemo('📦 網購包裹', '[📦 網購包裹]\n- [ ] 7-11 取貨')).toBe(true);
+      expect(detectCollaborativeOrderMode('📦 網購包裹', '[📦 網購包裹]')).toBe('parcel');
+
+      // 舊內建名稱 100% 向下相容
+      expect(isGroupOrderMemo('🧹 家事懸賞', '[🧹 家事懸賞]\n- [ ] 倒垃圾 $30')).toBe(true);
+      expect(detectCollaborativeOrderMode('🧹 家事懸賞', '[🧹 家事懸賞]')).toBe('chore');
+      expect(isGroupOrderMemo('📦 網購湊單', '[📦 網購湊單]\n- [ ] 酷澎濕紙巾')).toBe(true);
+      expect(detectCollaborativeOrderMode('📦 網購湊單', '[📦 網購湊單]')).toBe('parcel');
+
+      // 一般記事僅含「獎勵」不會誤判為協作看板
+      expect(isGroupOrderMemo('公司獎勵金發放', '這個月收到公司獎勵金 2000 元')).toBe(false);
+      expect(getCollaborativeBoardBadgeInfo('公司獎勵金發放', '這個月收到公司獎勵金 2000 元')).toBeNull();
+
+      // getCollaborativeBoardBadgeInfo：從任務獎勵自動變身獎學金懸賞榜
+      const rewardBadge = getCollaborativeBoardBadgeInfo('任務獎勵', '[🏅 任務獎勵]\n- [ ] 折衣服 $30');
+      expect(rewardBadge).toMatchObject({
+        mode: 'chore',
+        isScholarship: false,
+        shortLabel: '⚡ 任務獎勵',
+        boardName: '🏅 任務獎勵看板',
+      });
+
+      const scholarshipBadge = getCollaborativeBoardBadgeInfo(
+        '任務獎勵',
+        '[🏅 任務獎勵] 第三次段考\n- [ ] 單科 100 分 $100'
+      );
+      expect(scholarshipBadge).toMatchObject({
+        mode: 'chore',
+        isScholarship: true,
+        shortLabel: '⚡ 獎學金榜',
+        boardName: '🏆 獎學金懸賞榜',
+      });
+
+      expect(getCollaborativeBoardBadgeInfo('網購包裹', '[📦 網購包裹]')?.shortLabel).toBe('⚡ 網購包裹');
+      expect(getCollaborativeBoardBadgeInfo('採買清單', '[🛒 採買清單]')?.shortLabel).toBe('⚡ 採買清單');
+      expect(getCollaborativeBoardBadgeInfo('點餐開團', '[🧋 點餐開團]')?.shortLabel).toBe('⚡ 點餐開團');
+      expect(getCollaborativeBoardBadgeInfo('家庭投票', '[🗳️ 家庭投票]')?.shortLabel).toBe('⚡ 家庭投票');
+      expect(getCollaborativeBoardBadgeInfo('生活記事', '[💡 靈感筆記] 好點子')).toBeNull();
     });
   });
 });

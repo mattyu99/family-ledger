@@ -18,14 +18,17 @@ import {
 } from './groupOrder';
 export * from './dateParser';
 
-export const DEFAULT_MEMO_QUICK_TAGS = [
-  '📌 待辦清單',
-  '🛒 採買清單',
+export const COLLAB_MEMO_QUICK_TAGS = [
   '🧋 點餐開團',
-  '📦 網購湊單',
-  '🏠 家中缺貨',
-  '🧹 家事懸賞',
+  '🛒 採買清單',
+  '📦 網購包裹',
+  '🏅 任務獎勵',
   '🗳️ 家庭投票',
+];
+
+export const GENERAL_MEMO_QUICK_TAGS = [
+  '📌 待辦清單',
+  '🏠 家中缺貨',
   '📅 行程安排',
   '🎒 學校親子',
   '🙏 祭祀拜拜',
@@ -36,7 +39,61 @@ export const DEFAULT_MEMO_QUICK_TAGS = [
   '💼 重要備忘',
 ];
 
+export const DEFAULT_MEMO_QUICK_TAGS = [
+  ...COLLAB_MEMO_QUICK_TAGS,
+  ...GENERAL_MEMO_QUICK_TAGS,
+];
+
 export const MEMO_QUICK_TAGS = DEFAULT_MEMO_QUICK_TAGS;
+
+export interface CollabKeywordGuideItem {
+  tag: string;
+  scopeHint?: string;
+  keywords: string;
+}
+
+export const COLLAB_KEYWORD_GUIDE_ITEMS: CollabKeywordGuideItem[] = [
+  {
+    tag: '🧋 點餐開團',
+    keywords: '點餐、開團、飲料團、便當團、團購',
+  },
+  {
+    tag: '🛒 採買清單',
+    scopeHint: '實體買菜補貨',
+    keywords: '採買、補貨、全聯、好市多、家樂福',
+  },
+  {
+    tag: '📦 網購包裹',
+    scopeHint: '線上湊單／代領',
+    keywords: '網購、湊免運、包裹代領、蝦皮、酷澎',
+  },
+  {
+    tag: '🏅 任務獎勵',
+    keywords: '任務獎勵、家事、大掃除、懸賞（含「段考／獎學金」自動變身 🏆 獎學金懸賞榜）',
+  },
+  {
+    tag: '🗳️ 家庭投票',
+    keywords: '家庭投票、投票、決策',
+  },
+];
+
+/**
+ * 已更名升級之舊內建協作看板標籤（辨識層維持 100% 向下相容，但自合併標籤池去重隱藏）
+ */
+const LEGACY_RENAMED_COLLAB_TAGS = new Set([
+  '📦 網購湊單',
+  '🧹 家事懸賞',
+]);
+
+/**
+ * 判斷單一標籤是否命中五大協作看板（內建看板標籤與含看板關鍵字之自訂標籤皆為 true）
+ */
+export function isCollabMemoTag(tag?: string): boolean {
+  const clean = (tag || '').trim();
+  if (!clean) return false;
+  if (COLLAB_MEMO_QUICK_TAGS.includes(clean)) return true;
+  return isGroupOrderMemo(clean, `[${clean}]`);
+}
 
 /**
  * 生活記事置頂數量上限常數
@@ -91,10 +148,10 @@ export function isCollabActivityMemo(title?: string, content?: string): boolean 
   // 2. 命中五大協作主題關鍵字
   const collabKeywords = [
     '點餐開團', '點餐', '開團', '🧋',
-    '家事懸賞', '家庭家務', '大掃除', '家事分工', '任務懸賞', '懸賞', '獎學金懸賞', '獎學金', '段考懸賞', '考試懸賞', '段考獎勵', '考試獎勵', '🧹', '🏆',
+    '任務獎勵', '🏅', '家事懸賞', '家庭家務', '大掃除', '家事分工', '任務懸賞', '懸賞', '獎學金懸賞', '獎學金', '段考懸賞', '考試懸賞', '段考獎勵', '考試獎勵', '🧹', '🏆',
     '家庭投票', '投票看板', '投票決策', '🗳️',
     '採買清單', '採買補貨', '賣場採買', '我要買', '🛒',
-    '網購湊單', '包裹代領', '湊免運', '📦',
+    '網購包裹', '網購湊單', '包裹代領', '湊免運', '📦',
   ];
   return collabKeywords.some(kw => text.includes(kw));
 }
@@ -117,11 +174,12 @@ export function getMergedMemoTags(recentTags: string[] = [], dismissedTags: stri
     }
   }
 
-  // 2. 使用者自訂/新增的歷史常用標籤排在後面 (排除已包含的內建項目，且排除動作標籤與黑名單項目)
+  // 2. 使用者自訂/新增的歷史常用標籤排在後面 (排除已包含的內建項目、已更名升級之舊內建標籤，且排除動作標籤與黑名單項目)
   for (const t of recentTags) {
     const clean = (t || '').trim();
     if (!clean) continue;
     if (isMemoActionTag(clean)) continue;
+    if (LEGACY_RENAMED_COLLAB_TAGS.has(clean)) continue;
     const key = clean.toLowerCase();
     if (!seen.has(key) && !dismissedSet.has(key)) {
       seen.add(key);
@@ -2337,7 +2395,7 @@ export function formatLinkedTransactionSummary(tx?: {
   // 4.5 家事零用錢懸賞 (chore mode)
   if (mode === 'chore') {
     let choreName = cleanTitle.replace(/^(?:🧹|🧽|🏠|\s)+/u, '').trim();
-    const isGeneric = !choreName || ['家事懸賞', '家事分工', '家事', '任務懸賞', '分工', '生活待辦', '生活記事'].includes(choreName);
+    const isGeneric = !choreName || ['家事懸賞', '家事分工', '家事', '任務懸賞', '任務獎勵', '分工', '生活待辦', '生活記事'].includes(choreName);
     if (isGeneric) {
       // 嘗試從第一行去除中括號後的剩餘文字提取 (如 [🧹 家事懸賞] 客廳大掃除 -> 客廳大掃除)
       const firstLine = cleanNote.split('\n')[0] || '';

@@ -40,6 +40,10 @@ import {
   removeMemoTag,
   getMemoTagDisplayLabel,
   isCollabActivityMemo,
+  isCollabMemoTag,
+  COLLAB_MEMO_QUICK_TAGS,
+  GENERAL_MEMO_QUICK_TAGS,
+  DEFAULT_MEMO_QUICK_TAGS,
   buildReopenMemoConfirmPrompt,
 } from '../memo';
 import { computeGroupOrderSummary } from '../groupOrder';
@@ -1117,6 +1121,43 @@ describe('生活備忘與待辦清單核心模組測試 (memo.ts)', () => {
         ];
         const res = findMergeableLegacyRecurringMemos(active, pool);
         expect(res.map(r => r.id)).toEqual(['old-ok']);
+      });
+    });
+
+    describe('五大協作看板標籤分組與舊名去重', () => {
+      it('COLLAB_MEMO_QUICK_TAGS 與 GENERAL_MEMO_QUICK_TAGS 組成完整內建清單且包含新名稱', () => {
+        expect(COLLAB_MEMO_QUICK_TAGS).toEqual([
+          '🧋 點餐開團',
+          '🛒 採買清單',
+          '📦 網購包裹',
+          '🏅 任務獎勵',
+          '🗳️ 家庭投票',
+        ]);
+        expect(DEFAULT_MEMO_QUICK_TAGS).toEqual([
+          ...COLLAB_MEMO_QUICK_TAGS,
+          ...GENERAL_MEMO_QUICK_TAGS,
+        ]);
+      });
+
+      it('getMergedMemoTags 應自動過濾已更名升級的舊內建標籤，並保留自訂標籤', () => {
+        const merged = getMergedMemoTags(['🧹 家事懸賞', '📦 網購湊單', '🎒 段考懸賞', '🪲 Bug']);
+        expect(merged).not.toContain('🧹 家事懸賞');
+        expect(merged).not.toContain('📦 網購湊單');
+        expect(merged).toContain('🏅 任務獎勵');
+        expect(merged).toContain('📦 網購包裹');
+        expect(merged).toContain('🎒 段考懸賞');
+        expect(merged).toContain('🪲 Bug');
+      });
+
+      it('isCollabMemoTag 應精準辨識五大內建標籤與含看板關鍵字之自訂標籤', () => {
+        for (const tag of COLLAB_MEMO_QUICK_TAGS) {
+          expect(isCollabMemoTag(tag)).toBe(true);
+        }
+        expect(isCollabMemoTag('🎒 段考懸賞')).toBe(true);
+        expect(isCollabMemoTag('🏆 獎學金懸賞')).toBe(true);
+        expect(isCollabMemoTag('📌 待辦清單')).toBe(false);
+        expect(isCollabMemoTag('🏠 家中缺貨')).toBe(false);
+        expect(isCollabMemoTag('🪲 Bug')).toBe(false);
       });
     });
   });
