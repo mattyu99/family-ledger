@@ -5633,7 +5633,13 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   onPress={() => setMemoDrawerTab('templates')}
                   activeOpacity={0.8}
                 >
-                  <Text style={[styles.memoDrawerTabBtnText, memoDrawerTab === 'templates' && styles.memoDrawerTabBtnTextActive]} maxFontSizeMultiplier={1.08}>
+                  <Text
+                    style={[styles.memoDrawerTabBtnText, memoDrawerTab === 'templates' && styles.memoDrawerTabBtnTextActive]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.82}
+                    maxFontSizeMultiplier={1.08}
+                  >
                     📋 常用範本
                   </Text>
                 </TouchableOpacity>
@@ -5642,8 +5648,14 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   onPress={() => setMemoDrawerTab('quickBuilder')}
                   activeOpacity={0.8}
                 >
-                  <Text style={[styles.memoDrawerTabBtnText, memoDrawerTab === 'quickBuilder' && styles.memoDrawerTabBtnTextActive]} maxFontSizeMultiplier={1.08}>
-                    🪄 自由快選組裝
+                  <Text
+                    style={[styles.memoDrawerTabBtnText, memoDrawerTab === 'quickBuilder' && styles.memoDrawerTabBtnTextActive]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.82}
+                    maxFontSizeMultiplier={1.08}
+                  >
+                    🪄 快選組裝
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -5652,8 +5664,12 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 onPress={closeMemoTemplateDrawer}
                 activeOpacity={0.7}
               >
-                <Text style={styles.memoDrawerDoneBtnText}>
-                  完成 ✓{checklistItemsCount > 0 ? ` (${checklistItemsCount}項)` : ''}
+                <Text
+                  style={styles.memoDrawerDoneBtnText}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.08}
+                >
+                  完成 ✓{checklistItemsCount > 0 ? ` (${checklistItemsCount})` : ''}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -5743,9 +5759,15 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   {/* 📝 當前待辦即時鏡像預覽盒 (解決抽屜擋住背後輸入框盲點，支援滾動與撤銷) */}
                   <View style={styles.memoDrawerLivePreviewCard}>
                     <View style={styles.memoDrawerLivePreviewHeader}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-                        <Text style={styles.memoDrawerLivePreviewTitle} maxFontSizeMultiplier={1.08}>
-                          📝 當前待辦清單 {checklistItemsCount > 0 ? `(已加入 ${checklistItemsCount} 項)` : ''}
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
+                        <Text
+                          style={styles.memoDrawerLivePreviewTitle}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.85}
+                          maxFontSizeMultiplier={1.08}
+                        >
+                          📝 當前待辦{checklistItemsCount > 0 ? ` (${checklistItemsCount}項)` : ''}
                         </Text>
                       </View>
                       {checklistItemsCount > 0 && (
@@ -5755,7 +5777,13 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                           activeOpacity={0.7}
                           hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                         >
-                          <Text style={styles.memoDrawerUndoBtnText}>⎌ 撤回最後一項</Text>
+                          <Text
+                            style={styles.memoDrawerUndoBtnText}
+                            numberOfLines={1}
+                            maxFontSizeMultiplier={1.08}
+                          >
+                            ⎌ 撤回最後一項
+                          </Text>
                         </TouchableOpacity>
                       )}
                     </View>
@@ -8267,13 +8295,16 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.text.secondary,
   },
   memoDrawerDoneBtn: {
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: colors.brand.primary,
-    paddingHorizontal: 12,
+    paddingHorizontal: 9,
     paddingVertical: 6,
     borderRadius: 8,
   },
   memoDrawerDoneBtnText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '700',
     color: colors.brand.onPrimary,
   },
@@ -8414,18 +8445,24 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border.subtle,
     marginBottom: 10,
-    gap: 8,
+    gap: 6,
   },
   memoDrawerTabRow: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.background.input,
     borderRadius: 10,
-    padding: 3,
-    gap: 4,
+    padding: 2,
+    gap: 2,
   },
   memoDrawerTabBtn: {
-    paddingHorizontal: 12,
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
     paddingVertical: 6,
     borderRadius: 8,
   },
@@ -8440,7 +8477,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     elevation: 2,
   },
   memoDrawerTabBtnText: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '600',
     color: colors.text.muted,
   },
@@ -8543,6 +8580,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
     marginBottom: 6,
   },
   memoDrawerLivePreviewTitle: {
@@ -8551,6 +8589,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.brand.primaryText,
   },
   memoDrawerUndoBtn: {
+    flexShrink: 0,
     backgroundColor: isDark ? 'rgba(239, 68, 68, 0.18)' : '#FEE2E2',
     borderWidth: 1,
     borderColor: isDark ? 'rgba(239, 68, 68, 0.45)' : '#FCA5A5',
