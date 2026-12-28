@@ -574,8 +574,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   // ⏰ 協同開團/投票截止時間感知與快捷操作
   const currentOrderDeadline = useMemo(() => {
     if (mode !== 'memo' && type !== 'memo') return null;
-    return extractOrderDeadline(note);
-  }, [mode, type, note]);
+    return extractOrderDeadline(note, memoReminderDate || undefined);
+  }, [mode, type, note, memoReminderDate]);
 
   const isCollabOrderOrVoting = useMemo(() => {
     if (mode !== 'memo' && type !== 'memo') return false;
@@ -2681,7 +2681,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                         {currentOrderDeadline?.hasDeadline ? (
                           <View style={styles.orderDeadlineCurrentBadge}>
                             <Text style={styles.orderDeadlineCurrentBadgeText} maxFontSizeMultiplier={1.08}>
-                              {currentOrderDeadline.rawText} 截止 ({currentOrderDeadline.badgeText})
+                              {currentOrderDeadline.badgeText}
                             </Text>
                             <TouchableOpacity
                               style={styles.orderDeadlineClearBtn}

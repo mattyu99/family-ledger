@@ -747,7 +747,13 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                   const isLastViewed = item.id === lastViewedMemoId;
                   const memoData = parseMemoNote(item.note);
                   const checklistData = parseMemoChecklist(memoData.cleanContent);
-                  const groupOrderSummary = computeGroupOrderSummary(item.note || '', memoData.title, item.transacted_at || item.created_at, knownMemberNames);
+                  const effectiveReminderDate = getEffectiveMemoReminderDate(item);
+                  const groupOrderSummary = computeGroupOrderSummary(
+                    item.note || '',
+                    memoData.title,
+                    effectiveReminderDate || item.transacted_at || item.created_at,
+                    knownMemberNames
+                  );
                   const isScholarshipBounty = groupOrderSummary.mode === 'chore' && isScholarshipBountyMemo(memoData.title, item.note || '');
                   const boardUi = getCollaborativeBoardUiMeta(groupOrderSummary, { isScholarship: isScholarshipBounty });
                   const isVoteMode = Boolean(
@@ -774,7 +780,6 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                 );
                 const hasSubBadges = (isPinned && !isCompleted) || isVisitorGuestbook;
                 const isRelay = isMemoRelayEnabled(item);
-                const effectiveReminderDate = getEffectiveMemoReminderDate(item);
                 const canEditThisMemo = Boolean(
                   !isReadOnly &&
                   !currentLedger?.is_read_only &&
@@ -1590,7 +1595,12 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
         <>
           <GroupOrderCounterModal
             visible={isGroupOrderCounterOpen}
-            summary={computeGroupOrderSummary(liveActiveGroupOrderTx.note || '', parseMemoNote(liveActiveGroupOrderTx.note).title, liveActiveGroupOrderTx.transacted_at || liveActiveGroupOrderTx.created_at, knownMemberNames)}
+            summary={computeGroupOrderSummary(
+              liveActiveGroupOrderTx.note || '',
+              parseMemoNote(liveActiveGroupOrderTx.note).title,
+              getEffectiveMemoReminderDate(liveActiveGroupOrderTx) || liveActiveGroupOrderTx.transacted_at || liveActiveGroupOrderTx.created_at,
+              knownMemberNames
+            )}
             rawTitle={parseMemoNote(liveActiveGroupOrderTx.note).title}
             rawNote={liveActiveGroupOrderTx.note || ''}
             isOrganizer={Boolean(currentUser?.id && (liveActiveGroupOrderTx.creator_id === currentUser.id || liveActiveGroupOrderTx.paid_by === currentUser.id))}
@@ -1723,7 +1733,11 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
             }}
             onExtendDeadline={(addMinutes) => {
               if (liveActiveGroupOrderTx) {
-                const updatedNote = extendOrderDeadline(liveActiveGroupOrderTx.note || '', addMinutes, liveActiveGroupOrderTx.transacted_at || liveActiveGroupOrderTx.created_at);
+                const updatedNote = extendOrderDeadline(
+                  liveActiveGroupOrderTx.note || '',
+                  addMinutes,
+                  getEffectiveMemoReminderDate(liveActiveGroupOrderTx) || liveActiveGroupOrderTx.transacted_at || liveActiveGroupOrderTx.created_at
+                );
                 updateTransaction(liveActiveGroupOrderTx.id, { note: updatedNote });
               }
             }}

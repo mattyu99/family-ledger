@@ -197,7 +197,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
     const groupOrderSummary = computeGroupOrderSummary(
       transaction.note || '',
       memoData.title,
-      transaction.transacted_at || transaction.created_at,
+      reminderDate || transaction.transacted_at || transaction.created_at,
       knownMemberNames
     );
     const isScholarshipBounty = groupOrderSummary.mode === 'chore' && isScholarshipBountyMemo(memoData.title, transaction.note || '');
@@ -1343,7 +1343,11 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
           });
         }}
         onExtendDeadline={(addMinutes) => {
-          const updatedNote = extendOrderDeadline(transaction.note || '', addMinutes, transaction.transacted_at || transaction.created_at);
+          const updatedNote = extendOrderDeadline(
+            transaction.note || '',
+            addMinutes,
+            reminderDate || transaction.transacted_at || transaction.created_at
+          );
           updateTransaction(transaction.id, { note: updatedNote });
         }}
         onSettleOrder={() => {

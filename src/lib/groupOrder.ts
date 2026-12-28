@@ -740,10 +740,17 @@ export function extractOrderDeadline(
 
   const now = nowInput || new Date();
   let baseDate = new Date();
+  let isDateOnlyBase = false;
   if (baseDateInput) {
-    const parsedBase = new Date(baseDateInput);
-    if (!isNaN(parsedBase.getTime())) {
-      baseDate = parsedBase;
+    if (typeof baseDateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(baseDateInput.trim())) {
+      const [y, m, d] = baseDateInput.trim().split('-').map(Number);
+      baseDate = new Date(y, m - 1, d, 0, 0, 0, 0);
+      isDateOnlyBase = true;
+    } else {
+      const parsedBase = new Date(baseDateInput);
+      if (!isNaN(parsedBase.getTime())) {
+        baseDate = parsedBase;
+      }
     }
   }
 
@@ -819,7 +826,8 @@ export function extractOrderDeadline(
     targetDate.setHours(hours, minutes, 0, 0);
 
     // 智慧跨日判斷：若 targetDate 比發起時間還早超過 4 小時，且 hours < 12，可能是下午（如下午 2 點寫成 2:30）
-    if (targetDate.getTime() < baseDate.getTime() - 4 * 3600000 && hours < 12) {
+    // 僅對含時間戳記的基準日執行，純日期基準（例如提醒日 YYYY-MM-DD）不進行 +12 小時推論
+    if (!isDateOnlyBase && targetDate.getTime() < baseDate.getTime() - 4 * 3600000 && hours < 12) {
       targetDate.setHours(hours + 12, minutes, 0, 0);
     }
   }
@@ -829,20 +837,35 @@ export function extractOrderDeadline(
   const isExpired = diffMs <= 0;
   const formattedTime = `${String(targetDate.getHours()).padStart(2, '0')}:${String(targetDate.getMinutes()).padStart(2, '0')}`;
 
+  const startOfNowDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfTargetDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate()).getTime();
+  const dayDiff = Math.round((startOfTargetDay - startOfNowDay) / 86400000);
+  const shortDateLabel = `${targetDate.getMonth() + 1}/${targetDate.getDate()}`;
+  const shortDatePrefix = dayDiff === 0 ? '' : dayDiff === 1 ? '明天 ' : `${shortDateLabel} `;
+
   let badgeText = '';
   let badgeColorType: 'normal' | 'urgent' | 'expired' = 'normal';
 
   if (isExpired) {
-    badgeText = `🔒 已截止收單 (${formattedTime})`;
+    badgeText = dayDiff === 0
+      ? `🔒 已截止收單 (${formattedTime})`
+      : `🔒 已截止收單 (${shortDateLabel} ${formattedTime})`;
     badgeColorType = 'expired';
   } else if (remainingMinutes <= 10) {
     badgeText = `🔥 剩 ${remainingMinutes <= 0 ? 1 : remainingMinutes} 分鐘！即將截止`;
     badgeColorType = 'urgent';
   } else {
-    const hoursPart = Math.floor(remainingMinutes / 60);
-    const minsPart = remainingMinutes % 60;
-    const remainStr = hoursPart > 0 ? `${hoursPart}小時${minsPart > 0 ? `${minsPart}分` : ''}` : `${minsPart}分`;
-    badgeText = `⏰ ${formattedTime} 截止 (剩 ${remainStr})`;
+    let remainStr = '';
+    if (remainingMinutes >= 1440) {
+      const daysPart = Math.floor(remainingMinutes / 1440);
+      const hoursPart = Math.floor((remainingMinutes % 1440) / 60);
+      remainStr = `${daysPart}天${hoursPart > 0 ? `${hoursPart}小時` : ''}`;
+    } else {
+      const hoursPart = Math.floor(remainingMinutes / 60);
+      const minsPart = remainingMinutes % 60;
+      remainStr = hoursPart > 0 ? `${hoursPart}小時${minsPart > 0 ? `${minsPart}分` : ''}` : `${minsPart}分`;
+    }
+    badgeText = `⏰ ${shortDatePrefix}${formattedTime} 截止 (剩 ${remainStr})`;
     badgeColorType = 'normal';
   }
 

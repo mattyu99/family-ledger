@@ -1031,6 +1031,43 @@ describe('groupOrder 工具庫單元測試', () => {
       expect(summary.deadlineInfo?.hasDeadline).toBe(true);
       expect(summary.deadlineInfo?.rawText).toBe('15:00');
     });
+
+    it('預約明天提醒日開團時，12:00 截止不應誤判為今天已截止並應標示明天', () => {
+      const note = `[🧋 點餐開團] 店家：90嵐\n截止時間：12:00\n- [ ] 智爸：四季春`;
+      const now = new Date(2026, 11, 28, 12, 27, 0);
+      const deadline = extractOrderDeadline(note, '2026-12-29', now);
+      expect(deadline.hasDeadline).toBe(true);
+      expect(deadline.isExpired).toBe(false);
+      expect(deadline.badgeColorType).toBe('normal');
+      expect(deadline.badgeText).toBe('⏰ 明天 12:00 截止 (剩 23小時33分)');
+    });
+
+    it('預約兩天以上未來提醒日開團時，應標示日期與剩餘天數', () => {
+      const note = `[🧋 點餐開團] 店家：90嵐\n截止時間：15:00\n- [ ] 智爸：四季春`;
+      const now = new Date(2026, 11, 28, 12, 0, 0);
+      const deadline = extractOrderDeadline(note, '2026-12-31', now);
+      expect(deadline.hasDeadline).toBe(true);
+      expect(deadline.isExpired).toBe(false);
+      expect(deadline.badgeColorType).toBe('normal');
+      expect(deadline.badgeText).toBe('⏰ 12/31 15:00 截止 (剩 3天3小時)');
+    });
+
+    it('過去提醒日已逾期時，應在已截止收單標籤顯示日期', () => {
+      const note = `[🧋 點餐開團] 店家：90嵐\n截止時間：12:00\n- [ ] 智爸：四季春`;
+      const now = new Date(2026, 11, 28, 12, 27, 0);
+      const deadline = extractOrderDeadline(note, '2026-12-27', now);
+      expect(deadline.hasDeadline).toBe(true);
+      expect(deadline.isExpired).toBe(true);
+      expect(deadline.badgeColorType).toBe('expired');
+      expect(deadline.badgeText).toBe('🔒 已截止收單 (12/27 12:00)');
+    });
+
+    it('跨日開團延長截止時間時，應從原預約截止時間順延而非從此刻起算', () => {
+      const note = `[🧋 點餐開團] 店家：90嵐\n截止時間：12:00\n- [ ] 智爸：四季春`;
+      const now = new Date(2026, 11, 28, 12, 27, 0);
+      const extended = extendOrderDeadline(note, 15, '2026-12-29', now);
+      expect(extended).toContain('截止時間：12:15');
+    });
   });
 
   describe('generateGroupOrderSettlementNote 產生人話記帳備註', () => {

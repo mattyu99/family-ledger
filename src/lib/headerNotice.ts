@@ -149,7 +149,7 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
     const summary = computeGroupOrderSummary(
       topOrder.note || '',
       topOrderParsed.title || topOrder.category?.name,
-      topOrder.transacted_at || topOrder.created_at
+      getEffectiveMemoReminderDate(topOrder) || topOrder.transacted_at || topOrder.created_at
     );
     topOrderSummary = summary;
 

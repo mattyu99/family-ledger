@@ -150,10 +150,11 @@ export function buildCompactMemoDisplayData(params: {
 
   const parsed = parseMemoNote(item.note, item.category?.name, item.category?.icon);
   const checklistData = parseMemoChecklist(parsed.cleanContent);
+  const effDate = getEffectiveMemoReminderDate(item);
   const groupOrderSummary = computeGroupOrderSummary(
     item.note || '',
     parsed.title,
-    item.transacted_at || item.created_at,
+    effDate || item.transacted_at || item.created_at,
     knownMemberNames
   );
   const isCollab = Boolean(groupOrderSummary.isGroupOrder && !isCompleted);
@@ -190,7 +191,6 @@ export function buildCompactMemoDisplayData(params: {
   // 右側單一狀態膠囊（依急迫度擇一）
   let statusBadge: CompactMemoStatusBadge | undefined;
   const decoded = decodeMemoMerchantTag(item.merchant);
-  const effDate = getEffectiveMemoReminderDate(item);
   const hasValidEffDate = Boolean(effDate && VALID_YMD_REGEX.test(effDate));
 
   if (isCompleted) {
