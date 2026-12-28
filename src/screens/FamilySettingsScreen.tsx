@@ -117,6 +117,7 @@ interface FamilySettingsScreenProps {
   onTriggerLiveToastDemo?: () => void;
   onOpenCloudInvoiceModal?: () => void;
   onOpenTimetableModal?: () => void;
+  dismissSheetSignal?: number;
 }
 
 export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
@@ -140,6 +141,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
   onTriggerLiveToastDemo,
   onOpenCloudInvoiceModal,
   onOpenTimetableModal,
+  dismissSheetSignal,
 }) => {
   const { colors, isDark, themeMode, themePresetOption } = useTheme();
   const { fontSizeLevel, fontScale, followSystemFont } = useFontSize();
@@ -199,6 +201,12 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
 
   const [activeSheet, setActiveSheet] = useState<SettingsSheetKey>(null);
   const [recycleBinCount, setRecycleBinCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (dismissSheetSignal && dismissSheetSignal > 0) {
+      setActiveSheet(null);
+    }
+  }, [dismissSheetSignal]);
 
   useEffect(() => {
     let cancelled = false;

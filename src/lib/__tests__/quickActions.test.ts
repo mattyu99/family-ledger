@@ -1,4 +1,11 @@
-import { parseQuickActionUrl, parseQuickAction } from '../quickActions';
+import {
+  parseQuickActionUrl,
+  parseQuickAction,
+  parseQuickActionUrlDetails,
+  createQuickActionDedupeState,
+  shouldExecuteQuickActionFromUrl,
+  recordQuickActionHandled,
+} from '../quickActions';
 import { DEMO_USER_DAD } from '../../constants/ledgerDefaults';
 
 describe('桌面小工具快捷動作與 Deep Link 測試 (Quick Actions & Deep Links)', () => {
@@ -86,5 +93,74 @@ describe('桌面小工具快捷動作與 Deep Link 測試 (Quick Actions & Deep 
 
     // 情況 3：若使用者主動手動點選了媽媽，應尊重其選擇
     expect(resolveEffectivePayer('member-mom-5678', true)).toBe('member-mom-5678');
+  });
+
+  it('正確解析帶 _wt 時間戳與不帶 _wt 的小工具 URL (parseQuickActionUrlDetails)', () => {
+    const withTs = parseQuickActionUrlDetails('familyledger://quick-action?mode=scan&_wt=1798419600123');
+    expect(withTs).toEqual({
+      kind: 'scan',
+      timestampMs: 1798419600123,
+      rawUrl: 'familyledger://quick-action?mode=scan&_wt=1798419600123',
+    });
+
+    const withoutTs = parseQuickActionUrlDetails('familyledger://quick-action?mode=barcode');
+    expect(withoutTs).toEqual({
+      kind: 'barcode',
+      timestampMs: null,
+      rawUrl: 'familyledger://quick-action?mode=barcode',
+    });
+
+    expect(parseQuickActionUrlDetails('https://example.com?_wt=1798419600123')).toBeNull();
+  });
+
+  it('新版 APK (帶 _wt)：正常 event 後不重複補撿，event 漏接時 15 秒內可補撿，逾期不誤觸發且連按同鈕皆生效', () => {
+    const state = createQuickActionDedupeState();
+    const baseNow = 1798419600000;
+
+    // 1. event 正常抵達後，隨後的 resume_poll 不重複執行
+    const first = parseQuickActionUrlDetails(`familyledger://quick-action?mode=expense&_wt=${baseNow + 100}`)!;
+    expect(shouldExecuteQuickActionFromUrl(first, 'event', state, baseNow + 200)).toBe(true);
+    recordQuickActionHandled(state, first, baseNow + 200);
+    expect(shouldExecuteQuickActionFromUrl(first, 'resume_poll', state, baseNow + 400)).toBe(false);
+
+    // 2. event 漏接時，resume_poll 在 15 秒內可補撿執行，且再 poll 不重複
+    const second = parseQuickActionUrlDetails(`familyledger://quick-action?mode=expense&_wt=${baseNow + 2000}`)!;
+    expect(shouldExecuteQuickActionFromUrl(second, 'resume_poll', state, baseNow + 3500)).toBe(true);
+    recordQuickActionHandled(state, second, baseNow + 3500);
+    expect(shouldExecuteQuickActionFromUrl(second, 'resume_poll', state, baseNow + 4000)).toBe(false);
+
+    // 3. 超過 15 秒的過期 _wt，普通切回 App (resume_poll) 不誤彈
+    const stale = parseQuickActionUrlDetails(`familyledger://quick-action?mode=scan&_wt=${baseNow + 5000}`)!;
+    expect(shouldExecuteQuickActionFromUrl(stale, 'resume_poll', state, baseNow + 25000)).toBe(false);
+
+    // 4. 連續點擊同一顆按鈕（_wt 遞增），event 皆應執行
+    const repeat = parseQuickActionUrlDetails(`familyledger://quick-action?mode=scan&_wt=${baseNow + 30000}`)!;
+    expect(shouldExecuteQuickActionFromUrl(repeat, 'event', state, baseNow + 30050)).toBe(true);
+    recordQuickActionHandled(state, repeat, baseNow + 30050);
+    const repeatAgain = parseQuickActionUrlDetails(`familyledger://quick-action?mode=scan&_wt=${baseNow + 32000}`)!;
+    expect(shouldExecuteQuickActionFromUrl(repeatAgain, 'event', state, baseNow + 32050)).toBe(true);
+  });
+
+  it('舊版 APK (不帶 _wt)：首次新連結可補撿、重複切回不誤彈、正常 event 連按皆執行、冷啟動 1200ms 內去重', () => {
+    const state = createQuickActionDedupeState();
+    const baseNow = 1798419600000;
+    const legacyScan = parseQuickActionUrlDetails('familyledger://quick-action?mode=scan')!;
+
+    // 1. 普通啟動後背景點小工具但 event 漏接，resume_poll 看到新 URL 可補撿
+    expect(shouldExecuteQuickActionFromUrl(legacyScan, 'resume_poll', state, baseNow)).toBe(true);
+    recordQuickActionHandled(state, legacyScan, baseNow);
+
+    // 2. 之後普通切回 App 看到相同 URL 不得重複誤彈
+    expect(shouldExecuteQuickActionFromUrl(legacyScan, 'resume_poll', state, baseNow + 5000)).toBe(false);
+
+    // 3. 冷啟動 1200ms 內 event 已處理同 URL 時，initial 不重複執行
+    const coldState = createQuickActionDedupeState();
+    const legacyMemo = parseQuickActionUrlDetails('familyledger://quick-action?mode=memo')!;
+    expect(shouldExecuteQuickActionFromUrl(legacyMemo, 'event', coldState, baseNow)).toBe(true);
+    recordQuickActionHandled(coldState, legacyMemo, baseNow);
+    expect(shouldExecuteQuickActionFromUrl(legacyMemo, 'initial', coldState, baseNow + 300)).toBe(false);
+
+    // 4. 兩次正常 event 點擊同一顆按鈕皆應回傳 true
+    expect(shouldExecuteQuickActionFromUrl(legacyMemo, 'event', coldState, baseNow + 2000)).toBe(true);
   });
 });

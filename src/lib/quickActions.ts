@@ -139,3 +139,103 @@ export function parseQuickActionUrl(url?: string | null): QuickActionKind | null
   return null;
 }
 
+export const WIDGET_ACTION_TIMESTAMP_MAX_AGE_MS = 15000;
+
+export interface ParsedQuickActionUrl {
+  kind: QuickActionKind;
+  timestampMs: number | null;
+  rawUrl: string;
+}
+
+export interface QuickActionDedupeState {
+  lastHandledTimestampMs: number;
+  lastSeenRawUrl: string | null;
+  lastHandledKind: QuickActionKind | null;
+  lastHandledAtMs: number;
+}
+
+export function createQuickActionDedupeState(): QuickActionDedupeState {
+  return {
+    lastHandledTimestampMs: 0,
+    lastSeenRawUrl: null,
+    lastHandledKind: null,
+    lastHandledAtMs: 0,
+  };
+}
+
+/**
+ * 解析小工具 Deep Link URL 並萃取原生層附掛之唯一時間戳 `_wt`（毫秒）
+ */
+export function parseQuickActionUrlDetails(url?: string | null): ParsedQuickActionUrl | null {
+  if (!url || typeof url !== 'string') return null;
+  const kind = parseQuickActionUrl(url);
+  if (!kind) return null;
+
+  let timestampMs: number | null = null;
+  const match = url.match(/(?:[?&#]|^)_wt=(\d{10,16})(?:[&#]|$)/i);
+  if (match && match[1]) {
+    const parsedTs = Number(match[1]);
+    if (Number.isFinite(parsedTs) && parsedTs > 0) {
+      timestampMs = parsedTs;
+    }
+  }
+
+  return {
+    kind,
+    timestampMs,
+    rawUrl: url,
+  };
+}
+
+/**
+ * 判斷該筆小工具 URL 是否應實際執行，避免背景補撿重複誤觸發舊 Intent
+ */
+export function shouldExecuteQuickActionFromUrl(
+  parsed: ParsedQuickActionUrl,
+  source: 'event' | 'initial' | 'resume_poll',
+  state: QuickActionDedupeState,
+  nowMs: number = Date.now(),
+  maxAgeMs: number = WIDGET_ACTION_TIMESTAMP_MAX_AGE_MS
+): boolean {
+  if (parsed.timestampMs !== null) {
+    if (parsed.timestampMs <= state.lastHandledTimestampMs) {
+      return false;
+    }
+    if (source === 'resume_poll' && Math.abs(nowMs - parsed.timestampMs) > maxAgeMs) {
+      return false;
+    }
+    return true;
+  }
+
+  // 舊版 APK 或 iOS 捷徑（不含 _wt 時間戳）
+  if (source === 'resume_poll') {
+    return Boolean(parsed.rawUrl && parsed.rawUrl !== state.lastSeenRawUrl);
+  }
+  if (source === 'initial') {
+    if (
+      state.lastSeenRawUrl === parsed.rawUrl &&
+      state.lastHandledKind === parsed.kind &&
+      nowMs - state.lastHandledAtMs < 1200
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * 記錄已消費的小工具 URL 狀態供後續去重與補撿判斷
+ */
+export function recordQuickActionHandled(
+  state: QuickActionDedupeState,
+  parsed: ParsedQuickActionUrl,
+  nowMs: number = Date.now()
+): void {
+  if (parsed.timestampMs !== null && parsed.timestampMs > state.lastHandledTimestampMs) {
+    state.lastHandledTimestampMs = parsed.timestampMs;
+  }
+  state.lastSeenRawUrl = parsed.rawUrl;
+  state.lastHandledKind = parsed.kind;
+  state.lastHandledAtMs = nowMs;
+}
+

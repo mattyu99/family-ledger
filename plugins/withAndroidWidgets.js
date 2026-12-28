@@ -213,6 +213,35 @@ function withAndroidWidgets(config) {
       const isKotlin = language === 'kt';
       const onPauseCode = isKotlin
         ? `
+    private fun stampQuickActionIntent(intent: android.content.Intent): android.content.Intent {
+        try {
+            val action = intent.action
+            val uri = intent.data
+            if (android.content.Intent.ACTION_VIEW == action && uri != null) {
+                val scheme = uri.scheme?.lowercase() ?: ""
+                val host = uri.host?.lowercase() ?: ""
+                val hasModeOrAction = uri.getQueryParameter("mode") != null || uri.getQueryParameter("action") != null
+                if (scheme == "familyledger" && (host == "quick-action" || hasModeOrAction)) {
+                    val builder = android.net.Uri.Builder()
+                        .scheme(uri.scheme)
+                        .authority(uri.authority)
+                        .path(uri.path)
+                    for (name in uri.queryParameterNames) {
+                        if (name == "_wt") continue
+                        for (value in uri.getQueryParameters(name)) {
+                            builder.appendQueryParameter(name, value)
+                        }
+                    }
+                    builder.appendQueryParameter("_wt", System.currentTimeMillis().toString())
+                    val stamped = android.content.Intent(intent)
+                    stamped.data = builder.build()
+                    return stamped
+                }
+            }
+        } catch (_: Exception) {}
+        return intent
+    }
+
     override fun onPause() {
         super.onPause()
         try {
@@ -223,11 +252,42 @@ function withAndroidWidgets(config) {
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
+        val stampedIntent = stampQuickActionIntent(intent)
+        setIntent(stampedIntent)
+        super.onNewIntent(stampedIntent)
     }
 `
         : `
+    private android.content.Intent stampQuickActionIntent(android.content.Intent intent) {
+        try {
+            if (intent == null) return intent;
+            String action = intent.getAction();
+            android.net.Uri uri = intent.getData();
+            if (android.content.Intent.ACTION_VIEW.equals(action) && uri != null) {
+                String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(java.util.Locale.ROOT) : "";
+                String host = uri.getHost() != null ? uri.getHost().toLowerCase(java.util.Locale.ROOT) : "";
+                boolean hasModeOrAction = uri.getQueryParameter("mode") != null || uri.getQueryParameter("action") != null;
+                if ("familyledger".equals(scheme) && ("quick-action".equals(host) || hasModeOrAction)) {
+                    android.net.Uri.Builder builder = new android.net.Uri.Builder()
+                        .scheme(uri.getScheme())
+                        .authority(uri.getAuthority())
+                        .path(uri.getPath());
+                    for (String name : uri.getQueryParameterNames()) {
+                        if ("_wt".equals(name)) continue;
+                        for (String value : uri.getQueryParameters(name)) {
+                            builder.appendQueryParameter(name, value);
+                        }
+                    }
+                    builder.appendQueryParameter("_wt", String.valueOf(System.currentTimeMillis()));
+                    android.content.Intent stamped = new android.content.Intent(intent);
+                    stamped.setData(builder.build());
+                    return stamped;
+                }
+            }
+        } catch (Exception ignored) {}
+        return intent;
+    }
+
     @Override
     protected void onPause() {
         super.onPause();
@@ -240,8 +300,9 @@ function withAndroidWidgets(config) {
 
     @Override
     public void onNewIntent(android.content.Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
+        android.content.Intent stampedIntent = stampQuickActionIntent(intent);
+        setIntent(stampedIntent);
+        super.onNewIntent(stampedIntent);
     }
 `;
       const lastBraceIndex = contents.lastIndexOf('}');
@@ -1257,8 +1318,13 @@ public class QuickActionsWidgetProvider extends AppWidgetProvider {
 
     private static void setupClick(Context context, RemoteViews views, int viewId, String uriString, int requestCode) {
         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(uriString));
+        intent.setClass(context, MainActivity.class);
         intent.setPackage(context.getPackageName());
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        intent.addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK |
+            Intent.FLAG_ACTIVITY_CLEAR_TOP |
+            Intent.FLAG_ACTIVITY_SINGLE_TOP
+        );
         PendingIntent pendingIntent = PendingIntent.getActivity(
             context,
             requestCode,
@@ -1511,8 +1577,13 @@ public class MemoTodayWidgetProvider extends AppWidgetProvider {
 
     private static void setupClick(Context context, RemoteViews views, int viewId, String uriString, int requestCode) {
         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(uriString));
+        intent.setClass(context, MainActivity.class);
         intent.setPackage(context.getPackageName());
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        intent.addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK |
+            Intent.FLAG_ACTIVITY_CLEAR_TOP |
+            Intent.FLAG_ACTIVITY_SINGLE_TOP
+        );
         PendingIntent pendingIntent = PendingIntent.getActivity(
             context,
             requestCode,
@@ -1839,8 +1910,13 @@ public class BarcodeWidgetProvider extends AppWidgetProvider {
 
     private static void setupClick(Context context, RemoteViews views, int viewId, String uriString, int requestCode) {
         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(uriString));
+        intent.setClass(context, MainActivity.class);
         intent.setPackage(context.getPackageName());
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        intent.addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK |
+            Intent.FLAG_ACTIVITY_CLEAR_TOP |
+            Intent.FLAG_ACTIVITY_SINGLE_TOP
+        );
         PendingIntent pendingIntent = PendingIntent.getActivity(
             context,
             requestCode,

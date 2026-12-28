@@ -31,7 +31,16 @@ import { Text } from './src/components/common/Text';
 import { ThemedAlertHost } from './src/components/common/ThemedAlertHost';
 import { LedgerProvider, useLedger } from './src/context/LedgerContext';
 import { PrivacyProvider, usePrivacy } from './src/context/PrivacyContext';
-import { setupQuickActions, parseQuickAction, parseQuickActionUrl, QuickActionKind } from './src/lib/quickActions';
+import {
+  setupQuickActions,
+  parseQuickAction,
+  parseQuickActionUrlDetails,
+  createQuickActionDedupeState,
+  shouldExecuteQuickActionFromUrl,
+  recordQuickActionHandled,
+  QuickActionKind,
+  QuickActionDedupeState,
+} from './src/lib/quickActions';
 import {
   preventNativeSplashAutoHide,
   hideNativeSplash,
@@ -126,6 +135,41 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
       }
     `;
     document.head.appendChild(style);
+  }
+}
+
+// 模組層早期事件捕獲：確保 AppBootGate 載入或背景喚醒瞬間絕不漏接小工具連結與捷徑事件
+let earlyBufferedQuickActionUrl: string | null = null;
+let earlyBufferedQuickActionObj: QuickActions.Action | null = null;
+let activeQuickActionUrlHandler: ((url: string) => void) | null = null;
+let activeQuickActionObjHandler: ((action: QuickActions.Action) => void) | null = null;
+
+if (Platform.OS !== 'web') {
+  try {
+    Linking.addEventListener('url', (event: { url?: string }) => {
+      if (!event?.url) return;
+      if (activeQuickActionUrlHandler) {
+        activeQuickActionUrlHandler(event.url);
+      } else if (parseQuickActionUrlDetails(event.url)) {
+        earlyBufferedQuickActionUrl = event.url;
+      }
+    });
+  } catch (err) {
+    console.warn('[DeepLink] 早期監聽註冊失敗:', err);
+  }
+
+  try {
+    if (typeof QuickActions?.addListener === 'function') {
+      QuickActions.addListener((action: QuickActions.Action) => {
+        if (activeQuickActionObjHandler) {
+          activeQuickActionObjHandler(action);
+        } else if (parseQuickAction(action)) {
+          earlyBufferedQuickActionObj = action;
+        }
+      });
+    }
+  } catch (err) {
+    console.warn('[QuickActions] 早期監聽註冊失敗:', err);
   }
 }
 
@@ -306,153 +350,25 @@ const AppContent: React.FC = () => {
   const returnToAccountsAfterBarcodeRef = useRef<boolean>(false);
 
   // 隱私鎖與桌面快捷動作 (Quick Actions)
-  const { isAppLocked } = usePrivacy();
+  const { isAppLocked, isPendingResumeLock } = usePrivacy();
   const isAppLockedRef = useRef<boolean>(isAppLocked);
   useEffect(() => {
     isAppLockedRef.current = isAppLocked;
   }, [isAppLocked]);
 
+  const [settingsDismissSignal, setSettingsDismissSignal] = useState<number>(0);
   const [modalAutoOpenScanner, setModalAutoOpenScanner] = useState<boolean>(false);
   const pendingQuickActionRef = useRef<QuickActionKind | null>(null);
   const initialActionHandledRef = useRef<boolean>(false);
   const initialUrlHandledRef = useRef<boolean>(false);
-
-  // 監聽 App 移至背景：重設單次自動掃描旗標，確保返回時不重複觸發；保留正在編輯之彈窗避免拍照選圖時跳出
+  const activeTabRef = useRef(activeTab);
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
-      if (nextState === 'background') {
-        setModalAutoOpenScanner(false);
-      }
-    });
-    return () => sub.remove();
-  }, []);
-
-  const executeQuickAction = useCallback((kind: QuickActionKind) => {
-    setEditingTransaction(null);
-    setInvoiceLotteryModalVisible(false);
-    setDuplicateMergeModalVisible(false);
-    setDuplicateMergeInitialScrollY(0);
-    returnToDuplicateMergeRef.current = false;
-
-    // 清空任何暫存之特定付款人與連結備註，確保快捷直達完全回歸當前本機成員
-    setModalDefaultPayerId(undefined);
-    setModalDefaultNote(undefined);
-    setModalDefaultReminderDate(undefined);
-    setModalLinkedMemoId(undefined);
-    setModalLinkedCompletionNote(undefined);
-
-    if (kind === 'barcode') {
-      returnToCloudSyncAfterBarcodeRef.current = false;
-      returnToAccountsAfterBarcodeRef.current = false;
-      setModalVisible(false);
-      setModalAutoOpenScanner(false);
-      setCloudInvoiceModalVisible(false);
-      setMobileBarcodeInitialCode(undefined);
-      setMobileBarcodeModalVisible(true);
-      return;
-    }
-
-    if (kind === 'todo') {
-      setModalVisible(false);
-      setModalAutoOpenScanner(false);
-      setMobileBarcodeModalVisible(false);
-      setLifeSubTab('todo');
-      setActiveTab('life');
-      return;
-    }
-
-    setMobileBarcodeModalVisible(false);
-    const targetMode = kind === 'scan' ? 'expense' : kind;
-    const shouldScan = kind === 'scan';
-
-    // 同步更新模式、掃描旗標與 resetKey，全新掛載目標視窗，避免關閉再開的 Dialog 競態
-    setModalMode(targetMode);
-    setModalRecipientId(undefined);
-    setModalAutoOpenScanner(shouldScan);
-    setModalResetKey(prev => prev + 1);
-    setModalVisible(true);
-  }, []);
-
-  const dispatchQuickAction = useCallback((kind: QuickActionKind) => {
-    if (isAppLockedRef.current) {
-      pendingQuickActionRef.current = kind;
-    } else {
-      executeQuickAction(kind);
-    }
-  }, [executeQuickAction]);
-
-  // 當 AppLock 解鎖完成時，若有排隊的 Quick Action 則立即執行
-  useEffect(() => {
-    if (!isAppLocked && pendingQuickActionRef.current) {
-      const queuedAction = pendingQuickActionRef.current;
-      pendingQuickActionRef.current = null;
-      const timer = setTimeout(() => {
-        executeQuickAction(queuedAction);
-      }, 350);
-      return () => clearTimeout(timer);
-    }
-  }, [isAppLocked, executeQuickAction]);
-
-  // 註冊與監聽桌面快捷動作 (Quick Actions / 3D Touch) 與 Deep Link
-  useEffect(() => {
-    try {
-      setupQuickActions();
-
-      if (!initialActionHandledRef.current) {
-        initialActionHandledRef.current = true;
-        const initialAction = QuickActions?.initial;
-        if (initialAction) {
-          const kind = parseQuickAction(initialAction);
-          if (kind) {
-            dispatchQuickAction(kind);
-          }
-        }
-      }
-    } catch (err) {
-      console.warn('[QuickActions] 初始化讀取失敗:', err);
-    }
-
-    let sub: any = null;
-    try {
-      if (typeof QuickActions?.addListener === 'function') {
-        sub = QuickActions.addListener((action) => {
-          const kind = parseQuickAction(action);
-          if (kind) {
-            dispatchQuickAction(kind);
-          }
-        });
-      }
-    } catch (err) {
-      console.warn('[QuickActions] 監聽事件註冊失敗:', err);
-    }
-
-    const handleUrlEvent = (event: { url: string }) => {
-      const kind = parseQuickActionUrl(event.url);
-      if (kind) {
-        dispatchQuickAction(kind);
-      }
-    };
-    let linkSub: any = null;
-    try {
-      linkSub = Linking.addEventListener('url', handleUrlEvent);
-      if (!initialUrlHandledRef.current) {
-        initialUrlHandledRef.current = true;
-        Linking.getInitialURL().then((url) => {
-          const kind = parseQuickActionUrl(url);
-          if (kind) {
-            dispatchQuickAction(kind);
-          }
-        }).catch(() => {});
-      }
-    } catch (err) {
-      console.warn('[DeepLink] 監聽註冊失敗:', err);
-    }
-
-    return () => {
-      sub?.remove?.();
-      linkSub?.remove?.();
-    };
-  }, [dispatchQuickAction]);
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
+  const hasAnyOverlayOpenRef = useRef<boolean>(false);
+  const quickActionOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingLockFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const quickActionDedupeRef = useRef<QuickActionDedupeState>(createQuickActionDedupeState());
 
   // 生活記事待辦與家庭課表設定彈窗狀態
   const [timetableModalVisible, setTimetableModalVisible] = useState(false);
@@ -675,6 +591,329 @@ const AppContent: React.FC = () => {
   const [mobileBarcodeModalVisible, setMobileBarcodeModalVisible] = useState(false);
   const [mobileBarcodeInitialCode, setMobileBarcodeInitialCode] = useState<string | undefined>(undefined);
 
+  // 追蹤目前是否有任何上層彈窗開啟，供桌面小工具執行兩段式安全釋放 Dialog
+  useEffect(() => {
+    hasAnyOverlayOpenRef.current = Boolean(
+      modalVisible ||
+      editingTransaction ||
+      completingMemo ||
+      mobileBarcodeModalVisible ||
+      cloudInvoiceModalVisible ||
+      invoiceLotteryModalVisible ||
+      duplicateMergeModalVisible ||
+      reconcileModalVisible ||
+      accountsManageModalVisible ||
+      paymentMethodsModalVisible ||
+      categoryModalVisible ||
+      recurringModalVisible ||
+      budgetManageModalVisible ||
+      timetableModalVisible ||
+      filterModalType ||
+      monthPickerVisible ||
+      imageViewerVisible ||
+      productGuideModalVisible ||
+      changelogModalVisible ||
+      cloudLedgerManagerVisible ||
+      exportModalVisible ||
+      appearanceModalVisible ||
+      cloudBackendModalVisible ||
+      demoRecycleBinModalVisible ||
+      createLedgerModalVisible ||
+      joinLedgerModalVisible ||
+      switchLedgerModalVisible ||
+      editLedgerModalVisible ||
+      customCodeModalVisible ||
+      changePinModalVisible ||
+      claimAdminModalVisible ||
+      adminModeModalVisible ||
+      addMemberModalVisible ||
+      editMemberModalVisible ||
+      claimGoogleModalVisible ||
+      transferDeleteModalVisible
+    );
+  }, [
+    modalVisible,
+    editingTransaction,
+    completingMemo,
+    mobileBarcodeModalVisible,
+    cloudInvoiceModalVisible,
+    invoiceLotteryModalVisible,
+    duplicateMergeModalVisible,
+    reconcileModalVisible,
+    accountsManageModalVisible,
+    paymentMethodsModalVisible,
+    categoryModalVisible,
+    recurringModalVisible,
+    budgetManageModalVisible,
+    timetableModalVisible,
+    filterModalType,
+    monthPickerVisible,
+    imageViewerVisible,
+    productGuideModalVisible,
+    changelogModalVisible,
+    cloudLedgerManagerVisible,
+    exportModalVisible,
+    appearanceModalVisible,
+    cloudBackendModalVisible,
+    demoRecycleBinModalVisible,
+    createLedgerModalVisible,
+    joinLedgerModalVisible,
+    switchLedgerModalVisible,
+    editLedgerModalVisible,
+    customCodeModalVisible,
+    changePinModalVisible,
+    claimAdminModalVisible,
+    adminModeModalVisible,
+    addMemberModalVisible,
+    editMemberModalVisible,
+    claimGoogleModalVisible,
+    transferDeleteModalVisible,
+  ]);
+
+  const closeAllOverlaysForQuickAction = useCallback(() => {
+    setModalVisible(false);
+    setModalAutoOpenScanner(false);
+    setEditingTransaction(null);
+    setCompletingMemo(null);
+    setMobileBarcodeModalVisible(false);
+    setMobileBarcodeInitialCode(undefined);
+    setCloudInvoiceModalVisible(false);
+    setInvoiceLotteryModalVisible(false);
+    setInvoiceLotteryTargetPeriod(undefined);
+    setDuplicateMergeModalVisible(false);
+    setDuplicateMergeInitialScrollY(0);
+    setReconcileModalVisible(false);
+    setReconcileModalTargetMemberId(undefined);
+    setAccountsManageModalVisible(false);
+    setAccountsManageModalInitialTab(undefined);
+    setAccountsManageModalTargetMemberId(undefined);
+    setPaymentMethodsModalVisible(false);
+    setCategoryModalVisible(false);
+    setRecurringModalVisible(false);
+    setRecurringModalTargetMemberId(undefined);
+    setBudgetManageModalVisible(false);
+    setTimetableModalVisible(false);
+    setTimetableModalInitialId(undefined);
+    setFilterModalType(null);
+    setMonthPickerVisible(false);
+    setImageViewerVisible(false);
+    setProductGuideModalVisible(false);
+    setChangelogModalVisible(false);
+    setCloudLedgerManagerVisible(false);
+    setExportModalVisible(false);
+    setAppearanceModalVisible(false);
+    setCloudBackendModalVisible(false);
+    setDemoRecycleBinModalVisible(false);
+    setCreateLedgerModalVisible(false);
+    setJoinLedgerModalVisible(false);
+    setSwitchLedgerModalVisible(false);
+    setEditLedgerModalVisible(false);
+    setCustomCodeModalVisible(false);
+    setChangePinModalVisible(false);
+    setClaimAdminModalVisible(false);
+    setAdminModeModalVisible(false);
+    setAddMemberModalVisible(false);
+    setEditMemberModalVisible(false);
+    setEditingMember(null);
+    setClaimGoogleModalVisible(false);
+    setClaimGoogleTargetMember(null);
+    setTransferDeleteModalVisible(false);
+    setTransferDeleteTargetMember(null);
+    setSettingsDismissSignal(prev => prev + 1);
+
+    // 清空返回旗標
+    returnToInvoiceLotteryRef.current = false;
+    returnToCloudInvoiceSyncRef.current = false;
+    returnToDuplicateMergeRef.current = false;
+    returnToCloudSyncAfterBarcodeRef.current = false;
+    returnToCloudSyncAfterAccountsRef.current = false;
+    returnToAccountsAfterBarcodeRef.current = false;
+
+    // 清空任何暫存之特定付款人與連結備註，確保快捷直達完全回歸當前本機成員
+    setModalDefaultPayerId(undefined);
+    setModalDefaultNote(undefined);
+    setModalDefaultReminderDate(undefined);
+    setModalDefaultAmount(undefined);
+    setModalDefaultMerchant(undefined);
+    setModalLinkedMemoId(undefined);
+    setModalLinkedCompletionNote(undefined);
+    setModalDefaultDemoPublicMemo(false);
+    setModalTransferMemberId(undefined);
+    setModalTransferCategory(undefined);
+  }, []);
+
+  const executeQuickAction = useCallback((kind: QuickActionKind) => {
+    if (quickActionOpenTimerRef.current) {
+      clearTimeout(quickActionOpenTimerRef.current);
+      quickActionOpenTimerRef.current = null;
+    }
+
+    const needsDialogRelease = hasAnyOverlayOpenRef.current || activeTabRef.current === 'family';
+    closeAllOverlaysForQuickAction();
+
+    if (kind === 'todo') {
+      setLifeSubTab('todo');
+      setActiveTab('life');
+      return;
+    }
+
+    const openTarget = () => {
+      if (kind === 'barcode') {
+        setMobileBarcodeInitialCode(undefined);
+        setMobileBarcodeModalVisible(true);
+        return;
+      }
+      const targetMode = kind === 'scan' ? 'expense' : kind;
+      const shouldScan = kind === 'scan';
+      setModalMode(targetMode);
+      setModalRecipientId(undefined);
+      setModalAutoOpenScanner(shouldScan);
+      setModalResetKey(prev => prev + 1);
+      setModalVisible(true);
+    };
+
+    if (needsDialogRelease) {
+      quickActionOpenTimerRef.current = setTimeout(() => {
+        quickActionOpenTimerRef.current = null;
+        openTarget();
+      }, Platform.OS === 'ios' ? 220 : 120);
+    } else {
+      openTarget();
+    }
+  }, [closeAllOverlaysForQuickAction]);
+
+  const dispatchQuickAction = useCallback((kind: QuickActionKind) => {
+    if (isAppLockedRef.current || isPendingResumeLock()) {
+      pendingQuickActionRef.current = kind;
+      if (pendingLockFallbackTimerRef.current) {
+        clearTimeout(pendingLockFallbackTimerRef.current);
+        pendingLockFallbackTimerRef.current = null;
+      }
+      if (!isAppLockedRef.current) {
+        pendingLockFallbackTimerRef.current = setTimeout(() => {
+          pendingLockFallbackTimerRef.current = null;
+          if (!isAppLockedRef.current && pendingQuickActionRef.current === kind) {
+            pendingQuickActionRef.current = null;
+            executeQuickAction(kind);
+          }
+        }, 600);
+      }
+    } else {
+      executeQuickAction(kind);
+    }
+  }, [executeQuickAction, isPendingResumeLock]);
+
+  const handleIncomingQuickActionUrl = useCallback(
+    (url: string | null | undefined, source: 'event' | 'initial' | 'resume_poll') => {
+      const parsed = parseQuickActionUrlDetails(url);
+      if (!parsed) return;
+      if (!shouldExecuteQuickActionFromUrl(parsed, source, quickActionDedupeRef.current)) return;
+      recordQuickActionHandled(quickActionDedupeRef.current, parsed);
+      dispatchQuickAction(parsed.kind);
+    },
+    [dispatchQuickAction]
+  );
+
+  // 監聽 App 背景與前景切換：
+  // 1) 移至背景時僅重設單次自動掃描旗標（保留編輯中彈窗避免拍照選圖時跳出）
+  // 2) 回到前景時安全補撿漏接之桌面小工具 Intent
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState === 'background') {
+        setModalAutoOpenScanner(false);
+      } else if (nextState === 'active' && Platform.OS !== 'web') {
+        Linking.getInitialURL()
+          .then((url) => {
+            handleIncomingQuickActionUrl(url, 'resume_poll');
+          })
+          .catch(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, [handleIncomingQuickActionUrl]);
+
+  // 當 AppLock 解鎖完成時，若有排隊的 Quick Action 則立即執行
+  useEffect(() => {
+    if (isAppLocked && pendingLockFallbackTimerRef.current) {
+      clearTimeout(pendingLockFallbackTimerRef.current);
+      pendingLockFallbackTimerRef.current = null;
+    }
+    if (!isAppLocked && pendingQuickActionRef.current) {
+      if (pendingLockFallbackTimerRef.current) {
+        clearTimeout(pendingLockFallbackTimerRef.current);
+        pendingLockFallbackTimerRef.current = null;
+      }
+      const queuedAction = pendingQuickActionRef.current;
+      pendingQuickActionRef.current = null;
+      const timer = setTimeout(() => {
+        executeQuickAction(queuedAction);
+      }, 350);
+      return () => clearTimeout(timer);
+    }
+  }, [isAppLocked, executeQuickAction]);
+
+  // 註冊與監聽桌面快捷動作 (Quick Actions / 3D Touch) 與 Deep Link（接管模組層早期暫存）
+  useEffect(() => {
+    try {
+      setupQuickActions();
+
+      if (!initialActionHandledRef.current) {
+        initialActionHandledRef.current = true;
+        const initialAction = QuickActions?.initial;
+        if (initialAction) {
+          const kind = parseQuickAction(initialAction);
+          if (kind) {
+            dispatchQuickAction(kind);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[QuickActions] 初始化讀取失敗:', err);
+    }
+
+    activeQuickActionObjHandler = (action) => {
+      const kind = parseQuickAction(action);
+      if (kind) {
+        dispatchQuickAction(kind);
+      }
+    };
+    if (earlyBufferedQuickActionObj) {
+      const bufferedObj = earlyBufferedQuickActionObj;
+      earlyBufferedQuickActionObj = null;
+      const kind = parseQuickAction(bufferedObj);
+      if (kind) {
+        dispatchQuickAction(kind);
+      }
+    }
+
+    activeQuickActionUrlHandler = (url) => {
+      handleIncomingQuickActionUrl(url, 'event');
+    };
+    if (earlyBufferedQuickActionUrl) {
+      const bufferedUrl = earlyBufferedQuickActionUrl;
+      earlyBufferedQuickActionUrl = null;
+      handleIncomingQuickActionUrl(bufferedUrl, 'event');
+    }
+
+    try {
+      if (!initialUrlHandledRef.current) {
+        initialUrlHandledRef.current = true;
+        Linking.getInitialURL()
+          .then((url) => {
+            handleIncomingQuickActionUrl(url, 'initial');
+          })
+          .catch(() => {});
+      }
+    } catch (err) {
+      console.warn('[DeepLink] 初始連結讀取失敗:', err);
+    }
+
+    return () => {
+      activeQuickActionObjHandler = null;
+      activeQuickActionUrlHandler = null;
+    };
+  }, [dispatchQuickAction, handleIncomingQuickActionUrl]);
+
   // 檢查更新狀態
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const handleCheckForUpdates = async () => {
@@ -741,6 +980,12 @@ const AppContent: React.FC = () => {
     return () => {
       if (modalSwitchTimerRef.current) {
         clearTimeout(modalSwitchTimerRef.current);
+      }
+      if (quickActionOpenTimerRef.current) {
+        clearTimeout(quickActionOpenTimerRef.current);
+      }
+      if (pendingLockFallbackTimerRef.current) {
+        clearTimeout(pendingLockFallbackTimerRef.current);
       }
     };
   }, []);
@@ -1432,6 +1677,7 @@ const AppContent: React.FC = () => {
             onCheckForUpdates={handleCheckForUpdates}
             isCheckingUpdate={isCheckingUpdate}
             onOpenCloudInvoiceModal={() => setCloudInvoiceModalVisible(true)}
+            dismissSheetSignal={settingsDismissSignal}
             onOpenTimetableModal={() => {
               setTimetableModalInitialId(undefined);
               setTimetableModalVisible(true);

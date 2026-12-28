@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 import {
   checkBiometricsCapability,
@@ -21,6 +21,7 @@ interface PrivacyContextType {
   isAppLocked: boolean;
   appLockEnabled: boolean;
   isLoaded: boolean;
+  isPendingResumeLock: () => boolean;
   unlockApp: () => Promise<boolean>;
   forceUnlockApp: () => void;
   updateAppLockEnabled: (enabled: boolean) => Promise<void>;
@@ -46,6 +47,21 @@ export const PrivacyProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [appLockEnabled, setAppLockEnabledState] = useState<boolean>(false);
   const [isAppLocked, setIsAppLocked] = useState<boolean>(false);
   const [isLoaded, setIsLoaded] = useState<boolean>(false);
+
+  const lastBackgroundTimeRef = useRef<number>(0);
+  const appLockEnabledRef = useRef<boolean>(appLockEnabled);
+  const isAppLockedRef = useRef<boolean>(isAppLocked);
+
+  useEffect(() => {
+    appLockEnabledRef.current = appLockEnabled;
+    if (!appLockEnabled) {
+      lastBackgroundTimeRef.current = 0;
+    }
+  }, [appLockEnabled]);
+
+  useEffect(() => {
+    isAppLockedRef.current = isAppLocked;
+  }, [isAppLocked]);
 
   // 1. 初始化檢測硬體與讀取設定
   const refreshCapability = useCallback(async () => {
@@ -87,15 +103,19 @@ export const PrivacyProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // 2. 監聽 AppState 背景到前景（若啟用 AppLock 則重新鎖定）
   useEffect(() => {
-    if (!appLockEnabled) return;
+    if (!appLockEnabled) {
+      lastBackgroundTimeRef.current = 0;
+      return;
+    }
 
-    let lastBackgroundTime = 0;
     const subscription = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       if (nextState === 'background') {
-        lastBackgroundTime = Date.now();
+        lastBackgroundTimeRef.current = Date.now();
       } else if (nextState === 'active') {
+        const bgAt = lastBackgroundTimeRef.current;
+        lastBackgroundTimeRef.current = 0;
         // 若在背景超過 15 秒，回到前景時自動鎖定
-        if (Date.now() - lastBackgroundTime > 15000) {
+        if (bgAt > 0 && Date.now() - bgAt > 15000) {
           setIsAppLocked(true);
         }
       }
@@ -105,6 +125,13 @@ export const PrivacyProvider: React.FC<{ children: React.ReactNode }> = ({ child
       subscription.remove();
     };
   }, [appLockEnabled]);
+
+  const isPendingResumeLock = useCallback((): boolean => {
+    if (isAppLockedRef.current) return true;
+    if (!appLockEnabledRef.current) return false;
+    const bgAt = lastBackgroundTimeRef.current;
+    return bgAt > 0 && Date.now() - bgAt > 15000;
+  }, []);
 
   // 3. 通用生物驗證封裝
   const authenticate = useCallback(async (prompt?: string): Promise<boolean> => {
@@ -175,6 +202,7 @@ export const PrivacyProvider: React.FC<{ children: React.ReactNode }> = ({ child
         isAppLocked,
         appLockEnabled,
         isLoaded,
+        isPendingResumeLock,
         unlockApp,
         forceUnlockApp,
         updateAppLockEnabled,
