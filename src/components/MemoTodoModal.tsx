@@ -679,7 +679,9 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                 </Text>
                 <Text style={styles.emptyDesc} maxFontSizeMultiplier={1.08}>
                   {activeTab === 'completed'
-                    ? '待辦完成後點擊勾搞，即會自動歸檔於此處'
+                    ? '待辦完成後點擊打勾，即會自動歸檔於此處'
+                    : embedded
+                    ? '可前往「明細」頁點擊右下角 ＋ 新增生活記事與待辦'
                     : '隨時點選下方「新增生活記事」記錄家庭大小事'}
                 </Text>
               </View>
@@ -1497,21 +1499,21 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
             </Animated.View>
           )}
 
-          {/* 底部按鈕區 */}
-          <View style={[styles.footerRow, embedded && styles.footerRowEmbedded]}>
-            <TouchableOpacity
-              style={[styles.addMemoBtn, embedded && styles.addMemoBtnEmbedded]}
-              onPress={() => {
-                onAddMemo();
-              }}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.addMemoBtnText} maxFontSizeMultiplier={1.12}>
-                ✏️ 新增生活記事 / 待辦
-              </Text>
-            </TouchableOpacity>
+          {/* 底部按鈕區（內嵌於「生活」主頁時隱藏，統一由「明細」頁 ＋ 新增輸入） */}
+          {!embedded && (
+            <View style={styles.footerRow}>
+              <TouchableOpacity
+                style={styles.addMemoBtn}
+                onPress={() => {
+                  onAddMemo();
+                }}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.addMemoBtnText} maxFontSizeMultiplier={1.12}>
+                  ✏️ 新增生活記事 / 待辦
+                </Text>
+              </TouchableOpacity>
 
-            {!embedded && (
               <TouchableOpacity
                 style={styles.closeFooterBtn}
                 onPress={handleExplicitClose}
@@ -1521,8 +1523,8 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                   關閉
                 </Text>
               </TouchableOpacity>
-            )}
-          </View>
+            </View>
+          )}
     </>
   );
 

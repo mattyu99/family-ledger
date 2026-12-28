@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppState,
   Modal,
@@ -227,12 +227,24 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
     return clean;
   }, [isViewingAllMembers, selectedCalendarMember, calendarMemberFilter, currentUser?.id]);
 
-  // 週課表唯讀檢視狀態（預設「我的」）
-  const [weeklyScope, setWeeklyScope] = useState<LifeCalendarScope>('mine');
+  // 課表排程唯讀檢視狀態（智慧預設：本人有課表看「我的」，無本人課表則自動切「全家」）
+  const weeklyScopeManualRef = useRef(false);
+  const [weeklyScope, setWeeklyScope] = useState<LifeCalendarScope>('all');
   const activeTimetables = useMemo(
     () => timetables.filter((t) => !t.is_archived),
     [timetables]
   );
+  useEffect(() => {
+    weeklyScopeManualRef.current = false;
+  }, [currentLedger.id, currentUser?.id]);
+  useEffect(() => {
+    if (weeklyScopeManualRef.current) return;
+    if (activeTimetables.length === 0) return;
+    const hasMyTimetable = Boolean(
+      currentUser?.id && activeTimetables.some((t) => t.member_id === currentUser.id)
+    );
+    setWeeklyScope(hasMyTimetable ? 'mine' : 'all');
+  }, [activeTimetables, currentUser?.id]);
   const filteredWeeklyTimetables = useMemo(
     () => filterWeeklyTimetablesByScope(timetables, weeklyScope, currentUser?.id),
     [timetables, weeklyScope, currentUser?.id]
@@ -349,10 +361,10 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
   };
 
   const calendarModeButtonLabel = useMemo(() => {
-    if (calendarMode === 'agenda') return '日程表';
-    if (calendarMode === 'today') return '今天';
-    if (calendarMode === 'tomorrow') return '明天';
-    return selectedDateYmd.slice(5);
+    if (calendarMode === 'agenda') return '月曆 · 日程';
+    if (calendarMode === 'today') return '月曆 · 今天';
+    if (calendarMode === 'tomorrow') return '月曆 · 明天';
+    return `月曆 · ${selectedDateYmd.slice(5)}`;
   }, [calendarMode, selectedDateYmd]);
 
   const handleSelectQuickMode = (nextMode: 'today' | 'tomorrow' | 'agenda') => {
@@ -917,7 +929,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
               minimumFontScale={0.82}
               maxFontSizeMultiplier={1.08}
             >
-              🗓️ 週課表
+              📚 課表排程
             </Text>
           </TouchableOpacity>
         </View>
@@ -1212,7 +1224,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                 {calendarData.futureSections.length === 0 && (
                   <View style={styles.futureHintBox}>
                     <Text style={styles.futureHintText} maxFontSizeMultiplier={1.06}>
-                      目前 7 天後尚無預定的待辦、段考或異動；點「＋ 記這天」或「📆 選日」可隨時預約未來事項。
+                      目前 7 天後尚無預定的待辦、段考或異動；點「＋ 記這天」或上方「📆 月曆」可隨時預約未來事項。
                     </Text>
                   </View>
                 )}
@@ -1258,7 +1270,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
         </View>
       )}
 
-      {/* ==================== 子頁 3：🗓️ 週課表（純日常唯讀檢視） ==================== */}
+      {/* ==================== 子頁 3：📚 課表排程（純日常唯讀檢視） ==================== */}
       {activeSubTab === 'weekly' && (
         <View style={{ flex: 1 }}>
           {activeTimetables.length === 0 ? (
@@ -1277,7 +1289,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                   onPress={() => onOpenTimetableSettings()}
                 >
                   <Text style={styles.emptyWeeklyBtnText} maxFontSizeMultiplier={1.1}>
-                    ⚙️ 前往設定建立課表
+                    ⚙️ 前往設定建立課表排程
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -1299,7 +1311,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                           maxFontSizeMultiplier={1.06}
                           numberOfLines={1}
                         >
-                          🗓️ 一頁課表
+                          {selectedWeeklyTimetable.mode === 'schedule' ? '🗓️ 一頁排程' : '🗓️ 一頁課表'}
                         </Text>
                       </TouchableOpacity>
                     )}
@@ -1322,7 +1334,10 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                     <TouchableOpacity
                       style={[styles.scopeBtn, weeklyScope === 'all' && styles.scopeBtnActive]}
                       activeOpacity={0.75}
-                      onPress={() => setWeeklyScope('all')}
+                      onPress={() => {
+                        weeklyScopeManualRef.current = true;
+                        setWeeklyScope('all');
+                      }}
                     >
                       <Text
                         style={[styles.scopeText, weeklyScope === 'all' && styles.scopeTextActive]}
@@ -1335,7 +1350,10 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                     <TouchableOpacity
                       style={[styles.scopeBtn, weeklyScope === 'mine' && styles.scopeBtnActive]}
                       activeOpacity={0.75}
-                      onPress={() => setWeeklyScope('mine')}
+                      onPress={() => {
+                        weeklyScopeManualRef.current = true;
+                        setWeeklyScope('mine');
+                      }}
                     >
                       <Text
                         style={[styles.scopeText, weeklyScope === 'mine' && styles.scopeTextActive]}
@@ -1383,19 +1401,22 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                   <View style={styles.emptyWeeklyCard}>
                     <Text style={styles.emptyWeeklyIcon}>🗓️</Text>
                     <Text style={styles.emptyWeeklyTitle} maxFontSizeMultiplier={1.15}>
-                      目前尚未建立您的個人課表
+                      目前尚未建立您的個人課表或排程
                     </Text>
                     <Text style={styles.emptyWeeklyDesc} maxFontSizeMultiplier={1.1}>
-                      您目前還沒有專屬課表，可切換「全家」檢視其他家人的課表，或前往家庭設定建立自己的固定行程。
+                      您目前還沒有專屬課表或排程，可切換「全家」檢視其他家人的課表，或前往家庭設定建立自己的固定行程。
                     </Text>
                     <View style={styles.emptyWeeklyBtnRow}>
                       <TouchableOpacity
                         style={styles.emptyWeeklyBtn}
                         activeOpacity={0.78}
-                        onPress={() => setWeeklyScope('all')}
+                        onPress={() => {
+                          weeklyScopeManualRef.current = true;
+                          setWeeklyScope('all');
+                        }}
                       >
                         <Text style={styles.emptyWeeklyBtnText} maxFontSizeMultiplier={1.08}>
-                          👨‍👩‍👧 切換檢視全家課表
+                          👨‍👩‍👧 切換檢視全家課表排程
                         </Text>
                       </TouchableOpacity>
                       <TouchableOpacity
@@ -1404,7 +1425,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                         onPress={() => onOpenTimetableSettings()}
                       >
                         <Text style={styles.emptySecondaryBtnText} maxFontSizeMultiplier={1.08}>
-                          ⚙️ 前往設定建立課表
+                          ⚙️ 前往設定建立課表排程
                         </Text>
                       </TouchableOpacity>
                     </View>

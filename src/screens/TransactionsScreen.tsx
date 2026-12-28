@@ -21,6 +21,7 @@ import { useFontSize } from '../theme/FontSizeContext';
 import { ThemeColors } from '../theme/colors';
 import { Transaction } from '../types/database';
 import { TransactionItem } from '../components/TransactionItem';
+import { CompactMemoRow } from '../components/CompactMemoRow';
 import { NetWorthWidget, AccountsManageTab } from '../components/NetWorthWidget';
 import { StoredValueWidget } from '../components/StoredValueWidget';
 import { HorizontalScrollView } from '../components/HorizontalScrollView';
@@ -28,6 +29,7 @@ import { SmartNoticeDock, SmartNoticeItem } from '../components/SmartNoticeDock'
 import { isTransferToMember, getTransferFeeAmount } from '../lib/payment';
 import { getRollingPendingBills } from '../lib/recurring';
 import { getLocalDateYmd, isMemoPinned, checkMemoPinQuota, isValidMerchantName, parseMemoNote, getEffectiveMemoReminderDate } from '../lib/memo';
+import { buildCompactMemoDisplayData } from '../lib/compactMemoSummary';
 import { isGroupOrderMemo } from '../lib/groupOrder';
 import { buildHeaderNoticeInfo } from '../lib/headerNotice';
 import { buildSmartNoticeTimetableSummary } from '../lib/timetable';
@@ -110,7 +112,7 @@ export interface TransactionsScreenProps {
   onOpenBudgetManageModal: (tab?: 'family' | 'members') => void;
   onOpenAccountsManageModal: (scope?: 'all' | 'my', initialTab?: AccountsManageTab, targetMemberId?: string) => void;
   onOpenRecurringModal: (scope: 'all' | 'my', targetMemberId?: string, initialTab?: 'bills' | 'pending' | 'installments') => void;
-  onOpenMemoTodoModal: () => void;
+  onOpenMemoTodoModal: (focusMemoId?: string) => void;
   onOpenTimetableModal?: () => void;
   onOpenInvoiceLotteryModal: () => void;
   onOpenCloudInvoiceModal?: () => void;
@@ -1062,6 +1064,27 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     return groupedFilteredTransactions.normalTransactions || [];
   }, [groupedFilteredTransactions]);
 
+  const knownMemberNames = useMemo(
+    () => members.map((m) => m.display_name).filter(Boolean),
+    [members]
+  );
+
+  const isCompactAllMemoView =
+    transactionTypeFilter === 'all' &&
+    cloudSyncViewMode === 'off' &&
+    !effectiveDuplicateFilterActive;
+
+  const combinedTopMemos = useMemo(() => {
+    return [...collabActivitiesList, ...pinnedMemosList];
+  }, [collabActivitiesList, pinnedMemosList]);
+
+  const visibleTopBoardMemos = useMemo(() => {
+    if (combinedTopMemos.length <= 3 || isPinnedExpanded) {
+      return combinedTopMemos;
+    }
+    return combinedTopMemos.slice(0, 3);
+  }, [combinedTopMemos, isPinnedExpanded]);
+
   // 首頁置頂防霸屏折疊：預設常駐前 2 筆最新置頂記事，超過 2 筆時折疊收合
   const visiblePinnedMemos = useMemo(() => {
     if (pinnedMemosList.length <= 2 || isPinnedExpanded) {
@@ -1075,8 +1098,17 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   }, [normalTransactionsList, displayCount]);
 
   const displayedTransactions = useMemo(() => {
+    if (isCompactAllMemoView) {
+      return [...visibleTopBoardMemos, ...displayedNormalTransactions];
+    }
     return [...collabActivitiesList, ...visiblePinnedMemos, ...displayedNormalTransactions];
-  }, [collabActivitiesList, visiblePinnedMemos, displayedNormalTransactions]);
+  }, [
+    isCompactAllMemoView,
+    visibleTopBoardMemos,
+    collabActivitiesList,
+    visiblePinnedMemos,
+    displayedNormalTransactions,
+  ]);
 
   // 預先建立記事與交易雙向關聯索引表，避免單筆卡片渲染重複掃描整份明細陣列
   const { linkedMemoByTxId, linkedTargetsByMemoId } = useMemo(() => {
@@ -1322,7 +1354,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         expandedSubtext: headerNoticeInfo.memoFullSubtext,
         trailingBadge: headerNoticeInfo.memoFullBadge,
         actionLabel: '查看',
-        onPress: onOpenMemoTodoModal,
+        onPress: () => onOpenMemoTodoModal(),
       });
     }
 
@@ -3190,79 +3222,146 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         </View>
       ) : (
         <>
-          {/* ⚡ 進行中之五大協作活動看板 (全家最高優先級，天然常駐首頁最上方，不佔用靜態置頂名額) */}
-          {collabActivitiesList.length > 0 && (
-            <>
-              <View style={styles.listSectionHeader}>
-                <Text style={[styles.listSectionHeaderText, isDark && { color: '#FCD34D' }]} maxFontSizeMultiplier={1.1}>
-                  ⚡ 進行中協作 ({collabActivitiesList.length})
-                </Text>
-              </View>
-              {collabActivitiesList.map(item => (
-                <TransactionItem
-                  key={item.id}
-                  transaction={item}
-                  viewingMemberId={filterMemberId}
-                  isLastViewed={item.id === lastViewedTxId}
-                  hideDateInCard={false}
-                  precomputedLinkedTargets={linkedTargetsByMemoId.get(item.id) ?? []}
-                  onPress={tx => {
-                    setLastViewedTxId(tx.id);
-                    onOpenEditTransaction(tx);
-                  }}
-                  onCompleteMemo={tx => {
-                    setLastViewedTxId(tx.id);
-                    onOpenMemoCompletion(tx);
-                  }}
-                  onTogglePinMemo={handleTogglePinMemo}
-                  onViewImage={(url, title) => onViewImage(url, title || '消費收據 / 保固憑證')}
-                />
-              ))}
-            </>
-          )}
-
-          {/* 📌 常態置頂生活記事卡片清單 (慢箋藥單、日常備忘，享有獨立 5 筆全家配額，預設展開最新 2 筆) */}
-          {visiblePinnedMemos.length > 0 && (
-            <>
-              <View style={styles.listSectionHeader}>
-                <Text style={[styles.listSectionHeaderText, isDark && { color: '#FCD34D' }]} maxFontSizeMultiplier={1.1}>
-                  📌 置頂記事 ({pinnedMemosList.length})
-                </Text>
-              </View>
-              {visiblePinnedMemos.map(item => (
-                <TransactionItem
-                  key={item.id}
-                  transaction={item}
-                  viewingMemberId={filterMemberId}
-                  isLastViewed={item.id === lastViewedTxId}
-                  hideDateInCard={false}
-                  precomputedLinkedTargets={linkedTargetsByMemoId.get(item.id) ?? []}
-                  onPress={tx => {
-                    setLastViewedTxId(tx.id);
-                    onOpenEditTransaction(tx);
-                  }}
-                  onCompleteMemo={tx => {
-                    setLastViewedTxId(tx.id);
-                    onOpenMemoCompletion(tx);
-                  }}
-                  onTogglePinMemo={handleTogglePinMemo}
-                  onViewImage={(url, title) => onViewImage(url, title || '消費收據 / 保固憑證')}
-                />
-              ))}
-
-              {/* 首頁防霸屏折疊按鈕：超過 2 筆置頂時提供展開 / 收合控制 */}
-              {pinnedMemosList.length > 2 && (
-                <TouchableOpacity
-                  style={[styles.pinnedCollapseBtn, isDark && styles.pinnedCollapseBtnDark]}
-                  onPress={() => setIsPinnedExpanded(prev => !prev)}
-                  activeOpacity={0.7}
-                >
-                  <Text style={[styles.pinnedCollapseText, isDark && styles.pinnedCollapseTextDark]}>
-                    {isPinnedExpanded
-                      ? '▴ 收合其餘置頂事項'
-                      : `📌 其餘 ${pinnedMemosList.length - 2} 筆置頂事項 (展開 ▾)`}
+          {/* 全部視圖：頂部整合精簡「置頂與進行中」看板，點任一筆直達生活頁待辦高光執行 */}
+          {isCompactAllMemoView ? (
+            combinedTopMemos.length > 0 && (
+              <View style={styles.topBoardCard}>
+                <View style={styles.topBoardHeader}>
+                  <Text style={styles.topBoardTitle} maxFontSizeMultiplier={1.1} numberOfLines={1}>
+                    📌 置頂與進行中 ({combinedTopMemos.length})
                   </Text>
-                </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.topBoardLinkBtn}
+                    activeOpacity={0.7}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    onPress={() => onOpenMemoTodoModal()}
+                  >
+                    <Text style={styles.topBoardLinkText} maxFontSizeMultiplier={1.08} numberOfLines={1}>
+                      前往待辦 ›
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                {visibleTopBoardMemos.map((item, idx) => {
+                  const payer = getMemberById(item.paid_by) || item.payer_profile;
+                  const completer = item.completed_by ? getMemberById(item.completed_by) : undefined;
+                  const compactData = buildCompactMemoDisplayData({
+                    item,
+                    payer,
+                    completer,
+                    linkedTargetsCount: (linkedTargetsByMemoId.get(item.id) ?? []).length,
+                    knownMemberNames,
+                    todayYmd,
+                    context: 'pinned_board',
+                  });
+                  return (
+                    <CompactMemoRow
+                      key={item.id}
+                      data={compactData}
+                      variant="pinned_board"
+                      isLastInGroup={idx === visibleTopBoardMemos.length - 1}
+                      isLastViewed={item.id === lastViewedTxId}
+                      onPress={() => {
+                        setLastViewedTxId(item.id);
+                        onOpenMemoTodoModal(item.id);
+                      }}
+                      onLongPress={() => handleTogglePinMemo(item)}
+                    />
+                  );
+                })}
+
+                {combinedTopMemos.length > 3 && (
+                  <TouchableOpacity
+                    style={styles.topBoardFooterBtn}
+                    onPress={() => setIsPinnedExpanded(prev => !prev)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.topBoardFooterText} maxFontSizeMultiplier={1.08}>
+                      {isPinnedExpanded
+                        ? '▴ 收合'
+                        : `展開其餘 ${combinedTopMemos.length - 3} 筆 ▾`}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )
+          ) : (
+            <>
+              {/* ⚡ 進行中之五大協作活動看板 (全家最高優先級，天然常駐首頁最上方，不佔用靜態置頂名額) */}
+              {collabActivitiesList.length > 0 && (
+                <>
+                  <View style={styles.listSectionHeader}>
+                    <Text style={[styles.listSectionHeaderText, isDark && { color: '#FCD34D' }]} maxFontSizeMultiplier={1.1}>
+                      ⚡ 進行中協作 ({collabActivitiesList.length})
+                    </Text>
+                  </View>
+                  {collabActivitiesList.map(item => (
+                    <TransactionItem
+                      key={item.id}
+                      transaction={item}
+                      viewingMemberId={filterMemberId}
+                      isLastViewed={item.id === lastViewedTxId}
+                      hideDateInCard={false}
+                      precomputedLinkedTargets={linkedTargetsByMemoId.get(item.id) ?? []}
+                      onPress={tx => {
+                        setLastViewedTxId(tx.id);
+                        onOpenEditTransaction(tx);
+                      }}
+                      onCompleteMemo={tx => {
+                        setLastViewedTxId(tx.id);
+                        onOpenMemoCompletion(tx);
+                      }}
+                      onTogglePinMemo={handleTogglePinMemo}
+                      onViewImage={(url, title) => onViewImage(url, title || '消費收據 / 保固憑證')}
+                    />
+                  ))}
+                </>
+              )}
+
+              {/* 📌 常態置頂生活記事卡片清單 (慢箋藥單、日常備忘，享有獨立 5 筆全家配額，預設展開最新 2 筆) */}
+              {visiblePinnedMemos.length > 0 && (
+                <>
+                  <View style={styles.listSectionHeader}>
+                    <Text style={[styles.listSectionHeaderText, isDark && { color: '#FCD34D' }]} maxFontSizeMultiplier={1.1}>
+                      📌 置頂記事 ({pinnedMemosList.length})
+                    </Text>
+                  </View>
+                  {visiblePinnedMemos.map(item => (
+                    <TransactionItem
+                      key={item.id}
+                      transaction={item}
+                      viewingMemberId={filterMemberId}
+                      isLastViewed={item.id === lastViewedTxId}
+                      hideDateInCard={false}
+                      precomputedLinkedTargets={linkedTargetsByMemoId.get(item.id) ?? []}
+                      onPress={tx => {
+                        setLastViewedTxId(tx.id);
+                        onOpenEditTransaction(tx);
+                      }}
+                      onCompleteMemo={tx => {
+                        setLastViewedTxId(tx.id);
+                        onOpenMemoCompletion(tx);
+                      }}
+                      onTogglePinMemo={handleTogglePinMemo}
+                      onViewImage={(url, title) => onViewImage(url, title || '消費收據 / 保固憑證')}
+                    />
+                  ))}
+
+                  {/* 首頁防霸屏折疊按鈕：超過 2 筆置頂時提供展開 / 收合控制 */}
+                  {pinnedMemosList.length > 2 && (
+                    <TouchableOpacity
+                      style={[styles.pinnedCollapseBtn, isDark && styles.pinnedCollapseBtnDark]}
+                      onPress={() => setIsPinnedExpanded(prev => !prev)}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={[styles.pinnedCollapseText, isDark && styles.pinnedCollapseTextDark]}>
+                        {isPinnedExpanded
+                          ? '▴ 收合其餘置頂事項'
+                          : `📌 其餘 ${pinnedMemosList.length - 2} 筆置頂事項 (展開 ▾)`}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </>
               )}
             </>
           )}
@@ -3319,31 +3418,64 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 })()}
               </View>
 
-              {group.items.map((item, idx) => (
-                <TransactionItem
-                  key={item.id}
-                  transaction={item}
-                  viewingMemberId={filterMemberId}
-                  isLastViewed={item.id === lastViewedTxId}
-                  hideDateInCard={item.type !== 'memo'}
-                  grouped
-                  isLastInGroup={idx === group.items.length - 1}
-                  prevItemIsMemo={idx > 0 && group.items[idx - 1].type === 'memo'}
-                  nextItemIsMemo={idx < group.items.length - 1 && group.items[idx + 1].type === 'memo'}
-                  precomputedLinkedMemo={item.type !== 'memo' ? (linkedMemoByTxId.get(item.id) ?? null) : undefined}
-                  precomputedLinkedTargets={item.type === 'memo' ? (linkedTargetsByMemoId.get(item.id) ?? []) : undefined}
-                  onPress={tx => {
-                    setLastViewedTxId(tx.id);
-                    onOpenEditTransaction(tx);
-                  }}
-                  onCompleteMemo={tx => {
-                    setLastViewedTxId(tx.id);
-                    onOpenMemoCompletion(tx);
-                  }}
-                  onTogglePinMemo={handleTogglePinMemo}
-                  onViewImage={(url, title) => onViewImage(url, title || '消費收據 / 保固憑證')}
-                />
-              ))}
+              {group.items.map((item, idx) => {
+                if (isCompactAllMemoView && item.type === 'memo') {
+                  const payer = getMemberById(item.paid_by) || item.payer_profile;
+                  const completer = item.completed_by ? getMemberById(item.completed_by) : undefined;
+                  const compactData = buildCompactMemoDisplayData({
+                    item,
+                    payer,
+                    completer,
+                    linkedTargetsCount: (linkedTargetsByMemoId.get(item.id) ?? []).length,
+                    knownMemberNames,
+                    todayYmd,
+                    context: 'daily_list',
+                  });
+                  return (
+                    <CompactMemoRow
+                      key={item.id}
+                      data={compactData}
+                      variant="daily_list"
+                      isLastInGroup={idx === group.items.length - 1}
+                      isLastViewed={item.id === lastViewedTxId}
+                      onPress={() => {
+                        setLastViewedTxId(item.id);
+                        if (!item.is_settled) {
+                          onOpenMemoTodoModal(item.id);
+                        } else {
+                          onOpenEditTransaction(item);
+                        }
+                      }}
+                      onLongPress={() => handleTogglePinMemo(item)}
+                    />
+                  );
+                }
+                return (
+                  <TransactionItem
+                    key={item.id}
+                    transaction={item}
+                    viewingMemberId={filterMemberId}
+                    isLastViewed={item.id === lastViewedTxId}
+                    hideDateInCard={item.type !== 'memo'}
+                    grouped
+                    isLastInGroup={idx === group.items.length - 1}
+                    prevItemIsMemo={idx > 0 && group.items[idx - 1].type === 'memo'}
+                    nextItemIsMemo={idx < group.items.length - 1 && group.items[idx + 1].type === 'memo'}
+                    precomputedLinkedMemo={item.type !== 'memo' ? (linkedMemoByTxId.get(item.id) ?? null) : undefined}
+                    precomputedLinkedTargets={item.type === 'memo' ? (linkedTargetsByMemoId.get(item.id) ?? []) : undefined}
+                    onPress={tx => {
+                      setLastViewedTxId(tx.id);
+                      onOpenEditTransaction(tx);
+                    }}
+                    onCompleteMemo={tx => {
+                      setLastViewedTxId(tx.id);
+                      onOpenMemoCompletion(tx);
+                    }}
+                    onTogglePinMemo={handleTogglePinMemo}
+                    onViewImage={(url, title) => onViewImage(url, title || '消費收據 / 保固憑證')}
+                  />
+                );
+              })}
             </View>
           ))}
 
@@ -4366,6 +4498,60 @@ const getStyles = (isDark: boolean, colors: ThemeColors, fontScale: number) => {
     },
     pinnedCollapseTextDark: {
       color: '#FBBF24',
+    },
+    topBoardCard: {
+      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.08)' : '#FFFDF5',
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(245, 158, 11, 0.4)' : '#FCD34D',
+      marginBottom: 12,
+      overflow: 'hidden',
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: isDark ? 0 : 0.04,
+      shadowRadius: 3,
+      elevation: isDark ? 0 : 1,
+    },
+    topBoardHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.14)' : '#FEF3C7',
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: isDark ? 'rgba(245, 158, 11, 0.35)' : '#FDE68A',
+      gap: 8,
+    },
+    topBoardTitle: {
+      flex: 1,
+      minWidth: 0,
+      fontSize: 13,
+      fontWeight: '800',
+      color: isDark ? '#FCD34D' : '#92400E',
+    },
+    topBoardLinkBtn: {
+      flexShrink: 0,
+      paddingHorizontal: 4,
+      paddingVertical: 2,
+    },
+    topBoardLinkText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: isDark ? '#FBBF24' : '#B45309',
+    },
+    topBoardFooterBtn: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: isDark ? 'rgba(245, 158, 11, 0.32)' : '#FDE68A',
+      paddingVertical: 8,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.06)' : '#FFFBEB',
+    },
+    topBoardFooterText: {
+      fontSize: 12.5,
+      fontWeight: '700',
+      color: isDark ? '#FBBF24' : '#B45309',
     },
     listEndIndicator: {
       marginTop: 14,

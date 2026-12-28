@@ -1518,7 +1518,12 @@ const AppContent: React.FC = () => {
               setRecurringModalInitialTab(initialTab === 'pending' ? 'pending' : 'rules');
               setRecurringModalVisible(true);
             }}
-            onOpenMemoTodoModal={() => {
+            onOpenMemoTodoModal={(focusMemoId?: string) => {
+              if (typeof focusMemoId === 'string' && focusMemoId.trim()) {
+                setLifeFocusMemoId(focusMemoId);
+              } else {
+                setLifeFocusMemoId(null);
+              }
               setLifeSubTab('todo');
               setActiveTab('life');
             }}
