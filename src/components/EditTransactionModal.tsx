@@ -5228,7 +5228,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
             activeOpacity={1}
             onPress={closeMemoTemplateDrawer}
           />
-          <View style={[styles.memoDrawerCard, { maxHeight: '82%' }]}>
+          <View style={[styles.memoDrawerCard, { maxHeight: '96%' }]}>
             <View style={styles.memoDrawerHandle} />
             
             {/* 頁籤切換 Header */}
@@ -5264,7 +5264,11 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.memoDrawerScrollBody} showsVerticalScrollIndicator={false}>
+            <ScrollView
+              style={styles.memoDrawerScrollBody}
+              contentContainerStyle={{ paddingBottom: 20 }}
+              showsVerticalScrollIndicator={false}
+            >
               {memoDrawerTab === 'templates' ? (
                 <View style={styles.memoTemplateListContainer}>
                   <Text style={styles.memoDrawerSectionDesc} maxFontSizeMultiplier={1.05}>
@@ -8158,7 +8162,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: Platform.OS === 'ios' ? 32 : 16,
-    maxHeight: '80%',
+    maxHeight: '92%',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -4 },
     shadowOpacity: 0.35,
@@ -8226,7 +8230,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     color: colors.brand.onPrimary,
   },
   memoDrawerScrollBody: {
-    maxHeight: 460,
+    flexShrink: 1,
+    minHeight: 0,
   },
   memoDrawerScrollContent: {
     paddingBottom: 24,
