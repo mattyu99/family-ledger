@@ -77,6 +77,22 @@ export const COLLAB_KEYWORD_GUIDE_ITEMS: CollabKeywordGuideItem[] = [
   },
 ];
 
+export interface GeneralFeatureGuideItem {
+  tag: string;
+  description: string;
+}
+
+export const GENERAL_FEATURE_GUIDE_ITEMS: GeneralFeatureGuideItem[] = [
+  {
+    tag: '🏠 家中缺貨',
+    description: '隨手記消耗品，發起「採買清單／網購包裹」時可一鍵匯入推車，亦支援消耗品快選',
+  },
+  {
+    tag: '🪄 專屬快選組裝',
+    description: '選「學校親子、健康用藥、祭祀拜拜、家居修繕、行程安排、紀念日、重要備忘」後，下方自動亮起快選按鈕免打字拼清單',
+  },
+];
+
 /**
  * 已更名升級之舊內建協作看板標籤（辨識層維持 100% 向下相容，但自合併標籤池去重隱藏）
  */
@@ -1420,7 +1436,34 @@ export const SCHOOL_DAILY_ITEMS = [
   '收書包',
 ];
 
-export type QuickBuilderDomain = 'school' | 'health' | 'home' | 'worship' | 'travel' | 'schedule' | 'work' | 'shopping';
+export type QuickBuilderDomain =
+  | 'school'
+  | 'restock'
+  | 'shopping'
+  | 'reward'
+  | 'foodOrder'
+  | 'health'
+  | 'home'
+  | 'schedule'
+  | 'travel'
+  | 'worship'
+  | 'celebration'
+  | 'work';
+
+export const ORDERED_QUICK_BUILDER_DOMAINS: Array<{ key: QuickBuilderDomain; label: string }> = [
+  { key: 'school', label: '🎒 聯絡簿' },
+  { key: 'restock', label: '🏠 家中缺貨' },
+  { key: 'shopping', label: '🛒 採買清單' },
+  { key: 'reward', label: '🏅 任務獎勵' },
+  { key: 'foodOrder', label: '🧋 點餐代填' },
+  { key: 'health', label: '🩺 用藥照護' },
+  { key: 'home', label: '🏠 居家保養' },
+  { key: 'schedule', label: '📅 時間行程' },
+  { key: 'travel', label: '✈️ 行李必備' },
+  { key: 'worship', label: '🙏 祭祀拜拜' },
+  { key: 'celebration', label: '🎂 節慶慶生' },
+  { key: 'work', label: '💼 工作交辦' },
+];
 
 export interface MemoQuickBuilderConfig {
   domain: QuickBuilderDomain;
@@ -1435,6 +1478,366 @@ export interface MemoQuickBuilderConfig {
   tasks: string[];
   subjectTasksMap?: Record<string, string[]>;
   routines: string[];
+  subjectSeparator?: string;
+  omitSubjectPrefix?: boolean;
+}
+
+/**
+ * 依據指定快選領域直接取得「三排點選式快選組裝面板」設定（支援自由混搭切換，不被既有標籤鎖死）
+ */
+export function getMemoQuickBuilderConfigByDomain(
+  domain: QuickBuilderDomain,
+  memberNames?: string[],
+  selectedSubject?: string
+): MemoQuickBuilderConfig {
+  switch (domain) {
+    case 'school': {
+      const subjectTasksMap: Record<string, string[]> = {
+        國文: ['習作', '講義', '生字語詞本', '課文注釋', '成語造句', '默寫背誦', '作文學習單', '小考複習', '考卷訂正'],
+        英文: ['習作', '講義', '背單字', '課文默寫', '聽力練習', '文法學習單', '小考複習', '考卷訂正'],
+        數學: ['習作', '講義', '課本題目', '考卷訂正', '每日刷題', '小考複習', '帶圓規量角器'],
+        理化: ['習作', '講義', '實驗紀錄本', '公式週期表', '考卷訂正', '小考複習', '帶實驗衣'],
+        生物: ['習作', '講義', '實驗紀錄本', '圖表重點複習', '考卷訂正', '小考複習'],
+        歷史: ['習作', '講義', '年代重點統整', '考卷訂正', '小考複習'],
+        地理: ['習作', '講義', '地圖圖表統整', '考卷訂正', '小考複習'],
+        公民: ['習作', '講義', '重點觀念複習', '考卷訂正', '小考複習'],
+        社會: ['習作', '講義', '學習單', '考卷訂正', '小考複習'],
+        自然: ['習作', '講義', '實驗觀察紀錄', '考卷訂正', '小考複習'],
+      };
+      const activeSubj = selectedSubject && SCHOOL_SUBJECTS.includes(selectedSubject) ? selectedSubject : SCHOOL_SUBJECTS[0];
+      return {
+        domain: 'school',
+        defaultTag: '🎒 學校親子',
+        shortToggleLabel: '⚡ 聯絡簿快選',
+        title: '🎒 聯絡簿快選組裝',
+        subtitle: '先選科目，再點作業即自動加一行待辦',
+        step1Label: '1. 點選科目',
+        step2LabelPrefix: '2. 點一下立即加入',
+        step3Label: '3. 常態必備與簽名（點一下直接加入）：',
+        subjects: SCHOOL_SUBJECTS,
+        tasks: subjectTasksMap[activeSubj] || SCHOOL_TASK_TYPES,
+        subjectTasksMap,
+        routines: SCHOOL_DAILY_ITEMS,
+      };
+    }
+
+    case 'restock': {
+      const restockSubjects = ['浴室清潔', '廚房耗材', '客廳日用', '食品飲品', '親子長輩'];
+      const subjectTasksMap: Record<string, string[]> = {
+        浴室清潔: ['抽取式衛生紙', '洗髮精', '沐浴乳', '牙膏', '牙刷', '洗衣精／洗衣球', '濕紙巾'],
+        廚房耗材: ['廚房紙巾', '洗碗精', '菜瓜布', '垃圾袋', '保鮮膜', '沙拉油', '醬油'],
+        客廳日用: ['衛生紙', '電池', '酒精噴霧', '除濕盒', '香氛補充', 'OK繃'],
+        食品飲品: ['鮮奶', '洗選雞蛋', '白米', '麵條泡麵', '咖啡豆／茶包', '零食點心'],
+        親子長輩: ['尿布', '濕紙巾', '兒童牙膏', '成人紙尿褲', '保健營養品', '常備口罩'],
+      };
+      const activeSubj = selectedSubject && restockSubjects.includes(selectedSubject) ? selectedSubject : restockSubjects[0];
+      return {
+        domain: 'restock',
+        defaultTag: '🏠 家中缺貨',
+        shortToggleLabel: '⚡ 缺貨快選',
+        title: '🏠 家中缺貨消耗品快選',
+        subtitle: '依區域點選常用消耗品，發起採買時可一鍵匯入推車',
+        step1Label: '1. 點選區域分類',
+        step2LabelPrefix: '2. 點一下加入缺貨品項',
+        step3Label: '3. 補貨提醒備註（點一下直接加入）：',
+        subjects: restockSubjects,
+        tasks: subjectTasksMap[activeSubj] || subjectTasksMap['浴室清潔'],
+        subjectTasksMap,
+        routines: ['買大包裝比較划算', '特價時多補一組', '出門前確認剩餘存量', '匯入下次賣場採買'],
+        omitSubjectPrefix: true,
+      };
+    }
+
+    case 'reward': {
+      const rewardSubjects = ['客廳書房', '廚房餐桌', '陽台衣物', '浴室地板', '段考獎學金', '好習慣打卡'];
+      const subjectTasksMap: Record<string, string[]> = {
+        客廳書房: ['吸塵拖地整理客廳 $80', '擦拭客廳桌椅 $30', '整理書桌與玩具 $30', '澆花照顧盆栽 $20'],
+        廚房餐桌: ['洗碗與收拾餐桌 $50', '倒垃圾與資源回收 $30', '幫忙擺碗筷盛飯 $20', '擦拭流理台 $30'],
+        陽台衣物: ['幫忙晾衣服 $40', '收衣服與摺衣服 $40', '整理全家鞋子 $30', '刷洗陽台地板 $50'],
+        浴室地板: ['刷洗浴室洗手台 $60', '刷馬桶與清排水孔 $60', '補充衛生紙與沐浴乳 $20', '擦拭鏡子水垢 $30'],
+        段考獎學金: ['單科滿分 100 分 $100', '單科 95 分以上 $80', '單科 90 分以上 $50', '班排前三名 $500', '班排前五名 $300', '單科進步獎 $100'],
+        好習慣打卡: ['準時寫完今日作業 $20', '睡前自己收好書包 $10', '練琴／閱讀 30 分鐘 $30', '準時刷牙上床睡覺 $10'],
+      };
+      const activeSubj = selectedSubject && rewardSubjects.includes(selectedSubject) ? selectedSubject : rewardSubjects[0];
+      return {
+        domain: 'reward',
+        defaultTag: '🏅 任務獎勵',
+        shortToggleLabel: '⚡ 獎勵快選',
+        title: '🏅 任務獎勵與獎學金快選',
+        subtitle: '先選任務分類，點選即自動帶入參考獎勵金額',
+        step1Label: '1. 點選任務分類',
+        step2LabelPrefix: '2. 點一下加入任務',
+        step3Label: '3. 任務說明備註（點一下直接加入）：',
+        subjects: rewardSubjects,
+        tasks: subjectTasksMap[activeSubj] || subjectTasksMap['客廳書房'],
+        subjectTasksMap,
+        routines: ['完成請拍照或請爸媽檢查', '週末統一核發零用錢', '全部完成額外加碼獎勵'],
+        omitSubjectPrefix: true,
+      };
+    }
+
+    case 'celebration': {
+      const celebrationSubjects = ['生日慶生', '結婚紀念', '父母親節', '過年圍爐', '中秋烤肉'];
+      const subjectTasksMap: Record<string, string[]> = {
+        生日慶生: ['預訂生日蛋糕', '預訂慶生聚餐餐廳', '準備生日禮物或紅包', '買蠟燭、數字氣球與卡片', '確認出席家人人數'],
+        結婚紀念: ['預訂紀念日餐廳', '準備花束或紀念禮物', '預約全家福／合照', '安排週末小旅行'],
+        父母親節: ['預訂母親節／父親節餐廳', '預訂節慶蛋糕', '準備紅包或保健禮品', '買康乃馨或卡片'],
+        過年圍爐: ['預訂年夜飯／年菜', '準備壓歲錢新鈔與紅包袋', '採買伴手禮與零食糖果', '年前大掃除與貼春聯', '確認返鄉高鐵／車票'],
+        中秋烤肉: ['預訂烤肉肉品與海鮮', '準備烤肉架、木炭與夾子', '買吐司、蔬菜與飲料', '採買月餅與柚子禮盒'],
+      };
+      const activeSubj = selectedSubject && celebrationSubjects.includes(selectedSubject) ? selectedSubject : celebrationSubjects[0];
+      return {
+        domain: 'celebration',
+        defaultTag: '🎂 紀念日',
+        shortToggleLabel: '⚡ 節慶快選',
+        title: '🎂 節慶慶生與紀念日快選',
+        subtitle: '先選活動類型，快速備齊蛋糕、餐廳、禮物與紅包清單',
+        step1Label: '1. 點選節慶活動',
+        step2LabelPrefix: '2. 點一下加入籌備項目',
+        step3Label: '3. 常用貼心提醒（點一下直接加入）：',
+        subjects: celebrationSubjects,
+        tasks: subjectTasksMap[activeSubj] || subjectTasksMap['生日慶生'],
+        subjectTasksMap,
+        routines: ['設定國曆／農曆每年重複提醒', '確認餐廳停車位與兒童座椅', '當天記得拍全家福留念'],
+        omitSubjectPrefix: true,
+      };
+    }
+
+    case 'foodOrder': {
+      const cleanMembers = Array.from(
+        new Set(
+          (memberNames || [])
+            .map(n => n.replace(/\s*\(.*?\)\s*/g, '').trim())
+            .filter(Boolean)
+        )
+      );
+      const orderSubjects =
+        cleanMembers.length > 0
+          ? [...cleanMembers, '全家加點']
+          : ['爸爸', '媽媽', '小孩', '全家加點'];
+      const orderTasks = [
+        '波霸紅茶拿鐵（微糖微冰）$60',
+        '無糖四季春青茶（去冰）$35',
+        '珍珠奶茶（半糖少冰）$55',
+        '拿鐵咖啡（冰無糖）$75',
+        '排骨便當 $110',
+        '雞腿便當 $120',
+        '招牌鍋貼 10 顆 $70',
+        '鹹酥雞一份（小辣）$80',
+      ];
+      return {
+        domain: 'foodOrder',
+        defaultTag: '🧋 點餐開團',
+        shortToggleLabel: '⚡ 點餐快選',
+        title: '🧋 點餐開團代填快選',
+        subtitle: '先選家人名稱，再點常見飲料或便當快速建好開團清單',
+        step1Label: '1. 點選點餐家人',
+        step2LabelPrefix: '2. 點一下幫他加入',
+        step3Label: '3. 開團常用提醒（點一下直接加入）：',
+        subjects: orderSubjects,
+        tasks: orderTasks,
+        routines: ['截止時間前完成點單', '確認外送免運門檻', '結帳記得刷家庭載具'],
+        subjectSeparator: '：',
+      };
+    }
+
+    case 'health': {
+      const cleanMembers = (memberNames || []).map(n => n.trim()).filter(Boolean);
+      const healthSubjects =
+        cleanMembers.length > 0
+          ? [...cleanMembers, '長輩', '全家']
+          : ['爸爸', '媽媽', '小孩', '長輩', '全家'];
+      const personalTasks = ['早餐後藥', '午餐後藥', '晚餐後藥', '睡前藥', '退燒藥', '量體溫', '點眼藥水', '塗藥膏', '洗鼻吸鼻', '益生菌'];
+      const familyTasks = ['補充常備醫藥箱', '買口罩與酒精快篩', '清洗寢具防塵蟎', '預約牙科洗牙', '預約流感疫苗'];
+      const subjectTasksMap: Record<string, string[]> = {};
+      for (const s of healthSubjects) {
+        subjectTasksMap[s] = s === '全家' ? familyTasks : personalTasks;
+      }
+      const activeSubj = selectedSubject && healthSubjects.includes(selectedSubject) ? selectedSubject : healthSubjects[0];
+      return {
+        domain: 'health',
+        defaultTag: '🩺 健康用藥',
+        shortToggleLabel: '⚡ 用藥快選',
+        title: '🩺 健康用藥與照護快選',
+        subtitle: '先選家人，再點用藥或檢查即自動加入清單',
+        step1Label: '1. 點選家人對象',
+        step2LabelPrefix: '2. 點一下立即加入',
+        step3Label: '3. 就醫與慢箋常態準備（點一下直接加入）：',
+        subjects: healthSubjects,
+        tasks: subjectTasksMap[activeSubj] || personalTasks,
+        subjectTasksMap,
+        routines: ['帶健保卡', '空腹抽血', '領慢箋', '預約回診', '申請診斷書', '收據留存理賠', '記錄體溫變化'],
+      };
+    }
+
+    case 'worship': {
+      const worshipSubjects = ['神明', '祖先', '地基主', '土地公', '床母', '普渡好兄弟', '天公'];
+      const subjectTasksMap: Record<string, string[]> = {
+        神明: ['三牲', '四果(奇數水果)', '鮮花一對', '清茶三杯', '發糕紅龜粿', '壽金與刈金', '甜食餅乾'],
+        祖先: ['家常菜餚', '白飯與湯品', '四果水果', '湯圓或應景節食', '清茶酒水', '刈金與銀紙', '傳統糕餅'],
+        地基主: ['雞腿便當(不切)', '滷蛋與青菜', '白飯兩碗與湯', '水果與飲料', '刈金與小銀', '矮桌向屋內擺放'],
+        土地公: ['麻糬與花生', '甜食餅乾與飲料', '四果水果', '三牲(初二/十六)', '土地公金'],
+        床母: ['麻油雞與油飯', '雞酒', '床母衣與刈金'],
+        普渡好兄弟: ['整箱泡麵與餅乾', '罐頭與耐放乾糧', '三牲與四果', '臉盆毛巾', '普渡旗與插香', '普渡金與更衣'],
+        天公: ['五果或四果', '鮮花與清茶', '發糕與壽桃麵線', '天公金與壽金', '齋菜六碗'],
+      };
+      const activeSubj = selectedSubject && worshipSubjects.includes(selectedSubject) ? selectedSubject : worshipSubjects[0];
+      return {
+        domain: 'worship',
+        defaultTag: '🙏 祭祀拜拜',
+        shortToggleLabel: '⚡ 供品快選',
+        title: '🙏 祭祀拜拜供品快選',
+        subtitle: '先選祭拜對象，自動切換專屬禮俗供品',
+        step1Label: '1. 點選祭拜對象',
+        step2LabelPrefix: '2. 點一下立即加入',
+        step3Label: '3. 祭拜流程與備品（點一下直接加入）：',
+        subjects: worshipSubjects,
+        tasks: subjectTasksMap[activeSubj] || subjectTasksMap['神明'],
+        subjectTasksMap,
+        routines: ['整理供桌與酒杯', '準備打火機與香', '擲筊請示順遂', '燒化金紙注意安全', '供品收整惜福'],
+      };
+    }
+
+    case 'home': {
+      const homeSubjects = ['汽車', '機車', '冷氣', '濾水器', '洗衣機', '除濕機', '空氣清淨機', '廚房衛浴'];
+      const subjectTasksMap: Record<string, string[]> = {
+        汽車: ['定期保養換機油', '驗車', '強制險與車險續保', '輪胎胎壓檢查', '電瓶與雨刷更換', '洗車打蠟', 'eTag儲值', '繳牌照燃料稅'],
+        機車: ['換機油與齒輪油', '排氣定檢', '強制險續保', '輪胎與煞車檢查', '換電瓶或火星塞', '洗車'],
+        冷氣: ['清洗濾網', '預約專人洗冷氣', '遙控器換電池', '排水管與冷媒檢查'],
+        濾水器: ['換第一道PP濾芯', '換活性碳濾芯', '換RO膜濾芯', '熱水膽檸檬酸除垢', '水質檢測'],
+        洗衣機: ['槽洗淨消毒', '清理棉絮濾網', '檢查進排水管', '擦拭門圈防黴'],
+        除濕機: ['倒水與清洗水箱', '清洗進風濾網', '外殼擦拭保養', '收納前內部風乾'],
+        空氣清淨機: ['吸塵清潔前置濾網', '更換HEPA濾網', '更換活性碳濾網', '擦拭灰塵感應器'],
+        廚房衛浴: ['抽油煙機洗濾網油杯', '流理台排水孔疏通', '浴室矽利康除黴', '蓮蓬頭除水垢', '熱水器換電池', '更換照明燈泡'],
+      };
+      const activeSubj = selectedSubject && homeSubjects.includes(selectedSubject) ? selectedSubject : homeSubjects[0];
+      return {
+        domain: 'home',
+        defaultTag: '🏠 家居修繕',
+        shortToggleLabel: '⚡ 定保快選',
+        title: '🏠 居家與汽機車定保快選',
+        subtitle: '先選設備，自動切換該設備專屬保養項目',
+        step1Label: '1. 點選設備或區域',
+        step2LabelPrefix: '2. 點一下立即加入',
+        step3Label: '3. 出門前安全與日常檢查（點一下直接加入）：',
+        subjects: homeSubjects,
+        tasks: subjectTasksMap[activeSubj] || subjectTasksMap['汽車'],
+        subjectTasksMap,
+        routines: ['關瓦斯爐火', '關冷氣電扇', '鎖好門窗', '拔熱水瓶插頭', '倒垃圾廚餘', '繳水電瓦斯費', '領管理室包裹'],
+      };
+    }
+
+    case 'travel': {
+      const travelSubjects = ['大人', '小孩', '全家共用', '隨身背包', '車上備用'];
+      const subjectTasksMap: Record<string, string[]> = {
+        大人: ['身分證健保卡駕照', '換洗衣物與外套', '手機充電線與行充', '個人常備藥保健品', '隱形眼鏡保養液', '錢包現鈔信用卡'],
+        小孩: ['健保卡與兒童手冊', '多套備用換洗衣物', '水壺與環保餐具', '退燒藥與防蚊止癢膏', '繪本桌遊或安撫物', '隨身小零食濕紙巾'],
+        全家共用: ['多孔充電器延長線', '牙刷毛巾盥洗包', '防曬乳與防蚊液', '雨傘與輕便雨衣', '髒衣收納袋', '隨身急救醫藥包'],
+        隨身背包: ['行動電源與充電線', '面紙與酒精濕紙巾', '水壺與雨具', '薄外套(防冷氣)', '暈車藥與OK繃'],
+        車上備用: ['車充線與手機架', '遮陽簾與頸枕薄毯', '備用零錢與大鈔', '嘔吐袋與衛生紙', '野餐墊或折疊傘'],
+      };
+      const activeSubj = selectedSubject && travelSubjects.includes(selectedSubject) ? selectedSubject : travelSubjects[0];
+      return {
+        domain: 'travel',
+        defaultTag: '✈️ 出國必備',
+        shortToggleLabel: '⚡ 行李快選',
+        title: '✈️ 出遊行李與返鄉防忘快選',
+        subtitle: '先選對象或位置，自動切換專屬必帶清單',
+        step1Label: '1. 點選對象或位置',
+        step2LabelPrefix: '2. 點一下立即加入',
+        step3Label: '3. 出門前最後確認（點一下直接加入）：',
+        subjects: travelSubjects,
+        tasks: subjectTasksMap[activeSubj] || subjectTasksMap['大人'],
+        subjectTasksMap,
+        routines: ['護照身分證健保卡', '錢包現鈔與信用卡', '關瓦斯與總電源', '鎖門窗與倒廚餘', '確認訂房與車票憑證'],
+      };
+    }
+
+    case 'schedule': {
+      const scheduleSubjects = ['08:00', '09:00', '09:30', '10:00', '12:00', '14:00', '15:00', '18:00', '20:00'];
+      const subjectTasksMap: Record<string, string[]> = {
+        '08:00': ['起床梳洗與早餐', '整理隨身行李出門', '集合上車出發', '買咖啡與早餐'],
+        '09:00': ['出門出發', '搭乘火車/高鐵', '集合上車出發', '抵達第一站景點', '買咖啡與早點'],
+        '09:30': ['搭乘火車/高鐵', '抵達車站轉乘', '高速公路休息站小憩', '抵達園區入口'],
+        '10:00': ['遊湖與景點漫步', '博物館/展覽參觀', '步道健行拍照', '親子園區體驗活動', '逛老街與伴手禮'],
+        '12:00': ['餐廳午餐聚餐', '品嚐在地老街美食', '景觀餐廳用餐休息', '前往下一站景點'],
+        '14:00': ['下午茶與甜點休息', '風景區遊覽拍照', '手作DIY體驗活動', '逛文創園區/市集'],
+        '15:00': ['辦理飯店入住 Check-in', '民宿休息放行李', '享用下午茶點心', '飯店設施/泳池放鬆'],
+        '18:00': ['特色餐廳晚餐聚會', '逛在地觀光夜市', '觀賞夕陽與夜景', '親友聚餐敘舊'],
+        '20:00': ['準備搭車/開車返程', '平安返抵家門', '回飯店梳洗休息', '夜間散步與宵夜'],
+      };
+      const activeSubj = selectedSubject && scheduleSubjects.includes(selectedSubject) ? selectedSubject : '09:00';
+      return {
+        domain: 'schedule',
+        defaultTag: '📅 行程安排',
+        shortToggleLabel: '⚡ 行程快選',
+        title: '📅 行程時間軸規畫快選',
+        subtitle: '先選時段，再點行程活動即自動串接時間表',
+        step1Label: '1. 點選行程時段',
+        step2LabelPrefix: '2. 點一下立即加入',
+        step3Label: '3. 行前預訂與確認（點一下直接加入）：',
+        subjects: scheduleSubjects,
+        tasks: subjectTasksMap[activeSubj] || subjectTasksMap['09:00'],
+        subjectTasksMap,
+        routines: ['預訂高鐵/火車票', '確認餐廳訂位時間', '確認飯店訂房憑證', '查詢景點門票與營業時間', '確認停車場位置與路線'],
+      };
+    }
+
+    case 'work': {
+      const workSubjects = ['回覆', '追蹤', '準備', '確認', '提交', '催收', '報支'];
+      const subjectTasksMap: Record<string, string[]> = {
+        回覆: ['客戶報價詢價', '廠商合作信件', '主管交辦事項', '會議時間確認', '同仁詢問訊息'],
+        追蹤: ['客戶訂單簽回', '廠商出貨交期', '專案開發進度', '請款撥款進度', '跨部門協作進度'],
+        準備: ['週會與專案簡報', '客戶提案合約', '會議室與視訊連結', '展示樣品型錄', '月度績效報表'],
+        確認: ['合約條款審閱', '報價單金額毛利', '系統驗收測試', '活動出席名單', '發票抬頭與統編'],
+        提交: ['費用報支申請單', '請假出差申請', '專案結案報告', '採購請購單', '主管簽核文件'],
+        催收: ['客戶應收帳款', '廠商欠交發票憑證', '外包交付物原始檔', '未簽回合約正本'],
+        報支: ['高鐵大眾運輸車資', '計程車收據', '客戶餐敘統編發票', '辦公耗材代墊款', '出差住宿發票', '油資與停車費'],
+      };
+      const activeSubj = selectedSubject && workSubjects.includes(selectedSubject) ? selectedSubject : workSubjects[0];
+      return {
+        domain: 'work',
+        defaultTag: '💼 重要備忘',
+        shortToggleLabel: '⚡ 工作快選',
+        title: '💼 工作交辦與代墊報支快選',
+        subtitle: '先選動作，自動切換對應之商務交辦或報帳項目',
+        step1Label: '1. 點選工作動作',
+        step2LabelPrefix: '2. 點一下立即加入',
+        step3Label: '3. 公司代墊與報帳核銷（點一下直接加入）：',
+        subjects: workSubjects,
+        tasks: subjectTasksMap[activeSubj] || subjectTasksMap['回覆'],
+        subjectTasksMap,
+        routines: ['索取公司統編發票', '填寫費用報支單', '送交財務簽核', '確認代墊款已入帳', '寄出客戶文件包裹', '備份重要工作檔案'],
+      };
+    }
+
+    case 'shopping':
+    default: {
+      const shoppingSubjects = ['全聯', '好市多', '大賣場', '傳統市場', '藥妝生活'];
+      const subjectTasksMap: Record<string, string[]> = {
+        全聯: ['鮮乳與優酪乳', '洗選雞蛋', '當季生鮮蔬果', '冷藏豬肉牛肉', '鮮奶土司麵包', '泡麵罐頭乾拌麵', '零食點心飲料'],
+        好市多: ['大包裝牛排肉片', '美式烤全雞', '綜合貝果可頌', '特大袋綜合堅果', '捲筒三層衛生紙', '強效洗衣膠囊', 'Kirkland全脂鮮奶'],
+        大賣場: ['大包裝抽取衛生紙', '廚房紙巾與保鮮膜', '洗衣精與柔軟精', '洗碗精與菜瓜布', '大瓶純水與飲品', '米油鹽調味醬料'],
+        傳統市場: ['溫體黑豬肉', '土雞肉與排骨', '當季現撈鮮魚', '現採當令蔬菜', '綜合新鮮水果', '現做手工豆腐豆皮', '蔥薑蒜辣椒辛香料'],
+        藥妝生活: ['洗髮精沐浴乳', '牙刷牙膏牙線', '洗面乳與保養品', '防蚊液防曬乳', '特厚除臭垃圾袋', '家庭常備感冒止痛藥'],
+      };
+      const activeSubj = selectedSubject && shoppingSubjects.includes(selectedSubject) ? selectedSubject : shoppingSubjects[0];
+      return {
+        domain: 'shopping',
+        defaultTag: '🛒 採買清單',
+        shortToggleLabel: '⚡ 採買快選',
+        title: '🛒 賣場採買與生活防漏快選',
+        subtitle: '先選賣場或地點，再點商品品項快速加入清單',
+        step1Label: '1. 點選採買賣場或區域',
+        step2LabelPrefix: '2. 點一下立即加入',
+        step3Label: '3. 出門前必備與付款準備（點一下直接加入）：',
+        subjects: shoppingSubjects,
+        tasks: subjectTasksMap[activeSubj] || subjectTasksMap['全聯'],
+        subjectTasksMap,
+        routines: ['環保購物大提袋', '好市多實體會員卡', '保冷購物袋與冰磚', '手機PXPay/全支付確認', '隨身零錢包與信用卡'],
+      };
+    }
+  }
 }
 
 /**
@@ -1448,268 +1851,99 @@ export function detectMemoQuickBuilderConfig(
 ): MemoQuickBuilderConfig | null {
   if (!noteText) return null;
 
-  // 1. 🎒 學校親子 / 聯絡簿
   if (
     isMemoTagActive(noteText, '🎒 學校親子') ||
     noteText.includes('學校親子') ||
     noteText.includes('聯絡簿')
   ) {
-    const subjectTasksMap: Record<string, string[]> = {
-      國文: ['習作', '講義', '生字語詞本', '課文注釋', '成語造句', '默寫背誦', '作文學習單', '小考複習', '考卷訂正'],
-      英文: ['習作', '講義', '背單字', '課文默寫', '聽力練習', '文法學習單', '小考複習', '考卷訂正'],
-      數學: ['習作', '講義', '課本題目', '考卷訂正', '每日刷題', '小考複習', '帶圓規量角器'],
-      理化: ['習作', '講義', '實驗紀錄本', '公式週期表', '考卷訂正', '小考複習', '帶實驗衣'],
-      生物: ['習作', '講義', '實驗紀錄本', '圖表重點複習', '考卷訂正', '小考複習'],
-      歷史: ['習作', '講義', '年代重點統整', '考卷訂正', '小考複習'],
-      地理: ['習作', '講義', '地圖圖表統整', '考卷訂正', '小考複習'],
-      公民: ['習作', '講義', '重點觀念複習', '考卷訂正', '小考複習'],
-      社會: ['習作', '講義', '學習單', '考卷訂正', '小考複習'],
-      自然: ['習作', '講義', '實驗觀察紀錄', '考卷訂正', '小考複習'],
-    };
-    const activeSubj = selectedSubject && SCHOOL_SUBJECTS.includes(selectedSubject) ? selectedSubject : SCHOOL_SUBJECTS[0];
-    return {
-      domain: 'school',
-      defaultTag: '🎒 學校親子',
-      shortToggleLabel: '⚡ 聯絡簿快選',
-      title: '🎒 聯絡簿快選組裝',
-      subtitle: '先選科目，再點作業即自動加一行待辦',
-      step1Label: '1. 點選科目',
-      step2LabelPrefix: '2. 點一下立即加入',
-      step3Label: '3. 常態必備與簽名（點一下直接加入）：',
-      subjects: SCHOOL_SUBJECTS,
-      tasks: subjectTasksMap[activeSubj] || SCHOOL_TASK_TYPES,
-      subjectTasksMap,
-      routines: SCHOOL_DAILY_ITEMS,
-    };
+    return getMemoQuickBuilderConfigByDomain('school', memberNames, selectedSubject);
   }
 
-  // 2. 🩺 健康用藥 / 生病照護 / 回診
+  if (
+    isMemoTagActive(noteText, '🏠 家中缺貨') ||
+    noteText.includes('家中缺貨')
+  ) {
+    return getMemoQuickBuilderConfigByDomain('restock', memberNames, selectedSubject);
+  }
+
+  if (
+    isMemoTagActive(noteText, '🏅 任務獎勵') ||
+    isMemoTagActive(noteText, '🧹 家事懸賞') ||
+    isMemoTagActive(noteText, '🏆 獎學金懸賞') ||
+    noteText.includes('任務獎勵') ||
+    noteText.includes('家事懸賞') ||
+    noteText.includes('獎學金懸賞') ||
+    noteText.includes('段考懸賞')
+  ) {
+    return getMemoQuickBuilderConfigByDomain('reward', memberNames, selectedSubject);
+  }
+
+  if (
+    isMemoTagActive(noteText, '🧋 點餐開團') ||
+    noteText.includes('點餐開團')
+  ) {
+    return getMemoQuickBuilderConfigByDomain('foodOrder', memberNames, selectedSubject);
+  }
+
+  if (
+    isMemoTagActive(noteText, '🎂 紀念日') ||
+    noteText.includes('紀念日')
+  ) {
+    return getMemoQuickBuilderConfigByDomain('celebration', memberNames, selectedSubject);
+  }
+
   if (
     isMemoTagActive(noteText, '🩺 健康用藥') ||
     isMemoTagActive(noteText, '🩺 回診') ||
     noteText.includes('健康用藥') ||
     noteText.includes('回診')
   ) {
-    const cleanMembers = (memberNames || []).map(n => n.trim()).filter(Boolean);
-    const healthSubjects =
-      cleanMembers.length > 0
-        ? [...cleanMembers, '長輩', '全家']
-        : ['爸爸', '媽媽', '小孩', '長輩', '全家'];
-    const personalTasks = ['早餐後藥', '午餐後藥', '晚餐後藥', '睡前藥', '退燒藥', '量體溫', '點眼藥水', '塗藥膏', '洗鼻吸鼻', '益生菌'];
-    const familyTasks = ['補充常備醫藥箱', '買口罩與酒精快篩', '清洗寢具防塵蟎', '預約牙科洗牙', '預約流感疫苗'];
-    const subjectTasksMap: Record<string, string[]> = {};
-    for (const s of healthSubjects) {
-      subjectTasksMap[s] = s === '全家' ? familyTasks : personalTasks;
-    }
-    const activeSubj = selectedSubject && healthSubjects.includes(selectedSubject) ? selectedSubject : healthSubjects[0];
-    return {
-      domain: 'health',
-      defaultTag: '🩺 健康用藥',
-      shortToggleLabel: '⚡ 用藥快選',
-      title: '🩺 健康用藥與照護快選',
-      subtitle: '先選家人，再點用藥或檢查即自動加入清單',
-      step1Label: '1. 點選家人對象',
-      step2LabelPrefix: '2. 點一下立即加入',
-      step3Label: '3. 就醫與慢箋常態準備（點一下直接加入）：',
-      subjects: healthSubjects,
-      tasks: subjectTasksMap[activeSubj] || personalTasks,
-      subjectTasksMap,
-      routines: ['帶健保卡', '空腹抽血', '領慢箋', '預約回診', '申請診斷書', '收據留存理賠', '記錄體溫變化'],
-    };
+    return getMemoQuickBuilderConfigByDomain('health', memberNames, selectedSubject);
   }
 
-  // 3. 🙏 祭祀拜拜 / 節慶供品
   if (
     isMemoTagActive(noteText, '🙏 祭祀拜拜') ||
     noteText.includes('祭祀拜拜')
   ) {
-    const worshipSubjects = ['神明', '祖先', '地基主', '土地公', '床母', '普渡好兄弟', '天公'];
-    const subjectTasksMap: Record<string, string[]> = {
-      神明: ['三牲', '四果(奇數水果)', '鮮花一對', '清茶三杯', '發糕紅龜粿', '壽金與刈金', '甜食餅乾'],
-      祖先: ['家常菜餚', '白飯與湯品', '四果水果', '湯圓或應景節食', '清茶酒水', '刈金與銀紙', '傳統糕餅'],
-      地基主: ['雞腿便當(不切)', '滷蛋與青菜', '白飯兩碗與湯', '水果與飲料', '刈金與小銀', '矮桌向屋內擺放'],
-      土地公: ['麻糬與花生', '甜食餅乾與飲料', '四果水果', '三牲(初二/十六)', '土地公金'],
-      床母: ['麻油雞與油飯', '雞酒', '床母衣與刈金'],
-      普渡好兄弟: ['整箱泡麵與餅乾', '罐頭與耐放乾糧', '三牲與四果', '臉盆毛巾', '普渡旗與插香', '普渡金與更衣'],
-      天公: ['五果或四果', '鮮花與清茶', '發糕與壽桃麵線', '天公金與壽金', '齋菜六碗'],
-    };
-    const activeSubj = selectedSubject && worshipSubjects.includes(selectedSubject) ? selectedSubject : worshipSubjects[0];
-    return {
-      domain: 'worship',
-      defaultTag: '🙏 祭祀拜拜',
-      shortToggleLabel: '⚡ 供品快選',
-      title: '🙏 祭祀拜拜供品快選',
-      subtitle: '先選祭拜對象，自動切換專屬禮俗供品',
-      step1Label: '1. 點選祭拜對象',
-      step2LabelPrefix: '2. 點一下立即加入',
-      step3Label: '3. 祭拜流程與備品（點一下直接加入）：',
-      subjects: worshipSubjects,
-      tasks: subjectTasksMap[activeSubj] || subjectTasksMap['神明'],
-      subjectTasksMap,
-      routines: ['整理供桌與酒杯', '準備打火機與香', '擲筊請示順遂', '燒化金紙注意安全', '供品收整惜福'],
-    };
+    return getMemoQuickBuilderConfigByDomain('worship', memberNames, selectedSubject);
   }
 
-  // 4. 🏠 家居修繕 / 居家生活 / 汽機車與家電定保
   if (
     isMemoTagActive(noteText, '🏠 家居修繕') ||
     isMemoTagActive(noteText, '🧹 居家生活') ||
     noteText.includes('家居修繕') ||
     noteText.includes('居家生活')
   ) {
-    const homeSubjects = ['汽車', '機車', '冷氣', '濾水器', '洗衣機', '除濕機', '空氣清淨機', '廚房衛浴'];
-    const subjectTasksMap: Record<string, string[]> = {
-      汽車: ['定期保養換機油', '驗車', '強制險與車險續保', '輪胎胎壓檢查', '電瓶與雨刷更換', '洗車打蠟', 'eTag儲值', '繳牌照燃料稅'],
-      機車: ['換機油與齒輪油', '排氣定檢', '強制險續保', '輪胎與煞車檢查', '換電瓶或火星塞', '洗車'],
-      冷氣: ['清洗濾網', '預約專人洗冷氣', '遙控器換電池', '排水管與冷媒檢查'],
-      濾水器: ['換第一道PP濾芯', '換活性碳濾芯', '換RO膜濾芯', '熱水膽檸檬酸除垢', '水質檢測'],
-      洗衣機: ['槽洗淨消毒', '清理棉絮濾網', '檢查進排水管', '擦拭門圈防黴'],
-      除濕機: ['倒水與清洗水箱', '清洗進風濾網', '外殼擦拭保養', '收納前內部風乾'],
-      空氣清淨機: ['吸塵清潔前置濾網', '更換HEPA濾網', '更換活性碳濾網', '擦拭灰塵感應器'],
-      廚房衛浴: ['抽油煙機洗濾網油杯', '流理台排水孔疏通', '浴室矽利康除黴', '蓮蓬頭除水垢', '熱水器換電池', '更換照明燈泡'],
-    };
-    const activeSubj = selectedSubject && homeSubjects.includes(selectedSubject) ? selectedSubject : homeSubjects[0];
-    return {
-      domain: 'home',
-      defaultTag: '🏠 家居修繕',
-      shortToggleLabel: '⚡ 定保快選',
-      title: '🏠 居家與汽機車定保快選',
-      subtitle: '先選設備，自動切換該設備專屬保養項目',
-      step1Label: '1. 點選設備或區域',
-      step2LabelPrefix: '2. 點一下立即加入',
-      step3Label: '3. 出門前安全與日常檢查（點一下直接加入）：',
-      subjects: homeSubjects,
-      tasks: subjectTasksMap[activeSubj] || subjectTasksMap['汽車'],
-      subjectTasksMap,
-      routines: ['關瓦斯爐火', '關冷氣電扇', '鎖好門窗', '拔熱水瓶插頭', '倒垃圾廚餘', '繳水電瓦斯費', '領管理室包裹'],
-    };
+    return getMemoQuickBuilderConfigByDomain('home', memberNames, selectedSubject);
   }
 
-  // 5. ✈️ 出國必備 / 出遊與返鄉防忘快檢 (僅針對出門前行李與防忘準備)
   if (
     isMemoTagActive(noteText, '✈️ 出國必備') ||
     noteText.includes('出國必備')
   ) {
-    const travelSubjects = ['大人', '小孩', '全家共用', '隨身背包', '車上備用'];
-    const subjectTasksMap: Record<string, string[]> = {
-      大人: ['身分證健保卡駕照', '換洗衣物與外套', '手機充電線與行充', '個人常備藥保健品', '隱形眼鏡保養液', '錢包現鈔信用卡'],
-      小孩: ['健保卡與兒童手冊', '多套備用換洗衣物', '水壺與環保餐具', '退燒藥與防蚊止癢膏', '繪本桌遊或安撫物', '隨身小零食濕紙巾'],
-      全家共用: ['多孔充電器延長線', '牙刷毛巾盥洗包', '防曬乳與防蚊液', '雨傘與輕便雨衣', '髒衣收納袋', '隨身急救醫藥包'],
-      隨身背包: ['行動電源與充電線', '面紙與酒精濕紙巾', '水壺與雨具', '薄外套(防冷氣)', '暈車藥與OK繃'],
-      車上備用: ['車充線與手機架', '遮陽簾與頸枕薄毯', '備用零錢與大鈔', '嘔吐袋與衛生紙', '野餐墊或折疊傘'],
-    };
-    const activeSubj = selectedSubject && travelSubjects.includes(selectedSubject) ? selectedSubject : travelSubjects[0];
-    return {
-      domain: 'travel',
-      defaultTag: '✈️ 出國必備',
-      shortToggleLabel: '⚡ 行李快選',
-      title: '✈️ 出遊行李與返鄉防忘快選',
-      subtitle: '先選對象或位置，自動切換專屬必帶清單',
-      step1Label: '1. 點選對象或位置',
-      step2LabelPrefix: '2. 點一下立即加入',
-      step3Label: '3. 出門前最後確認（點一下直接加入）：',
-      subjects: travelSubjects,
-      tasks: subjectTasksMap[activeSubj] || subjectTasksMap['大人'],
-      subjectTasksMap,
-      routines: ['護照身分證健保卡', '錢包現鈔與信用卡', '關瓦斯與總電源', '鎖門窗與倒廚餘', '確認訂房與車票憑證'],
-    };
+    return getMemoQuickBuilderConfigByDomain('travel', memberNames, selectedSubject);
   }
 
-  // 6. 📅 行程安排 (時間軸行程規畫：09:00 出門、09:30 搭火車、10:00 遊湖...)
   if (
     isMemoTagActive(noteText, '📅 行程安排') ||
     noteText.includes('行程安排')
   ) {
-    const scheduleSubjects = ['08:00', '09:00', '09:30', '10:00', '12:00', '14:00', '15:00', '18:00', '20:00'];
-    const subjectTasksMap: Record<string, string[]> = {
-      '08:00': ['起床梳洗與早餐', '整理隨身行李出門', '集合上車出發', '買咖啡與早餐'],
-      '09:00': ['出門出發', '搭乘火車/高鐵', '集合上車出發', '抵達第一站景點', '買咖啡與早點'],
-      '09:30': ['搭乘火車/高鐵', '抵達車站轉乘', '高速公路休息站小憩', '抵達園區入口'],
-      '10:00': ['遊湖與景點漫步', '博物館/展覽參觀', '步道健行拍照', '親子園區體驗活動', '逛老街與伴手禮'],
-      '12:00': ['餐廳午餐聚餐', '品嚐在地老街美食', '景觀餐廳用餐休息', '前往下一站景點'],
-      '14:00': ['下午茶與甜點休息', '風景區遊覽拍照', '手作DIY體驗活動', '逛文創園區/市集'],
-      '15:00': ['辦理飯店入住 Check-in', '民宿休息放行李', '享用下午茶點心', '飯店設施/泳池放鬆'],
-      '18:00': ['特色餐廳晚餐聚會', '逛在地觀光夜市', '觀賞夕陽與夜景', '親友聚餐敘舊'],
-      '20:00': ['準備搭車/開車返程', '平安返抵家門', '回飯店梳洗休息', '夜間散步與宵夜'],
-    };
-    const activeSubj = selectedSubject && scheduleSubjects.includes(selectedSubject) ? selectedSubject : '09:00';
-    return {
-      domain: 'schedule',
-      defaultTag: '📅 行程安排',
-      shortToggleLabel: '⚡ 行程快選',
-      title: '📅 行程時間軸規畫快選',
-      subtitle: '先選時段，再點行程活動即自動串接時間表',
-      step1Label: '1. 點選行程時段',
-      step2LabelPrefix: '2. 點一下立即加入',
-      step3Label: '3. 行前預訂與確認（點一下直接加入）：',
-      subjects: scheduleSubjects,
-      tasks: subjectTasksMap[activeSubj] || subjectTasksMap['09:00'],
-      subjectTasksMap,
-      routines: ['預訂高鐵/火車票', '確認餐廳訂位時間', '確認飯店訂房憑證', '查詢景點門票與營業時間', '確認停車場位置與路線'],
-    };
+    return getMemoQuickBuilderConfigByDomain('schedule', memberNames, selectedSubject);
   }
 
-  // 7. 💼 重要備忘 / 公司職場交辦與代墊報支
   if (
     isMemoTagActive(noteText, '💼 重要備忘') ||
     noteText.includes('重要備忘')
   ) {
-    const workSubjects = ['回覆', '追蹤', '準備', '確認', '提交', '催收', '報支'];
-    const subjectTasksMap: Record<string, string[]> = {
-      回覆: ['客戶報價詢價', '廠商合作信件', '主管交辦事項', '會議時間確認', '同仁詢問訊息'],
-      追蹤: ['客戶訂單簽回', '廠商出貨交期', '專案開發進度', '請款撥款進度', '跨部門協作進度'],
-      準備: ['週會與專案簡報', '客戶提案合約', '會議室與視訊連結', '展示樣品型錄', '月度績效報表'],
-      確認: ['合約條款審閱', '報價單金額毛利', '系統驗收測試', '活動出席名單', '發票抬頭與統編'],
-      提交: ['費用報支申請單', '請假出差申請', '專案結案報告', '採購請購單', '主管簽核文件'],
-      催收: ['客戶應收帳款', '廠商欠交發票憑證', '外包交付物原始檔', '未簽回合約正本'],
-      報支: ['高鐵大眾運輸車資', '計程車收據', '客戶餐敘統編發票', '辦公耗材代墊款', '出差住宿發票', '油資與停車費'],
-    };
-    const activeSubj = selectedSubject && workSubjects.includes(selectedSubject) ? selectedSubject : workSubjects[0];
-    return {
-      domain: 'work',
-      defaultTag: '💼 重要備忘',
-      shortToggleLabel: '⚡ 工作快選',
-      title: '💼 工作交辦與代墊報支快選',
-      subtitle: '先選動作，自動切換對應之商務交辦或報帳項目',
-      step1Label: '1. 點選工作動作',
-      step2LabelPrefix: '2. 點一下立即加入',
-      step3Label: '3. 公司代墊與報帳核銷（點一下直接加入）：',
-      subjects: workSubjects,
-      tasks: subjectTasksMap[activeSubj] || subjectTasksMap['回覆'],
-      subjectTasksMap,
-      routines: ['索取公司統編發票', '填寫費用報支單', '送交財務簽核', '確認代墊款已入帳', '寄出客戶文件包裹', '備份重要工作檔案'],
-    };
+    return getMemoQuickBuilderConfigByDomain('work', memberNames, selectedSubject);
   }
 
-  // 8. 🛒 採買清單 (賣場與生鮮日用品快選)
   if (
     isMemoTagActive(noteText, '🛒 採買清單') ||
     noteText.includes('採買清單') ||
     noteText.includes('採買')
   ) {
-    const shoppingSubjects = ['全聯', '好市多', '大賣場', '傳統市場', '藥妝生活'];
-    const subjectTasksMap: Record<string, string[]> = {
-      全聯: ['鮮乳與優酪乳', '洗選雞蛋', '當季生鮮蔬果', '冷藏豬肉牛肉', '鮮奶土司麵包', '泡麵罐頭乾拌麵', '零食點心飲料'],
-      好市多: ['大包裝牛排肉片', '美式烤全雞', '綜合貝果可頌', '特大袋綜合堅果', '捲筒三層衛生紙', '強效洗衣膠囊', 'Kirkland全脂鮮奶'],
-      大賣場: ['大包裝抽取衛生紙', '廚房紙巾與保鮮膜', '洗衣精與柔軟精', '洗碗精與菜瓜布', '大瓶純水與飲品', '米油鹽調味醬料'],
-      傳統市場: ['溫體黑豬肉', '土雞肉與排骨', '當季現撈鮮魚', '現採當令蔬菜', '綜合新鮮水果', '現做手工豆腐豆皮', '蔥薑蒜辣椒辛香料'],
-      藥妝生活: ['洗髮精沐浴乳', '牙刷牙膏牙線', '洗面乳與保養品', '防蚊液防曬乳', '特厚除臭垃圾袋', '家庭常備感冒止痛藥'],
-    };
-    const activeSubj = selectedSubject && shoppingSubjects.includes(selectedSubject) ? selectedSubject : shoppingSubjects[0];
-    return {
-      domain: 'shopping',
-      defaultTag: '🛒 採買清單',
-      shortToggleLabel: '⚡ 採買快選',
-      title: '🛒 賣場採買與生活防漏快選',
-      subtitle: '先選賣場或地點，再點商品品項快速加入清單',
-      step1Label: '1. 點選採買賣場或區域',
-      step2LabelPrefix: '2. 點一下立即加入',
-      step3Label: '3. 出門前必備與付款準備（點一下直接加入）：',
-      subjects: shoppingSubjects,
-      tasks: subjectTasksMap[activeSubj] || subjectTasksMap['全聯'],
-      subjectTasksMap,
-      routines: ['環保購物大提袋', '好市多實體會員卡', '保冷購物袋與冰磚', '手機PXPay/全支付確認', '隨身零錢包與信用卡'],
-    };
+    return getMemoQuickBuilderConfigByDomain('shopping', memberNames, selectedSubject);
   }
 
   return null;
@@ -1734,10 +1968,14 @@ export function appendSchoolChecklistItem(
   currentNote: string,
   subject: string | null,
   taskOrItem: string,
-  defaultTag: string = '🎒 學校親子'
+  defaultTag: string = '🎒 學校親子',
+  options?: { subjectSeparator?: string; omitSubjectPrefix?: boolean }
 ): string {
-  const needSpace = subject && /^\d{1,2}:\d{2}/.test(subject);
-  const itemText = subject ? `${subject}${needSpace ? ' ' : ''}${taskOrItem}` : taskOrItem;
+  let itemText = taskOrItem;
+  if (subject && !options?.omitSubjectPrefix) {
+    const sep = options?.subjectSeparator ?? (/^\d{1,2}:\d{2}/.test(subject) ? ' ' : '');
+    itemText = `${subject}${sep}${taskOrItem}`;
+  }
   const trimmed = (currentNote || '').trim();
   if (!trimmed) {
     return `[${defaultTag}]\n- [ ] ${itemText}`;

@@ -40,6 +40,9 @@ import {
   COLLAB_MEMO_QUICK_TAGS,
   GENERAL_MEMO_QUICK_TAGS,
   COLLAB_KEYWORD_GUIDE_ITEMS,
+  GENERAL_FEATURE_GUIDE_ITEMS,
+  ORDERED_QUICK_BUILDER_DOMAINS,
+  getMemoQuickBuilderConfigByDomain,
   isCollabMemoTag,
   getMergedMemoTags,
   toggleMemoTag,
@@ -385,13 +388,21 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const [selectedSchoolSubject, setSelectedSchoolSubject] = useState<string>('國文');
   const [isMemoTagDrawerOpen, setIsMemoTagDrawerOpen] = useState<boolean>(false);
   const [isCollabGuideExpanded, setIsCollabGuideExpanded] = useState<boolean>(false);
+  const [isGeneralGuideExpanded, setIsGeneralGuideExpanded] = useState<boolean>(false);
   const [isMemoTemplateDrawerOpen, setIsMemoTemplateDrawerOpen] = useState<boolean>(false);
   const [memoDrawerTab, setMemoDrawerTab] = useState<'templates' | 'quickBuilder'>('templates');
-  const [selectedBuilderDomain, setSelectedBuilderDomain] = useState<string>('school');
+  const [selectedBuilderDomain, setSelectedBuilderDomain] = useState<QuickBuilderDomain>('school');
+  const [hasManualBuilderDomainOverride, setHasManualBuilderDomainOverride] = useState<boolean>(false);
 
   const closeMemoTagDrawer = React.useCallback(() => {
     setIsMemoTagDrawerOpen(false);
     setIsCollabGuideExpanded(false);
+    setIsGeneralGuideExpanded(false);
+  }, []);
+
+  const closeMemoTemplateDrawer = React.useCallback(() => {
+    setIsMemoTemplateDrawerOpen(false);
+    setHasManualBuilderDomainOverride(false);
   }, []);
 
   const customMemoTags = React.useMemo(() => {
@@ -413,21 +424,12 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   );
 
   const currentBuilderConfig = React.useMemo(() => {
-    if (activeQuickBuilder) {
+    const memberNameList = (members || []).map(m => m.display_name);
+    if (!hasManualBuilderDomainOverride && activeQuickBuilder) {
       return activeQuickBuilder;
     }
-    const domainTagMap: Record<string, string> = {
-      school: '[🎒 學校親子]',
-      travel: '[✈️ 出國必備]',
-      home: '[🏠 家居修繕]',
-      schedule: '[📅 行程安排]',
-      health: '[🩺 健康用藥]',
-      shopping: '[🛒 採買清單]',
-      worship: '[🙏 祭祀拜拜]',
-    };
-    const dummyNote = domainTagMap[selectedBuilderDomain] || '[🎒 學校親子]';
-    return detectMemoQuickBuilderConfig(dummyNote, (members || []).map(m => m.display_name), selectedSchoolSubject);
-  }, [activeQuickBuilder, selectedBuilderDomain, members, selectedSchoolSubject]);
+    return getMemoQuickBuilderConfigByDomain(selectedBuilderDomain, memberNameList, selectedSchoolSubject);
+  }, [hasManualBuilderDomainOverride, activeQuickBuilder, selectedBuilderDomain, members, selectedSchoolSubject]);
 
   const effectiveQuickSubject = React.useMemo(() => {
     const cfg = currentBuilderConfig;
@@ -441,18 +443,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     return cfg.subjects[0] || '';
   }, [currentBuilderConfig, selectedSchoolSubject]);
 
-  const orderedBuilderDomains = React.useMemo(
-    () => [
-      { key: 'school', label: '🎒 聯絡簿' },
-      { key: 'travel', label: '✈️ 行李必備' },
-      { key: 'home', label: '🏠 居家保養' },
-      { key: 'schedule', label: '📅 時間行程' },
-      { key: 'health', label: '🩺 用藥照護' },
-      { key: 'shopping', label: '🛒 採買清單' },
-      { key: 'worship', label: '🙏 祭祀拜拜' },
-    ],
-    []
-  );
+  const orderedBuilderDomains = ORDERED_QUICK_BUILDER_DOMAINS;
 
   const activeBuilderDomainKey = currentBuilderConfig?.domain || selectedBuilderDomain || 'school';
   const domainScrollRef = useRef<ScrollView>(null);
@@ -2863,6 +2854,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                       <TouchableOpacity
                         style={[styles.memoToolbarBtn, !!activeQuickBuilder && styles.memoToolbarBtnHighlight]}
                         onPress={() => {
+                          setHasManualBuilderDomainOverride(false);
                           if (activeQuickBuilder) {
                             setMemoDrawerTab('quickBuilder');
                             setSelectedBuilderDomain(activeQuickBuilder.domain);
@@ -2904,7 +2896,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                       activeOpacity={0.75}
                     >
                       <Text style={styles.memoCollabHintText} maxFontSizeMultiplier={1.08}>
-                        💡 開團／採買／網購／獎勵／投票？點「🏷️ 標籤」啟用看板
+                        💡 點「🏷️ 分類標籤」啟用五大協作看板
                       </Text>
                     </TouchableOpacity>
                   )}
@@ -5105,12 +5097,46 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
 
               <View style={styles.memoDrawerSectionDivider} />
 
-              {/* 第二區：一般生活記事 */}
+              {/* 第二區：一般生活記事（預設收合隱藏功能說明） */}
               <View style={styles.memoDrawerSectionHeaderRow}>
                 <Text style={styles.memoDrawerSectionTitle} maxFontSizeMultiplier={1.08}>
                   📝 一般生活記事
                 </Text>
+                <TouchableOpacity
+                  style={[
+                    styles.memoDrawerGuideToggleBtn,
+                    isGeneralGuideExpanded && styles.memoDrawerGuideToggleBtnActive,
+                  ]}
+                  onPress={() => setIsGeneralGuideExpanded(prev => !prev)}
+                  activeOpacity={0.75}
+                >
+                  <Text
+                    style={[
+                      styles.memoDrawerGuideToggleText,
+                      isGeneralGuideExpanded && styles.memoDrawerGuideToggleTextActive,
+                    ]}
+                    maxFontSizeMultiplier={1.05}
+                  >
+                    {isGeneralGuideExpanded ? 'ℹ️ 收起說明 ▴' : 'ℹ️ 隱藏功能 ▾'}
+                  </Text>
+                </TouchableOpacity>
               </View>
+              {isGeneralGuideExpanded && (
+                <View style={[styles.memoDrawerGuideCard, { marginTop: 0, marginBottom: 8 }]}>
+                  <Text style={styles.memoDrawerGuideCardTitle} maxFontSizeMultiplier={1.1}>
+                    ✨ 這些一般標籤內建自動連動與快選功能：
+                  </Text>
+                  {GENERAL_FEATURE_GUIDE_ITEMS.map((item) => (
+                    <Text
+                      key={item.tag}
+                      style={styles.memoDrawerGuideCardItem}
+                      maxFontSizeMultiplier={1.12}
+                    >
+                      • <Text style={styles.memoDrawerGuideCardTag}>{item.tag}</Text>：{item.description}
+                    </Text>
+                  ))}
+                </View>
+              )}
               <View style={styles.memoDrawerTagGrid}>
                 {GENERAL_MEMO_QUICK_TAGS.map((tag) => {
                   const active = isMemoTagActive(note, tag);
@@ -5200,7 +5226,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           <TouchableOpacity
             style={styles.memoDrawerBackdrop}
             activeOpacity={1}
-            onPress={() => setIsMemoTemplateDrawerOpen(false)}
+            onPress={closeMemoTemplateDrawer}
           />
           <View style={[styles.memoDrawerCard, { maxHeight: '82%' }]}>
             <View style={styles.memoDrawerHandle} />
@@ -5229,7 +5255,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               </View>
               <TouchableOpacity
                 style={styles.memoDrawerDoneBtn}
-                onPress={() => setIsMemoTemplateDrawerOpen(false)}
+                onPress={closeMemoTemplateDrawer}
                 activeOpacity={0.7}
               >
                 <Text style={styles.memoDrawerDoneBtnText}>
@@ -5250,7 +5276,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                       style={styles.memoTemplateCardItem}
                       onPress={() => {
                         handleSelectTemplate(tmpl);
-                        setIsMemoTemplateDrawerOpen(false);
+                        closeMemoTemplateDrawer();
                       }}
                       activeOpacity={0.75}
                     >
@@ -5275,6 +5301,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   </Text>
                   <HorizontalScrollView
                     ref={domainScrollRef}
+                    showScrollHints
+                    scrollHintBgColor={colors.background.modal}
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.builderDomainChipsRow}
                     onLayout={(e) => {
@@ -5285,7 +5313,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                     }}
                   >
                     {orderedBuilderDomains.map(d => {
-                      const isCur = (currentBuilderConfig?.domain === d.key) || (!currentBuilderConfig && selectedBuilderDomain === d.key);
+                      const isCur = currentBuilderConfig?.domain === d.key;
                       return (
                         <TouchableOpacity
                           key={d.key}
@@ -5300,6 +5328,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                             }
                           }}
                           onPress={() => {
+                            setHasManualBuilderDomainOverride(true);
                             setSelectedBuilderDomain(d.key);
                             scrollActiveDomainIntoView(d.key, true);
                           }}
@@ -5381,27 +5410,39 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                         {currentBuilderConfig.step2LabelPrefix}「{effectiveQuickSubject}」項目 (可連續快點加入)：
                       </Text>
                       <View style={styles.schoolQuickChipsRow}>
-                        {currentBuilderConfig.tasks.map((task) => (
-                          <TouchableOpacity
-                            key={task}
-                            style={styles.schoolActionChip}
-                            activeOpacity={0.75}
-                            onPress={() =>
-                              setNote((prev) =>
-                                appendSchoolChecklistItem(
-                                  prev,
-                                  effectiveQuickSubject,
-                                  task,
-                                  currentBuilderConfig.defaultTag
+                        {currentBuilderConfig.tasks.map((task) => {
+                          const chipLabel = currentBuilderConfig.omitSubjectPrefix
+                            ? `＋${task}`
+                            : `＋${effectiveQuickSubject}${
+                                currentBuilderConfig.subjectSeparator ??
+                                (/^\d{1,2}:\d{2}/.test(effectiveQuickSubject) ? ' ' : '')
+                              }${task}`;
+                          return (
+                            <TouchableOpacity
+                              key={task}
+                              style={styles.schoolActionChip}
+                              activeOpacity={0.75}
+                              onPress={() =>
+                                setNote((prev) =>
+                                  appendSchoolChecklistItem(
+                                    prev,
+                                    effectiveQuickSubject,
+                                    task,
+                                    currentBuilderConfig.defaultTag,
+                                    {
+                                      subjectSeparator: currentBuilderConfig.subjectSeparator,
+                                      omitSubjectPrefix: currentBuilderConfig.omitSubjectPrefix,
+                                    }
+                                  )
                                 )
-                              )
-                            }
-                          >
-                            <Text style={styles.schoolActionChipText} maxFontSizeMultiplier={1.08}>
-                              ＋{effectiveQuickSubject}{/^\d{1,2}:\d{2}/.test(effectiveQuickSubject) ? ' ' : ''}{task}
-                            </Text>
-                          </TouchableOpacity>
-                        ))}
+                              }
+                            >
+                              <Text style={styles.schoolActionChipText} maxFontSizeMultiplier={1.08}>
+                                {chipLabel}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
                       </View>
 
                       <Text style={[styles.schoolQuickRowLabel, { marginTop: 10 }]} maxFontSizeMultiplier={1.05}>

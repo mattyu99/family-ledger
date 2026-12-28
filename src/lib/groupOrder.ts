@@ -2302,6 +2302,6 @@ export function getCollaborativeBoardBadgeInfo(
     isScholarship,
     shortLabel,
     boardName,
-    description: `此記事已自動啟用「${boardName}」，儲存後會自動設為全家共享並常駐首頁最上方（不佔置頂名額）。\n\n若僅想記錄為一般生活記事，點下方「🏷️ 標籤」改選一般生活標籤即可取消看板模式。`,
+    description: `此記事已自動啟用「${boardName}」，儲存後會自動設為全家共享並常駐首頁最上方（不佔置頂名額）。\n\n若僅想記錄為一般生活記事，點下方「🏷️ 分類標籤」改選一般生活標籤即可取消看板模式。`,
   };
 }

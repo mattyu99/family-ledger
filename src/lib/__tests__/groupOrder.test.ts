@@ -1634,6 +1634,7 @@ describe('groupOrder 工具庫單元測試', () => {
       expect(getCollaborativeBoardBadgeInfo('採買清單', '[🛒 採買清單]')?.shortLabel).toBe('⚡ 採買清單');
       expect(getCollaborativeBoardBadgeInfo('點餐開團', '[🧋 點餐開團]')?.shortLabel).toBe('⚡ 點餐開團');
       expect(getCollaborativeBoardBadgeInfo('家庭投票', '[🗳️ 家庭投票]')?.shortLabel).toBe('⚡ 家庭投票');
+      expect(getCollaborativeBoardBadgeInfo('家庭投票', '[🗳️ 家庭投票]')?.description).toContain('「🏷️ 分類標籤」');
       expect(getCollaborativeBoardBadgeInfo('生活記事', '[💡 靈感筆記] 好點子')).toBeNull();
     });
   });

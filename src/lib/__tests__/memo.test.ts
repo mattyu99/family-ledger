@@ -37,6 +37,9 @@ import {
   appendSchoolChecklistItem,
   formatMemoFooterAuthorText,
   detectMemoQuickBuilderConfig,
+  getMemoQuickBuilderConfigByDomain,
+  ORDERED_QUICK_BUILDER_DOMAINS,
+  GENERAL_FEATURE_GUIDE_ITEMS,
   removeMemoTag,
   getMemoTagDisplayLabel,
   isCollabActivityMemo,
@@ -892,8 +895,54 @@ describe('生活備忘與待辦清單核心模組測試 (memo.ts)', () => {
         expect(shoppingCfg?.tasks).toContain('美式烤全雞');
         expect(shoppingCfg?.routines).toContain('環保購物大提袋');
 
-        // 8. 一般點餐開團不觸發此面板
-        expect(detectMemoQuickBuilderConfig('[🧋 點餐開團]')).toBeNull();
+        // 8. 12 大自由快選情境皆齊備（含工作交辦與 4 個新增情境）
+        expect(ORDERED_QUICK_BUILDER_DOMAINS).toHaveLength(12);
+        expect(ORDERED_QUICK_BUILDER_DOMAINS.map(d => d.key)).toContain('work');
+        expect(ORDERED_QUICK_BUILDER_DOMAINS.map(d => d.key)).toContain('restock');
+        expect(ORDERED_QUICK_BUILDER_DOMAINS.map(d => d.key)).toContain('reward');
+        expect(ORDERED_QUICK_BUILDER_DOMAINS.map(d => d.key)).toContain('celebration');
+        expect(ORDERED_QUICK_BUILDER_DOMAINS.map(d => d.key)).toContain('foodOrder');
+
+        // 9. 🏠 家中缺貨快選（omitSubjectPrefix 保持品項純淨便於匯入推車）
+        const restockCfg = detectMemoQuickBuilderConfig('[🏠 家中缺貨]', [], '廚房耗材');
+        expect(restockCfg?.domain).toBe('restock');
+        expect(restockCfg?.omitSubjectPrefix).toBe(true);
+        expect(restockCfg?.tasks).toContain('廚房紙巾');
+        expect(
+          appendSchoolChecklistItem('', '廚房耗材', '廚房紙巾', restockCfg!.defaultTag, {
+            omitSubjectPrefix: restockCfg?.omitSubjectPrefix,
+          })
+        ).toBe('[🏠 家中缺貨]\n- [ ] 廚房紙巾');
+
+        // 10. 🏅 任務獎勵與獎學金快選（相容舊標籤與段考懸賞）
+        const rewardCfg = detectMemoQuickBuilderConfig('[🏅 任務獎勵]', [], '段考獎學金');
+        expect(rewardCfg?.domain).toBe('reward');
+        expect(rewardCfg?.omitSubjectPrefix).toBe(true);
+        expect(rewardCfg?.tasks).toContain('單科滿分 100 分 $100');
+        expect(detectMemoQuickBuilderConfig('[🧹 家事懸賞]')?.domain).toBe('reward');
+        expect(detectMemoQuickBuilderConfig('[🏆 獎學金懸賞]')?.domain).toBe('reward');
+
+        // 11. 🎂 節慶慶生快選
+        const celebrationCfg = detectMemoQuickBuilderConfig('[🎂 紀念日]', [], '過年圍爐');
+        expect(celebrationCfg?.domain).toBe('celebration');
+        expect(celebrationCfg?.omitSubjectPrefix).toBe(true);
+        expect(celebrationCfg?.tasks).toContain('預訂年夜飯／年菜');
+
+        // 12. 🧋 點餐代填快選（subjectSeparator = '：' 且自動簡化括號稱謂）
+        const foodOrderCfg = detectMemoQuickBuilderConfig('[🧋 點餐開團]', ['智爸 (爸爸)', '瑩媽 (媽媽)'], '智爸');
+        expect(foodOrderCfg?.domain).toBe('foodOrder');
+        expect(foodOrderCfg?.subjectSeparator).toBe('：');
+        expect(foodOrderCfg?.subjects).toEqual(['智爸', '瑩媽', '全家加點']);
+        expect(
+          appendSchoolChecklistItem('', '智爸', '波霸紅茶拿鐵（微糖微冰）$60', foodOrderCfg!.defaultTag, {
+            subjectSeparator: foodOrderCfg?.subjectSeparator,
+          })
+        ).toBe('[🧋 點餐開團]\n- [ ] 智爸：波霸紅茶拿鐵（微糖微冰）$60');
+
+        // 13. 直接指定領域取得設定（支援自由混搭）與一般純分類回傳 null
+        expect(getMemoQuickBuilderConfigByDomain('work', [], '報支').domain).toBe('work');
+        expect(GENERAL_FEATURE_GUIDE_ITEMS.length).toBeGreaterThanOrEqual(2);
+        expect(detectMemoQuickBuilderConfig('[💡 靈感筆記]')).toBeNull();
       });
 
       it('常用範本「學校聯絡簿」應能一鍵直接帶入完整聯絡簿待辦清單', () => {
