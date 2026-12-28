@@ -32,9 +32,7 @@ import {
   CalendarTimelineItem,
   CalendarTodoItem,
   computeLifeTabBadgeCount,
-  filterWeeklyTimetablesByScope,
   LifeCalendarMemberFilter,
-  LifeCalendarScope,
 } from '../lib/lifeCalendar';
 import {
   canManageOtherMembersTimetables,
@@ -262,34 +260,65 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
     ]).start();
   }, [activeSubTab, pageOpacity, pageTranslateX]);
 
-  const weeklyScopeManualRef = useRef(false);
-  const [weeklyScope, setWeeklyScope] = useState<LifeCalendarScope>('all');
+  const [isWeeklyPickerOpen, setIsWeeklyPickerOpen] = useState(false);
+  const [selectedWeeklyId, setSelectedWeeklyId] = useState<string>('');
   const activeTimetables = useMemo(
     () => timetables.filter((t) => !t.is_archived),
     [timetables]
   );
   useEffect(() => {
-    weeklyScopeManualRef.current = false;
+    setSelectedWeeklyId('');
+    setIsWeeklyPickerOpen(false);
   }, [currentLedger.id, currentUser?.id]);
-  useEffect(() => {
-    if (weeklyScopeManualRef.current) return;
-    if (activeTimetables.length === 0) return;
-    const hasMyTimetable = Boolean(
-      currentUser?.id && activeTimetables.some((t) => t.member_id === currentUser.id)
-    );
-    setWeeklyScope(hasMyTimetable ? 'mine' : 'all');
+  // 單純本人優先：本人啟用課表排在最前，其餘家人課表依既有順序接續
+  const orderedWeeklyTimetables = useMemo(() => {
+    if (!currentUser?.id) return activeTimetables;
+    const mine = activeTimetables.filter((t) => t.member_id === currentUser.id);
+    const others = activeTimetables.filter((t) => t.member_id !== currentUser.id);
+    return [...mine, ...others];
   }, [activeTimetables, currentUser?.id]);
-  const filteredWeeklyTimetables = useMemo(
-    () => filterWeeklyTimetablesByScope(timetables, weeklyScope, currentUser?.id),
-    [timetables, weeklyScope, currentUser?.id]
-  );
-  const [selectedWeeklyId, setSelectedWeeklyId] = useState<string>('');
   const selectedWeeklyTimetable = useMemo(
     () =>
-      filteredWeeklyTimetables.find((t) => t.id === selectedWeeklyId) ||
-      filteredWeeklyTimetables[0] ||
+      orderedWeeklyTimetables.find((t) => t.id === selectedWeeklyId) ||
+      orderedWeeklyTimetables[0] ||
       null,
-    [filteredWeeklyTimetables, selectedWeeklyId]
+    [orderedWeeklyTimetables, selectedWeeklyId]
+  );
+  const getWeeklyMemberInfo = useCallback(
+    (memberId?: string | null) => {
+      if (!memberId) return undefined;
+      const found = members.find((m) => m.id === memberId);
+      if (found) return found;
+      return currentUser?.id === memberId ? currentUser : undefined;
+    },
+    [members, currentUser]
+  );
+  const selectedWeeklyMember = useMemo(
+    () => getWeeklyMemberInfo(selectedWeeklyTimetable?.member_id),
+    [getWeeklyMemberInfo, selectedWeeklyTimetable?.member_id]
+  );
+  const weeklyPillAvatar = useMemo(() => {
+    return (
+      selectedWeeklyMember?.custom_avatar ||
+      selectedWeeklyMember?.avatar_url ||
+      '🗓️'
+    ).trim();
+  }, [selectedWeeklyMember]);
+  const weeklyPillLabel = useMemo(() => {
+    if (!selectedWeeklyTimetable) return '';
+    const cleanName = stripMemberParen(
+      selectedWeeklyMember?.custom_name ||
+        selectedWeeklyMember?.display_name ||
+        '成員'
+    );
+    const meSuffix =
+      selectedWeeklyTimetable.member_id === currentUser?.id ? ' (我)' : '';
+    return `${cleanName}${meSuffix} · ${selectedWeeklyTimetable.title}`;
+  }, [selectedWeeklyTimetable, selectedWeeklyMember, currentUser?.id]);
+  const isWeeklyNonDefault = Boolean(
+    selectedWeeklyTimetable &&
+      orderedWeeklyTimetables[0] &&
+      selectedWeeklyTimetable.id !== orderedWeeklyTimetables[0].id
   );
 
   // 日常動作所需之輕量子彈窗（僅支援單日臨時異動與一頁海報）
@@ -1339,161 +1368,94 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
               </View>
             </View>
           ) : (
-            <>
-              {/* 固定控制區：工具列（一頁海報 ＋ 全家／我的開關）與啟用中課表切換列 */}
-              <View style={styles.weeklyControlBar}>
-                <View style={styles.weeklyToolsRow}>
-                  <View style={styles.weeklyToolsLeft}>
-                    {selectedWeeklyTimetable && (
-                      <TouchableOpacity
-                        style={styles.posterToolBtn}
-                        activeOpacity={0.75}
-                        onPress={() => setPosterTimetable(selectedWeeklyTimetable)}
-                      >
-                        <Text
-                          style={styles.posterToolBtnText}
-                          maxFontSizeMultiplier={1.06}
-                          numberOfLines={1}
-                        >
-                          {selectedWeeklyTimetable.mode === 'schedule' ? '🗓️ 一頁排程' : '🗓️ 一頁課表'}
-                        </Text>
-                      </TouchableOpacity>
-                    )}
-                    <TouchableOpacity
-                      style={styles.manageToolBtn}
-                      activeOpacity={0.75}
-                      onPress={() => onOpenTimetableSettings(selectedWeeklyTimetable?.id)}
-                    >
-                      <Text
-                        style={styles.manageToolBtnText}
-                        maxFontSizeMultiplier={1.06}
-                        numberOfLines={1}
-                      >
-                        ⚙️ 管理
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  <View style={styles.scopeSwitch}>
-                    <TouchableOpacity
-                      style={[styles.scopeBtn, weeklyScope === 'all' && styles.scopeBtnActive]}
-                      activeOpacity={0.75}
-                      onPress={() => {
-                        weeklyScopeManualRef.current = true;
-                        setWeeklyScope('all');
-                      }}
-                    >
-                      <Text
-                        style={[styles.scopeText, weeklyScope === 'all' && styles.scopeTextActive]}
-                        numberOfLines={1}
-                        maxFontSizeMultiplier={1.06}
-                      >
-                        全家
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.scopeBtn, weeklyScope === 'mine' && styles.scopeBtnActive]}
-                      activeOpacity={0.75}
-                      onPress={() => {
-                        weeklyScopeManualRef.current = true;
-                        setWeeklyScope('mine');
-                      }}
-                    >
-                      <Text
-                        style={[styles.scopeText, weeklyScope === 'mine' && styles.scopeTextActive]}
-                        numberOfLines={1}
-                        maxFontSizeMultiplier={1.06}
-                      >
-                        我的
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                {filteredWeeklyTimetables.length > 0 && (
+            selectedWeeklyTimetable && (
+              <>
+                {/* 固定單排控制列（對齊行事曆）：課表選擇下拉 ＋ 一頁課表／排程 ＋ 管理 */}
+                <View style={styles.calControlBox}>
                   <HorizontalScrollView
                     showsHorizontalScrollIndicator={false}
                     showScrollHints
                     scrollHintBgColor={colors.background.canvas}
-                    contentContainerStyle={styles.weeklySwitcherContent}
+                    contentContainerStyle={styles.calFilterScrollContent}
                   >
-                    {filteredWeeklyTimetables.map((tt) => {
-                      const active = selectedWeeklyTimetable?.id === tt.id;
-                      return (
-                        <TouchableOpacity
-                          key={tt.id}
-                          style={[styles.ttPill, active && styles.ttPillActive]}
-                          activeOpacity={0.75}
-                          onPress={() => setSelectedWeeklyId(tt.id)}
-                        >
-                          <Text
-                            style={[styles.ttPillText, active && styles.ttPillTextActive]}
-                            maxFontSizeMultiplier={1.06}
-                            numberOfLines={1}
-                          >
-                            {getMemberShortLabel(tt.member_id)} · {tt.title}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </HorizontalScrollView>
-                )}
-              </View>
+                    <TouchableOpacity
+                      style={[
+                        styles.filterChip,
+                        styles.weeklyPickerChip,
+                        (isWeeklyPickerOpen || isWeeklyNonDefault) && styles.filterChipActive,
+                      ]}
+                      activeOpacity={0.72}
+                      onPress={() => setIsWeeklyPickerOpen(true)}
+                    >
+                      <Text style={styles.filterChipIcon}>{weeklyPillAvatar}</Text>
+                      <Text
+                        style={[
+                          styles.filterChipText,
+                          styles.weeklyPickerChipText,
+                          (isWeeklyPickerOpen || isWeeklyNonDefault) && styles.filterChipTextActive,
+                        ]}
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
+                        maxFontSizeMultiplier={1.08}
+                      >
+                        {weeklyPillLabel}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.filterChipArrow,
+                          (isWeeklyPickerOpen || isWeeklyNonDefault) && styles.filterChipArrowActive,
+                        ]}
+                      >
+                        {isWeeklyPickerOpen ? '▴' : '▾'}
+                      </Text>
+                    </TouchableOpacity>
 
-              {filteredWeeklyTimetables.length === 0 ? (
-                <View style={styles.emptyWeeklyWrap}>
-                  <View style={styles.emptyWeeklyCard}>
-                    <Text style={styles.emptyWeeklyIcon}>🗓️</Text>
-                    <Text style={styles.emptyWeeklyTitle} maxFontSizeMultiplier={1.15}>
-                      目前尚未建立您的個人課表或排程
-                    </Text>
-                    <Text style={styles.emptyWeeklyDesc} maxFontSizeMultiplier={1.1}>
-                      您目前還沒有專屬課表或排程，可切換「全家」檢視其他家人的課表，或前往家庭設定建立自己的固定行程。
-                    </Text>
-                    <View style={styles.emptyWeeklyBtnRow}>
-                      <TouchableOpacity
-                        style={styles.emptyWeeklyBtn}
-                        activeOpacity={0.78}
-                        onPress={() => {
-                          weeklyScopeManualRef.current = true;
-                          setWeeklyScope('all');
-                        }}
+                    <TouchableOpacity
+                      style={styles.weeklyPosterChip}
+                      activeOpacity={0.72}
+                      onPress={() => setPosterTimetable(selectedWeeklyTimetable)}
+                    >
+                      <Text
+                        style={styles.weeklyPosterChipText}
+                        numberOfLines={1}
+                        maxFontSizeMultiplier={1.06}
                       >
-                        <Text style={styles.emptyWeeklyBtnText} maxFontSizeMultiplier={1.08}>
-                          👨‍👩‍👧 切換檢視全家課表排程
-                        </Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={styles.emptySecondaryBtn}
-                        activeOpacity={0.78}
-                        onPress={() => onOpenTimetableSettings()}
+                        {selectedWeeklyTimetable.mode === 'schedule' ? '🗓️ 一頁排程' : '🗓️ 一頁課表'}
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[styles.filterQuickToggleChip, styles.weeklyManageChip]}
+                      activeOpacity={0.72}
+                      onPress={() => onOpenTimetableSettings(selectedWeeklyTimetable.id)}
+                    >
+                      <Text
+                        style={styles.filterQuickToggleText}
+                        numberOfLines={1}
+                        maxFontSizeMultiplier={1.06}
                       >
-                        <Text style={styles.emptySecondaryBtnText} maxFontSizeMultiplier={1.08}>
-                          ⚙️ 前往設定建立課表排程
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
+                        ⚙️ 管理
+                      </Text>
+                    </TouchableOpacity>
+                  </HorizontalScrollView>
                 </View>
-              ) : (
-                selectedWeeklyTimetable && (
-                  <ScrollView
-                    style={styles.scrollArea}
-                    contentContainerStyle={styles.scrollContent}
-                    showsVerticalScrollIndicator={false}
-                  >
-                    <TimetableWeeklyContent
-                      timetable={selectedWeeklyTimetable}
-                      todayDayKey={todayDayKey}
-                      editable={false}
-                      getMemberShortLabel={getMemberShortLabel}
-                      scrollHintBgColor={colors.background.card}
-                      emptyScheduleHint="目前尚未排定固定時段，可點上方「⚙️ 管理」新增。"
-                    />
-                  </ScrollView>
-                )
-              )}
-            </>
+
+                <ScrollView
+                  style={styles.scrollArea}
+                  contentContainerStyle={styles.scrollContent}
+                  showsVerticalScrollIndicator={false}
+                >
+                  <TimetableWeeklyContent
+                    timetable={selectedWeeklyTimetable}
+                    todayDayKey={todayDayKey}
+                    editable={false}
+                    getMemberShortLabel={getMemberShortLabel}
+                    scrollHintBgColor={colors.background.card}
+                    emptyScheduleHint="目前尚未排定固定時段，可點上方「⚙️ 管理」新增。"
+                  />
+                </ScrollView>
+              </>
+            )
           )}
         </View>
       )}
@@ -1692,6 +1654,130 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                     </TouchableOpacity>
                   );
                 })}
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ==================== 選擇課表與排程 Bottom Sheet（風格對齊行事曆成員選擇） ==================== */}
+      <Modal
+        visible={isWeeklyPickerOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setIsWeeklyPickerOpen(false)}
+      >
+        <View style={styles.sheetOverlay}>
+          <TouchableOpacity
+            style={styles.sheetBackdrop}
+            activeOpacity={1}
+            onPress={() => setIsWeeklyPickerOpen(false)}
+          />
+          <View style={styles.sheetCard}>
+            <View style={styles.sheetHeader}>
+              <View style={{ flex: 1, minWidth: 0, paddingRight: 8 }}>
+                <Text style={styles.sheetTitle} maxFontSizeMultiplier={1.12}>
+                  📚 選擇課表與排程
+                </Text>
+                <Text style={styles.sheetSubtitle} maxFontSizeMultiplier={1.06}>
+                  優先顯示您的個人課表，點選即可切換檢視其他家人的課表或固定排程
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setIsWeeklyPickerOpen(false)}
+                style={styles.sheetCloseBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={styles.sheetCloseText} maxFontSizeMultiplier={1.1}>
+                  ✕
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.sheetScroll} showsVerticalScrollIndicator={false}>
+              <View style={styles.sheetOptionList}>
+                {orderedWeeklyTimetables.map((tt) => {
+                  const isMe = tt.member_id === currentUser?.id;
+                  const isSelected = selectedWeeklyTimetable?.id === tt.id;
+                  const mem = getWeeklyMemberInfo(tt.member_id);
+                  const memAvatar = (mem?.custom_avatar || mem?.avatar_url || '🗓️').trim();
+                  const memCleanName = stripMemberParen(
+                    mem?.custom_name || mem?.display_name || '成員'
+                  );
+                  const eventCount = (tt.after_school_events || []).length;
+                  const subText =
+                    tt.mode === 'school'
+                      ? `🏫 學校課表${eventCount > 0 ? ` · 課後 ${eventCount} 項` : ''}`
+                      : `🗓️ 固定排程${eventCount > 0 ? ` · 每週 ${eventCount} 個時段` : ''}`;
+
+                  return (
+                    <TouchableOpacity
+                      key={tt.id}
+                      style={[
+                        styles.sheetOptionItem,
+                        isSelected && styles.sheetOptionItemActive,
+                      ]}
+                      activeOpacity={0.75}
+                      onPress={() => {
+                        setSelectedWeeklyId(tt.id);
+                        setIsWeeklyPickerOpen(false);
+                      }}
+                    >
+                      <View style={styles.sheetOptionLeft}>
+                        <View
+                          style={[
+                            styles.sheetOptionIconBox,
+                            isSelected && styles.sheetOptionIconBoxActive,
+                          ]}
+                        >
+                          <Text style={styles.sheetOptionIcon}>{memAvatar}</Text>
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text
+                            style={[
+                              styles.sheetOptionLabel,
+                              isSelected && styles.sheetOptionLabelActive,
+                            ]}
+                            maxFontSizeMultiplier={1.1}
+                            numberOfLines={2}
+                          >
+                            {memCleanName}
+                            {isMe ? ' (我)' : ''} · {tt.title}
+                          </Text>
+                          <Text
+                            style={styles.sheetOptionSub}
+                            maxFontSizeMultiplier={1.05}
+                            numberOfLines={1}
+                          >
+                            {subText}
+                          </Text>
+                        </View>
+                      </View>
+                      {isSelected && <Text style={styles.sheetCheckIcon}>✓</Text>}
+                    </TouchableOpacity>
+                  );
+                })}
+
+                <TouchableOpacity
+                  style={[styles.sheetActionBtn, { marginTop: 4 }]}
+                  activeOpacity={0.75}
+                  onPress={() => {
+                    const targetId = selectedWeeklyTimetable?.id;
+                    setIsWeeklyPickerOpen(false);
+                    onOpenTimetableSettings(targetId);
+                  }}
+                >
+                  <Text style={styles.sheetActionIcon}>⚙️</Text>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.sheetActionLabel} maxFontSizeMultiplier={1.1}>
+                      管理或新增課表排程
+                    </Text>
+                    <Text style={styles.sheetActionSub} maxFontSizeMultiplier={1.04}>
+                      前往家庭設定調整節次、課後行程或新增課表
+                    </Text>
+                  </View>
+                  <Text style={styles.sheetActionArrow}>›</Text>
+                </TouchableOpacity>
               </View>
             </ScrollView>
           </View>
@@ -2199,31 +2285,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => {
     },
     calModeTextActive: {
       color: colors.brand.onPrimary,
-      fontWeight: '800',
-    },
-    scopeSwitch: {
-      flexDirection: 'row',
-      backgroundColor: colors.background.card,
-      borderRadius: 9,
-      padding: 2,
-      borderWidth: 1,
-      borderColor: colors.border.default,
-    },
-    scopeBtn: {
-      paddingHorizontal: 11,
-      paddingVertical: 4,
-      borderRadius: 7,
-    },
-    scopeBtnActive: {
-      backgroundColor: colors.background.card,
-    },
-    scopeText: {
-      fontSize: 12,
-      fontWeight: '600',
-      color: colors.text.secondary,
-    },
-    scopeTextActive: {
-      color: colors.brand.primaryText,
       fontWeight: '800',
     },
 
@@ -3049,14 +3110,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => {
       textAlign: 'center',
       lineHeight: 19,
     },
-    emptyWeeklyBtnRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      justifyContent: 'center',
-      alignItems: 'center',
-      gap: 8,
-      marginTop: 6,
-    },
     emptyWeeklyBtn: {
       paddingHorizontal: 14,
       paddingVertical: 9,
@@ -3068,77 +3121,32 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => {
       fontWeight: '800',
       color: colors.brand.onPrimary,
     },
-    weeklyControlBar: {
-      backgroundColor: colors.background.canvas,
-      paddingTop: 10,
-      paddingBottom: 6,
-      gap: 8,
+    weeklyPickerChip: {
+      maxWidth: 192,
+      paddingHorizontal: 9,
     },
-    weeklySwitcherContent: {
-      paddingHorizontal: 12,
-      gap: 8,
-    },
-    ttPill: {
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: 16,
-      backgroundColor: colors.background.card,
-      borderWidth: 1,
-      borderColor: colors.border.default,
-    },
-    ttPillActive: {
-      backgroundColor: colors.brand.primarySubtle,
-      borderColor: colors.brand.primaryBorder,
-    },
-    ttPillText: {
-      fontSize: 12.5,
-      fontWeight: '700',
-      color: colors.text.secondary,
-    },
-    ttPillTextActive: {
-      color: colors.brand.primaryText,
-      fontWeight: '800',
-    },
-    weeklyToolsRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: 12,
-      gap: 6,
-    },
-    weeklyToolsLeft: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
+    weeklyPickerChipText: {
       flexShrink: 1,
+      minWidth: 0,
     },
-    posterToolBtn: {
-      flexShrink: 0,
-      paddingHorizontal: 10,
+    weeklyPosterChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
       paddingVertical: 6,
-      borderRadius: 10,
-      backgroundColor: colors.brand.primarySubtle,
+      paddingHorizontal: 9,
+      borderRadius: 18,
       borderWidth: 1,
+      backgroundColor: colors.brand.primarySubtle,
       borderColor: colors.brand.primaryBorder,
+      flexShrink: 0,
     },
-    posterToolBtnText: {
-      fontSize: 12.5,
+    weeklyPosterChipText: {
+      fontSize: 12,
       fontWeight: '800',
       color: colors.brand.primaryText,
     },
-    manageToolBtn: {
-      flexShrink: 0,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      borderRadius: 10,
-      backgroundColor: colors.background.card,
-      borderWidth: 1,
-      borderColor: colors.border.default,
-    },
-    manageToolBtnText: {
-      fontSize: 12.5,
-      fontWeight: '700',
-      color: colors.text.secondary,
+    weeklyManageChip: {
+      paddingHorizontal: 9,
     },
   });
 };
