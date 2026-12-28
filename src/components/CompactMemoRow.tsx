@@ -59,7 +59,7 @@ export const CompactMemoRow: React.FC<CompactMemoRowProps> = ({
       style={[
         styles.row,
         isDaily && styles.rowDaily,
-        !isLastInGroup && styles.rowDivider,
+        !isLastInGroup && (isDaily ? styles.rowDividerDaily : styles.rowDivider),
         isLastViewed && styles.rowLastViewed,
       ]}
     >
@@ -221,6 +221,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     rowDivider: {
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: isDark ? colors.border.strong : '#E2E8F0',
+    },
+    rowDividerDaily: {
+      borderBottomWidth: 1,
+      borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(148, 163, 184, 0.24)',
     },
     rowLastViewed: {
       backgroundColor: colors.brand.primarySubtle,

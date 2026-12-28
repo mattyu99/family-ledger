@@ -3477,8 +3477,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                     hideDateInCard={item.type !== 'memo'}
                     grouped
                     isLastInGroup={idx === group.items.length - 1}
-                    prevItemIsMemo={idx > 0 && group.items[idx - 1].type === 'memo'}
-                    nextItemIsMemo={idx < group.items.length - 1 && group.items[idx + 1].type === 'memo'}
+                    prevItemIsMemo={!isCompactAllMemoView && idx > 0 && group.items[idx - 1].type === 'memo'}
+                    nextItemIsMemo={!isCompactAllMemoView && idx < group.items.length - 1 && group.items[idx + 1].type === 'memo'}
                     searchQuery={searchQuery}
                     precomputedLinkedMemo={item.type !== 'memo' ? (linkedMemoByTxId.get(item.id) ?? null) : undefined}
                     precomputedLinkedTargets={item.type === 'memo' ? (linkedTargetsByMemoId.get(item.id) ?? []) : undefined}
