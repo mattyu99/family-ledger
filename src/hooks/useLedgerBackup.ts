@@ -483,9 +483,7 @@ export const buildBackupPayload = ({
   })),
   budget: budget || undefined,
   carrier_rules: (carrierRules && carrierRules.length > 0) ? carrierRules : undefined,
-  timetables: (timetables && timetables.length > 0)
-    ? timetables.filter(t => !t.ledger_id || t.ledger_id === currentLedger.id)
-    : undefined,
+  timetables: (timetables || []).filter(t => !t.ledger_id || t.ledger_id === currentLedger.id),
 });
 
 export interface ExecuteLedgerRestoreContext {
@@ -1736,7 +1734,7 @@ export const executeLedgerRestore = async ({
 
     // 7.5 還原/合併 家庭課表與作息 (Timetables)
     let nextTimetablesCount = 0;
-    if (Array.isArray(backup.timetables) && backup.timetables.length > 0) {
+    if (Array.isArray(backup.timetables) && (backup.timetables.length > 0 || mode === 'overwrite')) {
       try {
         const mappedRestoredTimetables: LedgerTimetable[] = backup.timetables
           .filter((bt: any) => bt && bt.title)
@@ -1765,6 +1763,18 @@ export const executeLedgerRestore = async ({
                     : undefined,
                 }))
               : [];
+            const mappedSubjectRules = Array.isArray(bt.subject_rules)
+              ? bt.subject_rules.map((sr: any) => ({
+                  ...sr,
+                  id: !isCrossLedgerRestore && sr.id ? sr.id : generateUUID(),
+                }))
+              : [];
+            const mappedExamCountdowns = Array.isArray(bt.exam_countdowns)
+              ? bt.exam_countdowns.map((ec: any) => ({
+                  ...ec,
+                  id: !isCrossLedgerRestore && ec.id ? ec.id : generateUUID(),
+                }))
+              : [];
             return {
               ...bt,
               id: targetId,
@@ -1775,6 +1785,8 @@ export const executeLedgerRestore = async ({
               sort_order: Number(bt.sort_order ?? idx),
               after_school_events: mappedEvents,
               day_overrides: mappedOverrides,
+              subject_rules: mappedSubjectRules,
+              exam_countdowns: mappedExamCountdowns,
               created_at: bt.created_at || new Date().toISOString(),
               updated_at: new Date().toISOString(),
             } as LedgerTimetable;
@@ -1809,20 +1821,48 @@ export const executeLedgerRestore = async ({
           );
         }
 
-        if (isRealCloud && finalTimetables.length > 0) {
-          for (const tt of finalTimetables) {
+        if (isRealCloud) {
+          if (mode === 'overwrite') {
+            let deletedViaTable = false;
             try {
-              const cloudRow = serializeTimetableToCloudRow(tt);
-              const { data: rpcRes, error: rpcErr } = await supabase.rpc(
-                'secure_upsert_ledger_timetable',
-                { p_payload: cloudRow }
-              );
-              if (rpcErr || rpcRes?.success === false) {
-                await supabase
-                  .from('ledger_timetables')
-                  .upsert(cloudRow, { onConflict: 'id' });
+              const { error: delTtErr } = await supabase
+                .from('ledger_timetables')
+                .delete()
+                .eq('ledger_id', currentLedger.id);
+              if (!delTtErr) {
+                deletedViaTable = true;
               }
             } catch {}
+
+            if (!deletedViaTable) {
+              const existingOldTimetables = (timetables || []).filter(
+                (t) => (!t.ledger_id || t.ledger_id === currentLedger.id) && isValidUUID(t.id)
+              );
+              for (const oldTt of existingOldTimetables) {
+                try {
+                  await supabase.rpc('secure_delete_ledger_timetable', {
+                    p_timetable_id: oldTt.id,
+                  });
+                } catch {}
+              }
+            }
+          }
+
+          if (finalTimetables.length > 0) {
+            for (const tt of finalTimetables) {
+              try {
+                const cloudRow = serializeTimetableToCloudRow(tt);
+                const { data: rpcRes, error: rpcErr } = await supabase.rpc(
+                  'secure_upsert_ledger_timetable',
+                  { p_payload: cloudRow }
+                );
+                if (rpcErr || rpcRes?.success === false) {
+                  await supabase
+                    .from('ledger_timetables')
+                    .upsert(cloudRow, { onConflict: 'id' });
+                }
+              } catch {}
+            }
           }
         }
       } catch (ttErr) {

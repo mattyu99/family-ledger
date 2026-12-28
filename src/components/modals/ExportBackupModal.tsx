@@ -202,6 +202,7 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
         memberCount: Array.isArray(data.members) ? data.members.length : 0,
         categoryCount: Array.isArray(data.categories) ? data.categories.length : 0,
         cardCount: Array.isArray(data.payment_accounts) ? data.payment_accounts.length : 0,
+        timetableCount: Array.isArray(data.timetables) ? data.timetables.length : 0,
         receiptCount,
         statementCount,
       };
@@ -857,6 +858,10 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
                         <Text style={styles.previewItemValue}>{parsedBackupPreview.cardCount} 張</Text>
                       </View>
                       <View style={styles.previewGridItem}>
+                        <Text style={styles.previewItemLabel}>家庭課表</Text>
+                        <Text style={styles.previewItemValue}>{parsedBackupPreview.timetableCount} 份</Text>
+                      </View>
+                      <View style={styles.previewGridItem}>
                         <Text style={styles.previewItemLabel}>附件與帳單</Text>
                         <Text style={[styles.previewItemValue, { color: '#8B5CF6', fontWeight: '800' }]}>
                           {parsedBackupPreview.receiptCount > 0 || parsedBackupPreview.statementCount > 0
@@ -926,7 +931,7 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
                 <Text style={styles.exportTipText} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
                   {exportTab === 'csv'
                     ? '💡 格式通用於微軟 Excel、Google 試算表與 Apple Numbers，已注入 UTF-8 BOM 繁體中文防亂碼保護。'
-                    : '💡 完整封存明細、成員、分類、卡片帳戶、週期規則 (含分期) 及付款方式之 6 大全要素高精度結構封包。'}
+                    : '💡 完整封存明細、成員、分類、卡片帳戶、週期規則 (含分期)、付款方式及家庭課表之 7 大全要素高精度結構封包（含預算與載具規則）。'}
                 </Text>
                 <Text style={styles.exportTipSubtext} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
                   {Platform.OS === 'web'

@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.20';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.20 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 64;
+export const APP_BUILD_REVISION = 65;
 
-// 完整版本字串 (例如 "1.0.20.64")
+// 完整版本字串 (例如 "1.0.20.65")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-16 ~ 2026-12-28',
     title: '家庭學校與課後課表管家、分角色推播提醒、拍照雲端防護與 LINE 明日上學快報',
     highlights: [
+      '💾 帳本備份還原補齊課表與預覽顯示：覆蓋還原時會同步清理雲端舊課表並支援零課表覆蓋，備份面板與還原預覽新增家庭課表份數統計，整本家庭資料封存更完整安心。',
       '↔️ 記錄成員單行滑動與全站左右滑動箭頭：生活記事「記錄成員」改為精簡單行滑動不再換行；記帳、生活記事、協作彈窗與篩選列全面加入動態左右箭頭提示，有更多選項時自動浮現、點按也能輕鬆滑動。',
       '🏷️ 生活記事標籤分組與自由快選全面升級：標籤選單依協作看板、一般生活與自訂分區並附小抄，新增「網購包裹」與「任務獎勵」名稱；自由快選擴充至 12 大情境、支援跨領域混搭、加高抽屜並優化頂部頁籤與完成鈕防超框排版。',
       '💳 帳單頁支付卡片改採分類折疊與結帳日排序：依信用卡、儲值卡、銀行與現金分組並可個別點擊展開收合，信用卡依每月結帳日由小到大排列，找卡與查餘額更一目了然。',

@@ -946,6 +946,10 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
     () => (recurringRules || []).filter((r) => r.ledger_id === currentLedger?.id).length,
     [recurringRules, currentLedger?.id]
   );
+  const scopedTimetablesCount = useMemo(
+    () => (timetables || []).filter((t) => !t.ledger_id || t.ledger_id === currentLedger?.id).length,
+    [timetables, currentLedger?.id]
+  );
   const enabledPaymentMethodsCount = useMemo(
     () => (paymentMethods || []).filter((m) => m.is_enabled !== false).length,
     [paymentMethods]
@@ -1598,6 +1602,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
         paymentAccountsCount={scopedPaymentAccountsCount}
         recurringRulesCount={scopedRecurringRulesCount}
         paymentMethodsCount={enabledPaymentMethodsCount}
+        timetablesCount={scopedTimetablesCount}
         lastBackupAt={lastBackupAt}
         autoBackupEnabled={autoBackupEnabled}
         autoBackupInterval={autoBackupInterval}

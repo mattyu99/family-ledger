@@ -12,6 +12,7 @@ import {
   buildTransactionsCsv,
   executeLedgerRestore,
 } from '../../hooks/useLedgerBackup';
+import { serializeTimetableToCloudRow } from '../timetable';
 import { STORAGE_KEYS } from '../../constants/ledgerDefaults';
 import {
   Transaction,
@@ -24,6 +25,7 @@ import {
   CustomPaymentMethod,
   LedgerBudget,
   CarrierRule,
+  LedgerTimetable,
 } from '../../types';
 
 declare const require: (id: string) => any;
@@ -1641,6 +1643,27 @@ const CARRIER_RULE_TYPE_POLICY: Record<keyof CarrierRule, FieldPolicy> = {
   updated_at: 'backup',
 };
 
+const TIMETABLE_TYPE_POLICY: Record<keyof LedgerTimetable, FieldPolicy> = {
+  id: 'backup',
+  ledger_id: 'backup',
+  member_id: 'backup',
+  title: 'backup',
+  mode: 'backup',
+  preset: 'backup',
+  is_archived: 'backup',
+  show_weekend: 'backup',
+  sort_order: 'backup',
+  periods: 'backup',
+  school_grid: 'backup',
+  daily_dismissal: 'backup',
+  after_school_events: 'backup',
+  subject_rules: 'backup',
+  exam_countdowns: 'backup',
+  day_overrides: 'backup',
+  created_at: 'backup',
+  updated_at: 'backup',
+};
+
 const EXCLUDED_SYSTEM_TABLES = new Set([
   'schema_migrations',
   'auth_session_links',
@@ -1795,6 +1818,18 @@ const SQL_TABLE_COLUMN_POLICIES: Record<string, Record<string, FieldPolicy>> = {
     alert_threshold: 'backup',
     category_budgets: 'backup',
     member_budgets: 'backup',
+    updated_at: 'backup',
+  },
+  ledger_timetables: {
+    id: 'backup',
+    ledger_id: 'excluded_meta',
+    member_id: 'backup',
+    title: 'backup',
+    mode: 'backup',
+    is_archived: 'backup',
+    sort_order: 'backup',
+    payload: 'backup',
+    created_at: 'backup',
     updated_at: 'backup',
   },
 };
@@ -2055,6 +2090,50 @@ describe('資料庫與型別欄位變動自動防漏守門 (Schema & Type Drift 
       updated_at: '2026-11-27T00:00:00.000Z',
     };
 
+    const fullTimetable: LedgerTimetable = {
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+      ledger_id: ledgerId,
+      member_id: userA,
+      title: '115上 · 國三課表',
+      mode: 'school',
+      preset: 'junior_high',
+      is_archived: false,
+      show_weekend: true,
+      sort_order: 0,
+      periods: [{ key: '1', label: '第1節', startTime: '08:10', endTime: '08:55' }],
+      school_grid: { mon: { '1': { subject: '國文', teacher: '王老師', room: '301', note: '帶習作' } } },
+      daily_dismissal: { mon: { time: '16:50', label: '含第8節' } },
+      after_school_events: [
+        {
+          id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
+          day: 'mon',
+          title: '英文補習',
+          startTime: '18:30',
+          endTime: '20:30',
+          location: '補習班',
+          pickupMode: 'member',
+          pickupMemberId: userB,
+          bringItems: ['講義'],
+          needsDinnerFee: true,
+          note: '記得帶水',
+        },
+      ],
+      subject_rules: [{ id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1', keyword: '體育', badge: '穿運動服', isOutfit: true }],
+      exam_countdowns: [{ id: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1', title: '段考', date: '2026-12-30' }],
+      day_overrides: [
+        {
+          id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1',
+          date: '2026-12-29',
+          note: '提早放學',
+          dismissalTimeOverride: '15:50',
+          pickupMemberIdOverride: userB,
+          extraBringItems: ['雨具'],
+        },
+      ],
+      created_at: '2026-12-18T00:00:00.000Z',
+      updated_at: '2026-12-21T00:00:00.000Z',
+    };
+
     const backup = buildBackupPayload({
       currentLedger: fullLedger,
       members: [fullMember],
@@ -2067,6 +2146,7 @@ describe('資料庫與型別欄位變動自動防漏守門 (Schema & Type Drift 
       recurringStatements: [],
       budget: fullBudget,
       carrierRules: [fullCarrierRule],
+      timetables: [fullTimetable],
     });
 
     const assertEntityPolicies = (obj: Record<string, any> | undefined, policyMap: Record<string, FieldPolicy>, entityName: string) => {
@@ -2097,6 +2177,7 @@ describe('資料庫與型別欄位變動自動防漏守門 (Schema & Type Drift 
     assertEntityPolicies(backup.payment_methods[0] as any, PAYMENT_METHOD_TYPE_POLICY, 'CustomPaymentMethod');
     assertEntityPolicies(backup.budget as any, BUDGET_TYPE_POLICY, 'LedgerBudget');
     assertEntityPolicies(backup.carrier_rules?.[0] as any, CARRIER_RULE_TYPE_POLICY, 'CarrierRule');
+    assertEntityPolicies(backup.timetables?.[0] as any, TIMETABLE_TYPE_POLICY, 'LedgerTimetable');
 
     // Transaction 結合支出與記事兩筆涵蓋全欄位
     for (const [field, policy] of Object.entries(TRANSACTION_TYPE_POLICY)) {
@@ -2123,5 +2204,397 @@ describe('資料庫與型別欄位變動自動防漏守門 (Schema & Type Drift 
         });
       }
     }
+
+    // serializeTimetableToCloudRow 產出的所有欄位都必須存在於 SQL ledger_timetables 資料表中
+    const timetableSchemaCols = schemaTables.ledger_timetables;
+    const timetableCloudRow = serializeTimetableToCloudRow(fullTimetable);
+    for (const key of Object.keys(timetableCloudRow)) {
+      expect({ cloudKey: key, existsInSql: timetableSchemaCols.has(key) }).toEqual({
+        cloudKey: key,
+        existsInSql: true,
+      });
+    }
+  });
+});
+
+describe('家庭課表備份與覆蓋還原完整性測試', () => {
+  const ledgerA = '11111111-1111-4111-8111-111111111111';
+  const ledgerB = '99999999-9999-4999-8999-999999999999';
+  const memberA = '22222222-2222-4222-8222-222222222221';
+  const memberB = '22222222-2222-4222-8222-222222222222';
+  const oldTtId1 = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001';
+  const oldTtId2 = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002';
+  const newTtId = 'bbbbbbbb-bbbb-4bbb-8bbb-000000000001';
+  const srcRuleId = 'cccccccc-cccc-4ccc-8ccc-000000000001';
+  const srcExamId = 'dddddddd-dddd-4ddd-8ddd-000000000001';
+
+  const makeTimetable = (overrides: Partial<LedgerTimetable>): LedgerTimetable => ({
+    id: oldTtId1,
+    ledger_id: ledgerA,
+    member_id: memberA,
+    title: '測試課表',
+    mode: 'school',
+    preset: 'junior_high',
+    is_archived: false,
+    show_weekend: false,
+    sort_order: 0,
+    periods: [],
+    school_grid: {},
+    after_school_events: [],
+    subject_rules: [{ id: srcRuleId, keyword: '體育', badge: '穿運動服', isOutfit: true }],
+    exam_countdowns: [{ id: srcExamId, title: '期末考', date: '2027-01-15' }],
+    day_overrides: [],
+    created_at: '2026-12-18T00:00:00.000Z',
+    updated_at: '2026-12-18T00:00:00.000Z',
+    ...overrides,
+  });
+
+  const makeBaseLedger = (id: string): Ledger => ({
+    id,
+    name: '測試帳本',
+    currency: 'TWD',
+    created_by: memberA,
+    created_at: '2026-01-01T00:00:00.000Z',
+  });
+
+  const makeBaseMembers = (): Profile[] => [
+    { id: memberA, display_name: '智爸', avatar_url: '👨', role: 'owner' },
+    { id: memberB, display_name: '智媽', avatar_url: '👩', role: 'member' },
+  ];
+
+  const createSupabaseMock = (opts: { deleteError?: any } = {}) => {
+    const calls: string[] = [];
+    const rpcCalls: Array<{ fn: string; args: any }> = [];
+    const tableDeletes: Array<{ table: string; eqCol?: string; eqVal?: any }> = [];
+
+    const mockSupabase = {
+      from: (table: string) => {
+        calls.push(`from:${table}`);
+        return {
+          select: () => ({
+            eq: () => Promise.resolve({ data: [], error: null }),
+            in: () => Promise.resolve({ data: [], error: null }),
+          }),
+          upsert: () => {
+            calls.push(`upsert:${table}`);
+            return Promise.resolve({ error: null });
+          },
+          update: () => ({
+            eq: () => Promise.resolve({ error: null }),
+          }),
+          delete: () => ({
+            eq: (col: string, val: any) => {
+              calls.push(`delete:${table}`);
+              tableDeletes.push({ table, eqCol: col, eqVal: val });
+              return Promise.resolve({
+                error: table === 'ledger_timetables' ? opts.deleteError || null : null,
+              });
+            },
+          }),
+        };
+      },
+      rpc: (fn: string, args: any) => {
+        calls.push(`rpc:${fn}`);
+        rpcCalls.push({ fn, args });
+        return Promise.resolve({ data: { success: true }, error: null });
+      },
+    };
+
+    return { mockSupabase, calls, rpcCalls, tableDeletes };
+  };
+
+  it('buildBackupPayload 在課表為空陣列時仍應輸出 timetables: [] 而非 undefined', () => {
+    const payload = buildBackupPayload({
+      currentLedger: makeBaseLedger(ledgerA),
+      members: makeBaseMembers(),
+      categories: [],
+      paymentAccounts: [],
+      transactions: [],
+      recurringRules: [],
+      paymentMethods: [],
+      statements: [],
+      recurringStatements: [],
+      budget: null,
+      carrierRules: [],
+      timetables: [],
+    });
+
+    expect(Array.isArray(payload.timetables)).toBe(true);
+    expect(payload.timetables).toEqual([]);
+  });
+
+  it('overwrite 模式雲端還原含課表備份時應先清除舊課表再 upsert 新課表（含 delete 失敗降級 RPC）', async () => {
+    const existingOld = [makeTimetable({ id: oldTtId1 }), makeTimetable({ id: oldTtId2, title: '舊課表二' })];
+    const incoming = [makeTimetable({ id: newTtId, title: '新備份課表' })];
+
+    // 1. 直接 table delete 成功路徑
+    const mockOk = createSupabaseMock();
+    let replacedOk: LedgerTimetable[] = [];
+    const resOk = await executeLedgerRestore({
+      jsonStr: JSON.stringify({
+        ledger: { id: ledgerA, name: '測試帳本' },
+        members: [],
+        categories: [],
+        payment_accounts: [],
+        transactions: [],
+        timetables: incoming,
+      }),
+      options: { mode: 'overwrite' },
+      currentLedger: makeBaseLedger(ledgerA),
+      setCurrentLedger: jest.fn(),
+      currentUser: makeBaseMembers()[0],
+      memberAliasMap: {},
+      deletedTxIdsRef: { current: new Set() },
+      setLedgers: jest.fn(),
+      members: makeBaseMembers(),
+      setMembers: jest.fn(),
+      setMemberAliasMap: jest.fn(),
+      categories: [],
+      setCategories: jest.fn(),
+      paymentAccounts: [],
+      setPaymentAccounts: jest.fn(),
+      savePaymentAccountsToStorage: jest.fn(async () => {}),
+      transactions: [],
+      setTransactions: jest.fn(),
+      saveTransactionsToStorage: jest.fn(async () => {}),
+      recurringRules: [],
+      setRecurringRules: jest.fn(),
+      saveRecurringRulesToStorage: jest.fn(async () => {}),
+      paymentMethods: [],
+      setPaymentMethods: jest.fn(),
+      savePaymentMethodsToStorage: jest.fn(async () => {}),
+      effectiveIsOwner: true,
+      isConfigured: true,
+      supabase: mockOk.mockSupabase,
+      cachedStatementsRef: { current: [] },
+      cachedRecurringStatementsRef: { current: [] },
+      cachedBudgetRef: { current: null },
+      cachedCarrierRulesRef: { current: [] },
+      timetables: existingOld,
+      replaceTimetablesLocally: jest.fn(async (_id, list) => {
+        replacedOk = list;
+      }),
+    });
+
+    expect(resOk.success).toBe(true);
+    expect(replacedOk.map((t) => t.id)).toEqual([newTtId]);
+    const delIdx = mockOk.calls.indexOf('delete:ledger_timetables');
+    const upsertIdx = mockOk.calls.indexOf('rpc:secure_upsert_ledger_timetable');
+    expect(delIdx).toBeGreaterThanOrEqual(0);
+    expect(upsertIdx).toBeGreaterThan(delIdx);
+    expect(mockOk.tableDeletes).toContainEqual({
+      table: 'ledger_timetables',
+      eqCol: 'ledger_id',
+      eqVal: ledgerA,
+    });
+    expect(mockOk.rpcCalls.filter((c) => c.fn === 'secure_delete_ledger_timetable')).toHaveLength(0);
+
+    // 2. table delete 失敗時應降級逐筆呼叫 secure_delete_ledger_timetable
+    const mockFallback = createSupabaseMock({ deleteError: { message: 'RLS blocked' } });
+    const resFallback = await executeLedgerRestore({
+      jsonStr: JSON.stringify({
+        ledger: { id: ledgerA, name: '測試帳本' },
+        members: [],
+        categories: [],
+        payment_accounts: [],
+        transactions: [],
+        timetables: incoming,
+      }),
+      options: { mode: 'overwrite' },
+      currentLedger: makeBaseLedger(ledgerA),
+      setCurrentLedger: jest.fn(),
+      currentUser: makeBaseMembers()[0],
+      memberAliasMap: {},
+      deletedTxIdsRef: { current: new Set() },
+      setLedgers: jest.fn(),
+      members: makeBaseMembers(),
+      setMembers: jest.fn(),
+      setMemberAliasMap: jest.fn(),
+      categories: [],
+      setCategories: jest.fn(),
+      paymentAccounts: [],
+      setPaymentAccounts: jest.fn(),
+      savePaymentAccountsToStorage: jest.fn(async () => {}),
+      transactions: [],
+      setTransactions: jest.fn(),
+      saveTransactionsToStorage: jest.fn(async () => {}),
+      recurringRules: [],
+      setRecurringRules: jest.fn(),
+      saveRecurringRulesToStorage: jest.fn(async () => {}),
+      paymentMethods: [],
+      setPaymentMethods: jest.fn(),
+      savePaymentMethodsToStorage: jest.fn(async () => {}),
+      effectiveIsOwner: true,
+      isConfigured: true,
+      supabase: mockFallback.mockSupabase,
+      cachedStatementsRef: { current: [] },
+      cachedRecurringStatementsRef: { current: [] },
+      cachedBudgetRef: { current: null },
+      cachedCarrierRulesRef: { current: [] },
+      timetables: existingOld,
+      replaceTimetablesLocally: jest.fn(async () => {}),
+    });
+
+    expect(resFallback.success).toBe(true);
+    const fallbackDeleteIds = mockFallback.rpcCalls
+      .filter((c) => c.fn === 'secure_delete_ledger_timetable')
+      .map((c) => c.args.p_timetable_id);
+    expect(fallbackDeleteIds).toEqual([oldTtId1, oldTtId2]);
+  });
+
+  it('overwrite 模式還原 timetables: [] 應清空本機與雲端舊課表，無 timetables 欄位之舊備份則應保留現有課表', async () => {
+    const existingOld = [makeTimetable({ id: oldTtId1 })];
+
+    // 空陣列 -> 清空
+    const mockEmpty = createSupabaseMock();
+    let replacedEmpty: LedgerTimetable[] | null = null;
+    await executeLedgerRestore({
+      jsonStr: JSON.stringify({
+        ledger: { id: ledgerA, name: '測試帳本' },
+        transactions: [],
+        timetables: [],
+      }),
+      options: { mode: 'overwrite' },
+      currentLedger: makeBaseLedger(ledgerA),
+      setCurrentLedger: jest.fn(),
+      currentUser: makeBaseMembers()[0],
+      memberAliasMap: {},
+      deletedTxIdsRef: { current: new Set() },
+      setLedgers: jest.fn(),
+      members: makeBaseMembers(),
+      setMembers: jest.fn(),
+      setMemberAliasMap: jest.fn(),
+      categories: [],
+      setCategories: jest.fn(),
+      paymentAccounts: [],
+      setPaymentAccounts: jest.fn(),
+      savePaymentAccountsToStorage: jest.fn(async () => {}),
+      transactions: [],
+      setTransactions: jest.fn(),
+      saveTransactionsToStorage: jest.fn(async () => {}),
+      recurringRules: [],
+      setRecurringRules: jest.fn(),
+      saveRecurringRulesToStorage: jest.fn(async () => {}),
+      paymentMethods: [],
+      setPaymentMethods: jest.fn(),
+      savePaymentMethodsToStorage: jest.fn(async () => {}),
+      effectiveIsOwner: true,
+      isConfigured: true,
+      supabase: mockEmpty.mockSupabase,
+      cachedStatementsRef: { current: [] },
+      cachedRecurringStatementsRef: { current: [] },
+      cachedBudgetRef: { current: null },
+      cachedCarrierRulesRef: { current: [] },
+      timetables: existingOld,
+      replaceTimetablesLocally: jest.fn(async (_id, list) => {
+        replacedEmpty = list;
+      }),
+    });
+
+    expect(replacedEmpty).toEqual([]);
+    expect(mockEmpty.calls).toContain('delete:ledger_timetables');
+    expect(mockEmpty.calls).not.toContain('rpc:secure_upsert_ledger_timetable');
+
+    // 舊版無 timetables 欄位 -> 不觸發覆蓋清空
+    const mockLegacy = createSupabaseMock();
+    const replaceLegacySpy = jest.fn(async () => {});
+    await executeLedgerRestore({
+      jsonStr: JSON.stringify({
+        ledger: { id: ledgerA, name: '測試帳本' },
+        transactions: [],
+      }),
+      options: { mode: 'overwrite' },
+      currentLedger: makeBaseLedger(ledgerA),
+      setCurrentLedger: jest.fn(),
+      currentUser: makeBaseMembers()[0],
+      memberAliasMap: {},
+      deletedTxIdsRef: { current: new Set() },
+      setLedgers: jest.fn(),
+      members: makeBaseMembers(),
+      setMembers: jest.fn(),
+      setMemberAliasMap: jest.fn(),
+      categories: [],
+      setCategories: jest.fn(),
+      paymentAccounts: [],
+      setPaymentAccounts: jest.fn(),
+      savePaymentAccountsToStorage: jest.fn(async () => {}),
+      transactions: [],
+      setTransactions: jest.fn(),
+      saveTransactionsToStorage: jest.fn(async () => {}),
+      recurringRules: [],
+      setRecurringRules: jest.fn(),
+      saveRecurringRulesToStorage: jest.fn(async () => {}),
+      paymentMethods: [],
+      setPaymentMethods: jest.fn(),
+      savePaymentMethodsToStorage: jest.fn(async () => {}),
+      effectiveIsOwner: true,
+      isConfigured: true,
+      supabase: mockLegacy.mockSupabase,
+      cachedStatementsRef: { current: [] },
+      cachedRecurringStatementsRef: { current: [] },
+      cachedBudgetRef: { current: null },
+      cachedCarrierRulesRef: { current: [] },
+      timetables: existingOld,
+      replaceTimetablesLocally: replaceLegacySpy,
+    });
+
+    expect(replaceLegacySpy).not.toHaveBeenCalled();
+    expect(mockLegacy.calls).not.toContain('delete:ledger_timetables');
+  });
+
+  it('跨帳本還原課表時應重新配發 subject_rules 與 exam_countdowns 之 id', async () => {
+    const incoming = [makeTimetable({ id: oldTtId1, ledger_id: ledgerA })];
+    let restored: LedgerTimetable[] = [];
+
+    const res = await executeLedgerRestore({
+      jsonStr: JSON.stringify({
+        ledger: { id: ledgerA, name: '來源帳本' },
+        transactions: [],
+        timetables: incoming,
+      }),
+      options: { mode: 'merge' },
+      currentLedger: makeBaseLedger(ledgerB),
+      setCurrentLedger: jest.fn(),
+      currentUser: makeBaseMembers()[0],
+      memberAliasMap: {},
+      deletedTxIdsRef: { current: new Set() },
+      setLedgers: jest.fn(),
+      members: makeBaseMembers(),
+      setMembers: jest.fn(),
+      setMemberAliasMap: jest.fn(),
+      categories: [],
+      setCategories: jest.fn(),
+      paymentAccounts: [],
+      setPaymentAccounts: jest.fn(),
+      savePaymentAccountsToStorage: jest.fn(async () => {}),
+      transactions: [],
+      setTransactions: jest.fn(),
+      saveTransactionsToStorage: jest.fn(async () => {}),
+      recurringRules: [],
+      setRecurringRules: jest.fn(),
+      saveRecurringRulesToStorage: jest.fn(async () => {}),
+      paymentMethods: [],
+      setPaymentMethods: jest.fn(),
+      savePaymentMethodsToStorage: jest.fn(async () => {}),
+      effectiveIsOwner: true,
+      isConfigured: false,
+      supabase: null,
+      cachedStatementsRef: { current: [] },
+      cachedRecurringStatementsRef: { current: [] },
+      cachedBudgetRef: { current: null },
+      cachedCarrierRulesRef: { current: [] },
+      timetables: [],
+      replaceTimetablesLocally: jest.fn(async (_id, list) => {
+        restored = list;
+      }),
+    });
+
+    expect(res.success).toBe(true);
+    expect(restored).toHaveLength(1);
+    expect(restored[0].id).not.toBe(oldTtId1);
+    expect(restored[0].subject_rules[0].id).toBeTruthy();
+    expect(restored[0].subject_rules[0].id).not.toBe(srcRuleId);
+    expect(restored[0].exam_countdowns?.[0].id).toBeTruthy();
+    expect(restored[0].exam_countdowns?.[0].id).not.toBe(srcExamId);
   });
 });

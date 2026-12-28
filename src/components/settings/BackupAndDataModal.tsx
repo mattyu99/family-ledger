@@ -17,6 +17,7 @@ export interface BackupAndDataModalProps {
   paymentAccountsCount: number;
   recurringRulesCount: number;
   paymentMethodsCount: number;
+  timetablesCount?: number;
   lastBackupAt: string | null;
   autoBackupEnabled: boolean;
   autoBackupInterval: 7 | 14 | 30;
@@ -43,6 +44,7 @@ export const BackupAndDataModal: React.FC<BackupAndDataModalProps> = ({
   paymentAccountsCount,
   recurringRulesCount,
   paymentMethodsCount,
+  timetablesCount = 0,
   lastBackupAt,
   autoBackupEnabled,
   autoBackupInterval,
@@ -95,7 +97,7 @@ export const BackupAndDataModal: React.FC<BackupAndDataModalProps> = ({
       subtitle="隨時匯出整本帳簿，資料自主永久保存在個人設備"
       headerRight={headerBadge}
     >
-      {/* 帳本狀態小指標 (6 大全要素封存數據) */}
+      {/* 帳本狀態小指標 (7 大全要素封存數據) */}
       <View
         style={[
           styles.backupStatsGrid,
@@ -210,13 +212,32 @@ export const BackupAndDataModal: React.FC<BackupAndDataModalProps> = ({
           </View>
         </View>
 
+        <View style={[styles.backupStatsHorizontalDivider, { backgroundColor: colors.border.default }]} />
+
+        <View style={styles.backupStatsSingleRow}>
+          <Text
+            style={[styles.backupStatLabel, { color: colors.text.secondary }]}
+            allowFontScaling={false}
+            maxFontSizeMultiplier={1.08}
+          >
+            📚 家庭課表
+          </Text>
+          <Text
+            style={[styles.backupStatSingleVal, { color: colors.text.primary }]}
+            allowFontScaling={false}
+            maxFontSizeMultiplier={1.08}
+          >
+            {timetablesCount} 份
+          </Text>
+        </View>
+
         <View style={[styles.backupStatsFooter, { borderTopColor: colors.border.default }]}>
           <Text
             style={[styles.backupStatsFooterText, { color: colors.text.muted }]}
             allowFontScaling={false}
             maxFontSizeMultiplier={1.08}
           >
-            🛡️ JSON 備份檔 100% 完整封存以上 6 類全要素資料 (含收據照片與帳單連結)
+            {'🛡️ JSON 備份檔 100% 完整封存 7 類全要素資料\n（含預算、載具規則、收據照片與帳單連結）'}
           </Text>
         </View>
       </View>
@@ -562,6 +583,16 @@ const styles = StyleSheet.create({
   backupStatsHorizontalDivider: {
     height: 1,
     marginVertical: 10,
+  },
+  backupStatsSingleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  backupStatSingleVal: {
+    fontSize: 14,
+    fontWeight: '800',
   },
   backupStatsFooter: {
     borderTopWidth: 1,
