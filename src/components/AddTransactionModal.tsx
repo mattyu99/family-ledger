@@ -3058,6 +3058,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   )}
                 </View>
                 <HorizontalScrollView
+                  showScrollHints
+                  scrollHintBgColor={colors.background.modal}
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.memoReminderDateScroll}
                   keyboardShouldPersistTaps="handled"
@@ -3398,32 +3400,42 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
                 {/* 記錄成員 (個人專屬自動鎖定本人，不另顯示切換列) */}
                 {memoReminderTarget !== 'personal' && (
-                  <>
-                    <Text style={styles.sectionLabel} maxFontSizeMultiplier={1.15}>
-                      記錄成員
-                    </Text>
-                    <View style={styles.payerRow}>
-                      {members.map(member => {
-                        const isSelected = effectivePaidBy === member.id;
-                        const isMe = member.id === currentUser.id || (!!currentUser.display_name && currentUser.display_name === member.display_name);
-                        return (
-                          <TouchableOpacity
-                            key={member.id}
-                            style={[styles.payerChip, isSelected && styles.payerChipActive]}
-                            onPress={() => handleSelectPayer(member.id)}
-                          >
-                            <Text style={styles.payerAvatar}>{member.avatar_url}</Text>
-                            <Text
-                              style={[styles.payerName, isSelected && styles.payerNameActive]}
-                              maxFontSizeMultiplier={1.15}
+                  <View style={styles.memoPayerCard}>
+                    <View style={styles.payerMethodRow}>
+                      <Text style={styles.payerMethodLabel} numberOfLines={1} maxFontSizeMultiplier={1.12}>
+                        記錄成員
+                      </Text>
+                      <HorizontalScrollView
+                        style={styles.payerMethodScroll}
+                        showScrollHints
+                        scrollHintBgColor={colors.background.cardSubtle}
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.payerMethodChipsScroll}
+                        keyboardShouldPersistTaps="handled"
+                      >
+                        {members.map(member => {
+                          const isSelected = effectivePaidBy === member.id;
+                          const isMe = member.id === currentUser.id || (!!currentUser.display_name && currentUser.display_name === member.display_name);
+                          return (
+                            <TouchableOpacity
+                              key={member.id}
+                              style={[styles.payerChipCompact, isSelected && styles.payerChipCompactActive]}
+                              onPress={() => handleSelectPayer(member.id)}
+                              activeOpacity={0.7}
                             >
-                              {member.display_name}{isMe ? ' (我)' : ''}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
+                              <Text style={styles.payerAvatarCompact}>{member.avatar_url}</Text>
+                              <Text
+                                style={[styles.payerNameCompact, isSelected && styles.payerNameCompactActive]}
+                                maxFontSizeMultiplier={1.12}
+                              >
+                                {member.display_name}{isMe ? ' (我)' : ''}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </HorizontalScrollView>
                     </View>
-                  </>
+                  </View>
                 )}
               </>
             ) : (
@@ -3585,6 +3597,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 </View>
 
                 <HorizontalScrollView
+                  showScrollHints
+                  scrollHintBgColor={isDark ? colors.background.modal : '#F0FDF4'}
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.discountLabelScroll}
                 >
@@ -3706,6 +3720,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
                   <HorizontalScrollView
                     style={{ flex: 1, minWidth: 0 }}
+                    showScrollHints
+                    scrollHintBgColor={colors.brand.primarySubtle}
                     contentContainerStyle={styles.feeInlineScroll}
                     showsHorizontalScrollIndicator={false}
                   >
@@ -3801,6 +3817,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     </Text>
                     <HorizontalScrollView
                       style={styles.payerMethodScroll}
+                      showScrollHints
+                      scrollHintBgColor={colors.background.cardSubtle}
                       showsHorizontalScrollIndicator={false}
                       contentContainerStyle={styles.transferFlowScroll}
                       keyboardShouldPersistTaps="handled"
@@ -3856,6 +3874,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     </Text>
                     <HorizontalScrollView
                       style={styles.payerMethodScroll}
+                      showScrollHints
+                      scrollHintBgColor={colors.background.cardSubtle}
                       showsHorizontalScrollIndicator={false}
                       contentContainerStyle={styles.transferFlowScroll}
                       keyboardShouldPersistTaps="handled"
@@ -3896,6 +3916,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   <Text style={styles.payerMethodLabel} numberOfLines={1} maxFontSizeMultiplier={1.12}>出資方式</Text>
                   <HorizontalScrollView
                     style={styles.payerMethodScroll}
+                    showScrollHints
+                    scrollHintBgColor={colors.background.modal}
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.payerMethodChipsScroll}
                     keyboardShouldPersistTaps="handled"
@@ -3945,7 +3967,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     <Text style={styles.subCardLabel} maxFontSizeMultiplier={1.15}>
                       💳 選擇扣款卡片 (對帳核算使用){inAdminMode ? ' · 👑 管理員模式(全體卡片)' : ''}：
                     </Text>
-                    <HorizontalScrollView showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardScroll}>
+                    <HorizontalScrollView showScrollHints scrollHintBgColor={colors.background.cardSubtle} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardScroll}>
                       {creditCards.map(card => {
                         const isCardSelected = selectedAccountId === card.id;
                         const accentColor = resolveCardAccentColor(card.color, isDark, '#1E40AF', '#60A5FA');
@@ -4014,7 +4036,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     <Text style={styles.subCardLabel} maxFontSizeMultiplier={1.15}>
                       🏦 選擇入帳銀行帳戶 (選填){inAdminMode ? ' · 👑 管理員模式(全體帳戶)' : ''}：
                     </Text>
-                    <HorizontalScrollView showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardScroll}>
+                    <HorizontalScrollView showScrollHints scrollHintBgColor={colors.background.cardSubtle} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardScroll}>
                       {bankAccounts.map(account => {
                         const isAccountSelected = selectedAccountId === account.id;
                         const cardholder = getMemberById(account.user_id);
@@ -4111,6 +4133,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   <Text style={styles.dateInlineLabel} maxFontSizeMultiplier={1.12}>發放日期</Text>
                   <HorizontalScrollView
                     style={styles.payerMethodScroll}
+                    showScrollHints
+                    scrollHintBgColor={colors.background.modal}
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.dateInlineScroll}
                     keyboardShouldPersistTaps="handled"
@@ -4184,6 +4208,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     )}
                   </View>
                   <HorizontalScrollView
+                    showScrollHints
+                    scrollHintBgColor={colors.background.cardSubtle}
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.quickTagsScroll}
                     keyboardShouldPersistTaps="handled"
@@ -4220,6 +4246,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     </Text>
                     <HorizontalScrollView
                       style={styles.payerMethodScroll}
+                      showScrollHints
+                      scrollHintBgColor={colors.background.cardSubtle}
                       showsHorizontalScrollIndicator={false}
                       contentContainerStyle={styles.transferFlowScroll}
                       keyboardShouldPersistTaps="handled"
@@ -4290,6 +4318,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     </Text>
                     <HorizontalScrollView
                       style={styles.payerMethodScroll}
+                      showScrollHints
+                      scrollHintBgColor={colors.background.cardSubtle}
                       showsHorizontalScrollIndicator={false}
                       contentContainerStyle={styles.transferFlowScroll}
                       keyboardShouldPersistTaps="handled"
@@ -4346,6 +4376,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   <Text style={styles.dateInlineLabel} maxFontSizeMultiplier={1.12}>轉帳日期</Text>
                   <HorizontalScrollView
                     style={styles.payerMethodScroll}
+                    showScrollHints
+                    scrollHintBgColor={colors.background.modal}
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.dateInlineScroll}
                     keyboardShouldPersistTaps="handled"
@@ -4399,6 +4431,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   <Text style={styles.payerMethodLabel} numberOfLines={1} maxFontSizeMultiplier={1.12}>經手成員</Text>
                   <HorizontalScrollView
                     style={styles.payerMethodScroll}
+                    showScrollHints
+                    scrollHintBgColor={colors.background.modal}
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.payerMethodChipsScroll}
                     keyboardShouldPersistTaps="handled"
@@ -4454,6 +4488,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
                   {/* 常用轉帳事由快選標籤列（置於事由輸入框下方） */}
                   <HorizontalScrollView
+                    showScrollHints
+                    scrollHintBgColor={colors.background.cardSubtle}
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.quickTagsScroll}
                     keyboardShouldPersistTaps="handled"
@@ -4649,6 +4685,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     <Text style={styles.payerMethodLabel} numberOfLines={1} maxFontSizeMultiplier={1.12}>付款成員</Text>
                     <HorizontalScrollView
                       style={styles.payerMethodScroll}
+                      showScrollHints
+                      scrollHintBgColor={colors.background.cardSubtle}
                       showsHorizontalScrollIndicator={false}
                       contentContainerStyle={styles.payerMethodChipsScroll}
                       keyboardShouldPersistTaps="handled"
@@ -4683,6 +4721,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     <Text style={styles.payerMethodLabel} numberOfLines={1} maxFontSizeMultiplier={1.12}>付款方式</Text>
                     <HorizontalScrollView
                       style={styles.payerMethodScroll}
+                      showScrollHints
+                      scrollHintBgColor={colors.background.cardSubtle}
                       showsHorizontalScrollIndicator={false}
                       contentContainerStyle={styles.payerMethodChipsScroll}
                       keyboardShouldPersistTaps="handled"
@@ -4732,7 +4772,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       <Text style={styles.subCardLabel} maxFontSizeMultiplier={1.15}>
                         💳 選擇卡片 (對帳核算使用){inAdminMode ? ' · 👑 管理員模式(全體卡片)' : ''}：
                       </Text>
-                      <HorizontalScrollView showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardScroll}>
+                      <HorizontalScrollView showScrollHints scrollHintBgColor={colors.background.cardSubtle} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardScroll}>
                         {creditCards.map(card => {
                           const isCardSelected = selectedAccountId === card.id;
                           const cardholder = getMemberById(card.user_id);
@@ -4805,7 +4845,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       <Text style={styles.subCardLabel} maxFontSizeMultiplier={1.15}>
                         🚌 選擇儲值卡 (將自動扣減餘額){inAdminMode ? ' · 👑 管理員模式(全體卡片)' : ''}：
                       </Text>
-                      <HorizontalScrollView showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardScroll}>
+                      <HorizontalScrollView showScrollHints scrollHintBgColor={colors.background.cardSubtle} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardScroll}>
                         {storedValueCards.map(card => {
                           const isCardSelected = selectedAccountId === card.id;
                           const cardholder = getMemberById(card.user_id);
@@ -4878,7 +4918,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       <Text style={styles.subCardLabel} maxFontSizeMultiplier={1.15}>
                         🏦 選擇扣款銀行帳戶 (選填){inAdminMode ? ' · 👑 管理員模式(全體帳戶)' : ''}：
                       </Text>
-                      <HorizontalScrollView showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardScroll}>
+                      <HorizontalScrollView showScrollHints scrollHintBgColor={colors.background.cardSubtle} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardScroll}>
                         {bankAccounts.map(account => {
                           const isAccountSelected = selectedAccountId === account.id;
                           const cardholder = getMemberById(account.user_id);
@@ -4951,6 +4991,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   <Text style={styles.dateInlineLabel} maxFontSizeMultiplier={1.12}>日期</Text>
                   <HorizontalScrollView
                     style={styles.payerMethodScroll}
+                    showScrollHints
+                    scrollHintBgColor={colors.background.modal}
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.dateInlineScroll}
                     keyboardShouldPersistTaps="handled"
@@ -5071,6 +5113,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   {suggestedMerchants.length > 0 && (
                     <View style={styles.quickMerchantsRowContainer}>
                       <HorizontalScrollView
+                        showScrollHints
+                        scrollHintBgColor={colors.background.cardSubtle}
                         showsHorizontalScrollIndicator={false}
                         contentContainerStyle={styles.storeQuickChipsScroll}
                         keyboardShouldPersistTaps="handled"
@@ -8655,6 +8699,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     padding: 8,
     marginTop: 4,
     marginBottom: 8,
+  },
+  memoPayerCard: {
+    backgroundColor: colors.background.cardSubtle,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    padding: 8,
+    marginBottom: 12,
   },
   payerMethodRow: {
     flexDirection: 'row',

@@ -1350,7 +1350,12 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                   ? '所屬人／代領人：'
                   : '點餐人／負責人：'}
               </Text>
-              <HorizontalScrollView showsHorizontalScrollIndicator={false} style={styles.memberScrollRow}>
+              <HorizontalScrollView
+                showScrollHints
+                scrollHintBgColor={colors.background.modal}
+                showsHorizontalScrollIndicator={false}
+                style={styles.memberScrollRow}
+              >
                 {isChore && (
                   <TouchableOpacity
                     onPress={() => setEditMember('')}
@@ -1464,7 +1469,12 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
                 }
                 placeholderTextColor={colors.text.muted}
               />
-              <HorizontalScrollView showsHorizontalScrollIndicator={false} style={styles.quickTagsRow}>
+              <HorizontalScrollView
+                showScrollHints
+                scrollHintBgColor={colors.background.modal}
+                showsHorizontalScrollIndicator={false}
+                style={styles.quickTagsRow}
+              >
                 {(isChore
                   ? (isScholarship
                       ? ['100分', '95+分', '90+分', '進步獎', '待審核']

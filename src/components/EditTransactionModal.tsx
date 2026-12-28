@@ -3204,6 +3204,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   )}
                 </View>
                 <HorizontalScrollView
+                  showScrollHints
+                  scrollHintBgColor={colors.background.modal}
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.memoReminderDateScroll}
                   keyboardShouldPersistTaps="handled"
@@ -3552,33 +3554,47 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
 
                 {/* 記錄成員 (個人專屬自動鎖定本人，不另顯示切換列) */}
                 {memoReminderTarget !== 'personal' && (
-                  <>
-                    <Text style={styles.sectionLabel} maxFontSizeMultiplier={1.15}>
-                      記錄成員
-                    </Text>
-                    <View style={styles.payerRow}>
-                      {members.map(member => {
-                        const isSelected = (paidBy || transaction.paid_by) === member.id;
-                        const isMe = member.id === currentUser.id || (!!currentUser.display_name && currentUser.display_name === member.display_name);
-                        return (
-                          <TouchableOpacity
-                            key={member.id}
-                            disabled={!canEdit}
-                            style={[styles.payerChip, isSelected && styles.payerChipActive]}
-                            onPress={() => setPaidBy(member.id)}
-                          >
-                            <Text style={styles.payerAvatar}>{member.avatar_url}</Text>
-                            <Text
-                              style={[styles.payerName, isSelected && styles.payerNameActive]}
-                              maxFontSizeMultiplier={1.15}
+                  <View style={styles.memoPayerCard}>
+                    <View style={styles.payerMethodRow}>
+                      <Text style={styles.payerMethodLabel} numberOfLines={1} maxFontSizeMultiplier={1.12}>
+                        記錄成員
+                      </Text>
+                      <HorizontalScrollView
+                        style={styles.payerMethodScroll}
+                        showScrollHints
+                        scrollHintBgColor={colors.background.cardSubtle}
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.payerMethodChipsScroll}
+                        keyboardShouldPersistTaps="handled"
+                      >
+                        {members.map(member => {
+                          const isSelected = (paidBy || transaction.paid_by) === member.id;
+                          const isMe = member.id === currentUser.id || (!!currentUser.display_name && currentUser.display_name === member.display_name);
+                          return (
+                            <TouchableOpacity
+                              key={member.id}
+                              disabled={!canEdit}
+                              style={[
+                                styles.payerChipCompact,
+                                isSelected && styles.payerChipCompactActive,
+                                !canEdit && !isSelected && styles.readOnlyUnselectedChip,
+                              ]}
+                              onPress={() => setPaidBy(member.id)}
+                              activeOpacity={0.7}
                             >
-                              {member.display_name}{isMe ? ' (我)' : ''}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
+                              <Text style={styles.payerAvatarCompact}>{member.avatar_url}</Text>
+                              <Text
+                                style={[styles.payerNameCompact, isSelected && styles.payerNameCompactActive]}
+                                maxFontSizeMultiplier={1.12}
+                              >
+                                {member.display_name}{isMe ? ' (我)' : ''}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </HorizontalScrollView>
                     </View>
-                  </>
+                  </View>
                 )}
               </>
             ) : (
@@ -3995,6 +4011,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
 
                     <HorizontalScrollView
                       style={{ flex: 1, minWidth: 0 }}
+                      showScrollHints
+                      scrollHintBgColor={colors.brand.primarySubtle}
                       contentContainerStyle={styles.feeInlineScroll}
                       showsHorizontalScrollIndicator={false}
                     >
@@ -4085,6 +4103,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 <Text style={styles.payerMethodLabel} numberOfLines={1} maxFontSizeMultiplier={1.12}>付款成員</Text>
                 <HorizontalScrollView
                   style={styles.payerMethodScroll}
+                  showScrollHints
+                  scrollHintBgColor={colors.background.cardSubtle}
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.payerMethodChipsScroll}
                   keyboardShouldPersistTaps="handled"
@@ -4127,6 +4147,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 <Text style={styles.payerMethodLabel} numberOfLines={1} maxFontSizeMultiplier={1.12}>付款方式</Text>
                 <HorizontalScrollView
                   style={styles.payerMethodScroll}
+                  showScrollHints
+                  scrollHintBgColor={colors.background.cardSubtle}
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.payerMethodChipsScroll}
                   keyboardShouldPersistTaps="handled"
@@ -4178,7 +4200,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   <Text style={styles.subCardLabel} maxFontSizeMultiplier={1.15}>
                     💳 選擇卡片 (對帳核算使用){inAdminMode ? ' · 👑 管理員模式(全體卡片)' : ''}：
                   </Text>
-                  <HorizontalScrollView showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardScroll}>
+                  <HorizontalScrollView showScrollHints scrollHintBgColor={colors.background.cardSubtle} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardScroll}>
                     {creditCards.map(card => {
                       const isCardSelected = selectedAccountId === card.id;
                       const cardholder = getMemberById(card.user_id);
@@ -4240,7 +4262,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   <Text style={styles.subCardLabel} maxFontSizeMultiplier={1.15}>
                     🚌 選擇儲值卡 (將自動扣減餘額){inAdminMode ? ' · 👑 管理員模式(全體卡片)' : ''}：
                   </Text>
-                  <HorizontalScrollView showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardScroll}>
+                  <HorizontalScrollView showScrollHints scrollHintBgColor={colors.background.cardSubtle} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardScroll}>
                     {storedValueCards.map(card => {
                       const isCardSelected = selectedAccountId === card.id;
                       const cardholder = getMemberById(card.user_id);
@@ -4302,7 +4324,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   <Text style={styles.subCardLabel} maxFontSizeMultiplier={1.15}>
                     🏦 選擇扣款銀行帳戶 (選填){inAdminMode ? ' · 👑 管理員模式(全體帳戶)' : ''}：
                   </Text>
-                  <HorizontalScrollView showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardScroll}>
+                  <HorizontalScrollView showScrollHints scrollHintBgColor={colors.background.cardSubtle} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardScroll}>
                     {bankAccounts.map(account => {
                       const isAccountSelected = selectedAccountId === account.id;
                       const cardholder = getMemberById(account.user_id);
@@ -4430,6 +4452,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   <Text style={styles.dateInlineLabel} maxFontSizeMultiplier={1.12} numberOfLines={1}>日期</Text>
                   <HorizontalScrollView
                     style={{ flex: 1, minWidth: 0 }}
+                    showScrollHints
+                    scrollHintBgColor={colors.background.modal}
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.dateInlineScroll}
                     keyboardShouldPersistTaps="handled"
@@ -4576,6 +4600,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               {canEdit && suggestedMerchants.length > 0 && (
                 <View style={styles.quickMerchantsRowContainer}>
                   <HorizontalScrollView
+                    showScrollHints
+                    scrollHintBgColor={colors.background.cardSubtle}
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.storeQuickChipsScroll}
                     keyboardShouldPersistTaps="handled"
@@ -8714,6 +8740,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     marginTop: 4,
     marginBottom: 8,
   },
+  memoPayerCard: {
+    backgroundColor: colors.background.cardSubtle,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    padding: 8,
+    marginBottom: 12,
+  },
   payerMethodRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -8723,8 +8757,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: colors.text.secondary,
-    width: 60,
+    width: 68,
     flexShrink: 0,
+    includeFontPadding: false,
   },
   payerMethodScroll: {
     flex: 1,

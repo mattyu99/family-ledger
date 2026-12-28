@@ -405,8 +405,8 @@ export const HorizontalScrollView = forwardRef<ScrollView, HorizontalScrollViewP
           {...restProps}
           onLayout={handleLayout}
           onContentSizeChange={handleContentSizeChange}
-          onScroll={handleScroll}
-          scrollEventThrottle={scrollEventThrottle ?? 16}
+          onScroll={onScroll}
+          scrollEventThrottle={onScroll ? (scrollEventThrottle ?? 16) : undefined}
         >
           {children}
         </ScrollView>
@@ -429,7 +429,7 @@ export const HorizontalScrollView = forwardRef<ScrollView, HorizontalScrollViewP
           onLayout={handleLayout}
           onContentSizeChange={handleContentSizeChange}
           onScroll={handleScroll}
-          scrollEventThrottle={scrollEventThrottle ?? 16}
+          scrollEventThrottle={scrollEventThrottle ?? (onScroll ? 16 : 64)}
         >
           {children}
         </ScrollView>
@@ -546,6 +546,7 @@ const hintStyles = StyleSheet.create({
   wrapper: {
     position: 'relative',
     justifyContent: 'center',
+    minWidth: 0,
   },
   edgeWrap: {
     position: 'absolute',

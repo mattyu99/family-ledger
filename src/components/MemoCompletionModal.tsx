@@ -237,7 +237,12 @@ export const MemoCompletionModal: React.FC<MemoCompletionModalProps> = ({
             <Text style={styles.sectionLabel} maxFontSizeMultiplier={1.1}>
               👤 誰辦妥的？
             </Text>
-            <HorizontalScrollView showsHorizontalScrollIndicator={false} contentContainerStyle={styles.memberChipsRow}>
+            <HorizontalScrollView
+              showScrollHints
+              scrollHintBgColor={colors.background.modal}
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.memberChipsRow}
+            >
               {members.map((m) => {
                 const isSelected = (completerId || currentUser?.id) === m.id;
                 const isMe = currentUser?.id === m.id;

@@ -215,7 +215,12 @@ export const MemoItemReplyModal: React.FC<MemoItemReplyModalProps> = ({
             <Text style={[styles.sectionLabel, { color: colors.text.muted }]} maxFontSizeMultiplier={1.12}>
               以誰的身分回覆：
             </Text>
-            <HorizontalScrollView showsHorizontalScrollIndicator={false} style={styles.memberScrollRow}>
+            <HorizontalScrollView
+              showScrollHints
+              scrollHintBgColor={isDark ? colors.background.modal : '#FFFFFF'}
+              showsHorizontalScrollIndicator={false}
+              style={styles.memberScrollRow}
+            >
               {(members || []).map((m: any) => {
                 const cleanName = (m?.display_name || '').replace(/\s*[\(（]我[\)）]\s*$/, '').trim();
                 const isSelected = selectedMember === cleanName;

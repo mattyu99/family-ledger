@@ -275,7 +275,12 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
                         ? '登記人 (誰要買/誰的包裹)：'
                         : (isGrocery ? '採買人 (誰想買/誰需要)：' : '點餐人 (誰要吃/喝)：')))}
             </Text>
-            <HorizontalScrollView showsHorizontalScrollIndicator={false} style={styles.memberScrollRow}>
+            <HorizontalScrollView
+              showScrollHints
+              scrollHintBgColor={colors.background.modal}
+              showsHorizontalScrollIndicator={false}
+              style={styles.memberScrollRow}
+            >
               {isChore && (
                 <TouchableOpacity
                   onPress={() => setSelectedMember('')}
@@ -332,7 +337,12 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
                 <Text style={[styles.sectionLabel, { color: isDark ? '#34D399' : '#059669' }]} maxFontSizeMultiplier={1.12}>
                   🏠 家中缺貨待補 (點擊秒帶入)：
                 </Text>
-                <HorizontalScrollView showsHorizontalScrollIndicator={false} style={styles.tagScrollRow}>
+                <HorizontalScrollView
+                  showScrollHints
+                  scrollHintBgColor={colors.background.modal}
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.tagScrollRow}
+                >
                   {pendingRestockItems.map((rItem, idx) => (
                     <TouchableOpacity
                       key={`restock-${idx}`}
@@ -360,7 +370,12 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
                   💡 {selectedMember || '家人'}{' '}
                   {isParcel ? '常買的網購 (點擊秒帶入)：' : (isGrocery ? '常買的補貨 (點擊秒帶入)：' : '常點的口味 (點擊秒帶入)：')}
                 </Text>
-                <HorizontalScrollView showsHorizontalScrollIndicator={false} style={styles.tagScrollRow}>
+                <HorizontalScrollView
+                  showScrollHints
+                  scrollHintBgColor={colors.background.modal}
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.tagScrollRow}
+                >
                   {familyFavorites.memberFavorites.map((fav, idx) => (
                     <TouchableOpacity
                       key={`mem-${idx}`}
@@ -398,7 +413,12 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
                 <Text style={[styles.sectionLabel, { color: '#F59E0B' }]} maxFontSizeMultiplier={1.12}>
                   {isParcel ? '🏆 全家常購/包裹範本：' : (isGrocery ? '🏆 全家常買熱銷榜：' : '🏆 全家常點熱銷榜：')}
                 </Text>
-                <HorizontalScrollView showsHorizontalScrollIndicator={false} style={styles.tagScrollRow}>
+                <HorizontalScrollView
+                  showScrollHints
+                  scrollHintBgColor={colors.background.modal}
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.tagScrollRow}
+                >
                   {familyFavorites.familyTopFavorites.map((fav, idx) => (
                     <TouchableOpacity
                       key={`fam-${idx}`}
@@ -426,7 +446,12 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
                   <Text style={[styles.sectionLabel, { color: '#F59E0B' }]} maxFontSizeMultiplier={1.12}>
                     {isGrocery ? '💡 常買的補貨 (點擊秒帶入)：' : '💡 常點的招牌 (點擊秒帶入)：'}
                   </Text>
-                  <HorizontalScrollView showsHorizontalScrollIndicator={false} style={styles.tagScrollRow}>
+                  <HorizontalScrollView
+                    showScrollHints
+                    scrollHintBgColor={colors.background.modal}
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.tagScrollRow}
+                  >
                     {favoriteItems.map((fav, idx) => (
                       <TouchableOpacity
                         key={idx}
@@ -532,7 +557,12 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
 
             {/* 5. 常用動態記憶膠囊 */}
             <Text style={[styles.hintText, { color: colors.text.muted }]} maxFontSizeMultiplier={1.12}>常用快捷標籤 (點選即串接)：</Text>
-            <HorizontalScrollView showsHorizontalScrollIndicator={false} style={styles.tagScrollRow}>
+            <HorizontalScrollView
+              showScrollHints
+              scrollHintBgColor={colors.background.modal}
+              showsHorizontalScrollIndicator={false}
+              style={styles.tagScrollRow}
+            >
               {availableTags.slice(0, 18).map((t, idx) => (
                 <TouchableOpacity
                   key={idx}

@@ -2733,6 +2733,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       {/* 🏷️ 店家 1 鍵快速篩選膠囊橫向列 (方案 2: 點擊搜尋框輸入或有搜尋字時才展開，平時不佔空間) */}
       {activeMerchantsInLedger.length > 0 && (isSearchFocused || !!searchQuery.trim()) && (
         <HorizontalScrollView
+          showScrollHints
+          scrollHintBgColor={colors.background.card}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.merchantFilterScroll}
           keyboardShouldPersistTaps="handled"
