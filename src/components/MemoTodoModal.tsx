@@ -649,6 +649,75 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
               }
             }}
           >
+            {/* 統計摘要指標列（置於捲動區最上方，往下瀏覽待辦時自動隨清單收走以釋放閱讀空間） */}
+            <View style={styles.metricsRow}>
+              <TouchableOpacity
+                style={[styles.metricCard, activeTab === 'today' && styles.metricCardActive]}
+                onPress={() => handleTabChange('today')}
+                activeOpacity={0.7}
+              >
+                <Text
+                  style={styles.metricLabel}
+                  maxFontSizeMultiplier={1.06}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                >
+                  今日/逾期 🚨
+                </Text>
+                <Text
+                  style={[styles.metricValue, { color: colors.status.expense }]}
+                  maxFontSizeMultiplier={1.12}
+                >
+                  {todayAndOverdueMemos.length}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.metricCard, activeTab === 'upcoming' && styles.metricCardActive]}
+                onPress={() => handleTabChange('upcoming')}
+                activeOpacity={0.7}
+              >
+                <Text
+                  style={styles.metricLabel}
+                  maxFontSizeMultiplier={1.06}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                >
+                  未到期預告 🗓️
+                </Text>
+                <Text
+                  style={[styles.metricValue, { color: colors.brand.primaryText }]}
+                  maxFontSizeMultiplier={1.12}
+                >
+                  {upcomingMemos.length}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.metricCard, activeTab === 'completed' && styles.metricCardActive]}
+                onPress={() => handleTabChange('completed')}
+                activeOpacity={0.7}
+              >
+                <Text
+                  style={styles.metricLabel}
+                  maxFontSizeMultiplier={1.06}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                >
+                  已辦妥 ✓
+                </Text>
+                <Text
+                  style={[styles.metricValue, { color: colors.status.income }]}
+                  maxFontSizeMultiplier={1.12}
+                >
+                  {completedMemos.length}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
             {displayList.length === 0 ? (
               <View style={styles.emptyContainer}>
                 <Text style={styles.emptyIcon}>
@@ -1960,6 +2029,35 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   tabChipTextActive: {
     color: isDark ? '#FBBF24' : '#92400E',
     fontWeight: '700',
+  },
+  metricsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 10,
+  },
+  metricCard: {
+    flex: 1,
+    backgroundColor: colors.background.card,
+    borderRadius: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    alignItems: 'center',
+  },
+  metricCardActive: {
+    borderColor: '#D97706',
+    backgroundColor: isDark ? 'rgba(217, 119, 6, 0.2)' : '#FFFBEB',
+  },
+  metricLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.text.muted,
+    marginBottom: 2,
+  },
+  metricValue: {
+    fontSize: 17,
+    fontWeight: '800',
   },
   listArea: {
     flex: 1,
