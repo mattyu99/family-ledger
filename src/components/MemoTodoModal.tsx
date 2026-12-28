@@ -511,70 +511,43 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
             </View>
           )}
 
-          {/* 指標區頂部：副標題與視角切換開關 (配置 1) */}
-          <View style={styles.scopeBarRow}>
-            <Text style={styles.subtitle} maxFontSizeMultiplier={1.08} numberOfLines={1}>
-              日常採買、生活雜記與排程提醒
-            </Text>
+          {/* 單排整合控制列：左側固定「全家／我的」視角開關 ＋ 右側可滑動分類篩選膠囊（附左右滑動提示） */}
+          <View style={styles.controlBarRow}>
             <View style={styles.scopeSwitchContainer}>
               <TouchableOpacity
                 style={[styles.scopeTab, scopeFilter === 'all' && styles.scopeTabActive]}
                 onPress={() => handleScopeChange('all')}
                 activeOpacity={0.7}
               >
-                <Text style={[styles.scopeTabText, scopeFilter === 'all' && styles.scopeTabTextActive]}>全家</Text>
+                <Text
+                  style={[styles.scopeTabText, scopeFilter === 'all' && styles.scopeTabTextActive]}
+                  maxFontSizeMultiplier={1.06}
+                  numberOfLines={1}
+                >
+                  全家
+                </Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.scopeTab, scopeFilter === 'mine' && styles.scopeTabActive]}
                 onPress={() => handleScopeChange('mine')}
                 activeOpacity={0.7}
               >
-                <Text style={[styles.scopeTabText, scopeFilter === 'mine' && styles.scopeTabTextActive]}>我的</Text>
+                <Text
+                  style={[styles.scopeTabText, scopeFilter === 'mine' && styles.scopeTabTextActive]}
+                  maxFontSizeMultiplier={1.06}
+                  numberOfLines={1}
+                >
+                  我的
+                </Text>
               </TouchableOpacity>
             </View>
-          </View>
 
-          {/* 統計摘要指標列 */}
-          <View style={styles.metricsRow}>
-            <TouchableOpacity
-              style={[styles.metricCard, activeTab === 'today' && styles.metricCardActive]}
-              onPress={() => handleTabChange('today')}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.metricLabel} maxFontSizeMultiplier={1.08}>今日/逾期 🚨</Text>
-              <Text style={[styles.metricValue, { color: '#DC2626' }]} maxFontSizeMultiplier={1.15}>
-                {todayAndOverdueMemos.length}
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.metricCard, activeTab === 'upcoming' && styles.metricCardActive]}
-              onPress={() => handleTabChange('upcoming')}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.metricLabel} maxFontSizeMultiplier={1.08}>未到期預告 🗓️</Text>
-              <Text style={[styles.metricValue, { color: colors.brand.primaryText }]} maxFontSizeMultiplier={1.15}>
-                {upcomingMemos.length}
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.metricCard, activeTab === 'completed' && styles.metricCardActive]}
-              onPress={() => handleTabChange('completed')}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.metricLabel} maxFontSizeMultiplier={1.08}>已辦妥 ✓</Text>
-              <Text style={[styles.metricValue, { color: '#059669' }]} maxFontSizeMultiplier={1.15}>
-                {completedMemos.length}
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* 分頁標籤切換列 */}
-          <View style={styles.tabScrollWrapper}>
             <HorizontalScrollView
               ref={tabScrollRef}
               showsHorizontalScrollIndicator={false}
+              showScrollHints
+              scrollHintBgColor={embedded ? colors.background.canvas : colors.background.modal}
+              containerStyle={styles.tabScrollContainer}
               contentContainerStyle={styles.tabScrollContent}
               onLayout={(e) => {
                 tabScrollViewportWidthRef.current = e.nativeEvent.layout.width;
@@ -584,27 +557,40 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
               }}
             >
               {[
-                { key: 'all', label: `全部待辦 (${activeMemos.length})` },
-                { key: 'today', label: `今日與逾期 (${todayAndOverdueMemos.length})` },
-                { key: 'upcoming', label: `未到期預告 (${upcomingMemos.length})` },
-                { key: 'undated', label: `日常雜記 (${undatedMemos.length})` },
-                { key: 'completed', label: `已辦妥 (${completedMemos.length})` },
-              ].map(t => {
+                { key: 'all' as TodoTab, label: `全部待辦 (${activeMemos.length})`, urgent: false },
+                {
+                  key: 'today' as TodoTab,
+                  label: `${todayAndOverdueMemos.length > 0 ? '🚨 ' : ''}今日與逾期 (${todayAndOverdueMemos.length})`,
+                  urgent: todayAndOverdueMemos.length > 0,
+                },
+                { key: 'upcoming' as TodoTab, label: `🗓️ 未到期預告 (${upcomingMemos.length})`, urgent: false },
+                { key: 'undated' as TodoTab, label: `📝 日常雜記 (${undatedMemos.length})`, urgent: false },
+                { key: 'completed' as TodoTab, label: `✓ 已辦妥 (${completedMemos.length})`, urgent: false },
+              ].map((t) => {
                 const isSelected = activeTab === t.key;
                 return (
                   <TouchableOpacity
                     key={t.key}
-                    style={[styles.tabChip, isSelected && styles.tabChipActive]}
-                    onPress={() => handleTabChange(t.key as TodoTab)}
+                    style={[
+                      styles.tabChip,
+                      t.urgent && !isSelected && styles.tabChipUrgent,
+                      isSelected && styles.tabChipActive,
+                    ]}
+                    onPress={() => handleTabChange(t.key)}
                     onLayout={(e) => {
                       const { x, width } = e.nativeEvent.layout;
-                      tabChipLayoutsRef.current[t.key as TodoTab] = { x, width };
+                      tabChipLayoutsRef.current[t.key] = { x, width };
                     }}
                     activeOpacity={0.7}
                   >
                     <Text
-                      style={[styles.tabChipText, isSelected && styles.tabChipTextActive]}
+                      style={[
+                        styles.tabChipText,
+                        t.urgent && !isSelected && styles.tabChipTextUrgent,
+                        isSelected && styles.tabChipTextActive,
+                      ]}
                       maxFontSizeMultiplier={1.08}
+                      numberOfLines={1}
                     >
                       {t.label}
                     </Text>
@@ -618,8 +604,8 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
           <ScrollView
             ref={scrollRef}
             key={`${activeTab}_${scopeFilter}`}
-            style={styles.listArea}
-            contentContainerStyle={styles.listContent}
+            style={[styles.listArea, embedded && styles.listAreaEmbedded]}
+            contentContainerStyle={[styles.listContent, embedded && styles.listContentEmbedded]}
             showsVerticalScrollIndicator={false}
             scrollEventThrottle={100}
             onScroll={({ nativeEvent }) => {
@@ -1828,9 +1814,9 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
 const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
   embeddedRoot: {
     flex: 1,
-    paddingTop: 10,
-    paddingHorizontal: 14,
-    paddingBottom: 10,
+    paddingTop: 8,
+    paddingHorizontal: 12,
+    paddingBottom: 0,
   },
   footerRowEmbedded: {
     paddingTop: 10,
@@ -1876,39 +1862,37 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '800',
     color: colors.text.primary,
   },
-  subtitle: {
-    fontSize: 12,
-    color: colors.text.muted,
-    flex: 1,
-    marginRight: 8,
-  },
-  scopeBarRow: {
+  controlBarRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 10,
-    marginTop: -2,
+    gap: 8,
+    marginBottom: 8,
+  },
+  tabScrollContainer: {
+    flex: 1,
+    minWidth: 0,
   },
   scopeSwitchContainer: {
     flexDirection: 'row',
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
-    borderRadius: 8,
+    flexShrink: 0,
+    backgroundColor: colors.background.card,
+    borderRadius: 10,
     padding: 2,
     borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#E2E8F0',
+    borderColor: colors.border.default,
   },
   scopeTab: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 8,
   },
   scopeTabActive: {
-    backgroundColor: isDark ? '#D97706' : '#FFFFFF',
+    backgroundColor: isDark ? '#D97706' : '#FEF3C7',
     ...(Platform.OS === 'ios'
       ? {
           shadowColor: '#000',
           shadowOffset: { width: 0, height: 1 },
-          shadowOpacity: 0.15,
+          shadowOpacity: 0.12,
           shadowRadius: 2,
         }
       : {
@@ -1916,13 +1900,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
         }),
   },
   scopeTabText: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: colors.text.muted,
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.text.secondary,
   },
   scopeTabTextActive: {
-    color: isDark ? '#FFFFFF' : '#D97706',
-    fontWeight: '700',
+    color: isDark ? '#FFFFFF' : '#92400E',
+    fontWeight: '800',
   },
   closeBtn: {
     width: 32,
@@ -1943,49 +1927,22 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '700',
     color: colors.text.muted,
   },
-  metricsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 12,
-  },
-  metricCard: {
-    flex: 1,
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
-    borderRadius: 12,
-    paddingVertical: 9,
-    paddingHorizontal: 8,
-    borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#E2E8F0',
-    alignItems: 'center',
-  },
-  metricCardActive: {
-    borderColor: '#D97706',
-    backgroundColor: isDark ? 'rgba(217, 119, 6, 0.2)' : '#FFFBEB',
-  },
-  metricLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.text.muted,
-    marginBottom: 2,
-  },
-  metricValue: {
-    fontSize: 17,
-    fontWeight: '800',
-  },
-  tabScrollWrapper: {
-    marginBottom: 10,
-  },
   tabScrollContent: {
     gap: 6,
-    paddingVertical: 2,
+    paddingVertical: 1,
+    paddingRight: 6,
   },
   tabChip: {
     paddingVertical: 6,
     paddingHorizontal: 11,
     borderRadius: 18,
-    backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
+    backgroundColor: colors.background.card,
     borderWidth: 1,
-    borderColor: isDark ? colors.border.default : '#E2E8F0',
+    borderColor: colors.border.default,
+  },
+  tabChipUrgent: {
+    borderColor: isDark ? 'rgba(248, 113, 113, 0.55)' : '#FCA5A5',
+    backgroundColor: isDark ? 'rgba(239, 68, 68, 0.14)' : '#FEF2F2',
   },
   tabChipActive: {
     backgroundColor: isDark ? 'rgba(245, 158, 11, 0.25)' : '#FEF3C7',
@@ -1996,6 +1953,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     fontWeight: '600',
     color: colors.text.secondary,
   },
+  tabChipTextUrgent: {
+    color: isDark ? '#FCA5A5' : '#DC2626',
+    fontWeight: '700',
+  },
   tabChipTextActive: {
     color: isDark ? '#FBBF24' : '#92400E',
     fontWeight: '700',
@@ -2004,8 +1965,15 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     flex: 1,
     marginBottom: 12,
   },
+  listAreaEmbedded: {
+    marginBottom: 0,
+  },
   listContent: {
     paddingVertical: 2,
+  },
+  listContentEmbedded: {
+    paddingTop: 2,
+    paddingBottom: 14,
   },
   emptyContainer: {
     alignItems: 'center',
