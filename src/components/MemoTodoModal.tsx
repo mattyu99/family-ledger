@@ -74,6 +74,8 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
   const { isDark, colors } = useTheme();
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
   const { transactions, getMemberById, toggleMemoSettled, toggleMemoChecklistItem, updateTransaction, addTransaction, transferAllowance, categories, members, currentUser, isOwner, isReadOnly, currentLedger, dismissedRelayPromptIds, dismissRelayPrompt } = useLedger();
+  const transactionsRef = useRef(transactions);
+  transactionsRef.current = transactions;
   const knownMemberNames = useMemo(() => members.map((m) => m.display_name).filter(Boolean), [members]);
   const [activeTab, setActiveTab] = useState<TodoTab>('all');
   const [scopeFilter, setScopeFilter] = useState<TodoScope>('all');
@@ -162,11 +164,13 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
 
   useEffect(() => {
     if (visible && focusMemoId) {
-      setActiveTab('all');
+      const targetMemo = transactionsRef.current.find((t) => t.id === focusMemoId);
+      const targetTab: TodoTab = targetMemo?.is_settled ? 'completed' : 'all';
+      setActiveTab(targetTab);
       setScopeFilter('all');
       setLastViewedMemoId(focusMemoId);
       scrollRef.current?.scrollTo({ y: 0, animated: false });
-      scrollActiveTabIntoView('all', false);
+      scrollActiveTabIntoView(targetTab, false);
     }
   }, [visible, focusMemoId, scrollActiveTabIntoView]);
 
@@ -180,11 +184,8 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
     }
     lastViewedMemoTimer.current = setTimeout(() => {
       setLastViewedMemoId(null);
-      if (focusMemoId && focusMemoId === lastViewedMemoId) {
-        onClearFocusMemoId?.();
-      }
     }, 6000);
-  }, [lastViewedMemoId, visible, isCovered, focusMemoId, onClearFocusMemoId]);
+  }, [lastViewedMemoId, visible, isCovered]);
 
   useEffect(() => {
     return () => {
@@ -193,16 +194,18 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
     };
   }, []);
 
-  // 切換分頁時立即捲動橫向標籤條對準並歸零清單位置
+  // 切換分頁時立即捲動橫向標籤條對準、解除聚焦置頂並歸零清單位置
   const handleTabChange = (newTab: TodoTab) => {
+    onClearFocusMemoId?.();
     scrollActiveTabIntoView(newTab, true);
     setVisibleCount(MEMO_PAGE_SIZE);
     setActiveTab(newTab);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
 
-  // 切換視角時重置分批載入數量並歸零置頂
+  // 切換視角時解除聚焦置頂、重置分批載入數量並歸零置頂
   const handleScopeChange = (newScope: TodoScope) => {
+    onClearFocusMemoId?.();
     setScopeFilter(newScope);
     setVisibleCount(MEMO_PAGE_SIZE);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
@@ -210,6 +213,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
 
   // 顯式關閉彈窗時歸零分頁、視角、高光錨點與捲動位置
   const handleExplicitClose = useCallback(() => {
+    onClearFocusMemoId?.();
     setActiveTab('all');
     setScopeFilter('all');
     setVisibleCount(MEMO_PAGE_SIZE);
@@ -217,7 +221,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
     scrollRef.current?.scrollTo({ y: 0, animated: false });
     tabScrollRef.current?.scrollTo({ x: 0, y: 0, animated: false });
     onClose();
-  }, [onClose]);
+  }, [onClose, onClearFocusMemoId]);
 
   // Android 硬體返回鍵攔截：僅當待辦總覽以彈窗模式位於最上層且無子彈窗開啟時關閉總覽
   useEffect(() => {
@@ -342,8 +346,8 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
         list = activeMemos;
         break;
     }
-    // 🎯 任務導引焦點置頂：若指定了目標記事 ID 且非已辦妥分頁，直接將該記事排在清單最第 1 位
-    if (focusMemoId && activeTab !== 'completed') {
+    // 🎯 任務導引焦點置頂：若指定了目標記事 ID，直接將該記事排在清單最第 1 位（含已辦妥分頁）
+    if (focusMemoId) {
       const focusItem = list.find(m => m.id === focusMemoId);
       if (focusItem) {
         return [focusItem, ...list.filter(m => m.id !== focusMemoId)];

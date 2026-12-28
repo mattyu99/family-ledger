@@ -334,6 +334,15 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
     onClearFocusMemoId?.();
   }, [onClearFocusMemoId]);
 
+  const prevFocusSubTabRef = useRef<LifeSubTab>(activeSubTab);
+  useEffect(() => {
+    const prev = prevFocusSubTabRef.current;
+    prevFocusSubTabRef.current = activeSubTab;
+    if (prev === 'todo' && activeSubTab !== 'todo') {
+      handleClearFocus();
+    }
+  }, [activeSubTab, handleClearFocus]);
+
   const handleJumpToTodoMemo = useCallback(
     (memoId: string) => {
       setInternalFocusMemoId(memoId);

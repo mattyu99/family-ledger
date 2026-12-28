@@ -235,6 +235,11 @@ const AppContent: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'transactions' | 'life' | 'analytics' | 'bills' | 'family'>('transactions');
   const [lifeSubTab, setLifeSubTab] = useState<LifeSubTab>('todo');
   const [lifeFocusMemoId, setLifeFocusMemoId] = useState<string | null>(null);
+  useEffect(() => {
+    if (activeTab !== 'life') {
+      setLifeFocusMemoId(null);
+    }
+  }, [activeTab]);
   const [appearanceModalVisible, setAppearanceModalVisible] = useState<boolean>(false);
   const [cloudBackendModalVisible, setCloudBackendModalVisible] = useState<boolean>(false);
   const [demoRecycleBinModalVisible, setDemoRecycleBinModalVisible] = useState<boolean>(false);
