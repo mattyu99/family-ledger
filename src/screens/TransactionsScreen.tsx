@@ -3575,12 +3575,12 @@ const getStyles = (isDark: boolean, colors: ThemeColors, fontScale: number) => {
       position: 'absolute',
       bottom: 25,
       alignSelf: 'center',
-      backgroundColor: isDark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(30, 41, 59, 0.9)',
+      backgroundColor: colors.background.modal,
       paddingHorizontal: 14,
       paddingVertical: 6,
       borderRadius: 20,
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(99, 102, 241, 0.4)' : 'rgba(255, 255, 255, 0.3)',
+      borderColor: colors.brand.primaryBorder,
       shadowColor: '#000',
       shadowOffset: { width: 0, height: 4 },
       shadowOpacity: 0.25,
@@ -3591,7 +3591,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors, fontScale: number) => {
     scrollProgressPillText: {
       fontSize: 12,
       fontWeight: '700',
-      color: '#FFFFFF',
+      color: colors.text.primary,
       letterSpacing: 0.3,
     },
     scrollContent: {

@@ -1550,6 +1550,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
               pointerEvents="none"
               style={[
                 styles.scrollProgressPill,
+                embedded && styles.scrollProgressPillEmbedded,
                 { opacity: scrollPillOpacity },
               ]}
             >
@@ -2663,6 +2664,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => StyleSheet.create({
     shadowRadius: 6,
     elevation: 6,
     zIndex: 999,
+  },
+  scrollProgressPillEmbedded: {
+    bottom: 25,
   },
   scrollProgressPillText: {
     fontSize: 12,
