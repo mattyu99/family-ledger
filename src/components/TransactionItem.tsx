@@ -44,7 +44,10 @@ import {
   PlacedCardBadge,
 } from '../lib/transactionCardLayout';
 import { isPdfReceipt } from '../lib/receiptStorage';
-import { extractSingleLineMatchSnippet } from '../lib/searchHighlight';
+import {
+  extractSingleLineMatchSnippet,
+  isMatchLikelyVisibleInSingleLine,
+} from '../lib/searchHighlight';
 
 interface TransactionItemProps {
   transaction: Transaction;
@@ -1634,6 +1637,29 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
     badges: rawBadges,
   });
 
+  const hasRow1ExtraBadge =
+    row1Badges.length > 0 || isTransfer || Boolean(discountBadgeLabel);
+  const titleSafeUnits = hasRow1ExtraBadge ? 4.5 : 6;
+  const normalizedSearchLower = normalizedSearchQuery.toLowerCase();
+  const matchedTitleSnippet =
+    !matchedNoteSnippet &&
+    normalizedSearchQuery &&
+    titleText.toLowerCase().includes(normalizedSearchLower) &&
+    !isMatchLikelyVisibleInSingleLine(titleText, normalizedSearchQuery, titleSafeUnits)
+      ? extractSingleLineMatchSnippet(titleText, normalizedSearchQuery, 5)
+      : null;
+  const matchedCategorySnippet =
+    !matchedNoteSnippet &&
+    !matchedTitleSnippet &&
+    normalizedSearchQuery &&
+    category?.name &&
+    titleText !== category.name &&
+    category.name.toLowerCase().includes(normalizedSearchLower)
+      ? `分類：${category.name}`
+      : null;
+  const matchedSearchSnippet =
+    matchedNoteSnippet || matchedTitleSnippet || matchedCategorySnippet;
+
   const hasExtraBadges = row3Badges.length > 0;
 
   // 共用狀態／發票徽章渲染器，供第 1 行與第 3 行（中獎）一致複用
@@ -1953,8 +1979,8 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
           </View>
         </View>
 
-        {/* 第 2 行（純淨說明與基本元資料列）：一般顯示單行備註；若搜尋命中長備註則改獨立滿版列確保關鍵字完整可見 */}
-        {matchedNoteSnippet ? (
+        {/* 第 2 行（純淨說明與基本元資料列）：一般顯示單行備註；若搜尋命中長備註、長店名後段或分類名則改獨立滿版列確保關鍵字完整可見 */}
+        {matchedSearchSnippet ? (
           <>
             <View style={{ marginTop: 2 }}>
               <Text
@@ -1964,7 +1990,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                 maxFontSizeMultiplier={1.15}
               >
                 🔍 {renderHighlightedNodes(
-                  matchedNoteSnippet,
+                  matchedSearchSnippet,
                   normalizedSearchQuery,
                   highlightStyle,
                   'tx-note-hit'

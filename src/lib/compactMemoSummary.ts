@@ -267,8 +267,13 @@ export function buildCompactMemoDisplayData(params: {
     }
   }
 
-  // 若處於搜尋模式且關鍵字藏在內文／子清單中（非第 1 行標題），自動以命中片段覆寫副訊
-  const matchSnippet = extractMemoMatchSnippet(item.note, searchQuery, title);
+  // 若處於搜尋模式且關鍵字位於長標題後半段、內文／子清單或分類中，自動以命中片段覆寫副訊
+  const matchSnippet = extractMemoMatchSnippet(item.note, searchQuery, title, {
+    titleMaxVisibleUnits: 6,
+    leadingUnits: 5,
+    currentSubtitle: subtitle,
+    fallbackLabels: [parsedTitleClean, item.category?.name],
+  });
   if (matchSnippet) {
     subtitle = matchSnippet;
   }

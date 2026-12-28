@@ -228,4 +228,24 @@ describe('buildCompactMemoDisplayData', () => {
     });
     expect(hitTitle.subtitle).toContain('🔁 接力');
   });
+
+  it('搜尋字落在長標題後半段時，第 1 行保留原開頭且第 2 行自動補上定位片段', () => {
+    const tx = makeMemo({
+      note: '[🐛 問題反映] mo幣折抵顯示膠囊太長會擠壓金額',
+      is_settled: true,
+    });
+
+    const data = buildCompactMemoDisplayData({
+      item: tx,
+      payer: payerDad,
+      todayYmd: today,
+      searchQuery: '長',
+      context: 'daily_list',
+    });
+
+    expect(data.title).toBe('mo幣折抵顯示膠囊太長會擠壓金額');
+    expect(data.subtitle).toBe('🔍 …顯示膠囊太長會擠壓金額');
+    expect(data.subtitle).toContain('長');
+    expect(data.subtitle).not.toContain('問題反映');
+  });
 });
