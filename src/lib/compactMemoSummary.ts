@@ -14,6 +14,7 @@ import {
   isScholarshipBountyMemo,
 } from './groupOrder';
 import { isPdfReceipt } from './receiptStorage';
+import { extractMemoMatchSnippet } from './searchHighlight';
 
 export type CompactMemoBadgeTone =
   | 'completed'
@@ -130,6 +131,7 @@ export function buildCompactMemoDisplayData(params: {
   linkedTargetsCount?: number;
   knownMemberNames?: string[];
   todayYmd?: string;
+  searchQuery?: string;
   context: 'pinned_board' | 'daily_list';
 }): CompactMemoDisplayData {
   const {
@@ -138,6 +140,7 @@ export function buildCompactMemoDisplayData(params: {
     completer,
     linkedTargetsCount = 0,
     knownMemberNames = [],
+    searchQuery,
     context,
   } = params;
 
@@ -262,6 +265,12 @@ export function buildCompactMemoDisplayData(params: {
     } else {
       subtitle = '生活記事';
     }
+  }
+
+  // 若處於搜尋模式且關鍵字藏在內文／子清單中（非第 1 行標題），自動以命中片段覆寫副訊
+  const matchSnippet = extractMemoMatchSnippet(item.note, searchQuery, title);
+  if (matchSnippet) {
+    subtitle = matchSnippet;
   }
 
   // 第 2 行右側極簡歸屬標籤

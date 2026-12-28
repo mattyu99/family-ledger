@@ -1,6 +1,10 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, TouchableOpacity, View } from 'react-native';
 import { Text } from './common/Text';
+import {
+  getSearchHighlightTextStyle,
+  renderHighlightedNodes,
+} from './common/HighlightText';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeColors } from '../theme/colors';
 import { CompactMemoBadgeTone, CompactMemoDisplayData } from '../lib/compactMemoSummary';
@@ -8,6 +12,7 @@ import { CompactMemoBadgeTone, CompactMemoDisplayData } from '../lib/compactMemo
 export interface CompactMemoRowProps {
   data: CompactMemoDisplayData;
   variant: 'pinned_board' | 'daily_list';
+  searchQuery?: string;
   isLastInGroup?: boolean;
   isLastViewed?: boolean;
   onPress: () => void;
@@ -22,6 +27,7 @@ export interface CompactMemoRowProps {
 export const CompactMemoRow: React.FC<CompactMemoRowProps> = ({
   data,
   variant,
+  searchQuery,
   isLastInGroup = false,
   isLastViewed = false,
   onPress,
@@ -29,6 +35,7 @@ export const CompactMemoRow: React.FC<CompactMemoRowProps> = ({
 }) => {
   const { isDark, colors } = useTheme();
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
+  const highlightStyle = useMemo(() => getSearchHighlightTextStyle(isDark), [isDark]);
 
   const badgeColors = useMemo(
     () => getBadgeToneColors(data.statusBadge?.tone, isDark, colors),
@@ -94,7 +101,7 @@ export const CompactMemoRow: React.FC<CompactMemoRowProps> = ({
             ellipsizeMode="tail"
             maxFontSizeMultiplier={1.12}
           >
-            {data.title}
+            {renderHighlightedNodes(data.title, searchQuery, highlightStyle, 'cm-title')}
           </Text>
 
           {data.statusBadge && (
@@ -133,7 +140,7 @@ export const CompactMemoRow: React.FC<CompactMemoRowProps> = ({
             ellipsizeMode="tail"
             maxFontSizeMultiplier={1.08}
           >
-            {data.subtitle}
+            {renderHighlightedNodes(data.subtitle, searchQuery, highlightStyle, 'cm-sub')}
           </Text>
 
           <Text

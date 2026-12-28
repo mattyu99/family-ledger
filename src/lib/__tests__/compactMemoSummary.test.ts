@@ -201,4 +201,31 @@ describe('buildCompactMemoDisplayData', () => {
     expect(boardData.ownerLabel).toBe('👤 個人');
     expect(listData.ownerLabel).toBe('👤 個人');
   });
+
+  it('搜尋字命中子清單後段時，副標題自動切換為命中片段且標題命中時不重複覆寫', () => {
+    const tx = makeMemo({
+      note: '[🩺 健康用藥] 媽媽慢箋領藥\n- [ ] 攜帶健保卡與處方箋\n- [ ] 確認降血壓藥數量是否足夠',
+      reminder_date: '2026-12-28',
+      reminder_relay: true,
+      is_pinned: true,
+    });
+
+    const hitBody = buildCompactMemoDisplayData({
+      item: tx,
+      payer: payerMom,
+      todayYmd: today,
+      searchQuery: '血壓藥',
+      context: 'pinned_board',
+    });
+    expect(hitBody.subtitle).toBe('🔍 確認降血壓藥數量是否足夠');
+
+    const hitTitle = buildCompactMemoDisplayData({
+      item: tx,
+      payer: payerMom,
+      todayYmd: today,
+      searchQuery: '慢箋',
+      context: 'pinned_board',
+    });
+    expect(hitTitle.subtitle).toContain('🔁 接力');
+  });
 });

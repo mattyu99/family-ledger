@@ -125,6 +125,10 @@ export interface TransactionsScreenProps {
   setCloudSyncViewMode?: (mode: CloudSyncViewMode) => void;
   cloudSyncTypeFilter?: CloudSyncChangeFilter;
   setCloudSyncTypeFilter?: (filter: CloudSyncChangeFilter) => void;
+  searchQuery?: string;
+  setSearchQuery?: (query: string) => void;
+  transactionTypeFilter?: 'all' | 'financial' | 'memo';
+  setTransactionTypeFilter?: (filter: 'all' | 'financial' | 'memo') => void;
 }
 
 export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
@@ -153,6 +157,10 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   setCloudSyncViewMode: propSetCloudSyncViewMode,
   cloudSyncTypeFilter: propCloudSyncTypeFilter,
   setCloudSyncTypeFilter: propSetCloudSyncTypeFilter,
+  searchQuery: propSearchQuery,
+  setSearchQuery: propSetSearchQuery,
+  transactionTypeFilter: propTransactionTypeFilter,
+  setTransactionTypeFilter: propSetTransactionTypeFilter,
 }) => {
   const { isDark, colors } = useTheme();
   const { fontScale } = useFontSize();
@@ -189,8 +197,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const internalScrollRef = useRef<ScrollView>(null);
   const activeScrollRef = scrollRef || internalScrollRef;
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [transactionTypeFilter, setTransactionTypeFilter] = useState<'all' | 'financial' | 'memo'>('all');
+  const [internalSearchQuery, setInternalSearchQuery] = useState('');
+  const [internalTransactionTypeFilter, setInternalTransactionTypeFilter] = useState<'all' | 'financial' | 'memo'>('all');
+  const searchQuery = propSearchQuery ?? internalSearchQuery;
+  const setSearchQuery = propSetSearchQuery ?? setInternalSearchQuery;
+  const transactionTypeFilter = propTransactionTypeFilter ?? internalTransactionTypeFilter;
+  const setTransactionTypeFilter = propSetTransactionTypeFilter ?? setInternalTransactionTypeFilter;
   const [internalCloudSyncViewMode, setInternalCloudSyncViewMode] = useState<CloudSyncViewMode>('off');
   const [internalCloudSyncTypeFilter, setInternalCloudSyncTypeFilter] = useState<CloudSyncChangeFilter>('all');
   const [isDuplicateFilterActive, setIsDuplicateFilterActive] = useState<boolean>(false);
@@ -285,7 +297,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         activeScrollRef.current?.scrollTo({ y: targetY, animated: false });
       }
     },
-    [activeScrollRef, clearScrollPill, getStickyThresholdY]
+    [activeScrollRef, clearScrollPill, getStickyThresholdY, setTransactionTypeFilter]
   );
 
   const handleSelectCloudSyncType = useCallback(
@@ -3252,6 +3264,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                     linkedTargetsCount: (linkedTargetsByMemoId.get(item.id) ?? []).length,
                     knownMemberNames,
                     todayYmd,
+                    searchQuery,
                     context: 'pinned_board',
                   });
                   return (
@@ -3259,6 +3272,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                       key={item.id}
                       data={compactData}
                       variant="pinned_board"
+                      searchQuery={searchQuery}
                       isLastInGroup={idx === visibleTopBoardMemos.length - 1}
                       isLastViewed={item.id === lastViewedTxId}
                       onPress={() => {
@@ -3302,6 +3316,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                       viewingMemberId={filterMemberId}
                       isLastViewed={item.id === lastViewedTxId}
                       hideDateInCard={false}
+                      searchQuery={searchQuery}
                       precomputedLinkedTargets={linkedTargetsByMemoId.get(item.id) ?? []}
                       onPress={tx => {
                         setLastViewedTxId(tx.id);
@@ -3333,6 +3348,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                       viewingMemberId={filterMemberId}
                       isLastViewed={item.id === lastViewedTxId}
                       hideDateInCard={false}
+                      searchQuery={searchQuery}
                       precomputedLinkedTargets={linkedTargetsByMemoId.get(item.id) ?? []}
                       onPress={tx => {
                         setLastViewedTxId(tx.id);
@@ -3429,6 +3445,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                     linkedTargetsCount: (linkedTargetsByMemoId.get(item.id) ?? []).length,
                     knownMemberNames,
                     todayYmd,
+                    searchQuery,
                     context: 'daily_list',
                   });
                   return (
@@ -3436,6 +3453,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                       key={item.id}
                       data={compactData}
                       variant="daily_list"
+                      searchQuery={searchQuery}
                       isLastInGroup={idx === group.items.length - 1}
                       isLastViewed={item.id === lastViewedTxId}
                       onPress={() => {
@@ -3461,6 +3479,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                     isLastInGroup={idx === group.items.length - 1}
                     prevItemIsMemo={idx > 0 && group.items[idx - 1].type === 'memo'}
                     nextItemIsMemo={idx < group.items.length - 1 && group.items[idx + 1].type === 'memo'}
+                    searchQuery={searchQuery}
                     precomputedLinkedMemo={item.type !== 'memo' ? (linkedMemoByTxId.get(item.id) ?? null) : undefined}
                     precomputedLinkedTargets={item.type === 'memo' ? (linkedTargetsByMemoId.get(item.id) ?? []) : undefined}
                     onPress={tx => {

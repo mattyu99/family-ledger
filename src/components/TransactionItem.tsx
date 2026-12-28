@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View, StyleSheet, TouchableOpacity, Linking, Platform, useWindowDimensions } from 'react-native';
 import { Text } from './common/Text';
+import { getSearchHighlightTextStyle, renderHighlightedNodes } from './common/HighlightText';
 import { showAlert, showConfirm } from '../lib/alert';
 
 import { Transaction } from '../types/database';
@@ -43,6 +44,7 @@ import {
   PlacedCardBadge,
 } from '../lib/transactionCardLayout';
 import { isPdfReceipt } from '../lib/receiptStorage';
+import { extractSingleLineMatchSnippet } from '../lib/searchHighlight';
 
 interface TransactionItemProps {
   transaction: Transaction;
@@ -55,6 +57,7 @@ interface TransactionItemProps {
   nextItemIsMemo?: boolean;
   precomputedLinkedMemo?: Transaction | null;
   precomputedLinkedTargets?: Transaction[];
+  searchQuery?: string;
   onPress?: (transaction: Transaction) => void;
   onCompleteMemo?: (transaction: Transaction) => void;
   onTogglePinMemo?: (transaction: Transaction) => void;
@@ -72,6 +75,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
   nextItemIsMemo = false,
   precomputedLinkedMemo,
   precomputedLinkedTargets,
+  searchQuery,
   onPress,
   onCompleteMemo,
   onTogglePinMemo,
@@ -100,6 +104,8 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
   const { isDark, colors } = useTheme();
   const { fontScale } = useFontSize();
   const { width: windowWidth } = useWindowDimensions();
+  const normalizedSearchQuery = (searchQuery || '').trim();
+  const highlightStyle = useMemo(() => getSearchHighlightTextStyle(isDark), [isDark]);
 
   const [isGroupOrderAppendOpen, setIsGroupOrderAppendOpen] = useState(false);
   const [isGroupOrderCounterOpen, setIsGroupOrderCounterOpen] = useState(false);
@@ -253,12 +259,12 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
       return res;
     })();
 
-    // 正文超連結自動識別與點擊開啟支援
+    // 正文超連結自動識別與點擊開啟支援（兼顧搜尋關鍵字高亮）
     const renderContentWithLinks = (content: string, isCompleted: boolean) => {
       const urlRegex = /(https?:\/\/[^\s]+)/g;
       const parts = content.split(urlRegex);
       if (parts.length === 1) {
-        return content;
+        return renderHighlightedNodes(content, normalizedSearchQuery, highlightStyle, 'memo-body');
       }
       return parts.map((part, index) => {
         if (part.match(urlRegex)) {
@@ -271,11 +277,15 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                 Linking.openURL(part).catch(() => {});
               }}
             >
-              {part}
+              {renderHighlightedNodes(part, normalizedSearchQuery, highlightStyle, `memo-url-${index}`)}
             </Text>
           );
         }
-        return part;
+        return (
+          <React.Fragment key={index}>
+            {renderHighlightedNodes(part, normalizedSearchQuery, highlightStyle, `memo-txt-${index}`)}
+          </React.Fragment>
+        );
       });
     };
 
@@ -382,7 +392,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
               allowFontScaling={false}
               maxFontSizeMultiplier={1.08}
             >
-              {memoData.title}
+              {renderHighlightedNodes(memoData.title, normalizedSearchQuery, highlightStyle, 'memo-title')}
             </Text>
           </View>
 
@@ -466,7 +476,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
               <Text style={styles.groupOrderIcon}>{boardUi.icon}</Text>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.groupOrderText, isDark && { color: '#FCD34D' }]} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
-                  {boardUi.summaryText}
+                  {renderHighlightedNodes(boardUi.summaryText, normalizedSearchQuery, highlightStyle, 'memo-board')}
                 </Text>
                 {groupOrderSummary.deadlineInfo?.hasDeadline && (
                   <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 3 }}>
@@ -693,11 +703,16 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                           allowFontScaling={false}
                           maxFontSizeMultiplier={1.1}
                         >
-                          {formatCollaborativeItemDisplayText({
-                            title: voteOpt.title,
-                            specs: voteOpt.specs,
-                            price: voteOpt.price,
-                          })}
+                          {renderHighlightedNodes(
+                            formatCollaborativeItemDisplayText({
+                              title: voteOpt.title,
+                              specs: voteOpt.specs,
+                              price: voteOpt.price,
+                            }),
+                            normalizedSearchQuery,
+                            highlightStyle,
+                            `vote-title-${voteOpt.lineIndex}`
+                          )}
                         </Text>
                         <Text
                           style={[
@@ -707,7 +722,12 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                           allowFontScaling={false}
                           maxFontSizeMultiplier={1.08}
                         >
-                          {voteOpt.voteCount > 0 ? `${voteOpt.voteCount} 票 · ${voteOpt.voters.join('、')}` : '尚無人投票'}
+                          {renderHighlightedNodes(
+                            voteOpt.voteCount > 0 ? `${voteOpt.voteCount} 票 · ${voteOpt.voters.join('、')}` : '尚無人投票',
+                            normalizedSearchQuery,
+                            highlightStyle,
+                            `vote-sub-${voteOpt.lineIndex}`
+                          )}
                         </Text>
                         {voteOpt.replies && voteOpt.replies.length > 0 && (
                           <View style={styles.itemRepliesRow}>
@@ -729,7 +749,12 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                                   ]}
                                   numberOfLines={1}
                                 >
-                                  💬 {r.memberName.replace(/^[💬🗨️🗯️\s]+/, '')}：{r.text}
+                                  💬 {renderHighlightedNodes(
+                                    `${r.memberName.replace(/^[💬🗨️🗯️\s]+/, '')}：${r.text}`,
+                                    normalizedSearchQuery,
+                                    highlightStyle,
+                                    `vote-rep-${voteOpt.lineIndex}-${rIdx}`
+                                  )}
                                 </Text>
                               </View>
                             ))}
@@ -829,7 +854,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                         allowFontScaling={false}
                         maxFontSizeMultiplier={1.1}
                       >
-                        {item.text}
+                        {renderHighlightedNodes(item.text, normalizedSearchQuery, highlightStyle, `chk-${item.index}`)}
                       </Text>
                       {(dateBadge || (item.replies && item.replies.length > 0)) && (
                         <View style={styles.checklistItemMetaRow}>
@@ -874,7 +899,12 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                                 ]}
                                 numberOfLines={1}
                               >
-                                💬 {r.memberName.replace(/^[💬🗨️🗯️\s]+/, '')}：{r.text}
+                                💬 {renderHighlightedNodes(
+                                  `${r.memberName.replace(/^[💬🗨️🗯️\s]+/, '')}：${r.text}`,
+                                  normalizedSearchQuery,
+                                  highlightStyle,
+                                  `chk-rep-${item.index}-${rIdx}`
+                                )}
                               </Text>
                             </View>
                           ))}
@@ -1434,6 +1464,10 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
   const singleLineNote = displayNote.replace(/\s*\r?\n\s*/g, ' ').trim();
   const noteContent = singleLineNote;
   const hasNote = !!noteContent;
+  const matchedNoteSnippet =
+    hasNote && normalizedSearchQuery
+      ? extractSingleLineMatchSnippet(noteContent, normalizedSearchQuery, 6)
+      : null;
   const hasRecentlySynced = isPendingCloudReviewTransaction(transaction);
 
   // 估算卡片內部可用橫向寬度（螢幕寬度扣除清單邊距、卡片內距與左側圓形圖示區）
@@ -1706,6 +1740,59 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
     );
   };
 
+  const metaRowElement = (
+    <View style={styles.metaRow}>
+      {!!paymentLabel && (
+        <View
+          style={[
+            styles.paymentBadge,
+            isTransfer && styles.transferSourceBadge,
+            { borderColor: `${paymentLabel.color}35`, backgroundColor: `${paymentLabel.color}12` },
+          ]}
+        >
+          <Text style={styles.paymentBadgeIcon}>{paymentLabel.icon}</Text>
+          <Text
+            style={[styles.paymentBadgeText, { color: paymentLabel.color }]}
+            numberOfLines={1}
+            ellipsizeMode="tail"
+            maxFontSizeMultiplier={1.08}
+          >
+            {paymentDisplayText}
+          </Text>
+        </View>
+      )}
+      <Text
+        style={[
+          styles.payerTag,
+          {
+            backgroundColor: colors.background.cardSubtle,
+            color: colors.text.secondary,
+          },
+        ]}
+        numberOfLines={1}
+        ellipsizeMode="tail"
+        maxFontSizeMultiplier={1.15}
+      >
+        {payerDisplayText}
+      </Text>
+      {!hideDateInCard && (
+        <Text
+          style={[styles.dateText, { color: colors.text.muted }]}
+          maxFontSizeMultiplier={1.2}
+        >
+          {formattedDate}
+        </Text>
+      )}
+      {hasRecentlySynced && (
+        <View style={[styles.syncedInlineBadge, isDark && styles.syncedInlineBadgeDark]}>
+          <Text style={styles.syncedInlineText} disableScaling>
+            ✨
+          </Text>
+        </View>
+      )}
+    </View>
+  );
+
   return (
     <TouchableOpacity
       activeOpacity={0.7}
@@ -1781,7 +1868,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
             ellipsizeMode="tail"
             maxFontSizeMultiplier={1.2}
           >
-            {titleText}
+            {renderHighlightedNodes(titleText, normalizedSearchQuery, highlightStyle, 'tx-title')}
           </Text>
           <View style={styles.topRightGroup}>
             {row1Badges.map((b) => renderStatusBadge(b, 'r1'))}
@@ -1862,69 +1949,48 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
           </View>
         </View>
 
-        {/* 第 2 行（純淨說明與基本元資料列）：左備註（單行），右 [付款方式] + [成員／流向] + [✨] */}
-        <View style={[styles.bottomRow, !hasNote && styles.bottomRowAlignEnd]}>
-          {hasNote && (
-            <Text
-              style={[styles.noteText, { color: colors.text.secondary }]}
-              numberOfLines={1}
-              ellipsizeMode="tail"
-              maxFontSizeMultiplier={1.2}
-            >
-              {noteContent}
-            </Text>
-          )}
-          <View style={styles.metaRow}>
-            {!!paymentLabel && (
-              <View
-                style={[
-                  styles.paymentBadge,
-                  isTransfer && styles.transferSourceBadge,
-                  { borderColor: `${paymentLabel.color}35`, backgroundColor: `${paymentLabel.color}12` },
-                ]}
-              >
-                <Text style={styles.paymentBadgeIcon}>{paymentLabel.icon}</Text>
-                <Text
-                  style={[styles.paymentBadgeText, { color: paymentLabel.color }]}
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                  maxFontSizeMultiplier={1.08}
-                >
-                  {paymentDisplayText}
-                </Text>
-              </View>
-            )}
-            <Text
-              style={[
-                styles.payerTag,
-                {
-                  backgroundColor: colors.background.cardSubtle,
-                  color: colors.text.secondary,
-                },
-              ]}
-              numberOfLines={1}
-              ellipsizeMode="tail"
-              maxFontSizeMultiplier={1.15}
-            >
-              {payerDisplayText}
-            </Text>
-            {!hideDateInCard && (
+        {/* 第 2 行（純淨說明與基本元資料列）：一般顯示單行備註；若搜尋命中長備註則改獨立滿版列確保關鍵字完整可見 */}
+        {matchedNoteSnippet ? (
+          <>
+            <View style={{ marginTop: 2 }}>
               <Text
-                style={[styles.dateText, { color: colors.text.muted }]}
+                style={[styles.noteText, { color: colors.text.secondary, marginRight: 0 }]}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                maxFontSizeMultiplier={1.15}
+              >
+                🔍 {renderHighlightedNodes(
+                  matchedNoteSnippet,
+                  normalizedSearchQuery,
+                  highlightStyle,
+                  'tx-note-hit'
+                )}
+              </Text>
+            </View>
+            <View style={[styles.bottomRow, styles.bottomRowAlignEnd, { marginTop: 2 }]}>
+              {metaRowElement}
+            </View>
+          </>
+        ) : (
+          <View style={[styles.bottomRow, !hasNote && styles.bottomRowAlignEnd]}>
+            {hasNote && (
+              <Text
+                style={[styles.noteText, { color: colors.text.secondary }]}
+                numberOfLines={1}
+                ellipsizeMode="tail"
                 maxFontSizeMultiplier={1.2}
               >
-                {formattedDate}
+                {renderHighlightedNodes(
+                  noteContent,
+                  normalizedSearchQuery,
+                  highlightStyle,
+                  'tx-note'
+                )}
               </Text>
             )}
-            {hasRecentlySynced && (
-              <View style={[styles.syncedInlineBadge, isDark && styles.syncedInlineBadgeDark]}>
-                <Text style={styles.syncedInlineText} disableScaling>
-                  ✨
-                </Text>
-              </View>
-            )}
+            {metaRowElement}
           </View>
-        </View>
+        )}
 
         {/* 第 3 行（中獎／已兌領醒目專區）：僅於發票中獎或已兌領時渲染 */}
         {hasExtraBadges && (

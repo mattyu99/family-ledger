@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.20';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.20 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 48;
+export const APP_BUILD_REVISION = 49;
 
-// 完整版本字串 (例如 "1.0.20.48")
+// 完整版本字串 (例如 "1.0.20.49")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-16 ~ 2026-12-28',
     title: '家庭學校與課後課表管家、分角色推播提醒、拍照雲端防護與 LINE 明日上學快報',
     highlights: [
+      '🔍 明細搜尋高亮與跨頁保留：搜尋記帳或生活記事時自動標註關鍵字並定位長發票明細與子清單命中片段，切往生活待辦執行後返回明細仍保留原搜尋與篩選狀態。',
       '📋 明細頁精簡記事與直達待辦：明細「全部」頁籤將頂部置頂與進行中活動整合為精簡看板、按日記事改為雙行輕量呈現，點一下即直達生活待辦高光執行；切到「記事」頁籤仍可檢視完整卡片。',
       '📚 生活頁分工與查詢體驗升級：移除待辦頁重複的新增按鈕統一由明細頁輸入；「週課表」更名為「課表排程」且本人無課表時自動顯示全家，行事曆選日鈕標示月曆更直覺。',
       '⚡ 桌面小工具背景喚醒直達修復：修復 App 留在背景時點擊桌面小工具偶爾只跳回明細頁卻未開啟對應功能的問題，確保每次點擊都能即時直達記帳、掃發票、待辦或手機條碼。',

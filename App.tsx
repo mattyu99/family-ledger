@@ -249,6 +249,39 @@ const AppContent: React.FC = () => {
   const [filterModalType, setFilterModalType] = useState<'month' | 'member' | null>(null);
   const [cloudSyncViewMode, setCloudSyncViewMode] = useState<CloudSyncViewMode>('off');
   const [cloudSyncTypeFilter, setCloudSyncTypeFilter] = useState<CloudSyncChangeFilter>('all');
+  const [txFilterByLedger, setTxFilterByLedger] = useState<{
+    ledgerId: string;
+    searchQuery: string;
+    typeFilter: 'all' | 'financial' | 'memo';
+  }>({
+    ledgerId: currentLedger.id,
+    searchQuery: '',
+    typeFilter: 'all',
+  });
+  const txSearchQuery =
+    txFilterByLedger.ledgerId === currentLedger.id ? txFilterByLedger.searchQuery : '';
+  const txTypeFilter =
+    txFilterByLedger.ledgerId === currentLedger.id ? txFilterByLedger.typeFilter : 'all';
+  const setTxSearchQuery = useCallback(
+    (query: string) => {
+      setTxFilterByLedger((prev) =>
+        prev.ledgerId === currentLedger.id
+          ? { ...prev, searchQuery: query }
+          : { ledgerId: currentLedger.id, searchQuery: query, typeFilter: 'all' }
+      );
+    },
+    [currentLedger.id]
+  );
+  const setTxTypeFilter = useCallback(
+    (typeFilter: 'all' | 'financial' | 'memo') => {
+      setTxFilterByLedger((prev) =>
+        prev.ledgerId === currentLedger.id
+          ? { ...prev, typeFilter }
+          : { ledgerId: currentLedger.id, searchQuery: '', typeFilter }
+      );
+    },
+    [currentLedger.id]
+  );
 
   // 統計月份狀態
   const [analyticsMonth, setAnalyticsMonth] = useState<string>(() => {
@@ -1552,6 +1585,10 @@ const AppContent: React.FC = () => {
             setCloudSyncViewMode={setCloudSyncViewMode}
             cloudSyncTypeFilter={cloudSyncTypeFilter}
             setCloudSyncTypeFilter={setCloudSyncTypeFilter}
+            searchQuery={txSearchQuery}
+            setSearchQuery={setTxSearchQuery}
+            transactionTypeFilter={txTypeFilter}
+            setTransactionTypeFilter={setTxTypeFilter}
           />
         )}
 
