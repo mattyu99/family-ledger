@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
   AppState,
+  Easing,
   Modal,
   Platform,
   ScrollView,
@@ -43,6 +45,12 @@ import { LedgerTimetable, Transaction } from '../types/database';
 
 export type LifeSubTab = 'todo' | 'calendar' | 'weekly';
 type CalendarViewMode = 'today' | 'tomorrow' | 'agenda' | 'date';
+
+const SUB_TAB_ORDER: Record<LifeSubTab, number> = {
+  todo: 0,
+  calendar: 1,
+  weekly: 2,
+};
 
 const WEEKDAY_HEADERS = ['日', '一', '二', '三', '四', '五', '六'];
 
@@ -228,6 +236,32 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
   }, [isViewingAllMembers, selectedCalendarMember, calendarMemberFilter, currentUser?.id]);
 
   // 課表排程唯讀檢視狀態（智慧預設：本人有課表看「我的」，無本人課表則自動切「全家」）
+  const prevSubTabRef = useRef<LifeSubTab>(activeSubTab);
+  const pageOpacity = useRef(new Animated.Value(1)).current;
+  const pageTranslateX = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (prevSubTabRef.current === activeSubTab) return;
+    const dir = SUB_TAB_ORDER[activeSubTab] > SUB_TAB_ORDER[prevSubTabRef.current] ? 1 : -1;
+    prevSubTabRef.current = activeSubTab;
+    pageOpacity.setValue(0.35);
+    pageTranslateX.setValue(dir * 16);
+    Animated.parallel([
+      Animated.timing(pageOpacity, {
+        toValue: 1,
+        duration: 170,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: Platform.OS !== 'web',
+      }),
+      Animated.timing(pageTranslateX, {
+        toValue: 0,
+        duration: 170,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: Platform.OS !== 'web',
+      }),
+    ]).start();
+  }, [activeSubTab, pageOpacity, pageTranslateX]);
+
   const weeklyScopeManualRef = useRef(false);
   const [weeklyScope, setWeeklyScope] = useState<LifeCalendarScope>('all');
   const activeTimetables = useMemo(
@@ -873,14 +907,16 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
 
   return (
     <View style={styles.root}>
-      {/* ==================== 頂部 3 平級子分頁（待辦 → 行事曆 → 週課表） ==================== */}
+      {/* ==================== 頂部 3 平級子分頁（資料夾連通頁籤：待辦 → 行事曆 → 課表排程） ==================== */}
       <View style={styles.subTabBarWrap}>
+        <View style={styles.subTabBaseline} pointerEvents="none" />
         <View style={styles.subTabBar}>
           <TouchableOpacity
             style={[styles.subTabBtn, activeSubTab === 'todo' && styles.subTabBtnActive]}
             activeOpacity={0.75}
             onPress={() => onChangeSubTab('todo')}
           >
+            {activeSubTab === 'todo' && <View style={styles.subTabActiveTopBar} />}
             <View style={styles.subTabInnerRow}>
               <Text
                 style={[styles.subTabText, activeSubTab === 'todo' && styles.subTabTextActive]}
@@ -906,6 +942,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
             activeOpacity={0.75}
             onPress={() => onChangeSubTab('calendar')}
           >
+            {activeSubTab === 'calendar' && <View style={styles.subTabActiveTopBar} />}
             <Text
               style={[styles.subTabText, activeSubTab === 'calendar' && styles.subTabTextActive]}
               numberOfLines={1}
@@ -922,6 +959,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
             activeOpacity={0.75}
             onPress={() => onChangeSubTab('weekly')}
           >
+            {activeSubTab === 'weekly' && <View style={styles.subTabActiveTopBar} />}
             <Text
               style={[styles.subTabText, activeSubTab === 'weekly' && styles.subTabTextActive]}
               numberOfLines={1}
@@ -935,6 +973,12 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
         </View>
       </View>
 
+      <Animated.View
+        style={[
+          styles.subTabContentStage,
+          { opacity: pageOpacity, transform: [{ translateX: pageTranslateX }] },
+        ]}
+      >
       {/* ==================== 子頁 2：📅 行事曆 ==================== */}
       {activeSubTab === 'calendar' && (
         <View style={{ flex: 1 }}>
@@ -943,7 +987,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
             <HorizontalScrollView
               showsHorizontalScrollIndicator={false}
               showScrollHints
-              scrollHintBgColor={colors.background.card}
+              scrollHintBgColor={colors.background.canvas}
               contentContainerStyle={styles.calFilterScrollContent}
             >
               <TouchableOpacity
@@ -1370,7 +1414,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                   <HorizontalScrollView
                     showsHorizontalScrollIndicator={false}
                     showScrollHints
-                    scrollHintBgColor={colors.background.card}
+                    scrollHintBgColor={colors.background.canvas}
                     contentContainerStyle={styles.weeklySwitcherContent}
                   >
                     {filteredWeeklyTimetables.map((tt) => {
@@ -1453,6 +1497,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
           )}
         </View>
       )}
+      </Animated.View>
 
       {/* ==================== 單日臨時異動編輯彈窗（僅 override） ==================== */}
       <TimetableEditorModal
@@ -1952,44 +1997,80 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
   );
 };
 
-const getStyles = (isDark: boolean, colors: ThemeColors) =>
-  StyleSheet.create({
+const getStyles = (isDark: boolean, colors: ThemeColors) => {
+  const folderWellBg = isDark
+    ? colors.background.root === colors.background.canvas
+      ? '#0B0D11'
+      : colors.background.root
+    : colors.background.cardSubtle;
+  const folderBorderColor = isDark ? colors.border.strong : colors.border.default;
+
+  return StyleSheet.create({
     root: {
       flex: 1,
       backgroundColor: colors.background.canvas,
     },
     subTabBarWrap: {
-      backgroundColor: colors.background.card,
-      paddingHorizontal: 12,
-      paddingTop: 10,
-      paddingBottom: 10,
-      borderBottomWidth: 1,
-      borderBottomColor: colors.border.default,
+      backgroundColor: folderWellBg,
+      paddingHorizontal: 10,
+      paddingTop: 8,
+      paddingBottom: 0,
+      position: 'relative',
+      zIndex: 4,
+    },
+    subTabBaseline: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: 1,
+      backgroundColor: folderBorderColor,
+      zIndex: 1,
     },
     subTabBar: {
       flexDirection: 'row',
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
-      borderRadius: 12,
-      padding: 3,
+      alignItems: 'flex-end',
       gap: 4,
+      zIndex: 2,
     },
     subTabBtn: {
       flex: 1,
-      paddingVertical: 8,
+      minHeight: 38,
+      marginTop: 2,
+      marginBottom: 1,
+      paddingTop: 8,
+      paddingBottom: 8,
       paddingHorizontal: 6,
-      borderRadius: 9,
+      borderTopLeftRadius: 11,
+      borderTopRightRadius: 11,
+      borderBottomLeftRadius: 0,
+      borderBottomRightRadius: 0,
       alignItems: 'center',
       justifyContent: 'center',
+      backgroundColor: 'transparent',
+      borderWidth: 1,
+      borderBottomWidth: 0,
+      borderColor: 'transparent',
+      position: 'relative',
+      overflow: 'hidden',
     },
     subTabBtnActive: {
-      backgroundColor: colors.background.card,
-      borderWidth: isDark ? 1 : 0,
-      borderColor: isDark ? colors.brand.primaryBorder : 'transparent',
-      shadowColor: '#000',
-      shadowOpacity: isDark ? 0.25 : 0.08,
-      shadowRadius: 3,
-      shadowOffset: { width: 0, height: 1 },
-      elevation: 1,
+      backgroundColor: colors.background.canvas,
+      borderColor: folderBorderColor,
+      borderBottomWidth: 0,
+      marginTop: 0,
+      marginBottom: -1,
+      paddingTop: 10,
+      paddingBottom: 11,
+      zIndex: 3,
+    },
+    subTabActiveTopBar: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      height: 3,
+      backgroundColor: colors.brand.primary,
     },
     subTabInnerRow: {
       flexDirection: 'row',
@@ -1999,12 +2080,20 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     subTabText: {
       fontSize: 13.5,
-      fontWeight: '700',
+      fontWeight: '600',
       color: colors.text.secondary,
+      opacity: 0.85,
     },
     subTabTextActive: {
+      fontSize: 14,
       color: colors.brand.primaryText,
       fontWeight: '800',
+      opacity: 1,
+    },
+    subTabContentStage: {
+      flex: 1,
+      backgroundColor: colors.background.canvas,
+      zIndex: 1,
     },
     subTabBadge: {
       minWidth: 17,
@@ -2023,11 +2112,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
 
     // 行事曆控制列
     calControlBox: {
-      backgroundColor: colors.background.card,
-      paddingTop: 8,
-      paddingBottom: 10,
-      borderBottomWidth: 1,
-      borderBottomColor: colors.border.default,
+      backgroundColor: colors.background.canvas,
+      paddingTop: 10,
+      paddingBottom: 6,
       gap: 8,
     },
     calFilterScrollContent: {
@@ -2039,7 +2126,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     filterChip: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: isDark ? colors.background.cardSubtle : colors.background.canvas,
+      backgroundColor: colors.background.card,
       paddingVertical: 6,
       paddingHorizontal: 10,
       borderRadius: 18,
@@ -2074,7 +2161,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     filterQuickToggleChip: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: isDark ? colors.background.cardSubtle : colors.background.canvas,
+      backgroundColor: colors.background.card,
       paddingVertical: 6,
       paddingHorizontal: 10,
       borderRadius: 18,
@@ -2116,7 +2203,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     scopeSwitch: {
       flexDirection: 'row',
-      backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
+      backgroundColor: colors.background.card,
       borderRadius: 9,
       padding: 2,
       borderWidth: 1,
@@ -2982,11 +3069,9 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.brand.onPrimary,
     },
     weeklyControlBar: {
-      backgroundColor: colors.background.card,
-      borderBottomWidth: 1,
-      borderBottomColor: colors.border.default,
-      paddingTop: 8,
-      paddingBottom: 8,
+      backgroundColor: colors.background.canvas,
+      paddingTop: 10,
+      paddingBottom: 6,
       gap: 8,
     },
     weeklySwitcherContent: {
@@ -2997,7 +3082,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingHorizontal: 12,
       paddingVertical: 7,
       borderRadius: 16,
-      backgroundColor: colors.background.cardSubtle,
+      backgroundColor: colors.background.card,
       borderWidth: 1,
       borderColor: colors.border.default,
     },
@@ -3046,7 +3131,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingHorizontal: 10,
       paddingVertical: 6,
       borderRadius: 10,
-      backgroundColor: colors.background.cardSubtle,
+      backgroundColor: colors.background.card,
       borderWidth: 1,
       borderColor: colors.border.default,
     },
@@ -3056,3 +3141,4 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.text.secondary,
     },
   });
+};
