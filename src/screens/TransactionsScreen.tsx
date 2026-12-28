@@ -2555,7 +2555,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           : `明細 · 共 ${transactions.length.toLocaleString()} 筆`;
         return (
           <View style={styles.sectionHeaderTitleRow}>
-            <View style={styles.ledgerSheetAccentBar} />
             <Text
               style={[styles.sectionInlineTitle, isDark && { color: colors.text.primary }]}
               numberOfLines={1}
@@ -3634,14 +3633,6 @@ const getStyles = (isDark: boolean, colors: ThemeColors, fontScale: number) => {
       opacity: 0.7,
       alignSelf: 'center',
       marginBottom: 6,
-    },
-    ledgerSheetAccentBar: {
-      width: 3.5,
-      height: 15,
-      borderRadius: 2,
-      backgroundColor: colors.brand.primary,
-      marginRight: 6,
-      flexShrink: 0,
     },
     ledgerSheetBody: {
       flexGrow: 1,
