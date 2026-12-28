@@ -21,6 +21,119 @@ export const isShoppingCarrierAccount = (
   acc?: Pick<PaymentAccount, 'type' | 'card_number'> | null
 ): boolean => Boolean(acc && acc.type === 'carrier' && !isMobileBarcodeAccount(acc));
 
+export type FinancialAccountGroupType =
+  | 'credit_card'
+  | 'stored_value'
+  | 'bank'
+  | 'cash'
+  | 'other';
+
+export interface FinancialAccountGroup {
+  type: FinancialAccountGroupType;
+  icon: string;
+  label: string;
+  unit: string;
+  accounts: PaymentAccount[];
+}
+
+export interface GroupAndSortFinancialAccountsOptions {
+  isPreferredAccount?: (acc: PaymentAccount) => boolean;
+}
+
+const FINANCIAL_ACCOUNT_GROUP_META: readonly {
+  type: FinancialAccountGroupType;
+  icon: string;
+  label: string;
+  unit: string;
+}[] = [
+  { type: 'credit_card', icon: '💳', label: '信用卡', unit: '張' },
+  { type: 'stored_value', icon: '🚌', label: '悠遊卡 / 儲值卡', unit: '張' },
+  { type: 'bank', icon: '🏦', label: '銀行帳戶', unit: '個' },
+  { type: 'cash', icon: '💵', label: '現金帳戶', unit: '個' },
+  { type: 'other', icon: '💳', label: '其他帳戶', unit: '個' },
+];
+
+const resolveFinancialGroupType = (type: AccountType): FinancialAccountGroupType => {
+  if (type === 'credit_card' || type === 'stored_value' || type === 'bank' || type === 'cash') {
+    return type;
+  }
+  return 'other';
+};
+
+const getBillingCycleSortKey = (billingCycleDate?: number | null): number => {
+  if (
+    typeof billingCycleDate === 'number' &&
+    Number.isInteger(billingCycleDate) &&
+    billingCycleDate >= 1 &&
+    billingCycleDate <= 31
+  ) {
+    return billingCycleDate;
+  }
+  return 999;
+};
+
+/**
+ * 將真實金融支付卡片與帳戶依分類分組並排序（排除發票載具）。
+ * - 分組順序：信用卡 ➔ 悠遊卡 / 儲值卡 ➔ 銀行帳戶 ➔ 現金帳戶 ➔ 其他帳戶（空分類不回傳）
+ * - 信用卡：結帳日由小到大（未設定排最後）➔ 本人優先 ➔ sort_order ➔ 名稱
+ * - 其他分類：本人優先 ➔ sort_order ➔ 名稱
+ */
+export const groupAndSortFinancialAccounts = (
+  accounts: PaymentAccount[],
+  options?: GroupAndSortFinancialAccountsOptions
+): FinancialAccountGroup[] => {
+  const buckets = new Map<FinancialAccountGroupType, PaymentAccount[]>();
+  const isPreferred = options?.isPreferredAccount;
+
+  for (const acc of accounts) {
+    if (!isFinancialPaymentAccount(acc)) continue;
+    const groupType = resolveFinancialGroupType(acc.type);
+    const list = buckets.get(groupType);
+    if (list) {
+      list.push(acc);
+    } else {
+      buckets.set(groupType, [acc]);
+    }
+  }
+
+  const compareCommon = (a: PaymentAccount, b: PaymentAccount): number => {
+    if (isPreferred) {
+      const aPref = isPreferred(a) ? 1 : 0;
+      const bPref = isPreferred(b) ? 1 : 0;
+      if (aPref !== bPref) return bPref - aPref;
+    }
+    const orderDiff = (a.sort_order ?? 0) - (b.sort_order ?? 0);
+    if (orderDiff !== 0) return orderDiff;
+    return (a.name || '').localeCompare(b.name || '', 'zh-Hant');
+  };
+
+  const groups: FinancialAccountGroup[] = [];
+  for (const meta of FINANCIAL_ACCOUNT_GROUP_META) {
+    const list = buckets.get(meta.type);
+    if (!list || list.length === 0) continue;
+
+    const sorted = [...list].sort((a, b) => {
+      if (meta.type === 'credit_card') {
+        const cycleDiff =
+          getBillingCycleSortKey(a.billing_cycle_date) -
+          getBillingCycleSortKey(b.billing_cycle_date);
+        if (cycleDiff !== 0) return cycleDiff;
+      }
+      return compareCommon(a, b);
+    });
+
+    groups.push({
+      type: meta.type,
+      icon: meta.icon,
+      label: meta.label,
+      unit: meta.unit,
+      accounts: sorted,
+    });
+  }
+
+  return groups;
+};
+
 /**
  * 清理並標準化信用卡發票載具代碼（支援逗號、全形逗號、分號、換行分隔並去重）。
  */

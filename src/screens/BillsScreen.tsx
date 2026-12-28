@@ -12,7 +12,11 @@ import { ThemeColors } from '../theme/colors';
 import { getCategoryIcon } from '../lib/icons';
 import { getRollingPendingBills, getRollingBillDueInfo, RollingBillDueInfo } from '../lib/recurring';
 import { resolveCardAccentColor } from '../lib/payment';
-import { isFinancialPaymentAccount, isShoppingCarrierAccount } from '../lib/paymentAccountForm';
+import {
+  groupAndSortFinancialAccounts,
+  isFinancialPaymentAccount,
+  isShoppingCarrierAccount,
+} from '../lib/paymentAccountForm';
 import { resolveFamilyMobileBarcodes } from '../lib/code39';
 import { SettingsGroupCard, SettingsRowItem } from '../components/settings';
 
@@ -55,12 +59,12 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
 
   const [billsScope, setBillsScope] = useState<'my' | 'all'>('my');
   const [isRecurringExpanded, setIsRecurringExpanded] = useState(false);
-  const [isAccountsExpanded, setIsAccountsExpanded] = useState(false);
+  const [accountGroupToggles, setAccountGroupToggles] = useState<Record<string, boolean>>({});
 
   const handleScopeChange = (nextScope: 'my' | 'all') => {
     setBillsScope(nextScope);
     setIsRecurringExpanded(false);
-    setIsAccountsExpanded(false);
+    setAccountGroupToggles({});
   };
 
   const isMatchedToCurrentUser = useMemo(() => {
@@ -212,10 +216,22 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
     : sortedRecurringRules.slice(0, COLLAPSED_RECURRING_LIMIT);
   const hiddenRecurringCount = Math.max(0, sortedRecurringRules.length - COLLAPSED_RECURRING_LIMIT);
 
-  const visiblePaymentAccounts = isAccountsExpanded
-    ? displayedFinancialAccounts
-    : displayedFinancialAccounts.slice(0, COLLAPSED_ACCOUNTS_LIMIT);
-  const hiddenAccountsCount = Math.max(0, displayedFinancialAccounts.length - COLLAPSED_ACCOUNTS_LIMIT);
+  const groupedFinancialAccounts = useMemo(
+    () =>
+      groupAndSortFinancialAccounts(displayedFinancialAccounts, {
+        isPreferredAccount: acc => isMatchedToCurrentUser(acc.user_id),
+      }),
+    [displayedFinancialAccounts, isMatchedToCurrentUser]
+  );
+
+  const defaultAccountsExpanded = displayedFinancialAccounts.length <= COLLAPSED_ACCOUNTS_LIMIT;
+
+  const toggleAccountGroup = (groupType: string) => {
+    setAccountGroupToggles(prev => ({
+      ...prev,
+      [groupType]: !(prev[groupType] ?? defaultAccountsExpanded),
+    }));
+  };
 
   const enabledPaymentMethods = useMemo(
     () => (paymentMethods || []).filter(m => m.is_enabled !== false),
@@ -433,107 +449,136 @@ export const BillsScreen: React.FC<BillsScreenProps> = ({
 
         <Text style={styles.sectionHeaderDesc}>
           {billsScope === 'my'
-            ? `僅列出「${currentUser?.display_name || '我'}」專屬之卡片與帳戶，點卡片可對帳`
+            ? `僅列出「${currentUser?.display_name || '我'}」專屬之卡片與帳戶，點分類展開、點卡片對帳`
             : isOwner
-            ? '管理信用卡結帳週期、悠遊卡、銀行與現金帳戶'
-            : '查看全家信用卡結帳日與悠遊卡即時餘額（全家純瀏覽模式）'}
+            ? '依分類折疊整理，信用卡依結帳日由小到大排序；點分類展開、點卡片對帳'
+            : '依分類查看全家卡片結帳日與悠遊卡即時餘額（純瀏覽模式）'}
         </Text>
 
-        {displayedFinancialAccounts.length > 0 ? (
+        {groupedFinancialAccounts.length > 0 ? (
           <View style={styles.listContainer}>
-            {visiblePaymentAccounts.map((acc, index) => {
-              const isCard = acc.type === 'credit_card';
-              const isStoredValue = acc.type === 'stored_value';
-              const canReconcileAccount = isCard || isStoredValue;
-              const cardholder = acc.user_id ? getMemberById(acc.user_id) : null;
-              const last4 = acc.last_four_digits || acc.card_number;
-              const isLast = index === visiblePaymentAccounts.length - 1 && hiddenAccountsCount === 0;
-
-              const defaultIcon = isCard
-                ? '💳'
-                : isStoredValue
-                ? '🚌'
-                : acc.type === 'bank'
-                ? '🏦'
-                : acc.type === 'cash'
-                ? '💵'
-                : '🛍️';
-
-              const badgeText = isCard && acc.billing_cycle_date
-                ? `每月${acc.billing_cycle_date}日結`
-                : isStoredValue || acc.type === 'bank' || acc.type === 'cash'
-                ? `$${(acc.balance || 0).toLocaleString()}`
-                : acc.type === 'carrier'
-                ? '載具'
-                : null;
-
-              const badgeBg = isCard || acc.type === 'carrier'
-                ? colors.brand.primarySubtle
-                : colors.status.incomeBg;
-              const badgeColor = isCard || acc.type === 'carrier'
-                ? colors.brand.primaryText
-                : colors.status.income;
-              const accentColor = resolveCardAccentColor(
-                acc.color,
-                isDark,
-                isCard ? '#1E40AF' : acc.type === 'bank' ? '#7C3AED' : '#0284C7',
-                isCard ? '#60A5FA' : acc.type === 'bank' ? '#C4B5FD' : '#38BDF8'
-              );
+            {groupedFinancialAccounts.map((group, groupIndex) => {
+              const isExpanded = accountGroupToggles[group.type] ?? defaultAccountsExpanded;
+              const isLastGroup = groupIndex === groupedFinancialAccounts.length - 1;
+              const showHeaderBorder = isExpanded || !isLastGroup;
 
               return (
-                <TouchableOpacity
-                  key={acc.id}
-                  style={[styles.listRow, !isLast && styles.listRowBorder]}
-                  onPress={() => {
-                    if (canReconcileAccount) {
-                      onOpenReconcileModal(isCard ? 'credit_card' : 'stored_value', acc.id, billsScope);
-                    } else {
-                      const targetTab =
-                        acc.type === 'bank' || acc.type === 'cash' || acc.type === 'carrier'
-                          ? acc.type
-                          : 'credit_card';
-                      onOpenAccountsManageModal(billsScope, targetTab);
-                    }
-                  }}
-                  activeOpacity={0.7}
-                >
-                  <View style={[styles.accountColorBar, { backgroundColor: accentColor }]} />
-                  <View style={styles.listRowMain}>
-                    <Text style={styles.listRowTitle} numberOfLines={1} ellipsizeMode="tail">
-                      {acc.icon || defaultIcon} {acc.name}
-                      {last4 ? ` (*${last4.slice(-4)})` : ''}
-                      {billsScope === 'all' && cardholder?.display_name ? ` · ${cardholder.display_name}` : ''}
+                <View key={group.type}>
+                  <TouchableOpacity
+                    testID={`bills-account-group-${group.type}`}
+                    style={[
+                      styles.accountGroupHeader,
+                      showHeaderBorder && styles.listRowBorder,
+                    ]}
+                    onPress={() => toggleAccountGroup(group.type)}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={styles.accountGroupHeaderTitle}
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
+                    >
+                      {group.icon} {group.label}
                     </Text>
-                    {badgeText && (
-                      <View style={[styles.statusBadge, { backgroundColor: badgeBg }]}>
+                    <View style={styles.accountGroupHeaderMeta}>
+                      <View style={styles.accountGroupCountBadge}>
                         <Text
-                          style={[styles.statusBadgeText, { color: badgeColor }]}
+                          style={styles.accountGroupCountText}
                           allowFontScaling={false}
                           maxFontSizeMultiplier={1.08}
                         >
-                          {badgeText}
+                          {group.accounts.length} {group.unit}
                         </Text>
                       </View>
-                    )}
-                  </View>
-                  <Text style={styles.listRowChevron}>›</Text>
-                </TouchableOpacity>
+                      <Text style={styles.accountGroupChevron}>
+                        {isExpanded ? '▴' : '▾'}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+
+                  {isExpanded &&
+                    group.accounts.map((acc, index) => {
+                      const isCard = acc.type === 'credit_card';
+                      const isStoredValue = acc.type === 'stored_value';
+                      const canReconcileAccount = isCard || isStoredValue;
+                      const cardholder = acc.user_id ? getMemberById(acc.user_id) : null;
+                      const last4 = acc.last_four_digits || acc.card_number;
+                      const isLastItemInContainer = isLastGroup && index === group.accounts.length - 1;
+
+                      const defaultIcon = isCard
+                        ? '💳'
+                        : isStoredValue
+                        ? '🚌'
+                        : acc.type === 'bank'
+                        ? '🏦'
+                        : acc.type === 'cash'
+                        ? '💵'
+                        : '🛍️';
+
+                      const badgeText = isCard && acc.billing_cycle_date
+                        ? `每月${acc.billing_cycle_date}日結`
+                        : isStoredValue || acc.type === 'bank' || acc.type === 'cash'
+                        ? `$${(acc.balance || 0).toLocaleString()}`
+                        : acc.type === 'carrier'
+                        ? '載具'
+                        : null;
+
+                      const badgeBg = isCard || acc.type === 'carrier'
+                        ? colors.brand.primarySubtle
+                        : colors.status.incomeBg;
+                      const badgeColor = isCard || acc.type === 'carrier'
+                        ? colors.brand.primaryText
+                        : colors.status.income;
+                      const accentColor = resolveCardAccentColor(
+                        acc.color,
+                        isDark,
+                        isCard ? '#1E40AF' : acc.type === 'bank' ? '#7C3AED' : '#0284C7',
+                        isCard ? '#60A5FA' : acc.type === 'bank' ? '#C4B5FD' : '#38BDF8'
+                      );
+
+                      return (
+                        <TouchableOpacity
+                          key={acc.id}
+                          style={[styles.listRow, !isLastItemInContainer && styles.listRowBorder]}
+                          onPress={() => {
+                            if (canReconcileAccount) {
+                              onOpenReconcileModal(isCard ? 'credit_card' : 'stored_value', acc.id, billsScope);
+                            } else {
+                              const targetTab =
+                                acc.type === 'bank' || acc.type === 'cash' || acc.type === 'carrier'
+                                  ? acc.type
+                                  : 'credit_card';
+                              onOpenAccountsManageModal(billsScope, targetTab);
+                            }
+                          }}
+                          activeOpacity={0.7}
+                        >
+                          <View style={[styles.accountColorBar, { backgroundColor: accentColor }]} />
+                          <View style={styles.listRowMain}>
+                            <Text style={styles.listRowTitle} numberOfLines={1} ellipsizeMode="tail">
+                              {acc.icon || defaultIcon} {acc.name}
+                              {last4 ? ` (*${last4.slice(-4)})` : ''}
+                              {billsScope === 'all' && cardholder?.display_name ? ` · ${cardholder.display_name}` : ''}
+                            </Text>
+                            {badgeText && (
+                              <View style={[styles.statusBadge, { backgroundColor: badgeBg }]}>
+                                <Text
+                                  style={[styles.statusBadgeText, { color: badgeColor }]}
+                                  allowFontScaling={false}
+                                  maxFontSizeMultiplier={1.08}
+                                >
+                                  {badgeText}
+                                </Text>
+                              </View>
+                            )}
+                          </View>
+                          <Text style={styles.listRowChevron}>›</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                </View>
               );
             })}
-
-            {hiddenAccountsCount > 0 && (
-              <TouchableOpacity
-                style={styles.expandToggleBtn}
-                onPress={() => setIsAccountsExpanded(prev => !prev)}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.expandToggleBtnText} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
-                  {isAccountsExpanded
-                    ? '收合卡片與帳戶清單 ▴'
-                    : `展開其餘 ${hiddenAccountsCount} 個帳戶（共 ${displayedFinancialAccounts.length} 個）▾`}
-                </Text>
-              </TouchableOpacity>
-            )}
           </View>
         ) : (
           <View style={styles.emptyActionGroup}>
@@ -778,6 +823,49 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       height: 7,
       borderRadius: 4,
       flexShrink: 0,
+    },
+    accountGroupHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      gap: 8,
+      backgroundColor: colors.background.card,
+    },
+    accountGroupHeaderTitle: {
+      flex: 1,
+      minWidth: 0,
+      fontSize: 13.5,
+      fontWeight: '700',
+      color: colors.text.primary,
+      lineHeight: 20,
+    },
+    accountGroupHeaderMeta: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      flexShrink: 0,
+    },
+    accountGroupCountBadge: {
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: 999,
+      backgroundColor: colors.background.cardSubtle,
+      borderWidth: 1,
+      borderColor: colors.border.default,
+    },
+    accountGroupCountText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.text.secondary,
+    },
+    accountGroupChevron: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.text.muted,
+      width: 14,
+      textAlign: 'center',
     },
     accountColorBar: {
       width: 4,

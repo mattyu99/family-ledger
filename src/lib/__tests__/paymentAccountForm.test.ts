@@ -1,12 +1,14 @@
 import {
   accountTypeSupportsBalance,
   buildPaymentAccountPayloads,
+  groupAndSortFinancialAccounts,
   isFinancialPaymentAccount,
   isShoppingCarrierAccount,
   normalizeCreditCardCarrierCodes,
   parseAccountBalanceInput,
   PaymentAccountFormValues,
 } from '../paymentAccountForm';
+import { PaymentAccount } from '../../types/database';
 
 const createBaseForm = (
   overrides: Partial<PaymentAccountFormValues> = {}
@@ -295,6 +297,84 @@ describe('paymentAccountForm 卡片與帳戶表單組裝測試', () => {
       expect(isShoppingCarrierAccount({ type: 'carrier', card_number: 'user@example.com' })).toBe(true);
       expect(isShoppingCarrierAccount({ type: 'carrier', card_number: '/ABC+123' })).toBe(false);
       expect(isShoppingCarrierAccount({ type: 'credit_card', card_number: '16729177' })).toBe(false);
+    });
+  });
+
+  describe('groupAndSortFinancialAccounts 分類分組與排序', () => {
+    const makeAccount = (
+      overrides: Partial<PaymentAccount> & Pick<PaymentAccount, 'id' | 'name' | 'type'>
+    ): PaymentAccount => ({
+      ledger_id: 'ledger-1',
+      balance: 0,
+      sort_order: 0,
+      created_at: '2026-01-01T00:00:00.000Z',
+      ...overrides,
+    });
+
+    it('應排除發票載具、依信用卡➔儲值卡➔銀行➔現金分組並隱藏空分類', () => {
+      const input: PaymentAccount[] = [
+        makeAccount({ id: 'sv-1', name: '洋手環', type: 'stored_value', sort_order: 1 }),
+        makeAccount({ id: 'cr-1', name: '載具一', type: 'carrier', card_number: '16729177', sort_order: 2 }),
+        makeAccount({ id: 'bk-1', name: '玉山銀行', type: 'bank', sort_order: 3 }),
+        makeAccount({ id: 'cc-1', name: '富邦J卡', type: 'credit_card', billing_cycle_date: 16, sort_order: 4 }),
+        makeAccount({ id: 'cr-2', name: '手機條碼', type: 'carrier', card_number: '/ABC+123', sort_order: 5 }),
+        makeAccount({ id: 'ca-1', name: '零用金', type: 'cash', sort_order: 6 }),
+      ];
+
+      const groups = groupAndSortFinancialAccounts(input);
+      expect(groups.map(g => g.type)).toEqual(['credit_card', 'stored_value', 'bank', 'cash']);
+      expect(groups.map(g => g.label)).toEqual(['信用卡', '悠遊卡 / 儲值卡', '銀行帳戶', '現金帳戶']);
+      expect(groups.map(g => g.unit)).toEqual(['張', '張', '個', '個']);
+      expect(groups.flatMap(g => g.accounts.map(a => a.id))).not.toContain('cr-1');
+      expect(groups.flatMap(g => g.accounts.map(a => a.id))).not.toContain('cr-2');
+
+      // 無現金與銀行時應自動隱藏
+      const partialGroups = groupAndSortFinancialAccounts([input[0], input[3]]);
+      expect(partialGroups.map(g => g.type)).toEqual(['credit_card', 'stored_value']);
+    });
+
+    it('信用卡應嚴格依結帳日由小到大排序，無結帳日排最後，同日以本人優先再依 sort_order', () => {
+      const input: PaymentAccount[] = [
+        makeAccount({ id: 'cc-19', name: '聯邦賴點卡', type: 'credit_card', billing_cycle_date: 19, user_id: 'me', sort_order: 1 }),
+        makeAccount({ id: 'cc-none', name: '未設結帳日卡', type: 'credit_card', user_id: 'me', sort_order: 0 }),
+        makeAccount({ id: 'cc-12-other-early', name: '中信卡', type: 'credit_card', billing_cycle_date: 12, user_id: 'other', sort_order: 0 }),
+        makeAccount({ id: 'cc-12-me-late', name: '一銀卡', type: 'credit_card', billing_cycle_date: 12, user_id: 'me', sort_order: 10 }),
+        makeAccount({ id: 'cc-12-me-early', name: '國泰卡', type: 'credit_card', billing_cycle_date: 12, user_id: 'me', sort_order: 2 }),
+        makeAccount({ id: 'cc-5', name: '玉山U熊卡', type: 'credit_card', billing_cycle_date: 5, user_id: 'other', sort_order: 99 }),
+        makeAccount({ id: 'cc-invalid', name: '異常結帳日卡', type: 'credit_card', billing_cycle_date: 0, user_id: 'me', sort_order: 0 }),
+      ];
+
+      const groups = groupAndSortFinancialAccounts(input, {
+        isPreferredAccount: acc => acc.user_id === 'me',
+      });
+      expect(groups).toHaveLength(1);
+      expect(groups[0].accounts.map(a => a.id)).toEqual([
+        'cc-5',
+        'cc-12-me-early',
+        'cc-12-me-late',
+        'cc-12-other-early',
+        'cc-19',
+        'cc-none',
+        'cc-invalid',
+      ]);
+    });
+
+    it('儲值卡與銀行帳戶應依本人優先，再依 sort_order 排序', () => {
+      const input: PaymentAccount[] = [
+        makeAccount({ id: 'sv-other-1', name: '洋手環', type: 'stored_value', user_id: 'other', sort_order: 1 }),
+        makeAccount({ id: 'sv-me-2', name: '我的二卡', type: 'stored_value', user_id: 'me', sort_order: 5 }),
+        makeAccount({ id: 'sv-me-1', name: '我的一卡', type: 'stored_value', user_id: 'me', sort_order: 2 }),
+        makeAccount({ id: 'bk-other', name: '爸爸帳戶', type: 'bank', user_id: 'other', sort_order: 1 }),
+        makeAccount({ id: 'bk-me', name: '我的帳戶', type: 'bank', user_id: 'me', sort_order: 9 }),
+      ];
+
+      const groups = groupAndSortFinancialAccounts(input, {
+        isPreferredAccount: acc => acc.user_id === 'me',
+      });
+      expect(groups[0].type).toBe('stored_value');
+      expect(groups[0].accounts.map(a => a.id)).toEqual(['sv-me-1', 'sv-me-2', 'sv-other-1']);
+      expect(groups[1].type).toBe('bank');
+      expect(groups[1].accounts.map(a => a.id)).toEqual(['bk-me', 'bk-other']);
     });
   });
 });
