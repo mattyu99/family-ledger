@@ -2934,3 +2934,12 @@ export function resolveNoticeAckStatus(params: {
     isAllTargetAcked,
   };
 }
+
+/**
+ * 判斷家庭留言是否需要發送可視手機推播與即時橫幅通知：
+ * - 重要留言：發送手機推播與即時橫幅
+ * - 一般留言：靜默同步，僅於家人開啟 App 時在首頁提醒底座與看板顯示
+ */
+export function shouldPushFamilyNotice(notice?: NoticeBoardSummary | null): boolean {
+  return Boolean(notice?.isImportant);
+}

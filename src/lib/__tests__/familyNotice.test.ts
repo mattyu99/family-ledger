@@ -8,6 +8,7 @@ import {
   setNoticeReply,
   updateNoticeMetaInNote,
   resolveNoticeAckStatus,
+  shouldPushFamilyNotice,
   getCollaborativeBoardUiMeta,
   getCollaborativeBoardBadgeInfo,
   generateGroupOrderSettlementNote,
@@ -244,6 +245,14 @@ describe('📢 家庭留言協作模式 (notice)', () => {
         item: { itemName: '確認已收到' },
       });
       expect(cancelled.title).toContain('已取消');
+    });
+
+    it('shouldPushFamilyNotice 區分一般與重要留言的推播與橫幅分級', () => {
+      const normalNotice = parseNoticeBoardSummary('[📢 家庭留言]\n週六停水記得先裝水');
+      const importantNotice = parseNoticeBoardSummary('[📢 家庭留言]\n🚨 重要留言\n今晚不開伙');
+      expect(shouldPushFamilyNotice(normalNotice)).toBe(false);
+      expect(shouldPushFamilyNotice(importantNotice)).toBe(true);
+      expect(shouldPushFamilyNotice(null)).toBe(false);
     });
   });
 });

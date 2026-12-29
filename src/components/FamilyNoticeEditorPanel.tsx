@@ -116,7 +116,7 @@ export const FamilyNoticeEditorPanel: React.FC<FamilyNoticeEditorPanelProps> = (
           {noticeSummary.isImportant ? '🚨 重要家庭留言設定' : '📢 家庭留言設定'}
         </Text>
         <Text style={styles.headerHint} maxFontSizeMultiplier={1.05}>
-          {noticeSummary.isImportant ? '首頁頂部醒目提醒＋即時推播' : '未收到前保留提醒'}
+          {noticeSummary.isImportant ? '首頁紅標優先＋發送手機推播' : '開啟 App 時提醒（不發手機推播）'}
         </Text>
       </View>
 

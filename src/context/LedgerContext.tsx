@@ -202,6 +202,7 @@ import {
   parseNoticeBoardSummary,
   findMemberByCollaborativeName,
   resolveNoticeAckStatus,
+  shouldPushFamilyNotice,
 } from '../lib/groupOrder';
 import * as Notifications from 'expo-notifications';
 
@@ -2159,16 +2160,14 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     members: membersRef.current || members,
                     currentUser: currentUserRef.current,
                   });
-                  if (ackStatus.isCurrentUserTarget) {
+                  if (ackStatus.isCurrentUserTarget && shouldPushFamilyNotice(noticeInfo)) {
                     const snippet = (noticeInfo.bodyText || memoData.cleanContent || '快來查看家庭留言').replace(/\s+/g, ' ').trim();
                     setLiveToast({
                       id: `insert-notice-${newRow.id}-${Date.now()}`,
                       type: 'insert',
                       actorName,
-                      avatar: noticeInfo.isImportant ? '🚨' : '📢',
-                      title: noticeInfo.isImportant
-                        ? `🚨 ${actorName} 發佈重要家庭留言！`
-                        : `📢 ${actorName} 發佈家庭留言`,
+                      avatar: '🚨',
+                      title: `🚨 ${actorName} 發佈重要家庭留言！`,
                       message: snippet.length > 60 ? `${snippet.slice(0, 60)}…` : snippet,
                       createdAt: Date.now(),
                     });
@@ -9271,40 +9270,57 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
           if (mode === 'notice') {
             const noticeInfo = parseNoticeBoardSummary(newTx.note || '', categoryName);
-            const pushContent = createGroupOrderPushNotification({
-              mode,
-              storeName,
-              senderName: sender,
-              isImportant: noticeInfo.isImportant,
-              bodySnippet: noticeInfo.bodyText,
-            });
-            if (!noticeInfo.isAllFamily && noticeInfo.targetNames.length > 0) {
-              const targetMemberIds = Array.from(
-                new Set(
-                  noticeInfo.targetNames
-                    .map((name) => findMemberByCollaborativeName(members, name)?.id)
-                    .filter((id): id is string => Boolean(id && id !== currentUser.id))
+            const targetMemberIds = !noticeInfo.isAllFamily && noticeInfo.targetNames.length > 0
+              ? Array.from(
+                  new Set(
+                    noticeInfo.targetNames
+                      .map((name) => findMemberByCollaborativeName(members, name)?.id)
+                      .filter((id): id is string => Boolean(id && id !== currentUser.id))
+                  )
                 )
-              );
-              if (targetMemberIds.length > 0) {
+              : null;
+
+            if (shouldPushFamilyNotice(noticeInfo)) {
+              const pushContent = createGroupOrderPushNotification({
+                mode,
+                storeName,
+                senderName: sender,
+                isImportant: noticeInfo.isImportant,
+                bodySnippet: noticeInfo.bodyText,
+              });
+              if (targetMemberIds !== null) {
+                if (targetMemberIds.length > 0) {
+                  sendFamilyPushNotification({
+                    ledgerId: currentLedger.id,
+                    senderName: sender,
+                    title: pushContent.title,
+                    body: pushContent.body,
+                    type: 'memo_added',
+                    data: { id: txId, mode, storeName, isImportant: true },
+                    targetMemberIds,
+                  }).catch(() => {});
+                }
+              } else {
                 sendFamilyPushNotification({
                   ledgerId: currentLedger.id,
                   senderName: sender,
                   title: pushContent.title,
                   body: pushContent.body,
                   type: 'memo_added',
-                  data: { id: txId, mode, storeName, isImportant: noticeInfo.isImportant },
-                  targetMemberIds,
+                  data: { id: txId, mode, storeName, isImportant: true },
                 }).catch(() => {});
               }
             } else {
+              // 一般家庭留言：僅背景靜默同步不響鈴推播，家人開啟 App 時於首頁提醒底座與看板安靜呈現
               sendFamilyPushNotification({
                 ledgerId: currentLedger.id,
                 senderName: sender,
-                title: pushContent.title,
-                body: pushContent.body,
-                type: 'memo_added',
-                data: { id: txId, mode, storeName, isImportant: noticeInfo.isImportant },
+                title: '',
+                body: '',
+                type: 'widget_sync',
+                isSilent: true,
+                data: { id: txId, mode, action: 'add_normal_notice' },
+                ...(targetMemberIds && targetMemberIds.length > 0 ? { targetMemberIds } : {}),
               }).catch(() => {});
             }
           } else {
