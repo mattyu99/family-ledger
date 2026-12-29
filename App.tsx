@@ -349,6 +349,19 @@ const AppContent: React.FC = () => {
     );
   };
 
+  // 輕量記憶「明細」頁捲動位置與展開筆數（離開時正常卸載零背景耗能，切帳本自動歸零）
+  const transactionsScrollRef = useRef<ScrollView | null>(null);
+  const transactionsScrollYRef = useRef<number>(0);
+  const transactionsPaginationRef = useRef<{ filterKey: string; count: number }>({
+    filterKey: '',
+    count: 0,
+  });
+
+  useEffect(() => {
+    transactionsScrollYRef.current = 0;
+    transactionsPaginationRef.current = { filterKey: '', count: 0 };
+  }, [currentLedger?.id]);
+
   // 當前使用者變更時同步篩選
   useEffect(() => {
     if (!hasManuallySelectedMember && currentUser?.id) {
@@ -1527,6 +1540,16 @@ const AppContent: React.FC = () => {
 
         {activeTab === 'transactions' && (
           <TransactionsScreen
+            scrollRef={transactionsScrollRef}
+            initialScrollY={transactionsScrollYRef.current}
+            onScrollYChange={(y) => {
+              transactionsScrollYRef.current = y;
+            }}
+            savedFilterKey={transactionsPaginationRef.current.filterKey}
+            initialDisplayCount={transactionsPaginationRef.current.count}
+            onDisplayCountChange={(fk, count) => {
+              transactionsPaginationRef.current = { filterKey: fk, count };
+            }}
             filterMonth={filterMonth}
             setFilterMonth={setFilterMonth}
             filterMemberId={filterMemberId}
@@ -1811,7 +1834,14 @@ const AppContent: React.FC = () => {
       <View style={[styles.bottomNav, { backgroundColor: colors.background.card, borderTopColor: colors.border.default }]}>
         <TouchableOpacity
           style={[styles.navItem, activeTab === 'transactions' && { borderTopColor: colors.brand.primary }]}
-          onPress={() => setActiveTab('transactions')}
+          onPress={() => {
+            if (activeTab === 'transactions') {
+              transactionsScrollYRef.current = 0;
+              transactionsScrollRef.current?.scrollTo({ y: 0, animated: true });
+            } else {
+              setActiveTab('transactions');
+            }
+          }}
         >
           <Text style={styles.navIcon}>📝</Text>
           <Text

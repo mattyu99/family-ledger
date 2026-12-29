@@ -33,7 +33,6 @@ import { getLocalDateYmd, isMemoPinned, checkMemoPinQuota, isValidMerchantName, 
 import { buildCompactMemoDisplayData } from '../lib/compactMemoSummary';
 import {
   isGroupOrderMemo,
-  detectCollaborativeOrderMode,
   computeGroupOrderSummary,
   resolveNoticeAckStatus,
   toggleNoticeAck,
@@ -105,7 +104,12 @@ function shiftYm(ym: string, delta: number): string {
 }
 
 export interface TransactionsScreenProps {
-  scrollRef?: React.RefObject<ScrollView>;
+  scrollRef?: React.RefObject<ScrollView | null>;
+  initialScrollY?: number;
+  onScrollYChange?: (y: number) => void;
+  savedFilterKey?: string;
+  initialDisplayCount?: number;
+  onDisplayCountChange?: (filterKey: string, count: number) => void;
   keyboardOffset?: number;
   filterMonth: string;
   setFilterMonth: (month: string) => void;
@@ -142,6 +146,11 @@ export interface TransactionsScreenProps {
 
 export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   scrollRef,
+  initialScrollY = 0,
+  onScrollYChange,
+  savedFilterKey,
+  initialDisplayCount,
+  onDisplayCountChange,
   keyboardOffset = 0,
   filterMonth,
   setFilterMonth,
@@ -203,8 +212,9 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
   const { isPrivacyMaskActive } = usePrivacy();
 
-  const internalScrollRef = useRef<ScrollView>(null);
+  const internalScrollRef = useRef<ScrollView | null>(null);
   const activeScrollRef = scrollRef || internalScrollRef;
+  const hasRestoredScrollRef = useRef(false);
 
   const [internalSearchQuery, setInternalSearchQuery] = useState('');
   const [internalTransactionTypeFilter, setInternalTransactionTypeFilter] = useState<'all' | 'financial' | 'memo'>('all');
@@ -223,18 +233,21 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const setCloudSyncTypeFilter = propSetCloudSyncTypeFilter ?? setInternalCloudSyncTypeFilter;
   const [isRefreshing, setIsRefreshing] = useState(false);
   const filterKey = `${filterMonth}|${filterMemberId}|${searchQuery}|${transactionTypeFilter}|${cloudSyncViewMode}|${cloudSyncTypeFilter}|${isDuplicateFilterActive ? 'dup' : ''}|${duplicateSubFilter}`;
-  const [paginationState, setPaginationState] = useState<{ filterKey: string; count: number }>({
-    filterKey,
-    count: PAGE_SIZE,
+  const [paginationState, setPaginationState] = useState<{ filterKey: string; count: number }>(() => {
+    if (savedFilterKey === filterKey && initialDisplayCount && initialDisplayCount > PAGE_SIZE) {
+      return { filterKey, count: initialDisplayCount };
+    }
+    return { filterKey, count: PAGE_SIZE };
   });
   const displayCount = paginationState.filterKey === filterKey ? paginationState.count : PAGE_SIZE;
   const updateDisplayCount = useCallback((nextCount: number | ((prev: number) => number)) => {
     setPaginationState(prev => {
       const currentCount = prev.filterKey === filterKey ? prev.count : PAGE_SIZE;
       const resolved = typeof nextCount === 'function' ? nextCount(currentCount) : nextCount;
+      onDisplayCountChange?.(filterKey, resolved);
       return { filterKey, count: resolved };
     });
-  }, [filterKey]);
+  }, [filterKey, onDisplayCountChange]);
   const [nowTimestamp, setNowTimestamp] = useState(() => Date.now());
   const [isReminderDismissed, setIsReminderDismissed] = useState(false);
   const [isAssetSectionExpanded, setIsAssetSectionExpanded] = useState(false);
@@ -273,6 +286,39 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     const threshold = getStickyThresholdY();
     syncHeaderPinned(scrollYRef.current >= Math.max(0, threshold - 1));
   }, [getStickyThresholdY, syncHeaderPinned]);
+
+  // 從其他主分頁切回「明細」時，輕量還原一次前次捲動位置（不常駐背景元件、不干擾後續手動捲動）
+  const tryRestoreScrollPosition = useCallback(
+    (contentHeight?: number) => {
+      if (hasRestoredScrollRef.current) return;
+      if (!initialScrollY || initialScrollY <= 0) {
+        hasRestoredScrollRef.current = true;
+        return;
+      }
+      if (contentHeight !== undefined && scrollViewHeightRef.current > 0) {
+        const availableMaxY = Math.max(0, contentHeight - scrollViewHeightRef.current);
+        if (availableMaxY < initialScrollY - 12) {
+          return;
+        }
+      }
+      hasRestoredScrollRef.current = true;
+      scrollYRef.current = initialScrollY;
+      activeScrollRef.current?.scrollTo({ y: initialScrollY, animated: false });
+      recomputeHeaderPinned();
+    },
+    [initialScrollY, activeScrollRef, recomputeHeaderPinned]
+  );
+
+  useEffect(() => {
+    if (!initialScrollY || initialScrollY <= 0) {
+      hasRestoredScrollRef.current = true;
+      return;
+    }
+    const rafId = requestAnimationFrame(() => {
+      tryRestoreScrollPosition();
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [initialScrollY, tryRestoreScrollPosition]);
 
   // 剛才查看之高光錨點紀錄（自動維持 6 秒讓使用者退回列表時瞬間鎖定焦點）
   const [lastViewedTxId, setLastViewedTxId] = useState<string | null>(null);
@@ -2129,6 +2175,9 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           scrollViewHeightRef.current = e.nativeEvent.layout.height;
         }}
         onContentSizeChange={(_, contentHeight) => {
+          if (!hasRestoredScrollRef.current && initialScrollY > 0) {
+            tryRestoreScrollPosition(contentHeight);
+          }
           const maxScrollY = Math.max(0, contentHeight - scrollViewHeightRef.current);
           if (scrollYRef.current > maxScrollY) {
             scrollYRef.current = maxScrollY;
@@ -2155,6 +2204,9 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
           scrollViewHeightRef.current = layoutMeasurement.height;
           scrollYRef.current = contentOffset.y;
+          if (hasRestoredScrollRef.current) {
+            onScrollYChange?.(contentOffset.y);
+          }
           recomputeHeaderPinned();
 
           const now = Date.now();
@@ -3393,17 +3445,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                       isLastViewed={item.id === lastViewedTxId}
                       onPress={() => {
                         setLastViewedTxId(item.id);
-                        if (!item.is_settled) {
-                          const parsed = parseMemoNote(item.note, item.category?.name, item.category?.icon);
-                          if (
-                            isGroupOrderMemo(parsed.title || item.category?.name, item.note) &&
-                            detectCollaborativeOrderMode(parsed.title || item.category?.name, item.note) === 'notice'
-                          ) {
-                            setActiveNoticeModalTxId(item.id);
-                            return;
-                          }
-                        }
-                        onOpenMemoTodoModal(item.id);
+                        onOpenEditTransaction(item);
                       }}
                       onLongPress={() => handleTogglePinMemo(item)}
                     />
@@ -3586,11 +3628,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                       isLastViewed={item.id === lastViewedTxId}
                       onPress={() => {
                         setLastViewedTxId(item.id);
-                        if (!item.is_settled) {
-                          onOpenMemoTodoModal(item.id);
-                        } else {
-                          onOpenEditTransaction(item);
-                        }
+                        onOpenEditTransaction(item);
                       }}
                       onLongPress={() => handleTogglePinMemo(item)}
                     />
