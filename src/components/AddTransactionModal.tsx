@@ -529,9 +529,27 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     return extractDateFromText(note, anchor);
   }, [mode, note, selectedDate]);
 
-  // 即時打字感知自動預填：僅在未開啟接力、未手動設定、且尚未自動預填過時帶入一次，絕不覆蓋使用者設定
+  // 即時打字感知自動預填：
+  // 1. 家庭留言模式停用自動預填（避免打字提及或誤輸入日期就被偷偷掛上提醒日）
+  // 2. 若由系統自動預填的日期，使用者事後將內文日期刪除時自動收回清空，杜絕幽靈提醒日
   useEffect(() => {
-    if (!detectedMemoDate) return;
+    const isNoticeMode = activeCollabBadge?.mode === 'notice';
+    if (!detectedMemoDate) {
+      if (
+        hasAutoFilledOnceRef.current &&
+        !userManuallySetReminderRef.current &&
+        lastAutoDetectedDateRef.current &&
+        memoReminderDate === lastAutoDetectedDateRef.current
+      ) {
+        hasAutoFilledOnceRef.current = false;
+        lastAutoDetectedDateRef.current = '';
+        setMemoReminderDate('');
+        setMemoReminderRepeat('once');
+        setMemoReminderCalendar('solar');
+      }
+      return;
+    }
+    if (isNoticeMode) return;
     const targetYmd = detectedMemoDate.formattedYmd;
     if (targetYmd !== lastAutoDetectedDateRef.current) {
       lastAutoDetectedDateRef.current = targetYmd;
@@ -542,7 +560,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
         setMemoReminderCalendar('solar');
       }
     }
-  }, [detectedMemoDate, memoReminderDate, memoReminderRelay]);
+  }, [detectedMemoDate, memoReminderDate, memoReminderRelay, activeCollabBadge?.mode]);
 
   // 🔁 接力模式即時計算：開啟接力時自動鎖定下一站真實到期日（提前預告由推播於前幾天與當天發送）
   useEffect(() => {

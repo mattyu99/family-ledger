@@ -1912,6 +1912,9 @@ const AppContent: React.FC = () => {
           setCompletingMemo(null);
           setCompletionTempNote('');
           setCompletionTempCompleter('');
+          setModalDefaultPayerId(undefined);
+          setModalDefaultNote(undefined);
+          setModalDefaultReminderDate(undefined);
           setModalDefaultAmount(undefined);
           setModalDefaultMerchant(undefined);
           setModalDefaultDemoPublicMemo(false);

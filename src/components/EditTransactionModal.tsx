@@ -498,6 +498,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const scrollViewRef = useRef<ScrollView>(null);
   const lastAutoDetectedDateRef = useRef<string>('');
   const userManuallySetReminderRef = useRef<boolean>(!!(transaction?.reminder_date));
+  const hasAutoFilledOnceRef = useRef<boolean>(false);
   // 🎯 記憶非農曆初一十五週期時之基準日期與曆法（切換頻率時智慧還原用）
   const baseReminderDateRef = useRef<string>('');
   const baseReminderCalendarRef = useRef<CalendarSystem>('solar');
@@ -539,19 +540,36 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     return extractDateFromText(note, anchor);
   }, [transaction, note, transactedAt]);
 
-  // 即時打字感知自動預填：編輯既有記事時維持使用者設定，不因打字偷蓋提醒
+  // 即時打字感知自動預填：編輯既有記事時維持使用者設定；家庭留言停用自動預填，刪字時自動收回系統預填日
   useEffect(() => {
-    if (!detectedMemoDate) return;
+    const isNoticeMode = activeCollabBadge?.mode === 'notice';
+    if (!detectedMemoDate) {
+      if (
+        hasAutoFilledOnceRef.current &&
+        !userManuallySetReminderRef.current &&
+        lastAutoDetectedDateRef.current &&
+        memoReminderDate === lastAutoDetectedDateRef.current
+      ) {
+        hasAutoFilledOnceRef.current = false;
+        lastAutoDetectedDateRef.current = '';
+        setMemoReminderDate('');
+        setMemoReminderRepeat('once');
+        setMemoReminderCalendar('solar');
+      }
+      return;
+    }
+    if (isNoticeMode) return;
     const targetYmd = detectedMemoDate.formattedYmd;
     if (targetYmd !== lastAutoDetectedDateRef.current) {
       lastAutoDetectedDateRef.current = targetYmd;
-      if (!memoReminderRelay && !memoReminderDate && !userManuallySetReminderRef.current) {
+      if (!memoReminderRelay && !memoReminderDate && !userManuallySetReminderRef.current && !hasAutoFilledOnceRef.current) {
+        hasAutoFilledOnceRef.current = true;
         setMemoReminderDate(targetYmd);
         setMemoReminderRepeat('once');
         setMemoReminderCalendar('solar');
       }
     }
-  }, [detectedMemoDate, memoReminderDate, memoReminderRelay]);
+  }, [detectedMemoDate, memoReminderDate, memoReminderRelay, activeCollabBadge?.mode]);
 
   // 🔁 接力模式即時計算：開啟接力時自動鎖定下一站真實到期日（提前預告由推播於前幾天與當天發送）
   useEffect(() => {
@@ -1433,6 +1451,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       setMemoReminderRelay(initialRelay);
       setMemoReminderRelayOffset(initialRelayOffset);
       userManuallySetReminderRef.current = true;
+      hasAutoFilledOnceRef.current = false;
+      lastAutoDetectedDateRef.current = '';
       baseReminderDateRef.current = (initialRep === 'lunar_1_15' || initialRep === 'lunar_2_16') ? todayYmd : (initialReminder || todayYmd);
       baseReminderCalendarRef.current = (initialRep === 'lunar_1_15' || initialRep === 'lunar_2_16') ? 'solar' : initialCal;
       setMemoReminderTarget(transaction.reminder_target || 'family');
@@ -2980,6 +3000,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                           style={[styles.relaySwitchBtn, highlightActive && styles.relaySwitchBtnActive]}
                           onPress={() => {
                             userManuallySetReminderRef.current = true;
+      hasAutoFilledOnceRef.current = false;
+      lastAutoDetectedDateRef.current = '';
                             if (!memoReminderRelay) {
                               setMemoReminderRelay(true);
                               setMemoReminderCalendar('solar');
@@ -3018,6 +3040,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                                 style={[styles.relayOffsetChip, selected && styles.relayOffsetChipActive]}
                                 onPress={() => {
                                   userManuallySetReminderRef.current = true;
+      hasAutoFilledOnceRef.current = false;
+      lastAutoDetectedDateRef.current = '';
                                   setMemoReminderRelayOffset(opt.offset);
                                 }}
                                 activeOpacity={0.7}
@@ -3100,6 +3124,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                             setMemoReminderRelay(false);
                             setMemoReminderRelayOffset(undefined);
                             userManuallySetReminderRef.current = true;
+      hasAutoFilledOnceRef.current = false;
+      lastAutoDetectedDateRef.current = '';
                           }}
                           activeOpacity={0.7}
                         >
@@ -3128,6 +3154,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                             setMemoReminderRelay(false);
                             setMemoReminderRelayOffset(undefined);
                             userManuallySetReminderRef.current = true;
+      hasAutoFilledOnceRef.current = false;
+      lastAutoDetectedDateRef.current = '';
                           }}
                           activeOpacity={0.7}
                         >
@@ -3156,6 +3184,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                             setMemoReminderRelay(false);
                             setMemoReminderRelayOffset(undefined);
                             userManuallySetReminderRef.current = true;
+      hasAutoFilledOnceRef.current = false;
+      lastAutoDetectedDateRef.current = '';
                           }}
                           activeOpacity={0.7}
                         >
@@ -3186,6 +3216,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                         setMemoReminderRelay(false);
                         setMemoReminderRelayOffset(undefined);
                         userManuallySetReminderRef.current = true;
+      hasAutoFilledOnceRef.current = false;
+      lastAutoDetectedDateRef.current = '';
                       }}
                       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     >
@@ -3209,6 +3241,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                       setMemoReminderRelay(false);
                       setMemoReminderRelayOffset(undefined);
                       userManuallySetReminderRef.current = true;
+      hasAutoFilledOnceRef.current = false;
+      lastAutoDetectedDateRef.current = '';
                     }}
                     activeOpacity={0.7}
                   >
@@ -3231,6 +3265,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                         setMemoReminderRepeat('once');
                       }
                       userManuallySetReminderRef.current = true;
+      hasAutoFilledOnceRef.current = false;
+      lastAutoDetectedDateRef.current = '';
                     }}
                     activeOpacity={0.7}
                   >
@@ -3253,6 +3289,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                         setMemoReminderRepeat('once');
                       }
                       userManuallySetReminderRef.current = true;
+      hasAutoFilledOnceRef.current = false;
+      lastAutoDetectedDateRef.current = '';
                     }}
                     activeOpacity={0.7}
                   >
@@ -3271,6 +3309,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                       ]}
                       onPress={() => {
                         userManuallySetReminderRef.current = true;
+      hasAutoFilledOnceRef.current = false;
+      lastAutoDetectedDateRef.current = '';
                         setReminderPickerInitialMode(memoReminderCalendar || 'solar');
                         setReminderDatePickerVisible(true);
                       }}
@@ -3299,6 +3339,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                       ]}
                       onPress={() => {
                         userManuallySetReminderRef.current = true;
+      hasAutoFilledOnceRef.current = false;
+      lastAutoDetectedDateRef.current = '';
                         setReminderPickerInitialMode(memoReminderCalendar || 'solar');
                         setReminderDatePickerVisible(true);
                       }}
@@ -5635,6 +5677,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       setMemoReminderRelay(false);
       setMemoReminderRelayOffset(undefined);
       userManuallySetReminderRef.current = true;
+      hasAutoFilledOnceRef.current = false;
+      lastAutoDetectedDateRef.current = '';
       setMemoReminderDate(ymd);
       if (pickedMode) {
         setMemoReminderCalendar(pickedMode);

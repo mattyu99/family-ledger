@@ -46,6 +46,9 @@ export const FamilyNoticeEditorPanel: React.FC<FamilyNoticeEditorPanelProps> = (
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
 
   const noticeSummary = useMemo(() => parseNoticeBoardSummary(note), [note]);
+  const hintBgColor = noticeSummary.isImportant
+    ? (isDark ? colors.background.modal : '#FEF2F2')
+    : (isDark ? colors.background.modal : '#FFFBEB');
 
   const selectableMembers = useMemo(() => {
     const senderKey = getVoterCanonicalKey(
@@ -172,6 +175,9 @@ export const FamilyNoticeEditorPanel: React.FC<FamilyNoticeEditorPanelProps> = (
         </Text>
       </Text>
       <HorizontalScrollView
+        showScrollHints
+        scrollHintBgColor={hintBgColor}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.chipScrollContent}
         showsHorizontalScrollIndicator={false}
       >
@@ -227,6 +233,9 @@ export const FamilyNoticeEditorPanel: React.FC<FamilyNoticeEditorPanelProps> = (
         ⚡ 常用留言快選（點一下直接填入）：
       </Text>
       <HorizontalScrollView
+        showScrollHints
+        scrollHintBgColor={hintBgColor}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.chipScrollContent}
         showsHorizontalScrollIndicator={false}
       >
@@ -333,6 +342,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       alignItems: 'center',
       gap: 6,
       paddingVertical: 2,
+      paddingRight: 24,
     },
     chip: {
       paddingHorizontal: 11,
