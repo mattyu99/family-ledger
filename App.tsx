@@ -1416,38 +1416,30 @@ const AppContent: React.FC = () => {
       {/* 角色預覽模式橫幅 */}
       {isPreviewMode && previewMember && (
         <View style={styles.previewModeBanner}>
-          <View style={styles.previewModeBannerTopRow}>
-            <View style={styles.previewModeBannerTitleGroup}>
-              <Text style={styles.previewModeBannerIcon}>
-                {previewMember.id === realCurrentUser.id ? '🧪' : '👀'}
-              </Text>
-              <Text style={styles.previewModeBannerTitle} numberOfLines={1}>
-                {previewMember.id === realCurrentUser.id
-                  ? `正在模擬：${previewMember.display_name} (一般成員視角)`
-                  : `正在預覽：${previewMember.display_name}`}
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={styles.exitPreviewBtn}
-              activeOpacity={0.8}
-              onPress={() => {
-                exitMemberPreview();
-                showAlert(
-                  previewMember.id === realCurrentUser.id ? '已結束模擬' : '已結束預覽',
-                  '已安全恢復為管理員身分！'
-                );
-              }}
-            >
-              <Text style={styles.exitPreviewBtnText}>
-                {previewMember.id === realCurrentUser.id ? '✕ 結束模擬' : '✕ 結束預覽'}
-              </Text>
-            </TouchableOpacity>
+          <View style={styles.previewModeBannerTitleGroup}>
+            <Text style={styles.previewModeBannerIcon}>
+              {previewMember.id === realCurrentUser.id ? '🧪' : '👀'}
+            </Text>
+            <Text style={styles.previewModeBannerTitle} numberOfLines={1} ellipsizeMode="tail">
+              {previewMember.id === realCurrentUser.id
+                ? `模擬：${previewMember.display_name}・一般成員視角`
+                : `預覽：${previewMember.display_name}・一般成員視角`}
+            </Text>
           </View>
-          <Text style={styles.previewModeBannerSub}>
-            {previewMember.id === realCurrentUser.id
-              ? '已隱藏所有管理員特權・體驗一般成員操作'
-              : '模擬一般成員視角中・記帳預設以其付款'}
-          </Text>
+          <TouchableOpacity
+            style={styles.exitPreviewBtn}
+            activeOpacity={0.8}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            onPress={() => {
+              exitMemberPreview();
+              showAlert(
+                previewMember.id === realCurrentUser.id ? '已結束模擬' : '已結束預覽',
+                '已安全恢復為管理員身分！'
+              );
+            }}
+          >
+            <Text style={styles.exitPreviewBtnText}>✕ 結束</Text>
+          </TouchableOpacity>
         </View>
       )}
 
@@ -2979,10 +2971,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF3C7',
     borderBottomWidth: 1,
     borderColor: '#F59E0B',
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-  },
-  previewModeBannerTopRow: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -2995,8 +2985,8 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   previewModeBannerIcon: {
-    fontSize: 15,
-    marginRight: 6,
+    fontSize: 14,
+    marginRight: 5,
     flexShrink: 0,
   },
   previewModeBannerTitle: {
@@ -3006,16 +2996,10 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  previewModeBannerSub: {
-    fontSize: 10,
-    color: '#B45309',
-    marginTop: 3,
-    lineHeight: 14,
-  },
   exitPreviewBtn: {
     backgroundColor: '#D97706',
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 3,
     borderRadius: 999,
     flexShrink: 0,
   },
