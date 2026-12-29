@@ -33,6 +33,7 @@ import { getLocalDateYmd, isMemoPinned, checkMemoPinQuota, isValidMerchantName, 
 import { buildCompactMemoDisplayData } from '../lib/compactMemoSummary';
 import {
   isGroupOrderMemo,
+  detectCollaborativeOrderMode,
   computeGroupOrderSummary,
   resolveNoticeAckStatus,
   toggleNoticeAck,
@@ -3392,6 +3393,16 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                       isLastViewed={item.id === lastViewedTxId}
                       onPress={() => {
                         setLastViewedTxId(item.id);
+                        if (!item.is_settled) {
+                          const parsed = parseMemoNote(item.note, item.category?.name, item.category?.icon);
+                          if (
+                            isGroupOrderMemo(parsed.title || item.category?.name, item.note) &&
+                            detectCollaborativeOrderMode(parsed.title || item.category?.name, item.note) === 'notice'
+                          ) {
+                            setActiveNoticeModalTxId(item.id);
+                            return;
+                          }
+                        }
                         onOpenMemoTodoModal(item.id);
                       }}
                       onLongPress={() => handleTogglePinMemo(item)}

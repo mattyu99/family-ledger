@@ -197,7 +197,7 @@ describe('📢 家庭留言協作模式 (notice)', () => {
       expect(info.hasInteractiveOrder).toBe(false);
     });
 
-    it('buildCompactMemoDisplayData 依對象狀態回傳待確認／全員收到膠囊', () => {
+    it('buildCompactMemoDisplayData 依對象狀態回傳待確認／全員收到膠囊、發佈者與全體分母進度', () => {
       const pendingCompact = buildCompactMemoDisplayData({
         item: noticeTx,
         payer: MEMBERS[1],
@@ -207,6 +207,22 @@ describe('📢 家庭留言協作模式 (notice)', () => {
       });
       expect(pendingCompact.statusBadge?.label).toBe('🚨 待確認');
       expect(pendingCompact.subtitle).toContain('🎯 給 智爸、洋洋');
+      expect(pendingCompact.subtitle).toContain('👌 0/2 已收到');
+      expect(pendingCompact.ownerLabel).toBe('👩 瑩媽');
+
+      const allFamilyNotice: Transaction = {
+        ...noticeTx,
+        note: '[📢 家庭留言]\n週六停水記得先裝水',
+      };
+      const allFamilyCompact = buildCompactMemoDisplayData({
+        item: allFamilyNotice,
+        payer: MEMBERS[1],
+        currentUser: MEMBERS[0],
+        members: MEMBERS,
+        context: 'pinned_board',
+      });
+      expect(allFamilyCompact.subtitle).toBe('🌐 全體家人 · 👌 0/3 已收到');
+      expect(allFamilyCompact.ownerLabel).toBe('👩 瑩媽');
 
       const settledNote = toggleNoticeAck(toggleNoticeAck(noticeTx.note || '', '智爸'), '洋洋');
       const doneCompact = buildCompactMemoDisplayData({

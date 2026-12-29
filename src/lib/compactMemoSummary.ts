@@ -272,11 +272,33 @@ export function buildCompactMemoDisplayData(params: {
   // 第 2 行左側副資訊（限精簡 1～2 段）
   const subtitleParts: string[] = [];
   if (isCollab) {
-    let collabSummary = sanitizeDisplayText(boardUi.summaryText);
-    if (title && collabSummary.startsWith(`${title} · `)) {
-      collabSummary = collabSummary.slice(`${title} · `.length).trim();
+    if (groupOrderSummary.mode === 'notice' && groupOrderSummary.noticeInfo && members.length > 0) {
+      const noticeInfo = groupOrderSummary.noticeInfo;
+      const ackStatus = resolveNoticeAckStatus({
+        tx: item,
+        notice: noticeInfo,
+        members,
+        currentUser,
+      });
+      const targetPart =
+        !noticeInfo.isAllFamily && noticeInfo.targetNames.length > 0
+          ? `🎯 給 ${noticeInfo.targetNames.join('、')}`
+          : '🌐 全體家人';
+      const ackPart =
+        ackStatus.requiredMembers.length > 0
+          ? `👌 ${ackStatus.ackedRequiredMembers.length}/${ackStatus.requiredMembers.length} 已收到`
+          : ackStatus.allAckedMembers.length > 0
+          ? `👌 ${ackStatus.allAckedMembers.length} 人已收到`
+          : '尚無人確認';
+      const replyPart = noticeInfo.replies.length > 0 ? ` · 💬 ${noticeInfo.replies.length}` : '';
+      subtitleParts.push(`${targetPart} · ${ackPart}${replyPart}`);
+    } else {
+      let collabSummary = sanitizeDisplayText(boardUi.summaryText);
+      if (title && collabSummary.startsWith(`${title} · `)) {
+        collabSummary = collabSummary.slice(`${title} · `.length).trim();
+      }
+      subtitleParts.push(collabSummary);
     }
-    subtitleParts.push(collabSummary);
   } else {
     if (checklistData.isChecklist && checklistData.totalCount > 0) {
       subtitleParts.push(`☑️ ${checklistData.completedCount}/${checklistData.totalCount} 項`);
@@ -324,7 +346,10 @@ export function buildCompactMemoDisplayData(params: {
   if (isPersonal) {
     ownerLabel = '👤 個人';
   } else if (context === 'pinned_board') {
-    if (isCollab || !payer) {
+    if (groupOrderSummary.mode === 'notice' && payer) {
+      const p = getProfileShortDisplay(payer);
+      ownerLabel = `${p.avatar} ${p.name}`;
+    } else if (isCollab || !payer) {
       ownerLabel = '🌐 全家';
     } else {
       const p = getProfileShortDisplay(payer);
