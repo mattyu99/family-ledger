@@ -84,6 +84,7 @@ import {
   multiGetAsMap,
 } from '../lib/storageCache';
 import { resolveUpdatedTransactionImageUrl } from '../lib/receiptStorage';
+import { executeCloudRemoveMember } from '../lib/memberRemoval';
 import {
   OfflineMutation,
   getOfflineQueue,
@@ -11674,7 +11675,78 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const finalTransferToId = transferToId || currentUser.id;
 
-    // 若有該成員作為建檔人 (creator_id) 或付款人，自動將紀錄移轉給承接者，避免外鍵關聯阻礙刪除
+    // 先執行雲端移除（確認成功才更新本機狀態與快取，避免業務拒絕或斷網失敗時本機資料提前受損）
+    if (isConfigured && currentLedger?.id && !isDemoLedgerId(currentLedger.id)) {
+      const ledgerId = currentLedger.id;
+      const cloudRes = await executeCloudRemoveMember({
+        callRpc: async () =>
+          supabase.rpc('secure_remove_member', {
+            p_ledger_id: ledgerId,
+            p_user_id: id,
+            p_transfer_to_id: finalTransferToId,
+            p_operator_id: currentUser?.id,
+            p_admin_pin: undefined,
+          }),
+        runFallback: async () => {
+          try {
+            const { error: txCreatorErr } = await supabase
+              .from('transactions')
+              .update({ creator_id: finalTransferToId })
+              .eq('ledger_id', ledgerId)
+              .eq('creator_id', id);
+            if (txCreatorErr) return { ok: false, error: txCreatorErr.message };
+
+            const { error: txPaidByErr } = await supabase
+              .from('transactions')
+              .update({ paid_by: finalTransferToId })
+              .eq('ledger_id', ledgerId)
+              .eq('paid_by', id);
+            if (txPaidByErr) return { ok: false, error: txPaidByErr.message };
+
+            const { error: accountErr } = await supabase
+              .from('payment_accounts')
+              .update({ user_id: finalTransferToId })
+              .eq('ledger_id', ledgerId)
+              .eq('user_id', id);
+            if (accountErr) return { ok: false, error: accountErr.message };
+
+            const { error: recurringErr } = await supabase
+              .from('recurring_rules')
+              .update({ paid_by: finalTransferToId })
+              .eq('ledger_id', ledgerId)
+              .eq('paid_by', id);
+            if (recurringErr) return { ok: false, error: recurringErr.message };
+
+            const { error: memberErr } = await supabase
+              .from('ledger_members')
+              .delete()
+              .eq('ledger_id', ledgerId)
+              .eq('user_id', id);
+            if (memberErr) return { ok: false, error: memberErr.message };
+
+            const { error: deviceErr } = await supabase
+              .from('member_devices')
+              .delete()
+              .eq('ledger_id', ledgerId)
+              .eq('member_id', id);
+            if (deviceErr) {
+              console.warn('雲端清理成員裝置失敗:', deviceErr);
+            }
+
+            return { ok: true };
+          } catch (err: any) {
+            return { ok: false, error: err?.message || '雲端移除成員失敗，請稍後再試' };
+          }
+        },
+      });
+
+      if (!cloudRes.ok) {
+        safeAlert('無法刪除成員', cloudRes.message || '雲端移除成員失敗，請稍後再試');
+        return false;
+      }
+    }
+
+    // 雲端確認成功（或離線／示範帳本）後，同步更新本機交易、卡片帳戶、週期帳單與成員名冊
     const cleanTxs = transactions.map(t => {
       let updated = { ...t };
       if (t.creator_id === id) updated.creator_id = finalTransferToId;
@@ -11683,6 +11755,27 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
     setTransactions(cleanTxs);
     await saveTransactionsToStorage(cleanTxs);
+
+    const cleanAccounts = (paymentAccounts || []).map(a =>
+      a.ledger_id === currentLedger?.id && a.user_id === id
+        ? { ...a, user_id: finalTransferToId }
+        : a
+    );
+    setPaymentAccounts(cleanAccounts);
+    await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.PAYMENT_ACCOUNTS), JSON.stringify(cleanAccounts));
+    if (currentLedger?.id) {
+      await AsyncStorage.setItem(`${STORAGE_KEYS.PAYMENT_ACCOUNTS}_${currentLedger.id}`, JSON.stringify(cleanAccounts));
+    }
+
+    const cleanRules = (recurringRules || []).map(r =>
+      r.ledger_id === currentLedger?.id && r.paid_by === id
+        ? { ...r, paid_by: finalTransferToId }
+        : r
+    );
+    setRecurringRules(cleanRules);
+    if (currentLedger?.id) {
+      await AsyncStorage.setItem(`${STORAGE_KEYS.RECURRING_RULES}_${currentLedger.id}`, JSON.stringify(cleanRules));
+    }
 
     const updated = members.filter(m => m.id !== id);
     setMembers(updated);
@@ -11694,51 +11787,6 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${currentLedger.id}`, JSON.stringify(updated));
     }
 
-    if (isConfigured) {
-      try {
-        // 1. 優先嘗試零金鑰安全預存程序 secure_remove_member (SECURITY DEFINER 原子化移交交易、清理成員與裝置)
-        let rpcOk = false;
-        try {
-          const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_remove_member', {
-            p_ledger_id: currentLedger.id,
-            p_user_id: id,
-            p_transfer_to_id: finalTransferToId,
-            p_operator_id: currentUser?.id,
-            p_admin_pin: undefined,
-          });
-          if (!rpcErr && rpcRes && rpcRes.success !== false) {
-            rpcOk = true;
-          }
-        } catch {}
-
-        if (!rpcOk) {
-          // 2. 標準連線備援
-          await supabase
-            .from('transactions')
-            .update({ creator_id: finalTransferToId })
-            .eq('ledger_id', currentLedger.id)
-            .eq('creator_id', id);
-
-          await supabase
-            .from('transactions')
-            .update({ paid_by: finalTransferToId })
-            .eq('ledger_id', currentLedger.id)
-            .eq('paid_by', id);
-
-          await supabase
-            .eq('ledger_id', currentLedger.id)
-            .eq('user_id', id);
-
-          await supabase
-            .from('member_devices')
-            .delete()
-            .eq('ledger_id', currentLedger.id)
-            .eq('member_id', id);
-        }
-      } catch (err) {
-        console.warn('雲端刪除成員失敗:', err);
-      }
-    }
     return true;
   };
 
