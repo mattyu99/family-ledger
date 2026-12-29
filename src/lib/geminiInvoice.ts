@@ -13,27 +13,8 @@ import {
   isCustomSupabaseBackend,
 } from './supabase';
 
-const decodeKey = (raw: string): string => {
-  if (!raw) return '';
-  const trimmed = raw.trim();
-  if (trimmed.startsWith('QVEu') || (trimmed.length > 50 && !trimmed.startsWith('AQ.'))) {
-    try {
-      if (typeof atob === 'function') {
-        return atob(trimmed);
-      }
-      if (typeof (globalThis as any).Buffer !== 'undefined') {
-        return (globalThis as any).Buffer.from(trimmed, 'base64').toString('utf-8');
-      }
-    } catch {
-      return trimmed;
-    }
-  }
-  return trimmed;
-};
-
 // 優先自環境變數讀取 Google Gemini API 金鑰（安全架構下應將金鑰配置於雲端 Edge Function Secrets，前端預設不硬編碼任何金鑰）
-const RAW_GEMINI_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || '';
-const GEMINI_API_KEY = decodeKey(RAW_GEMINI_KEY);
+const GEMINI_API_KEY = (process.env.EXPO_PUBLIC_GEMINI_API_KEY || '').trim();
 
 export const GEMINI_VISION_CANDIDATE_MODELS = [
   'gemini-2.5-flash',
@@ -342,10 +323,13 @@ export const callGeminiVisionJsonDetailed = async <T = any>(options: {
       const timer = setTimeout(() => controller.abort(), timeoutMs);
 
       try {
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY.trim()}`;
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
         const response = await fetch(endpoint, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': GEMINI_API_KEY,
+          },
           signal: controller.signal,
           body: JSON.stringify({
             contents: [

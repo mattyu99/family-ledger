@@ -1190,6 +1190,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                   key={`rec-fin-${single.id}`}
                   style={[
                     styles.memoLinkedExpenseBadge,
+                    isDark && { backgroundColor: 'rgba(239, 68, 68, 0.16)', borderColor: 'rgba(248, 113, 113, 0.38)' },
                     single.type === 'income' && { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ECFDF5', borderColor: isDark ? 'rgba(16, 185, 129, 0.35)' : '#A7F3D0' },
                     single.type === 'transfer' && { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder },
                   ]}
@@ -1202,6 +1203,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                   <Text
                     style={[
                       styles.memoLinkedExpenseBadgeText,
+                      isDark && { color: '#FCA5A5' },
                       single.type === 'income' && { color: isDark ? '#6EE7B7' : '#059669' },
                       single.type === 'transfer' && { color: colors.brand.primaryText },
                     ]}
@@ -1222,7 +1224,10 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
               nodes.push(
                 <TouchableOpacity
                   key="rec-fin-summary"
-                  style={styles.memoLinkedExpenseBadge}
+                  style={[
+                    styles.memoLinkedExpenseBadge,
+                    isDark && { backgroundColor: 'rgba(239, 68, 68, 0.16)', borderColor: 'rgba(248, 113, 113, 0.38)' },
+                  ]}
                   activeOpacity={0.7}
                   onPress={(e) => {
                     e.stopPropagation?.();
@@ -1230,7 +1235,10 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                   }}
                 >
                   <Text
-                    style={styles.memoLinkedExpenseBadgeText}
+                    style={[
+                      styles.memoLinkedExpenseBadgeText,
+                      isDark && { color: '#FCA5A5' },
+                    ]}
                     allowFontScaling={false}
                     maxFontSizeMultiplier={1.08}
                   >
@@ -1248,6 +1256,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                 key={linkedTarget.id}
                 style={[
                   styles.memoLinkedExpenseBadge,
+                  isDark && { backgroundColor: 'rgba(239, 68, 68, 0.16)', borderColor: 'rgba(248, 113, 113, 0.38)' },
                   linkedTarget.type === 'income' && { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ECFDF5', borderColor: isDark ? 'rgba(16, 185, 129, 0.35)' : '#A7F3D0' },
                   linkedTarget.type === 'transfer' && { backgroundColor: colors.brand.primarySubtle, borderColor: colors.brand.primaryBorder },
                   linkedTarget.type === 'memo' && { backgroundColor: isDark ? 'rgba(168, 85, 247, 0.15)' : '#F5F3FF', borderColor: isDark ? 'rgba(168, 85, 247, 0.35)' : '#DDD6FE' },
@@ -1261,6 +1270,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
                 <Text
                   style={[
                     styles.memoLinkedExpenseBadgeText,
+                    isDark && { color: '#FCA5A5' },
                     linkedTarget.type === 'income' && { color: isDark ? '#6EE7B7' : '#059669' },
                     linkedTarget.type === 'transfer' && { color: colors.brand.primaryText },
                     linkedTarget.type === 'memo' && { color: isDark ? '#C4B5FD' : '#7C3AED' },

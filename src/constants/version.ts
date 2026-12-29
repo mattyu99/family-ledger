@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.20';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.20 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 77;
+export const APP_BUILD_REVISION = 78;
 
-// 完整版本字串 (例如 "1.0.20.77")
+// 完整版本字串 (例如 "1.0.20.78")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-16 ~ 2026-12-29',
     title: '家庭學校與課後課表管家、分角色推播提醒、拍照雲端防護與 LINE 明日上學快報',
     highlights: [
+      '🎨 深色模式護眼收尾與系統列避讓補齊：優化預覽模式橫幅、生活記事連動支出徽章與啟動安全鎖在深色模式的柔和配色，並確保歡迎頁與頂部導覽列在不同螢幕皆自動避開系統狀態列。',
       '👥 移除成員雲端移轉與斷網防護強化：移除家庭成員時遇網路瞬斷會自動重試，規則阻擋時明確提示並守住原資料不誤改，同步移交該成員名下卡片與週期帳單。',
       '👀 成員預覽橫幅瘦身與真實權限遮罩：改為極簡單列並移除重複的自我模擬入口，預覽家人視角時自動完整隱藏管理員介面與權限，點結束即瞬間恢復。',
       '📝 明細頁精簡記事原地編輯與記住捲動位置：在明細「全部」點擊任何記事卡片一律原地編輯不跳頁，切去其他分頁返回會自動回到原本滑動位置，再點底部「明細」即可一鍵平滑回頂部。',

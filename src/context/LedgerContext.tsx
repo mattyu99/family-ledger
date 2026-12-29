@@ -573,7 +573,6 @@ interface LedgerContextType {
     claimedMember?: Profile,
     adminPin?: string
   ) => Promise<{ success: boolean; message?: string }>;
-  adminPin: string;
   pinStatus: { isDefaultPin: boolean; pinLength: number };
   refreshPinStatus: (ledgerId?: string) => Promise<void>;
   updateAdminPin: (newPin: string) => Promise<boolean>;
@@ -1128,8 +1127,6 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setIsDeviceBound,
     userRole,
     setUserRole,
-    adminPin,
-    setAdminPin,
     pinStatus,
     refreshPinStatus,
     isAdminMode,
@@ -7611,7 +7608,6 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       await AsyncStorage.setItem(`${STORAGE_KEYS.ADMIN_PIN_HASH}_${newLedger.id}`, offlineHash);
       await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.ADMIN_PIN)).catch(() => {});
       await AsyncStorage.removeItem(`${STORAGE_KEYS.ADMIN_PIN}_${newLedger.id}`).catch(() => {});
-      setAdminPin('');
       await refreshPinStatus(newLedger.id);
       await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.HAS_JOINED), 'true');
       setHasJoinedLedger(true);
@@ -8137,7 +8133,6 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.ADMIN_PIN)).catch(() => {});
       await AsyncStorage.removeItem(`${STORAGE_KEYS.ADMIN_PIN}_${targetLedger.id}`).catch(() => {});
-      setAdminPin('');
       await refreshPinStatus(targetLedger.id);
 
       await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.HAS_JOINED), 'true');
@@ -12107,7 +12102,6 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         inviteMeta: currentLedger.id === SWEETHOME_LEDGER_ID
           ? { expiresAt: null, maxUses: null, usedCount: 0 }
           : inviteMeta,
-        adminPin,
         pinStatus,
         refreshPinStatus,
         updateAdminPin,

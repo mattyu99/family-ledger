@@ -54,7 +54,16 @@ export const AppLockOverlay: React.FC = () => {
         style={[styles.container, { backgroundColor: colors.background.root }]}
       >
         <View style={[styles.lockCard, { backgroundColor: colors.background.modal, borderColor: colors.border.default }]}>
-          <View style={styles.iconCircle}>
+          <View
+            style={[
+              styles.iconCircle,
+              isDark && {
+                backgroundColor: colors.brand.primarySubtle,
+                borderWidth: 1,
+                borderColor: colors.brand.primaryBorder,
+              },
+            ]}
+          >
             <Text style={styles.lockIcon}>🔐</Text>
           </View>
 

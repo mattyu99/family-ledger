@@ -1414,15 +1414,33 @@ const AppContent: React.FC = () => {
 
       {/* 角色預覽模式橫幅 */}
       {isPreviewMode && previewMember && (
-        <View style={styles.previewModeBanner}>
+        <View
+          style={[
+            styles.previewModeBanner,
+            isDark && {
+              backgroundColor: 'rgba(245, 158, 11, 0.16)',
+              borderColor: 'rgba(245, 158, 11, 0.4)',
+            },
+          ]}
+        >
           <View style={styles.previewModeBannerTitleGroup}>
             <Text style={styles.previewModeBannerIcon}>👀</Text>
-            <Text style={styles.previewModeBannerTitle} numberOfLines={1} ellipsizeMode="tail">
+            <Text
+              style={[
+                styles.previewModeBannerTitle,
+                isDark && { color: '#FDE68A' },
+              ]}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
               {`預覽：${previewMember.display_name}・一般成員視角`}
             </Text>
           </View>
           <TouchableOpacity
-            style={styles.exitPreviewBtn}
+            style={[
+              styles.exitPreviewBtn,
+              isDark && { backgroundColor: '#B45309' },
+            ]}
             activeOpacity={0.8}
             hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
             onPress={() => {
@@ -2428,7 +2446,16 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, E
   render() {
     if (this.state.hasError) {
       return (
-        <SafeAreaView style={{ flex: 1, backgroundColor: '#0F172A', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+        <SafeAreaView
+          style={{
+            flex: 1,
+            backgroundColor: '#0F172A',
+            justifyContent: 'center',
+            alignItems: 'center',
+            padding: 24,
+            paddingTop: Platform.OS === 'android' ? Math.max(StatusBar.currentHeight || 0, 28) + 24 : 24,
+          }}
+        >
           <View style={{ backgroundColor: '#1E293B', borderRadius: 16, padding: 24, width: '100%', maxWidth: 400, alignItems: 'center', borderWidth: 1, borderColor: '#334155' }}>
             <RNText style={{ fontSize: 36, marginBottom: 12 }}>🛡️</RNText>
             <RNText style={{ fontSize: 18, fontWeight: '700', color: '#F8FAFC', marginBottom: 8, textAlign: 'center' }}>
@@ -2669,6 +2696,7 @@ const styles = StyleSheet.create({
   },
   welcomeScroll: {
     padding: 24,
+    paddingTop: Platform.OS === 'android' ? Math.max(StatusBar.currentHeight || 0, 28) + 24 : 24,
     justifyContent: 'center',
     minHeight: '100%',
   },
@@ -2827,7 +2855,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'android' ? 36 : 10,
+    paddingTop: Platform.OS === 'android' ? Math.max(StatusBar.currentHeight || 0, 28) + 8 : 10,
     paddingBottom: 10,
     borderBottomWidth: 1,
   },

@@ -46,7 +46,6 @@ export function useDeviceAuth({
   const [currentDeviceId, setCurrentDeviceId] = useState<string>('');
   const [isDeviceBound, setIsDeviceBound] = useState<boolean>(false);
   const [userRole, setUserRole] = useState<'owner' | 'admin' | 'member'>('owner');
-  const [adminPin, setAdminPin] = useState<string>('');
   const [pinStatus, setPinStatus] = useState<{ isDefaultPin: boolean; pinLength: number }>({
     isDefaultPin: false,
     pinLength: 4,
@@ -300,7 +299,6 @@ export function useDeviceAuth({
       await AsyncStorage.removeItem(getScopedStorageKey(`${STORAGE_KEYS.ADMIN_PIN}_${currentLedger.id}`)).catch(() => {});
     }
     await AsyncStorage.removeItem(getScopedStorageKey(STORAGE_KEYS.ADMIN_PIN)).catch(() => {});
-    setAdminPin('');
     setPinStatus({ isDefaultPin: clean === '8888', pinLength: clean.length });
     return true;
   }, [currentLedger?.id, isConfigured, supabase]);
@@ -1170,8 +1168,6 @@ export function useDeviceAuth({
     setIsDeviceBound,
     userRole,
     setUserRole,
-    adminPin,
-    setAdminPin,
     pinStatus,
     refreshPinStatus,
     isAdminMode,
