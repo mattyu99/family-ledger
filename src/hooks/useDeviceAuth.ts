@@ -59,18 +59,16 @@ export function useDeviceAuth({
   const isPreviewMode = Boolean(previewMember);
   const effectiveCurrentUser = previewMember || currentUser;
   const isOwner = userRole === 'owner' || userRole === 'admin';
-  const effectiveIsOwner = isPreviewMode
-    ? (previewMember?.role === 'owner' || previewMember?.role === 'admin')
-    : (isOwner && isAdminMode);
+  const effectiveIsAdminMode = isPreviewMode ? false : isAdminMode;
+  const effectiveIsOwner = isPreviewMode ? false : (isOwner && isAdminMode);
+  const effectiveRealIsOwner = isPreviewMode ? false : isOwner;
+  const effectiveUserRole: 'owner' | 'admin' | 'member' = isPreviewMode ? 'member' : userRole;
   const isCurrentUserLocked = Boolean(currentUser?.is_locked);
 
   const startMemberPreview = useCallback((member: Profile) => {
+    if (!member || member.id === currentUser.id) return;
     setPreviewMember(member);
-  }, []);
-
-  const startCurrentMemberPreview = useCallback(() => {
-    setPreviewMember({ ...currentUser, role: 'member' });
-  }, [currentUser]);
+  }, [currentUser.id]);
 
   const exitMemberPreview = useCallback(() => {
     setPreviewMember(null);
@@ -220,6 +218,10 @@ export function useDeviceAuth({
   // 🛡️ 現代化就地即時授權輔助函式（Just-In-Time Authorization）
   // 處於 10 分鐘寬限期內直接放行；未解鎖則喚起生物辨識提權
   const requireAdminAuth = useCallback(async (actionDesc?: string, onFallbackToPin?: () => void): Promise<boolean> => {
+    if (isPreviewMode) {
+      safeAlert('預覽模式中', '目前正在預覽其他成員視角，請先點擊上方「✕ 結束」恢復管理員身分後再操作。');
+      return false;
+    }
     if (isAdminMode) {
       return true;
     }
@@ -242,7 +244,7 @@ export function useDeviceAuth({
       safeAlert('身分驗證未通過', res.message);
     }
     return false;
-  }, [isAdminMode, isOwner, enableAdminModeWithBiometrics]);
+  }, [isPreviewMode, isAdminMode, isOwner, enableAdminModeWithBiometrics]);
 
   // 🛡️ 管理員授權逾期自動降級機制（10 分鐘操作寬限期）
   // 僅以純計時器計算操作寬限，絕不因跳出 App (如選取備份檔/發票 CSV) 而誤殺降級
@@ -1184,14 +1186,16 @@ export function useDeviceAuth({
     isPreviewMode,
     effectiveCurrentUser,
     isOwner,
+    effectiveIsAdminMode,
     effectiveIsOwner,
+    effectiveRealIsOwner,
+    effectiveUserRole,
     isCurrentUserLocked,
     isGoogleAuthenticated,
     setIsGoogleAuthenticated,
     googleUserEmail,
     setGoogleUserEmail,
     startMemberPreview,
-    startCurrentMemberPreview,
     exitMemberPreview,
     updateAdminPin,
     fetchMemberDevices,

@@ -187,7 +187,6 @@ const AppContent: React.FC = () => {
     currentUser,
     isOwner,
     realIsOwner,
-    realCurrentUser,
     hasJoinedLedger,
     isAdminMode,
     disableAdminMode,
@@ -1417,13 +1416,9 @@ const AppContent: React.FC = () => {
       {isPreviewMode && previewMember && (
         <View style={styles.previewModeBanner}>
           <View style={styles.previewModeBannerTitleGroup}>
-            <Text style={styles.previewModeBannerIcon}>
-              {previewMember.id === realCurrentUser.id ? '🧪' : '👀'}
-            </Text>
+            <Text style={styles.previewModeBannerIcon}>👀</Text>
             <Text style={styles.previewModeBannerTitle} numberOfLines={1} ellipsizeMode="tail">
-              {previewMember.id === realCurrentUser.id
-                ? `模擬：${previewMember.display_name}・一般成員視角`
-                : `預覽：${previewMember.display_name}・一般成員視角`}
+              {`預覽：${previewMember.display_name}・一般成員視角`}
             </Text>
           </View>
           <TouchableOpacity
@@ -1432,10 +1427,7 @@ const AppContent: React.FC = () => {
             hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
             onPress={() => {
               exitMemberPreview();
-              showAlert(
-                previewMember.id === realCurrentUser.id ? '已結束模擬' : '已結束預覽',
-                '已安全恢復為管理員身分！'
-              );
+              showAlert('已結束預覽', '已安全恢復為管理員身分！');
             }}
           >
             <Text style={styles.exitPreviewBtnText}>✕ 結束</Text>

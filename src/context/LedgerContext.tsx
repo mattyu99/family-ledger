@@ -622,7 +622,6 @@ interface LedgerContextType {
   previewMember: Profile | null;
   isPreviewMode: boolean;
   startMemberPreview: (member: Profile) => void;
-  startCurrentMemberPreview: () => void;
   exitMemberPreview: () => void;
   realCurrentUser: Profile;
   realIsOwner: boolean;
@@ -1144,14 +1143,16 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     isPreviewMode,
     effectiveCurrentUser,
     isOwner,
+    effectiveIsAdminMode,
     effectiveIsOwner,
+    effectiveRealIsOwner,
+    effectiveUserRole,
     isCurrentUserLocked,
     isGoogleAuthenticated,
     setIsGoogleAuthenticated,
     googleUserEmail,
     setGoogleUserEmail,
     startMemberPreview,
-    startCurrentMemberPreview,
     exitMemberPreview,
     updateAdminPin,
     fetchMemberDevices,
@@ -10234,7 +10235,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   ): Promise<{ success: boolean; purgedCount?: number; error?: string }> => {
     const activeLedger = currentLedgerRef.current || currentLedger;
     if (!activeLedger?.id) return { success: false, error: '找不到目前帳本' };
-    if (!isAdminMode) {
+    if (!effectiveIsAdminMode) {
       return { success: false, error: '永久清除僅限管理員模式操作，請先至首頁切換為管理員模式。' };
     }
     if (activeLedger.is_read_only) {
@@ -11118,7 +11119,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const txB = pool.find((t) => t.id === txIdB);
     const invoiceTx = txA?.invoice_number ? txA : (txB?.invoice_number ? txB : undefined);
     const partnerTx = invoiceTx ? (invoiceTx.id === txA?.id ? txB : txA) : undefined;
-    const inAdmin = Boolean(isAdminMode || effectiveIsOwner);
+    const inAdmin = Boolean(effectiveIsAdminMode || effectiveIsOwner);
     const ledgerReadOnly = Boolean(currentLedger?.is_read_only);
 
     if (
@@ -11153,7 +11154,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       AsyncStorage.setItem(`${STORAGE_KEYS.DISMISSED_DUPLICATE_PAIRS}_${ledgerId}`, JSON.stringify(next)).catch(() => {});
       return next;
     });
-  }, [currentLedger?.id, currentLedger?.is_read_only, transactions, isAdminMode, effectiveIsOwner, effectiveCurrentUser, getMemberById]);
+  }, [currentLedger?.id, currentLedger?.is_read_only, transactions, effectiveIsAdminMode, effectiveIsOwner, effectiveCurrentUser, getMemberById]);
 
   // 還原單筆已略過之疑似重複配對（同時清理本機與雲端發票隱藏標籤）
   const restoreDismissedDuplicatePair = React.useCallback((pairKey: string) => {
@@ -11173,7 +11174,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const pool = transactionsRef.current && transactionsRef.current.length > 0 ? transactionsRef.current : transactions;
     const tx1 = pool.find((t) => t.id === id1);
     const tx2 = pool.find((t) => t.id === id2);
-    const inAdmin = Boolean(isAdminMode || effectiveIsOwner);
+    const inAdmin = Boolean(effectiveIsAdminMode || effectiveIsOwner);
 
     for (const [candidate, otherId] of [[tx1, id2], [tx2, id1]] as const) {
       if (!candidate || !candidate.invoice_number) continue;
@@ -11198,7 +11199,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         silentSync: true,
       }).catch(() => {});
     }
-  }, [currentLedger?.id, currentLedger?.is_read_only, transactions, isAdminMode, effectiveIsOwner, effectiveCurrentUser, getMemberById]);
+  }, [currentLedger?.id, currentLedger?.is_read_only, transactions, effectiveIsAdminMode, effectiveIsOwner, effectiveCurrentUser, getMemberById]);
 
   // 一次還原當前帳本全部已略過之疑似重複配對（清空本機與可編輯之雲端發票標籤）
   const restoreAllDismissedDuplicatePairs = React.useCallback(() => {
@@ -11209,7 +11210,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     if (currentLedger?.is_read_only) return;
     const pool = transactionsRef.current && transactionsRef.current.length > 0 ? transactionsRef.current : transactions;
-    const inAdmin = Boolean(isAdminMode || effectiveIsOwner);
+    const inAdmin = Boolean(effectiveIsAdminMode || effectiveIsOwner);
 
     for (const tx of pool) {
       if (!tx || !tx.invoice_number) continue;
@@ -11233,7 +11234,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         silentSync: true,
       }).catch(() => {});
     }
-  }, [currentLedger?.id, currentLedger?.is_read_only, transactions, isAdminMode, effectiveIsOwner, effectiveCurrentUser, getMemberById]);
+  }, [currentLedger?.id, currentLedger?.is_read_only, transactions, effectiveIsAdminMode, effectiveIsOwner, effectiveCurrentUser, getMemberById]);
 
   // 統一發票中獎一鍵兌領入帳：更新該發票為 claimed，並自動新增一筆收入明細
   const claimInvoicePrize = async (transactionId: string): Promise<boolean> => {
@@ -11725,8 +11726,6 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             .eq('paid_by', id);
 
           await supabase
-            .from('ledger_members')
-            .delete()
             .eq('ledger_id', currentLedger.id)
             .eq('user_id', id);
 
@@ -12041,19 +12040,18 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         previewMember,
         isPreviewMode,
         startMemberPreview,
-        startCurrentMemberPreview,
         exitMemberPreview,
         realCurrentUser: currentUser,
-        realIsOwner: isOwner,
-        realUserRole: userRole,
-        isAdminMode,
+        realIsOwner: effectiveRealIsOwner,
+        realUserRole: effectiveUserRole,
+        isAdminMode: effectiveIsAdminMode,
         setIsAdminMode,
         verifyAdminPin,
     enableAdminMode,
         enableAdminModeWithBiometrics,
         disableAdminMode,
         requireAdminAuth,
-        isAdminUnlocked: isAdminMode,
+        isAdminUnlocked: effectiveIsAdminMode,
         setIsAdminUnlocked: setIsAdminMode,
         unlockAdmin: enableAdminMode,
         lockAdmin: disableAdminMode,

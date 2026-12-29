@@ -61,7 +61,6 @@ export const EditMemberModal: React.FC<EditMemberModalProps> = ({
     unlinkGoogleAccount,
     signOutGoogle,
     startMemberPreview,
-    startCurrentMemberPreview,
     exitMemberPreview,
     switchCurrentUser,
     isAdminMode,
@@ -528,31 +527,6 @@ export const EditMemberModal: React.FC<EditMemberModalProps> = ({
               </View>
             )}
 
-            {/* 將本機管理員自身模擬為一般成員視角 */}
-            {isOwner && isCurrent && !isPreviewMode && (
-              <View style={styles.modalMemberAdminSection}>
-                <View style={styles.memberSectionDivider} />
-
-                <Text style={styles.formLabel}>🧪 一般成員操作模擬 (體驗模式)</Text>
-                <Text style={styles.modalSubHint}>
-                  您可以將自己暫時模擬為「一般家庭成員」視角操作。在此模式下，所有管理員特權（成員管理、代碼更名、資料庫還原等）將全部隱藏或鎖定，完整模擬一般成員的介面體驗。
-                </Text>
-                <TouchableOpacity
-                  style={styles.modalPreviewBtn}
-                  onPress={() => {
-                    onClose();
-                    startCurrentMemberPreview();
-                    showAlert(
-                      '已進入一般成員模擬模式',
-                      `目前已將「${currentUser.display_name}」模擬為一般成員視角！\n\n・全 App 介面已模擬為一般成員權限（管理特權全數隱藏）\n・您依然是「${currentUser.display_name}」，記帳時出資者仍為您本人\n・測試完畢後，點擊畫面頂部橫幅「結束模擬」即可立即恢復管理員。`
-                    );
-                  }}
-                >
-                  <Text style={styles.modalPreviewBtnText}>🧪 模擬為一般成員操作 (測試體驗)</Text>
-                </TouchableOpacity>
-              </View>
-            )}
-
             {/* 角色預覽與身分切換：僅管理員且對象非自己時可使用 */}
             {isOwner && !isCurrent && (
               <View style={styles.modalMemberAdminSection}>
@@ -571,7 +545,7 @@ export const EditMemberModal: React.FC<EditMemberModalProps> = ({
                     startMemberPreview(targetMember);
                     showAlert(
                       '已進入成員預覽模式',
-                      `目前已切換為「${targetMember.display_name}」視角！\n\n・全 App 介面已模擬為一般成員權限\n・記帳時付款人將預設帶入「${targetMember.display_name}」\n・測試完畢後，點擊畫面頂部橫幅「結束預覽」即可瞬間切回管理員。`
+                      `目前已切換為「${targetMember.display_name}」視角！\n\n・全 App 介面已模擬為一般成員權限\n・記帳時付款人將預設帶入「${targetMember.display_name}」\n・測試完畢後，點擊畫面頂部橫幅「✕ 結束」即可瞬間切回管理員。`
                     );
                   }}
                 >
