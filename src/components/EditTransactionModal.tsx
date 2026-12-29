@@ -34,6 +34,10 @@ import {
   formatTransferNoteWithFee,
   resolveCardAccentColor,
 } from '../lib/payment';
+import {
+  formatEditableAmountInput,
+  validateTransactionAmountInput,
+} from '../lib/transactionAmount';
 import { getCategoryIcon } from '../lib/icons';
 import {
   DEFAULT_MEMO_QUICK_TAGS,
@@ -267,7 +271,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   }, [removeRecentMemoTag]);
 
   const [type, setType] = useState<TransactionType>(() => transaction?.type || 'expense');
-  const [amount, setAmount] = useState<string>(() => (transaction?.amount ? String(transaction.amount) : ''));
+  const [amount, setAmount] = useState<string>(() => formatEditableAmountInput(transaction));
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>(() => {
     if (!transaction) return '';
     const cat = getCategoryById(transaction.category_id, transaction.category);
@@ -1359,7 +1363,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
 
     if ((justOpened || txChanged) && transaction) {
       setType(transaction.type);
-      setAmount(transaction.amount ? String(transaction.amount) : '');
+      setAmount(formatEditableAmountInput(transaction));
       const cat = getCategoryById(transaction.category_id, transaction.category);
       const match = categories.find(c => c.id === transaction.category_id || (cat && (c.id === cat.id || c.name === cat.name)));
       const targetCatId = match?.id || transaction.category_id || cat?.id || '';
@@ -1400,13 +1404,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         setTransferFee('0');
         setShowTransferFeePanel(false);
         const parsedDisc = parseExpenseDiscount(transaction.note);
-        setAmount(
-          transaction.amount
-            ? String(transaction.amount)
-            : parsedDisc.hasDiscount
-            ? '0'
-            : ''
-        );
+        setAmount(formatEditableAmountInput(transaction));
         setNote(stripInvoiceTag(parsedDisc.cleanNote));
         if (parsedDisc.hasDiscount) {
           setShowDiscountPanel(true);
@@ -1941,42 +1939,19 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
 
     const parsedDiscount =
       type === 'expense' && showDiscountPanel ? parseFloat(discountAmount) || 0 : 0;
-    const rawNum = parseFloat(amount);
-    const numAmount = isNaN(rawNum) ? 0 : rawNum;
+    const validation = validateTransactionAmountInput({
+      rawAmount: amount,
+      type: type === 'income' ? 'income' : type === 'transfer' ? 'transfer' : 'expense',
+      discountAmount: parsedDiscount,
+      discountCalcMode,
+    });
 
-    if (parsedDiscount <= 0 && numAmount <= 0) {
-      safeAlert('金額無效', '請輸入有效金額');
+    if (!validation.ok) {
+      safeAlert(validation.errorTitle, validation.errorMessage);
       return;
     }
 
-    if (parsedDiscount > 0 && numAmount < 0) {
-      safeAlert('金額無效', '金額不可為負數');
-      return;
-    }
-
-    if (parsedDiscount > 0 && discountCalcMode === 'subtract' && numAmount > 0 && parsedDiscount > numAmount) {
-      const msg = '折抵金額不可大於商品原價（若上方已填折抵後的實付金額，請切換為「✅ 上方已填實付」）。';
-      safeAlert('折抵金額超出原價', msg);
-      return;
-    }
-
-    const finalAmount =
-      parsedDiscount > 0
-        ? discountCalcMode === 'subtract'
-          ? numAmount > 0
-            ? Math.max(0, Math.round((numAmount - parsedDiscount) * 100) / 100)
-            : 0
-          : numAmount
-        : numAmount;
-
-    const finalOriginalAmount =
-      parsedDiscount > 0
-        ? discountCalcMode === 'subtract'
-          ? numAmount > 0
-            ? numAmount
-            : parsedDiscount
-          : Math.round((numAmount + parsedDiscount) * 100) / 100
-        : undefined;
+    const { finalAmount, finalOriginalAmount } = validation;
 
     const parsedTransferFeeNum =
       type === 'transfer'

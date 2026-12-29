@@ -48,6 +48,7 @@ import {
   extractSingleLineMatchSnippet,
   isMatchLikelyVisibleInSingleLine,
 } from '../lib/searchHighlight';
+import { formatTransactionAmountDisplay } from '../lib/transactionAmount';
 
 interface TransactionItemProps {
   transaction: Transaction;
@@ -1543,16 +1544,14 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
     ? (stripTransferMerchantWrapper(transaction.merchant) || linkedCard?.name || recipient?.display_name || category?.name || '內部轉帳')
     : (transaction.merchant || category?.name || '其他');
 
-  const amountPrefix = isExpense
-    ? '-'
-    : isTransferIn && !isSelfTransfer
-    ? '+'
-    : isTransferOut
-    ? '-'
-    : isTransfer
-    ? '⇄ '
-    : '+';
-  const amountDisplayText = `${amountPrefix} NT$ ${Number(transaction.amount).toLocaleString()}`;
+  const amountDisplayText = formatTransactionAmountDisplay({
+    amount: transaction.amount,
+    isExpense,
+    isTransfer,
+    isTransferIn,
+    isTransferOut,
+    isSelfTransfer,
+  });
   const existingTopRightBadgeText = isTransfer ? transferBadgeLabel : discountBadgeLabel;
 
   // 狀態與發票提醒標籤清單（發票、待辦、憑證固定於第 1 行金額左側；✓ 與 ✨ 固定於右側）

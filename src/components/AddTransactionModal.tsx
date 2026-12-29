@@ -32,6 +32,7 @@ import {
   isAccountBelongingToMember,
   resolveCardAccentColor,
 } from '../lib/payment';
+import { validateTransactionAmountInput } from '../lib/transactionAmount';
 import { getCategoryIcon } from '../lib/icons';
 import {
   DEFAULT_MEMO_QUICK_TAGS,
@@ -2165,44 +2166,19 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     }
 
     const discNum = type === 'expense' && showDiscountPanel ? parseFloat(discountAmount) || 0 : 0;
-    const rawNum = parseFloat(amount);
-    const numAmount = isNaN(rawNum) ? 0 : rawNum;
+    const validation = validateTransactionAmountInput({
+      rawAmount: amount,
+      type: type === 'income' ? 'income' : type === 'transfer' ? 'transfer' : 'expense',
+      discountAmount: discNum,
+      discountCalcMode,
+    });
 
-    if (discNum <= 0 && numAmount <= 0) {
-      safeAlert('金額無效', '請輸入有效金額');
+    if (!validation.ok) {
+      safeAlert(validation.errorTitle, validation.errorMessage);
       return;
     }
 
-    if (discNum > 0 && numAmount < 0) {
-      safeAlert('金額無效', '金額不可為負數');
-      return;
-    }
-
-    if (discNum > 0 && discountCalcMode === 'subtract' && numAmount > 0 && numAmount < discNum) {
-      safeAlert(
-        '折抵金額超出原價',
-        '折抵金額不可大於商品原價（若上方已填折抵後的實付金額，請切換為「✅ 上方已填實付」）'
-      );
-      return;
-    }
-
-    const finalAmount =
-      discNum > 0
-        ? discountCalcMode === 'subtract'
-          ? numAmount > 0
-            ? Math.max(0, Number((numAmount - discNum).toFixed(2)))
-            : 0
-          : numAmount
-        : numAmount;
-
-    const finalOriginalAmount =
-      discNum > 0
-        ? discountCalcMode === 'subtract'
-          ? numAmount > 0
-            ? numAmount
-            : discNum
-          : Number((numAmount + discNum).toFixed(2))
-        : undefined;
+    const { finalAmount, finalOriginalAmount } = validation;
 
     const finalNote =
       type === 'expense' && discNum > 0

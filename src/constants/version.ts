@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.20';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.20 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 66;
+export const APP_BUILD_REVISION = 67;
 
-// 完整版本字串 (例如 "1.0.20.66")
+// 完整版本字串 (例如 "1.0.20.67")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -20,9 +20,10 @@ export interface ChangelogItem {
 export const CHANGELOG_HISTORY: ChangelogItem[] = [
   {
     version: '1.0.20',
-    date: '2026-12-16 ~ 2026-12-28',
+    date: '2026-12-16 ~ 2026-12-29',
     title: '家庭學校與課後課表管家、分角色推播提醒、拍照雲端防護與 LINE 明日上學快報',
     highlights: [
+      '🆓 支援 0 元收支記帳與清晰顯示：新增與編輯一般支出或收入時可直接輸入 0 元（如試營運免費搭車或免費活動紀錄），明細卡片清爽顯示 NT$ 0 不加正負號，且不影響儲值卡餘額與統計。',
       '💾 帳本備份還原補齊課表與預覽顯示：覆蓋還原時會同步清理雲端舊課表並支援零課表覆蓋，備份面板與還原預覽新增家庭課表份數統計，整本家庭資料封存更完整安心。',
       '↔️ 記錄成員單行滑動與全站左右滑動箭頭：生活記事「記錄成員」改為精簡單行滑動不再換行；記帳、生活記事、協作彈窗與篩選列全面加入動態左右箭頭提示，有更多選項時自動浮現、點按也能輕鬆滑動。',
       '🏷️ 生活記事標籤分組與自由快選全面升級：標籤選單依協作看板、一般生活與自訂分區並附小抄，新增「網購包裹」與「任務獎勵」名稱；自由快選擴充至 12 大情境、支援跨領域混搭、加高抽屜並優化頂部頁籤與完成鈕防超框排版。',
