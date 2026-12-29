@@ -37,6 +37,9 @@ import {
   formatCollaborativeItemDisplayText,
   findMemberByCollaborativeName,
   isScholarshipBountyMemo,
+  resolveNoticeAckStatus,
+  toggleNoticeAck,
+  setNoticeReply,
   MemberEarningSummary,
 } from '../lib/groupOrder';
 import { GroupOrderAppendModal } from './GroupOrderAppendModal';
@@ -767,6 +770,20 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                     groupOrderSummary.voteOptions &&
                     groupOrderSummary.voteOptions.length > 0
                   );
+                  const isNoticeMode = Boolean(
+                    groupOrderSummary.isGroupOrder &&
+                    groupOrderSummary.mode === 'notice' &&
+                    !isCompleted &&
+                    groupOrderSummary.noticeInfo
+                  );
+                  const noticeAckStatus = isNoticeMode && groupOrderSummary.noticeInfo
+                    ? resolveNoticeAckStatus({
+                        tx: item,
+                        notice: groupOrderSummary.noticeInfo,
+                        members,
+                        currentUser,
+                      })
+                    : null;
                   const activeVoterName = currentUser?.display_name || members[0]?.display_name || '家人';
                   const checklistProgressPercent = checklistData.totalCount > 0
                     ? (checklistData.completedCount / checklistData.totalCount) * 100
@@ -993,72 +1010,178 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                           </View>
                         </View>
                         <View style={styles.groupOrderActions}>
-                          <TouchableOpacity
-                            activeOpacity={0.7}
-                            onPress={(e) => {
-                              e.stopPropagation?.();
-                              setActiveGroupOrderTx(item);
-                              setIsGroupOrderCounterOpen(true);
-                            }}
-                            style={[
-                              styles.groupOrderCounterBtn,
-                              {
-                                backgroundColor: colors.background.cardSubtle,
-                                borderWidth: 1,
-                                borderColor: colors.border.default,
-                              },
-                            ]}
-                          >
-                            <Text style={[styles.groupOrderCounterBtnText, { color: colors.text.primary }]} numberOfLines={1}>
-                              {boardUi.counterBtnText}
-                            </Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            activeOpacity={0.7}
-                            onPress={(e) => {
-                              e.stopPropagation?.();
-                              const isCreator = item.creator_id === currentUser?.id || item.paid_by === currentUser?.id;
-                              if (groupOrderSummary.deadlineInfo?.isExpired && !isCreator) {
-                                const msg = `開團時間已過截止時限 (${groupOrderSummary.deadlineInfo.rawText} 截止) 囉！\n若仍有加點需求，請直接跟發起人確認。`;
-                                showAlert('開團已截止收單', msg);
-                                return;
-                              }
-                              setActiveGroupOrderTx(item);
-                              setIsGroupOrderAppendOpen(true);
-                            }}
-                            style={[
-                              styles.groupOrderAppendBtn,
-                              groupOrderSummary.deadlineInfo?.isExpired && (item.creator_id !== currentUser?.id && item.paid_by !== currentUser?.id)
-                                ? {
+                          {isNoticeMode ? (
+                            <>
+                              <TouchableOpacity
+                                activeOpacity={0.75}
+                                onPress={(e) => {
+                                  e.stopPropagation?.();
+                                  if (noticeAckStatus?.needsCurrentUserAck) {
+                                    const updatedNote = toggleNoticeAck(item.note || '', activeVoterName, knownMemberNames);
+                                    updateTransaction(item.id, {
+                                      note: updatedNote,
+                                      orderAppendInfo: {
+                                        memberName: activeVoterName,
+                                        itemName: '確認已收到',
+                                        specs: '',
+                                      },
+                                    });
+                                  } else {
+                                    setActiveGroupOrderTx(item);
+                                    setIsGroupOrderCounterOpen(true);
+                                  }
+                                }}
+                                style={[
+                                  styles.groupOrderAppendBtn,
+                                  noticeAckStatus?.needsCurrentUserAck
+                                    ? { backgroundColor: groupOrderSummary.noticeInfo?.isImportant ? '#DC2626' : colors.brand.primary }
+                                    : {
+                                        backgroundColor: colors.background.cardSubtle,
+                                        borderWidth: 1,
+                                        borderColor: colors.border.default,
+                                      },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.groupOrderAppendBtnText,
+                                    {
+                                      color: noticeAckStatus?.needsCurrentUserAck
+                                        ? '#FFFFFF'
+                                        : colors.text.primary,
+                                    },
+                                  ]}
+                                  numberOfLines={1}
+                                >
+                                  {noticeAckStatus?.needsCurrentUserAck ? '👌 收到' : '📢 詳情'}
+                                </Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                activeOpacity={0.75}
+                                onPress={(e) => {
+                                  e.stopPropagation?.();
+                                  setActiveGroupOrderTx(item);
+                                  setIsGroupOrderCounterOpen(true);
+                                }}
+                                style={[
+                                  styles.groupOrderCounterBtn,
+                                  {
                                     backgroundColor: colors.background.cardSubtle,
                                     borderWidth: 1,
                                     borderColor: colors.border.default,
+                                  },
+                                ]}
+                              >
+                                <Text style={[styles.groupOrderCounterBtnText, { color: colors.text.primary }]} numberOfLines={1}>
+                                  💬 回覆
+                                </Text>
+                              </TouchableOpacity>
+                            </>
+                          ) : (
+                            <>
+                              <TouchableOpacity
+                                activeOpacity={0.7}
+                                onPress={(e) => {
+                                  e.stopPropagation?.();
+                                  setActiveGroupOrderTx(item);
+                                  setIsGroupOrderCounterOpen(true);
+                                }}
+                                style={[
+                                  styles.groupOrderCounterBtn,
+                                  {
+                                    backgroundColor: colors.background.cardSubtle,
+                                    borderWidth: 1,
+                                    borderColor: colors.border.default,
+                                  },
+                                ]}
+                              >
+                                <Text style={[styles.groupOrderCounterBtnText, { color: colors.text.primary }]} numberOfLines={1}>
+                                  {boardUi.counterBtnText}
+                                </Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                activeOpacity={0.7}
+                                onPress={(e) => {
+                                  e.stopPropagation?.();
+                                  const isCreator = item.creator_id === currentUser?.id || item.paid_by === currentUser?.id;
+                                  if (groupOrderSummary.deadlineInfo?.isExpired && !isCreator) {
+                                    const msg = `開團時間已過截止時限 (${groupOrderSummary.deadlineInfo.rawText} 截止) 囉！\n若仍有加點需求，請直接跟發起人確認。`;
+                                    showAlert('開團已截止收單', msg);
+                                    return;
                                   }
-                                : { backgroundColor: colors.brand.primary },
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.groupOrderAppendBtnText,
-                                {
-                                  color:
-                                    groupOrderSummary.deadlineInfo?.isExpired && (item.creator_id !== currentUser?.id && item.paid_by !== currentUser?.id)
-                                      ? colors.text.muted
-                                      : colors.brand.onPrimary,
-                                },
-                              ]}
-                              numberOfLines={1}
-                            >
-                              {groupOrderSummary.deadlineInfo?.isExpired && (item.creator_id !== currentUser?.id && item.paid_by !== currentUser?.id)
-                                ? '🔒 已截止'
-                                : boardUi.appendBtnText}
-                            </Text>
-                          </TouchableOpacity>
+                                  setActiveGroupOrderTx(item);
+                                  setIsGroupOrderAppendOpen(true);
+                                }}
+                                style={[
+                                  styles.groupOrderAppendBtn,
+                                  groupOrderSummary.deadlineInfo?.isExpired && (item.creator_id !== currentUser?.id && item.paid_by !== currentUser?.id)
+                                    ? {
+                                        backgroundColor: colors.background.cardSubtle,
+                                        borderWidth: 1,
+                                        borderColor: colors.border.default,
+                                      }
+                                    : { backgroundColor: colors.brand.primary },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.groupOrderAppendBtnText,
+                                    {
+                                      color:
+                                        groupOrderSummary.deadlineInfo?.isExpired && (item.creator_id !== currentUser?.id && item.paid_by !== currentUser?.id)
+                                          ? colors.text.muted
+                                          : colors.brand.onPrimary,
+                                    },
+                                  ]}
+                                  numberOfLines={1}
+                                >
+                                  {groupOrderSummary.deadlineInfo?.isExpired && (item.creator_id !== currentUser?.id && item.paid_by !== currentUser?.id)
+                                    ? '🔒 已截止'
+                                    : boardUi.appendBtnText}
+                                </Text>
+                              </TouchableOpacity>
+                            </>
+                          )}
                         </View>
                       </View>
                     )}
 
-                    {checklistData.isChecklist ? (
+                    {isNoticeMode && groupOrderSummary.noticeInfo ? (
+                      <View style={{ marginBottom: 8, gap: 6 }}>
+                        <Text
+                          style={[
+                            styles.itemContent,
+                            { fontSize: 15, lineHeight: 22, fontWeight: '600', color: colors.text.primary },
+                          ]}
+                          maxFontSizeMultiplier={1.15}
+                        >
+                          {groupOrderSummary.noticeInfo.bodyText || '（無內容）'}
+                        </Text>
+                        {groupOrderSummary.noticeInfo.replies.length > 0 && (
+                          <View style={styles.itemRepliesRow}>
+                            {groupOrderSummary.noticeInfo.replies.map((r, rIdx) => (
+                              <View
+                                key={`notice-rep-${rIdx}`}
+                                style={[
+                                  styles.itemReplyPill,
+                                  {
+                                    backgroundColor: colors.brand.primarySubtle,
+                                    borderColor: colors.brand.primaryBorder,
+                                  },
+                                ]}
+                              >
+                                <Text
+                                  style={[styles.itemReplyPillText, { color: colors.brand.primaryText }]}
+                                  numberOfLines={2}
+                                >
+                                  💬 {r.memberName}：{r.text}
+                                </Text>
+                              </View>
+                            ))}
+                          </View>
+                        )}
+                      </View>
+                    ) : checklistData.isChecklist ? (
                       <View style={{ marginBottom: 8 }}>
                         {/* 檢核進度條（家庭投票模式以票數統計為主，隱藏待辦完成度進度條） */}
                         {!isVoteMode && (
@@ -1607,6 +1730,12 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
               knownMemberNames
             )}
             rawTitle={parseMemoNote(liveActiveGroupOrderTx.note).title}
+            noticeTxMeta={{
+              paid_by: liveActiveGroupOrderTx.paid_by,
+              creator_id: liveActiveGroupOrderTx.creator_id,
+              transacted_at: liveActiveGroupOrderTx.transacted_at,
+              is_settled: liveActiveGroupOrderTx.is_settled,
+            }}
             rawNote={liveActiveGroupOrderTx.note || ''}
             isOrganizer={Boolean(currentUser?.id && (liveActiveGroupOrderTx.creator_id === currentUser.id || liveActiveGroupOrderTx.paid_by === currentUser.id))}
             onClose={() => {
@@ -1663,6 +1792,24 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
             }}
             onAppendItem={async (appendItem) => {
               if (!liveActiveGroupOrderTx) return;
+              const liveParsed = parseMemoNote(liveActiveGroupOrderTx.note);
+              const liveSummary = computeGroupOrderSummary(
+                liveActiveGroupOrderTx.note || '',
+                liveParsed.title,
+                getEffectiveMemoReminderDate(liveActiveGroupOrderTx) || liveActiveGroupOrderTx.transacted_at || liveActiveGroupOrderTx.created_at,
+                knownMemberNames
+              );
+              if (liveSummary.mode === 'notice') {
+                const actorName = appendItem.memberName || currentUser?.display_name || '家人';
+                const newNote = appendItem.itemName === '確認已收到'
+                  ? toggleNoticeAck(liveActiveGroupOrderTx.note || '', actorName, knownMemberNames)
+                  : setNoticeReply(liveActiveGroupOrderTx.note || '', actorName, appendItem.itemName, knownMemberNames);
+                await updateTransaction(liveActiveGroupOrderTx.id, {
+                  note: newNote,
+                  orderAppendInfo: { ...appendItem, memberName: actorName },
+                });
+                return;
+              }
               const newNote = appendGroupOrderItem(liveActiveGroupOrderTx.note || '', appendItem);
               await updateTransaction(liveActiveGroupOrderTx.id, {
                 note: newNote,

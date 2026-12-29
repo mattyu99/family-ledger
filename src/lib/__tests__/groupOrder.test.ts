@@ -1141,12 +1141,12 @@ describe('groupOrder 工具庫單元測試', () => {
 
     it('SWEETHOME 示範帳本內建五大記事協作看板範例應完整解析各模式與結算統計', () => {
       const txs = getSweethomeInitialTransactions();
-      expect(txs.length).toBe(41);
+      expect(txs.length).toBe(42);
 
       const memos = txs.filter(t => t.type === 'memo');
-      expect(memos.length).toBe(14);
-      // 驗證 14 筆備忘（包含五大協作看板、段考獎學金、週期記事與個人提醒）初始皆為未辦妥，可立即供使用者體驗
-      expect(memos.filter(m => !m.is_settled).length).toBe(14);
+      expect(memos.length).toBe(15);
+      // 驗證 15 筆備忘（包含六大協作看板、段考獎學金、週期記事與個人提醒）初始皆為未辦妥，可立即供使用者體驗
+      expect(memos.filter(m => !m.is_settled).length).toBe(15);
 
       const modesFound = new Set<string>();
       for (const m of memos) {
@@ -1161,6 +1161,7 @@ describe('groupOrder 工具庫單元測試', () => {
       expect(modesFound.has('vote')).toBe(true);
       expect(modesFound.has('grocery')).toBe(true);
       expect(modesFound.has('parcel')).toBe(true);
+      expect(modesFound.has('notice')).toBe(true);
 
       // 驗證家事懸賞範例的已認領核發金額 ($50 + $30 = $80)
       const choreTx = memos.find(t => t.id === 'ee400000-0000-4000-8000-000000000032');

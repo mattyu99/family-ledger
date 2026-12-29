@@ -12,6 +12,7 @@ import {
   computeGroupOrderSummary,
   getCollaborativeBoardUiMeta,
   isScholarshipBountyMemo,
+  resolveNoticeAckStatus,
 } from './groupOrder';
 import { isPdfReceipt } from './receiptStorage';
 import { extractMemoMatchSnippet } from './searchHighlight';
@@ -49,6 +50,7 @@ const GENERIC_BOARD_STORE_NAMES = new Set([
   '網購包裹',
   '家庭任務',
   '家庭決策',
+  '家庭留言',
 ]);
 
 const GENERIC_COLLAB_TITLES = new Set([
@@ -61,6 +63,9 @@ const GENERIC_COLLAB_TITLES = new Set([
   '網購包裹',
   '家事懸賞',
   '任務獎勵',
+  '家庭留言',
+  '重要留言',
+  '家庭公告',
   '生活記事',
 ]);
 
@@ -70,6 +75,7 @@ const COLLAB_MODE_BADGE_LABELS: Record<string, string> = {
   grocery: '採買中',
   parcel: '湊單中',
   chore: '懸賞中',
+  notice: '留言中',
 };
 
 function stripMemberParen(rawName?: string | null): string {
@@ -134,6 +140,8 @@ export function buildCompactMemoDisplayData(params: {
   knownMemberNames?: string[];
   todayYmd?: string;
   searchQuery?: string;
+  currentUser?: Profile | null;
+  members?: Profile[];
   context: 'pinned_board' | 'daily_list';
 }): CompactMemoDisplayData {
   const {
@@ -143,6 +151,8 @@ export function buildCompactMemoDisplayData(params: {
     linkedTargetsCount = 0,
     knownMemberNames = [],
     searchQuery,
+    currentUser,
+    members = [],
     context,
   } = params;
 
@@ -207,6 +217,34 @@ export function buildCompactMemoDisplayData(params: {
       label: sanitizeDisplayText(groupOrderSummary.deadlineInfo.badgeText),
       tone: groupOrderSummary.deadlineInfo.badgeColorType === 'urgent' ? 'urgent' : 'collab',
     };
+  } else if (isCollab && groupOrderSummary.mode === 'notice' && groupOrderSummary.noticeInfo) {
+    const noticeInfo = groupOrderSummary.noticeInfo;
+    if (members.length > 0) {
+      const ackStatus = resolveNoticeAckStatus({
+        tx: item,
+        notice: noticeInfo,
+        members,
+        currentUser,
+      });
+      if (ackStatus.needsCurrentUserAck) {
+        statusBadge = {
+          label: noticeInfo.isImportant ? '🚨 待確認' : '👌 待確認',
+          tone: noticeInfo.isImportant ? 'urgent' : 'today',
+        };
+      } else if (ackStatus.isAllTargetAcked) {
+        statusBadge = { label: '✅ 全員收到', tone: 'completed' };
+      } else {
+        statusBadge = {
+          label: noticeInfo.isImportant ? '🚨 重要' : '留言中',
+          tone: noticeInfo.isImportant ? 'urgent' : 'collab',
+        };
+      }
+    } else {
+      statusBadge = {
+        label: noticeInfo.isImportant ? '🚨 重要' : '留言中',
+        tone: noticeInfo.isImportant ? 'urgent' : 'collab',
+      };
+    }
   } else if (isCollab) {
     statusBadge = {
       label: COLLAB_MODE_BADGE_LABELS[groupOrderSummary.mode] || '進行中',

@@ -7,7 +7,7 @@ import {
   isValidMerchantName,
   parseMemoNote,
 } from './memo';
-import { computeGroupOrderSummary, isGroupOrderMemo } from './groupOrder';
+import { computeGroupOrderSummary, detectCollaborativeOrderMode, isGroupOrderMemo } from './groupOrder';
 
 export interface HeaderNoticeInput {
   transactions: Transaction[];
@@ -134,7 +134,10 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
   const activeInteractiveMemos = transactions.filter((t) => {
     if (t.type !== 'memo' || t.is_settled) return false;
     const parsed = parseMemoNote(t.note, t.category?.name, t.category?.icon);
-    return isGroupOrderMemo(parsed.title || t.category?.name, t.note);
+    if (!isGroupOrderMemo(parsed.title || t.category?.name, t.note)) return false;
+    // 家庭留言已由首頁專屬「family_notice」提醒底座彙整呈現，避免於「memo」條重複出現
+    if (detectCollaborativeOrderMode(parsed.title || t.category?.name, t.note) === 'notice') return false;
+    return true;
   });
   const hasInteractiveOrder = activeInteractiveMemos.length > 0;
 
@@ -153,7 +156,10 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
     );
     topOrderSummary = summary;
 
-    if (summary.mode === 'vote') {
+    if (summary.mode === 'notice') {
+      interactiveIcon = summary.noticeInfo?.isImportant ? '🚨' : '📢';
+      interactiveLabel = summary.noticeInfo?.isImportant ? '重要家庭留言' : '家庭留言';
+    } else if (summary.mode === 'vote') {
       interactiveIcon = '🗳️';
       interactiveLabel = `投票中 (${summary.totalVotes || 0}票)`;
     } else if (summary.mode === 'grocery') {
@@ -262,7 +268,10 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
       const summary = topOrderSummary;
       let progressShort = '';
 
-      if (summary.mode === 'vote') {
+      if (summary.mode === 'notice') {
+        const ackCnt = summary.noticeInfo?.acknowledgedMembers.length || 0;
+        if (ackCnt > 0) progressShort = `${ackCnt}人收到`;
+      } else if (summary.mode === 'vote') {
         progressShort = `${summary.totalVotes || 0}票`;
       } else if (summary.mode === 'parcel') {
         const pendingCount = Math.max(0, summary.totalCount - summary.completedCount);
@@ -332,6 +341,12 @@ export function buildHeaderNoticeInfo(input: HeaderNoticeInput): HeaderNoticeInf
               : activeInteractiveMemos.length > 1
                 ? `${activeInteractiveMemos.length} 活動`
                 : null;
+        } else if (summary.mode === 'notice') {
+          const snippet = (summary.noticeInfo?.bodyText || summary.storeName || '家庭留言').split('\n')[0].trim();
+          computedTitle = `${interactiveLabel} · ${snippet}${extraActivityHint}`;
+          computedSubtext = snippet || null;
+          const ackCnt = summary.noticeInfo?.acknowledgedMembers.length || 0;
+          computedBadge = ackCnt > 0 ? `${ackCnt}人收到` : '待確認';
         } else if (summary.mode === 'vote') {
           const voteTitle =
             summary.storeName && !['家庭決策', '點餐店家'].includes(summary.storeName)

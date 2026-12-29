@@ -22,6 +22,7 @@ import { ThemeColors } from '../theme/colors';
 import { Transaction } from '../types/database';
 import { TransactionItem } from '../components/TransactionItem';
 import { CompactMemoRow } from '../components/CompactMemoRow';
+import { GroupOrderCounterModal } from '../components/GroupOrderCounterModal';
 import { NetWorthWidget, AccountsManageTab } from '../components/NetWorthWidget';
 import { StoredValueWidget } from '../components/StoredValueWidget';
 import { HorizontalScrollView } from '../components/HorizontalScrollView';
@@ -30,7 +31,14 @@ import { isTransferToMember, getTransferFeeAmount } from '../lib/payment';
 import { getRollingPendingBills } from '../lib/recurring';
 import { getLocalDateYmd, isMemoPinned, checkMemoPinQuota, isValidMerchantName, parseMemoNote, getEffectiveMemoReminderDate } from '../lib/memo';
 import { buildCompactMemoDisplayData } from '../lib/compactMemoSummary';
-import { isGroupOrderMemo } from '../lib/groupOrder';
+import {
+  isGroupOrderMemo,
+  computeGroupOrderSummary,
+  resolveNoticeAckStatus,
+  toggleNoticeAck,
+  setNoticeReply,
+  NoticeBoardSummary,
+} from '../lib/groupOrder';
 import { buildHeaderNoticeInfo } from '../lib/headerNotice';
 import { buildSmartNoticeTimetableSummary } from '../lib/timetable';
 import { checkInvoiceWinning, isInvoiceClaimExpired } from '../lib/lottery';
@@ -205,6 +213,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const setTransactionTypeFilter = propSetTransactionTypeFilter ?? setInternalTransactionTypeFilter;
   const [internalCloudSyncViewMode, setInternalCloudSyncViewMode] = useState<CloudSyncViewMode>('off');
   const [internalCloudSyncTypeFilter, setInternalCloudSyncTypeFilter] = useState<CloudSyncChangeFilter>('all');
+  const [activeNoticeModalTxId, setActiveNoticeModalTxId] = useState<string | null>(null);
   const [isDuplicateFilterActive, setIsDuplicateFilterActive] = useState<boolean>(false);
   const [duplicateSubFilter, setDuplicateSubFilter] = useState<'all' | 'invoice' | 'manual'>('all');
   const cloudSyncViewMode = propCloudSyncViewMode ?? internalCloudSyncViewMode;
@@ -1276,6 +1285,76 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     await updateTransaction(tx.id, { is_pinned: !currentlyPinned });
   }, [transactions, currentUser?.id, updateTransaction]);
 
+  // 篩選出當前成員尚未按「👌 收到」的未結案家庭留言（重要優先、新到舊），統一彙整於首頁智慧提醒底座第 1 條（絕不爆版）
+  const pendingFamilyNotices = useMemo(() => {
+    const items: Array<{
+      tx: Transaction;
+      notice: NoticeBoardSummary;
+      senderName: string;
+      snippet: string;
+      targetLabel: string;
+    }> = [];
+
+    transactions.forEach((tx) => {
+      if (tx.type !== 'memo' || tx.is_settled) return;
+      const parsed = parseMemoNote(tx.note, tx.category?.name, tx.category?.icon);
+      if (!isGroupOrderMemo(parsed.title || tx.category?.name, tx.note)) return;
+      const summary = computeGroupOrderSummary(
+        tx.note || '',
+        parsed.title || tx.category?.name,
+        getEffectiveMemoReminderDate(tx) || tx.transacted_at || tx.created_at,
+        knownMemberNames
+      );
+      if (summary.mode !== 'notice' || !summary.noticeInfo) return;
+
+      const ackStatus = resolveNoticeAckStatus({
+        tx,
+        notice: summary.noticeInfo,
+        members,
+        currentUser,
+      });
+      if (!ackStatus.needsCurrentUserAck) return;
+
+      const rawSnippet = (summary.noticeInfo.bodyText || summary.storeName || parsed.title || '家庭留言')
+        .split('\n')
+        .map(l => l.trim())
+        .find(Boolean) || '家庭留言';
+      const targetLabel = !summary.noticeInfo.isAllFamily && summary.noticeInfo.targetNames.length > 0
+        ? `給 ${summary.noticeInfo.targetNames.join('、')}`
+        : '全體家人';
+
+      items.push({
+        tx,
+        notice: summary.noticeInfo,
+        senderName: ackStatus.senderName,
+        snippet: rawSnippet,
+        targetLabel,
+      });
+    });
+
+    return items.sort((a, b) => {
+      if (a.notice.isImportant !== b.notice.isImportant) {
+        return a.notice.isImportant ? -1 : 1;
+      }
+      return (b.tx.transacted_at || b.tx.created_at || '').localeCompare(a.tx.transacted_at || a.tx.created_at || '');
+    });
+  }, [transactions, knownMemberNames, members, currentUser]);
+
+  const activeNoticeModalData = useMemo(() => {
+    if (!activeNoticeModalTxId) return null;
+    const tx = transactions.find(t => t.id === activeNoticeModalTxId);
+    if (!tx) return null;
+    const parsed = parseMemoNote(tx.note, tx.category?.name, tx.category?.icon);
+    const summary = computeGroupOrderSummary(
+      tx.note || '',
+      parsed.title || tx.category?.name,
+      getEffectiveMemoReminderDate(tx) || tx.transacted_at || tx.created_at,
+      knownMemberNames
+    );
+    if (summary.mode !== 'notice') return null;
+    return { tx, parsed, summary };
+  }, [activeNoticeModalTxId, transactions, knownMemberNames]);
+
   // 上方智慧提醒狀態與搜尋列待辦角標資訊
   const headerNoticeInfo = useMemo(() => {
     return buildHeaderNoticeInfo({
@@ -1323,6 +1402,38 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   // 整合式智慧提醒底座資料清單（依急迫度排序：帳單 -> 待辦/協作 -> 發票核對 -> 重複整理 -> 定期備份）
   const smartNoticeItems = useMemo<SmartNoticeItem[]>(() => {
     const list: SmartNoticeItem[] = [];
+
+    if (pendingFamilyNotices.length > 0) {
+      const top = pendingFamilyNotices[0];
+      const count = pendingFamilyNotices.length;
+      const importantCount = pendingFamilyNotices.filter(n => n.notice.isImportant).length;
+      const hasImportant = importantCount > 0;
+      if (count === 1) {
+        list.push({
+          id: 'family_notice',
+          icon: top.notice.isImportant ? '🚨' : '📢',
+          tone: top.notice.isImportant ? 'danger' : 'warning',
+          tickerText: `${top.senderName}：${top.snippet}`,
+          expandedTitle: `${top.notice.isImportant ? '重要家庭留言' : '家庭留言'} · ${top.senderName}`,
+          expandedSubtext: `${top.targetLabel} · ${top.snippet}`,
+          trailingBadge: '待確認',
+          actionLabel: '👌 去確認',
+          onPress: () => setActiveNoticeModalTxId(top.tx.id),
+        });
+      } else {
+        list.push({
+          id: 'family_notice',
+          icon: hasImportant ? '🚨' : '📢',
+          tone: hasImportant ? 'danger' : 'warning',
+          tickerText: `${count} 則留言待確認 · ${top.senderName}：${top.snippet}`,
+          expandedTitle: `${count} 則家庭留言待確認${importantCount > 0 ? `（含${importantCount}則重要）` : ''}`,
+          expandedSubtext: `最新：${top.senderName}「${top.snippet}」`,
+          trailingBadge: `${count}則待確認`,
+          actionLabel: '查看確認',
+          onPress: () => setActiveNoticeModalTxId(top.tx.id),
+        });
+      }
+    }
 
     if (headerNoticeInfo.hasPendingBills && currentFilterPendingBills.length > 0) {
       const billCount = currentFilterPendingBills.length;
@@ -1470,6 +1581,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
     return list;
   }, [
+    pendingFamilyNotices,
     headerNoticeInfo,
     currentFilterPendingBills,
     filterMemberId,
@@ -3266,6 +3378,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                     knownMemberNames,
                     todayYmd,
                     searchQuery,
+                    currentUser,
+                    members,
                     context: 'pinned_board',
                   });
                   return (
@@ -3447,6 +3561,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                     knownMemberNames,
                     todayYmd,
                     searchQuery,
+                    currentUser,
+                    members,
                     context: 'daily_list',
                   });
                   return (
@@ -3557,6 +3673,49 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           📍 {scrollPillText}
         </Text>
       </Animated.View>
+    )}
+
+    {/* 📢 首頁智慧提醒底座直達：家庭留言詳情與一鍵簽收彈窗 */}
+    {activeNoticeModalData && (
+      <GroupOrderCounterModal
+        visible={Boolean(activeNoticeModalData)}
+        summary={activeNoticeModalData.summary}
+        rawTitle={activeNoticeModalData.parsed.title || activeNoticeModalData.tx.category?.name}
+        rawNote={activeNoticeModalData.tx.note}
+        noticeTxMeta={{
+          paid_by: activeNoticeModalData.tx.paid_by,
+          creator_id: activeNoticeModalData.tx.creator_id,
+          transacted_at: activeNoticeModalData.tx.transacted_at,
+          is_settled: activeNoticeModalData.tx.is_settled,
+        }}
+        isOrganizer={Boolean(
+          currentUser?.id &&
+            (activeNoticeModalData.tx.creator_id === currentUser.id ||
+              activeNoticeModalData.tx.paid_by === currentUser.id)
+        )}
+        onClose={() => setActiveNoticeModalTxId(null)}
+        onToggleItem={() => {}}
+        onSettleOrder={async () => {
+          await updateTransaction(activeNoticeModalData.tx.id, { is_settled: true });
+          setActiveNoticeModalTxId(null);
+        }}
+        onAppendItem={async (item) => {
+          const actorName = item.memberName || currentUser?.display_name || '家人';
+          const isAckAction = item.itemName === '確認已收到';
+          const updatedNote = isAckAction
+            ? toggleNoticeAck(activeNoticeModalData.tx.note || '', actorName, knownMemberNames)
+            : setNoticeReply(activeNoticeModalData.tx.note || '', actorName, item.itemName, knownMemberNames);
+          await updateTransaction(activeNoticeModalData.tx.id, {
+            note: updatedNote,
+            orderAppendInfo: {
+              memberName: actorName,
+              itemName: item.itemName,
+              specs: item.specs,
+              price: item.price,
+            },
+          });
+        }}
+      />
     )}
 
   </View>

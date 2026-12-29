@@ -14,6 +14,7 @@ import { Text, TextInput } from './common/Text';
 import { showAlert, showConfirm, showDialog } from '../lib/alert';
 
 import { HorizontalScrollView } from './HorizontalScrollView';
+import { FamilyNoticeEditorPanel } from './FamilyNoticeEditorPanel';
 import { TwoRowCategoryGrid } from './TwoRowCategoryGrid';
 
 import { useLedger } from '../context/LedgerContext';
@@ -2638,7 +2639,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       activeOpacity={0.75}
                     >
                       <Text style={styles.memoCollabHintText} maxFontSizeMultiplier={1.08}>
-                        💡 點「🏷️ 分類標籤」啟用五大協作看板
+                        💡 點「🏷️ 分類標籤」啟用六大協作看板
                       </Text>
                     </TouchableOpacity>
                   )}
@@ -2678,6 +2679,20 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                         <Text style={styles.memoPhotoDeleteBtnText}>✕ 移除</Text>
                       </TouchableOpacity>
                     </View>
+                  )}
+
+                  {/* 📢 家庭留言專屬設定面板（重要程度／指定通知對象／常用快選） */}
+                  {activeCollabBadge?.mode === 'notice' && (
+                    <FamilyNoticeEditorPanel
+                      note={note}
+                      onChangeNote={(updater) => setNote((prev) => updater(prev))}
+                      members={members || []}
+                      senderId={effectivePaidBy || paidBy || currentUser?.id}
+                      senderProfile={
+                        (members || []).find((m) => m.id === (effectivePaidBy || paidBy || currentUser?.id)) ||
+                        currentUser
+                      }
+                    />
                   )}
 
                   {/* ⏰ 點餐開團 / 家庭投票 截止時間快捷設定列 */}
@@ -5386,10 +5401,10 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               contentContainerStyle={styles.memoDrawerScrollContent}
               showsVerticalScrollIndicator={false}
             >
-              {/* 第一區：五大協作看板（預設收合關鍵字小抄） */}
+              {/* 第一區：六大協作看板（預設收合關鍵字小抄） */}
               <View style={styles.memoDrawerSectionHeaderRow}>
                 <Text style={styles.memoDrawerSectionTitle} maxFontSizeMultiplier={1.08}>
-                  ⚡ 五大協作看板
+                  ⚡ 六大協作看板
                 </Text>
                 <TouchableOpacity
                   style={[

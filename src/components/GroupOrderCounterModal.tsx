@@ -18,6 +18,7 @@ import { LiveToastBanner } from './LiveToastBanner';
 import { GroupOrderSummary, GroupOrderItem, MemberEarningSummary, VoteOptionSummary, getGroupOrderSettlementStats, hasMemberVotedOption, normalizeStoredVoterName, getVoterCanonicalKey, isScholarshipBountyMemo } from '../lib/groupOrder';
 import { HorizontalScrollView } from './HorizontalScrollView';
 import { GroupOrderAppendModal } from './GroupOrderAppendModal';
+import { FamilyNoticeDetailView } from './FamilyNoticeDetailView';
 
 interface GroupOrderCounterModalProps {
   visible: boolean;
@@ -58,6 +59,12 @@ interface GroupOrderCounterModalProps {
     voters?: string[];
   }) => void | Promise<void>;
   onExtendDeadline?: (addMinutes: number) => void;
+  noticeTxMeta?: {
+    paid_by?: string;
+    creator_id?: string;
+    transacted_at?: string;
+    is_settled?: boolean;
+  };
 }
 
 export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
@@ -81,6 +88,7 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
   onAddQuickItem,
   onAppendItem,
   onExtendDeadline,
+  noticeTxMeta,
 }) => {
   const { isDark, colors } = useTheme();
   const { currentUser, members, liveToast, dismissLiveToast } = useLedger();
@@ -293,6 +301,34 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
       </View>
     );
   };
+
+  if (summary.mode === 'notice') {
+    return (
+      <Modal
+        visible={visible}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={onClose}
+      >
+        <FamilyNoticeDetailView
+          summary={summary}
+          rawTitle={rawTitle}
+          isOrganizer={isOrganizer}
+          noticeTxMeta={noticeTxMeta}
+          onClose={onClose}
+          onToggleAck={async (memberName) => {
+            await onAppendItem?.({ memberName, itemName: '確認已收到', specs: '' });
+          }}
+          onSendReply={async (memberName, replyText) => {
+            await onAppendItem?.({ memberName, itemName: replyText, specs: '' });
+          }}
+          onSettleNotice={async () => {
+            await onSettleOrder(0, summary.storeName);
+          }}
+        />
+      </Modal>
+    );
+  }
 
   return (
     <Modal

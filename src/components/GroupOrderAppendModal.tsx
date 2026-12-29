@@ -111,7 +111,9 @@ export const GroupOrderAppendModal: React.FC<GroupOrderAppendModalProps> = ({
       setPriceStr('');
 
       // 載入自學習規格標籤 (依據餐飲或採買模式分流)
-      getMergedOrderTags(mode).then(tags => setAvailableTags(tags));
+      if (mode !== 'notice') {
+        getMergedOrderTags(mode).then(tags => setAvailableTags(tags));
+      }
 
       // 載入該店家的本地備援招牌 (投票與家事模式不套用點餐招牌)
       if (storeName && !isVote && !isChore) {

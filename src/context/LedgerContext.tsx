@@ -199,6 +199,9 @@ import {
   createGroupOrderPushNotification,
   createGroupOrderAppendPushNotification,
   createGroupOrderUpdatePushNotification,
+  parseNoticeBoardSummary,
+  findMemberByCollaborativeName,
+  resolveNoticeAckStatus,
 } from '../lib/groupOrder';
 import * as Notifications from 'expo-notifications';
 
@@ -2139,17 +2142,48 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   Boolean(isPinned) ||
                   Boolean(reminderDate || newRow.reminder_date));
 
-              // 僅針對重要記事（五大互動看板、置頂記事、或有設定到期提醒）彈出頂部泡泡，一般隨手記事保持安靜不打擾
+              // 僅針對重要記事（六大互動看板、置頂記事、或有設定到期提醒）彈出頂部泡泡，一般隨手記事保持安靜不打擾
               if (isImportantMemo) {
-                setLiveToast({
-                  id: `insert-memo-${newRow.id}-${Date.now()}`,
-                  type: 'insert',
-                  actorName,
-                  avatar: memoData.icon || actorAvatar,
-                  title: `📝 ${actorName} 留了一則生活記事！`,
-                  message: `[${memoData.title}] ${memoData.cleanContent}`,
-                  createdAt: Date.now(),
-                });
+                const insertOrderMode = isGroupOrderMemo(memoData.title, parsedNote)
+                  ? detectCollaborativeOrderMode(memoData.title, parsedNote)
+                  : null;
+                if (insertOrderMode === 'notice') {
+                  const noticeInfo = parseNoticeBoardSummary(parsedNote, memoData.title);
+                  const ackStatus = resolveNoticeAckStatus({
+                    tx: {
+                      paid_by: newRow.paid_by,
+                      creator_id: newRow.creator_id,
+                      is_settled: Boolean(newRow.is_settled),
+                    },
+                    notice: noticeInfo,
+                    members: membersRef.current || members,
+                    currentUser: currentUserRef.current,
+                  });
+                  if (ackStatus.isCurrentUserTarget) {
+                    const snippet = (noticeInfo.bodyText || memoData.cleanContent || '快來查看家庭留言').replace(/\s+/g, ' ').trim();
+                    setLiveToast({
+                      id: `insert-notice-${newRow.id}-${Date.now()}`,
+                      type: 'insert',
+                      actorName,
+                      avatar: noticeInfo.isImportant ? '🚨' : '📢',
+                      title: noticeInfo.isImportant
+                        ? `🚨 ${actorName} 發佈重要家庭留言！`
+                        : `📢 ${actorName} 發佈家庭留言`,
+                      message: snippet.length > 60 ? `${snippet.slice(0, 60)}…` : snippet,
+                      createdAt: Date.now(),
+                    });
+                  }
+                } else {
+                  setLiveToast({
+                    id: `insert-memo-${newRow.id}-${Date.now()}`,
+                    type: 'insert',
+                    actorName,
+                    avatar: memoData.icon || actorAvatar,
+                    title: `📝 ${actorName} 留了一則生活記事！`,
+                    message: `[${memoData.title}] ${memoData.cleanContent}`,
+                    createdAt: Date.now(),
+                  });
+                }
               }
             } else {
               const cat = getCategoryById(newRow.category_id);
@@ -9234,16 +9268,57 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (isOrder) {
           const mode = detectCollaborativeOrderMode(categoryName, newTx.note);
           const storeName = extractStoreNameFromMemo(categoryName, newTx.note);
-          const pushContent = createGroupOrderPushNotification({ mode, storeName, senderName: sender });
 
-          sendFamilyPushNotification({
-            ledgerId: currentLedger.id,
-            senderName: sender,
-            title: pushContent.title,
-            body: pushContent.body,
-            type: 'memo_added',
-            data: { id: txId, mode, storeName },
-          }).catch(() => {});
+          if (mode === 'notice') {
+            const noticeInfo = parseNoticeBoardSummary(newTx.note || '', categoryName);
+            const pushContent = createGroupOrderPushNotification({
+              mode,
+              storeName,
+              senderName: sender,
+              isImportant: noticeInfo.isImportant,
+              bodySnippet: noticeInfo.bodyText,
+            });
+            if (!noticeInfo.isAllFamily && noticeInfo.targetNames.length > 0) {
+              const targetMemberIds = Array.from(
+                new Set(
+                  noticeInfo.targetNames
+                    .map((name) => findMemberByCollaborativeName(members, name)?.id)
+                    .filter((id): id is string => Boolean(id && id !== currentUser.id))
+                )
+              );
+              if (targetMemberIds.length > 0) {
+                sendFamilyPushNotification({
+                  ledgerId: currentLedger.id,
+                  senderName: sender,
+                  title: pushContent.title,
+                  body: pushContent.body,
+                  type: 'memo_added',
+                  data: { id: txId, mode, storeName, isImportant: noticeInfo.isImportant },
+                  targetMemberIds,
+                }).catch(() => {});
+              }
+            } else {
+              sendFamilyPushNotification({
+                ledgerId: currentLedger.id,
+                senderName: sender,
+                title: pushContent.title,
+                body: pushContent.body,
+                type: 'memo_added',
+                data: { id: txId, mode, storeName, isImportant: noticeInfo.isImportant },
+              }).catch(() => {});
+            }
+          } else {
+            const pushContent = createGroupOrderPushNotification({ mode, storeName, senderName: sender });
+
+            sendFamilyPushNotification({
+              ledgerId: currentLedger.id,
+              senderName: sender,
+              title: pushContent.title,
+              body: pushContent.body,
+              type: 'memo_added',
+              data: { id: txId, mode, storeName },
+            }).catch(() => {});
+          }
         } else if (isImportantGeneralMemo) {
           // 僅當勾選「置頂 📌」或設定「到期提醒 🔔」的重要家庭記事時，才發送可視系統推播
           sendFamilyPushNotification({

@@ -4,6 +4,7 @@
  */
 
 import { parseMemoItemReplies, MemoItemReply } from './memo';
+import type { Profile, Transaction } from '../types/database';
 
 export interface GroupOrderItem {
   rawLine: string;
@@ -16,7 +17,35 @@ export interface GroupOrderItem {
   replies?: MemoItemReply[];
 }
 
-export type CollaborativeOrderMode = 'food' | 'grocery' | 'parcel' | 'chore' | 'vote';
+export type CollaborativeOrderMode = 'food' | 'grocery' | 'parcel' | 'chore' | 'vote' | 'notice';
+
+export interface NoticeReplyItem {
+  memberName: string;
+  text: string;
+}
+
+export interface NoticeBoardSummary {
+  isImportant: boolean;
+  targetNames: string[];
+  isAllFamily: boolean;
+  bodyText: string;
+  acknowledgedMembers: string[];
+  replies: NoticeReplyItem[];
+  ackLineIndex: number;
+}
+
+export interface NoticeAckStatus {
+  senderName: string;
+  requiredMembers: string[];
+  ackedRequiredMembers: string[];
+  pendingRequiredMembers: string[];
+  allAckedMembers: string[];
+  isCurrentUserSender: boolean;
+  isCurrentUserTarget: boolean;
+  hasCurrentUserAcked: boolean;
+  needsCurrentUserAck: boolean;
+  isAllTargetAcked: boolean;
+}
 
 export interface VoteOptionSummary {
   rawLine: string;
@@ -73,6 +102,7 @@ export interface GroupOrderSummary {
   voteOptions?: VoteOptionSummary[];
   totalVotes?: number;
   leadingOption?: VoteOptionSummary;
+  noticeInfo?: NoticeBoardSummary;
   deadlineInfo?: OrderDeadlineInfo;
 }
 
@@ -102,9 +132,45 @@ export function isScholarshipBountyMemo(title?: string, content?: string): boole
 }
 
 /**
- * 判斷協同模式：家務懸賞 (chore)、網購包裹 (parcel)、賣場採買 (grocery) 或 餐飲開團 (food)
+ * 家庭留言板強特徵關鍵字（排除訪客留言／迎賓留言板，避免混淆）
+ */
+export const NOTICE_STRONG_KEYWORDS = [
+  '📢 家庭留言', '📢 重要留言', '📢 留言', '📢 公告',
+  '【家庭留言】', '[家庭留言]', '【重要留言】', '[重要留言]',
+  '【家庭公告】', '[家庭公告]',
+  '家庭留言', '重要留言', '家庭公告',
+];
+
+function isVisitorGuestbookText(title?: string, content?: string): boolean {
+  const t = (title || '').toLowerCase();
+  const c = (content || '').toLowerCase();
+  const firstLine = (c.split('\n')[0] || '').trim();
+  return (
+    t.includes('訪客留言') ||
+    t.includes('迎賓留言板') ||
+    firstLine.includes('訪客留言') ||
+    firstLine.includes('迎賓留言板') ||
+    c.includes('#訪客留言')
+  );
+}
+
+function matchesNoticeStrongKeyword(title?: string, content?: string): boolean {
+  if (isVisitorGuestbookText(title, content)) return false;
+  const t = (title || '').toLowerCase();
+  const c = (content || '').toLowerCase();
+  const firstHeaderLine = (c.split('\n')[0] || '').trim();
+  const checkTarget = `${t}\n${firstHeaderLine}`;
+  return NOTICE_STRONG_KEYWORDS.some(kw => checkTarget.includes(kw.toLowerCase()));
+}
+
+/**
+ * 判斷協同模式：家庭留言 (notice)、家庭投票 (vote)、家務懸賞 (chore)、網購包裹 (parcel)、賣場採買 (grocery) 或 餐飲開團 (food)
  */
 export function detectCollaborativeOrderMode(title?: string, content?: string): CollaborativeOrderMode {
+  if (matchesNoticeStrongKeyword(title, content)) {
+    return 'notice';
+  }
+
   const t = (title || '').toLowerCase();
   const c = (content || '').toLowerCase();
   const text = `${t}\n${c}`;
@@ -184,6 +250,12 @@ export function isGroupOrderMemo(title?: string, content?: string): boolean {
   if (nonCollabHeaderTags.some(tag => t.includes(tag) || headerTagText.includes(tag))) {
     return false;
   }
+
+  // 1.5 家庭留言強特徵優先判定（防止留言內文提到「回診」「考試」「全聯」被一般排除規則誤殺）
+  if (matchesNoticeStrongKeyword(title, content)) {
+    return true;
+  }
+
   const hardExcludes = [
     '回診', '慢箋', '慢籤', '就醫', '門診', '掛號', '看診', '健保',
     '出國', '行李', '露營', '拜拜', '祭祀', '打疫苗', '修繕',
@@ -286,6 +358,23 @@ export function extractStoreNameFromMemo(title?: string, content?: string): stri
   const lowerText = text.toLowerCase();
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
   const mode = detectCollaborativeOrderMode(title, content);
+
+  // 家庭留言模式直接萃取主旨摘要，避免誤抓內文提到的店家名稱（例如全聯、麥當勞）
+  if (mode === 'notice') {
+    const notice = parseNoticeBoardSummary(content, title);
+    const firstBodyLine = (notice.bodyText || '').split('\n').map(l => l.trim()).find(Boolean) || '';
+    if (firstBodyLine) {
+      return firstBodyLine.length > 22 ? `${firstBodyLine.slice(0, 22)}…` : firstBodyLine;
+    }
+    const cleanTitle = (title || '')
+      .replace(/^[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F\s]+/gu, '')
+      .replace(/^[\[［【][^\]］】]+[\]］】]\s*/g, '')
+      .trim();
+    if (cleanTitle && !['家庭留言', '重要留言', '家庭公告', '生活記事'].includes(cleanTitle)) {
+      return cleanTitle.length > 22 ? `${cleanTitle.slice(0, 22)}…` : cleanTitle;
+    }
+    return '家庭留言';
+  }
 
   // 優先 1: 逐行掃描明確店家/賣場/平台/任務/議題前綴 (最高精準度，如 店家：鮮堡漢堡, 議題：週日家庭聚餐吃哪間？)
   for (const line of lines) {
@@ -1066,14 +1155,18 @@ export function computeGroupOrderSummary(
     }
   }
 
+  const noticeInfo = mode === 'notice'
+    ? parseNoticeBoardSummary(content, title, knownMemberNames)
+    : undefined;
+
   const deadlineInfo = extractOrderDeadline(content, transactedAt);
 
   return {
     isGroupOrder: isOrder,
     mode,
     storeName,
-    totalCount: mode === 'vote' ? voteOptions.length : totalCount,
-    completedCount: mode === 'vote' ? voteOptions.filter(o => o.isDecided).length : completedCount,
+    totalCount: mode === 'vote' ? voteOptions.length : mode === 'notice' ? (noticeInfo?.acknowledgedMembers.length || 0) : totalCount,
+    completedCount: mode === 'vote' ? voteOptions.filter(o => o.isDecided).length : mode === 'notice' ? (noticeInfo?.acknowledgedMembers.length || 0) : completedCount,
     totalAmount,
     hasAmount,
     items,
@@ -1081,6 +1174,7 @@ export function computeGroupOrderSummary(
     voteOptions: mode === 'vote' ? voteOptions : undefined,
     totalVotes: mode === 'vote' ? totalVotes : undefined,
     leadingOption: mode === 'vote' ? leadingOption : undefined,
+    noticeInfo,
     deadlineInfo: deadlineInfo.hasDeadline ? deadlineInfo : undefined,
   };
 }
@@ -1641,9 +1735,20 @@ export function createGroupOrderPushNotification(params: {
   mode: CollaborativeOrderMode;
   storeName?: string;
   senderName?: string;
+  isImportant?: boolean;
+  bodySnippet?: string;
 }): { title: string; body: string } {
-  const { mode, storeName, senderName } = params;
+  const { mode, storeName, senderName, isImportant, bodySnippet } = params;
   const sender = (senderName || '家人').trim();
+
+  if (mode === 'notice') {
+    const cleanSnippet = (bodySnippet || storeName || '快來查看重要家庭通知').replace(/\s+/g, ' ').trim();
+    const shortSnippet = cleanSnippet.length > 60 ? `${cleanSnippet.slice(0, 60)}…` : cleanSnippet;
+    return {
+      title: isImportant ? `🚨 ${sender} 發佈重要家庭留言` : `📢 ${sender} 發佈家庭留言`,
+      body: shortSnippet,
+    };
+  }
 
   if (mode === 'vote') {
     const cleanStore = storeName && storeName !== '家庭決策' ? storeName : '家庭投票';
@@ -1726,6 +1831,17 @@ export function createGroupOrderAppendPushNotification(params: {
     };
   }
 
+  if (mode === 'notice') {
+    const cleanTitle = (storeName && storeName !== '家庭留言') ? storeName : '家庭留言';
+    const isAck = item.itemName === '確認已收到';
+    return {
+      title: isAck ? `👌 ${sender} 已收到你的家庭留言` : `💬 ${sender} 回覆了家庭留言`,
+      body: isAck
+        ? `${sender} 已確認收到「${cleanTitle}」`
+        : `${sender}：${item.itemName}${specText}`,
+    };
+  }
+
   if (mode === 'grocery') {
     const cleanStore = storeName && storeName !== '採買賣場' ? storeName : '推車採買';
     return {
@@ -1760,6 +1876,16 @@ export function createGroupOrderUpdatePushNotification(params: {
   const specText = item.specs && item.specs.trim() ? `（${item.specs.trim()}）` : '';
   const priceText = item.price && item.price > 0 ? ` $${item.price}` : '';
   const isDelete = action === 'delete';
+
+  if (mode === 'notice') {
+    const cleanTitle = (storeName && storeName !== '家庭留言') ? storeName : '家庭留言';
+    return {
+      title: isDelete ? `📢 ${cleanTitle} 留言確認已取消` : `💬 ${cleanTitle} 回覆已更新`,
+      body: isDelete
+        ? `${sender} 取消了確認收到`
+        : `${sender} 更新回覆：${item.itemName}${specText}`,
+    };
+  }
 
   if (mode === 'grocery') {
     const cleanStore = storeName && storeName !== '採買賣場' ? storeName : '推車採買';
@@ -2104,6 +2230,15 @@ export function generateGroupOrderSettlementNote(
   summary: GroupOrderSummary,
   memoTitle?: string
 ): string {
+  // 0. 若為家庭留言模式
+  if (summary.mode === 'notice') {
+    const snippet = (summary.noticeInfo?.bodyText || summary.storeName || '家庭留言')
+      .split('\n')[0]
+      .trim();
+    const shortSnippet = snippet.length > 24 ? `${snippet.slice(0, 24)}…` : snippet;
+    return shortSnippet ? `家庭留言結案 · ${shortSnippet}` : '家庭留言結案';
+  }
+
   // 1. 若為投票模式
   if (summary.mode === 'vote') {
     const winning = summary.leadingOption?.title;
@@ -2172,6 +2307,7 @@ const GENERIC_BOARD_STORE_NAMES = new Set([
   '網購包裹',
   '家庭任務',
   '家庭決策',
+  '家庭留言',
 ]);
 
 /**
@@ -2187,6 +2323,27 @@ export function getCollaborativeBoardUiMeta(
       : '';
 
   switch (summary.mode) {
+    case 'notice': {
+      const notice = summary.noticeInfo;
+      const isImportant = Boolean(notice?.isImportant);
+      const ackCount = notice?.acknowledgedMembers.length || 0;
+      const replyCount = notice?.replies.length || 0;
+      const targetPart = notice && !notice.isAllFamily && notice.targetNames.length > 0
+        ? `🎯 給 ${notice.targetNames.join('、')}`
+        : '🌐 全體家人';
+      const ackPart = notice && !notice.isAllFamily && notice.targetNames.length > 0
+        ? `👌 ${notice.targetNames.filter(n => hasMemberVotedOption(notice.acknowledgedMembers, n)).length}/${notice.targetNames.length} 已收到`
+        : ackCount > 0
+        ? `👌 ${ackCount} 人已收到`
+        : '尚無人確認';
+      const replyPart = replyCount > 0 ? ` · 💬 ${replyCount}` : '';
+      return {
+        icon: isImportant ? '🚨' : '📢',
+        summaryText: `${targetPart} · ${ackPart}${replyPart}`,
+        counterBtnText: '📢 留言詳情',
+        appendBtnText: '💬 回覆',
+      };
+    }
     case 'vote':
       return {
         icon: '🗳️',
@@ -2269,6 +2426,10 @@ export function getCollaborativeBoardBadgeInfo(
   let boardName = '🧋 點餐開團看板';
 
   switch (mode) {
+    case 'notice':
+      shortLabel = '⚡ 家庭留言';
+      boardName = '📢 家庭留言看板';
+      break;
     case 'grocery':
       shortLabel = '⚡ 採買清單';
       boardName = '🛒 採買清單看板';
@@ -2303,5 +2464,473 @@ export function getCollaborativeBoardBadgeInfo(
     shortLabel,
     boardName,
     description: `此記事已自動啟用「${boardName}」，儲存後會自動設為全家共享並常駐首頁最上方（不佔置頂名額）。\n\n若僅想記錄為一般生活記事，點下方「🏷️ 分類標籤」改選一般生活標籤即可取消看板模式。`,
+  };
+}
+
+// ==========================================
+// 📢 家庭留言板 (Notice Board) 解析與互動工具
+// ==========================================
+
+const NOTICE_ACK_LINE_TITLE = '確認已收到';
+const NOTICE_IMPORTANT_LINE_REGEX = /^(?:🚨\s*重要(?:留言|公告|通知)?|\[重要\]|【重要】|#重要(?:留言)?)\s*$/i;
+const NOTICE_TARGET_LINE_REGEX = /^(?:🎯\s*)?(?:通知對象|對象|給)\s*[：:]\s*(.+)$/;
+const NOTICE_STANDALONE_REPLY_REGEX = /^💬\s*([^：:]+?)\s*[：:]\s*(.+)$/;
+const NOTICE_CHECKLIST_LINE_REGEX = /^[-*]?\s*\[([ xX✓])\]\s*(.+)$/;
+
+function isNoticeAllFamilyToken(text: string): boolean {
+  const clean = text.replace(/^[🌐\s]+/u, '').trim();
+  return !clean || ['全體家人', '全家', '全員', '大家', '所有成員'].includes(clean);
+}
+
+function isNoticeAckChecklistLine(trimmedLine: string): boolean {
+  const m = trimmedLine.match(NOTICE_CHECKLIST_LINE_REGEX);
+  if (!m) return false;
+  const body = m[2].trim();
+  return (
+    body.startsWith(NOTICE_ACK_LINE_TITLE) ||
+    body.startsWith('我已收到') ||
+    body.startsWith('已讀確認')
+  );
+}
+
+function parseNoticeTargetNames(rawTargets: string): string[] {
+  if (isNoticeAllFamilyToken(rawTargets)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  rawTargets
+    .split(/[、,，;；/]+/)
+    .map((part) => normalizeStoredVoterName(part.replace(/^[🎯👤👨👩👦👧🧑\s]+/u, '').trim()))
+    .forEach((name) => {
+      if (!name || isNoticeAllFamilyToken(name)) return;
+      const key = getVoterCanonicalKey(name);
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      result.push(name);
+    });
+  return result;
+}
+
+/**
+ * 解析家庭留言記事中的重要程度、指定對象、乾淨正文、已確認名單與補充回覆
+ */
+export function parseNoticeBoardSummary(
+  content: string = '',
+  _title?: string,
+  knownMemberNames?: string[]
+): NoticeBoardSummary {
+  const lines = (content || '').split('\n');
+  let isImportant = false;
+  let targetNames: string[] = [];
+  const bodyLines: string[] = [];
+  let acknowledgedMembers: string[] = [];
+  const replies: NoticeReplyItem[] = [];
+  let ackLineIndex = -1;
+  let checklistCounter = 0;
+
+  lines.forEach((rawLine, rawIdx) => {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      if (bodyLines.length > 0 && bodyLines[bodyLines.length - 1] !== '') {
+        bodyLines.push('');
+      }
+      return;
+    }
+
+    // 過濾純系統中繼標籤
+    if (/^[\[［【]\s*(?:memo|remind:)[^\]］】]*[\]］】]\s*$/i.test(trimmed)) {
+      return;
+    }
+
+    // 首行去除 [📢 家庭留言] 標籤與內聯重要標記
+    let lineToProcess = trimmed;
+    if (rawIdx === 0) {
+      const headerMatch = lineToProcess.match(/^[\[［【]\s*([^\]］】]+)\s*[\]］】]\s*(.*)$/);
+      if (headerMatch) {
+        const tagText = headerMatch[1].trim();
+        const rest = headerMatch[2].trim();
+        if (tagText.includes('重要') || tagText.includes('🚨')) {
+          isImportant = true;
+        }
+        if (!rest) return;
+        lineToProcess = rest;
+      }
+    }
+
+    // 獨立重要程度標記行
+    if (NOTICE_IMPORTANT_LINE_REGEX.test(lineToProcess)) {
+      isImportant = true;
+      return;
+    }
+
+    // 通知對象標記行
+    const targetMatch = lineToProcess.match(NOTICE_TARGET_LINE_REGEX);
+    if (targetMatch) {
+      targetNames = parseNoticeTargetNames(targetMatch[1]);
+      return;
+    }
+
+    // 簽收確認 checklist 行
+    if (NOTICE_CHECKLIST_LINE_REGEX.test(lineToProcess)) {
+      const currentChecklistIdx = checklistCounter;
+      checklistCounter++;
+
+      if (isNoticeAckChecklistLine(lineToProcess)) {
+        ackLineIndex = currentChecklistIdx;
+        const parsed = parseVoteOptionLine(lineToProcess, currentChecklistIdx, knownMemberNames);
+        if (parsed) {
+          const seenKeys = new Set<string>();
+          acknowledgedMembers = parsed.voters
+            .map((v) => normalizeStoredVoterName(v) || v.trim())
+            .filter((v) => {
+              const key = getVoterCanonicalKey(v);
+              if (!v || !key || seenKeys.has(key)) return false;
+              seenKeys.add(key);
+              return true;
+            });
+          if (parsed.replies && parsed.replies.length > 0) {
+            parsed.replies.forEach((r) => {
+              const cleanName = normalizeStoredVoterName(r.memberName) || r.memberName.trim();
+              if (cleanName && r.text.trim()) {
+                replies.push({ memberName: cleanName, text: r.text.trim() });
+              }
+            });
+          }
+        }
+        return;
+      }
+    }
+
+    // 獨立回覆行相容（💬 成員：內容）
+    const standaloneReplyMatch = lineToProcess.match(NOTICE_STANDALONE_REPLY_REGEX);
+    if (standaloneReplyMatch) {
+      const rName = normalizeStoredVoterName(standaloneReplyMatch[1].trim());
+      const rText = standaloneReplyMatch[2].trim();
+      if (rName && rText) {
+        const existingIdx = replies.findIndex((r) => getVoterCanonicalKey(r.memberName) === getVoterCanonicalKey(rName));
+        if (existingIdx >= 0) {
+          replies[existingIdx] = { memberName: rName, text: rText };
+        } else {
+          replies.push({ memberName: rName, text: rText });
+        }
+        return;
+      }
+    }
+
+    // 內聯 #重要 標記（偵測後從正文隱藏）
+    let cleanedBody = lineToProcess;
+    if (/#重要(?:留言)?\b/.test(cleanedBody)) {
+      isImportant = true;
+      cleanedBody = cleanedBody.replace(/#重要(?:留言)?\b/g, '').trim();
+    }
+    if (/^🚨\s*重要留言[：:\s]+/.test(cleanedBody)) {
+      isImportant = true;
+      cleanedBody = cleanedBody.replace(/^🚨\s*重要留言[：:\s]+/, '').trim();
+    }
+    if (cleanedBody) {
+      bodyLines.push(cleanedBody);
+    }
+  });
+
+  // 清除首尾多餘空白行
+  while (bodyLines.length > 0 && bodyLines[0] === '') bodyLines.shift();
+  while (bodyLines.length > 0 && bodyLines[bodyLines.length - 1] === '') bodyLines.pop();
+
+  return {
+    isImportant,
+    targetNames,
+    isAllFamily: targetNames.length === 0,
+    bodyText: bodyLines.join('\n'),
+    acknowledgedMembers,
+    replies,
+    ackLineIndex,
+  };
+}
+
+/**
+ * 切換指定成員對家庭留言的「👌 收到」簽收狀態（完整保留既有回覆）
+ */
+export function toggleNoticeAck(
+  note: string = '',
+  memberName: string,
+  knownMemberNames?: string[]
+): string {
+  const cleanMember = normalizeStoredVoterName(memberName) || (memberName || '').trim();
+  if (!cleanMember) return note;
+
+  const lines = (note || '').split('\n');
+  let checklistCounter = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (!NOTICE_CHECKLIST_LINE_REGEX.test(trimmed)) continue;
+
+    if (isNoticeAckChecklistLine(trimmed)) {
+      const option = parseVoteOptionLine(trimmed, checklistCounter, knownMemberNames);
+      const targetKey = getVoterCanonicalKey(cleanMember);
+      const currentVoters = option ? [...option.voters] : [];
+      const existingIdx = currentVoters.findIndex((v) => getVoterCanonicalKey(v) === targetKey);
+
+      if (existingIdx >= 0) {
+        currentVoters.splice(existingIdx, 1);
+      } else {
+        currentVoters.push(cleanMember);
+      }
+
+      const seenKeys = new Set<string>();
+      const dedupedVoters = currentVoters
+        .map((v) => normalizeStoredVoterName(v) || v.trim())
+        .filter((v) => {
+          const k = getVoterCanonicalKey(v);
+          if (!v || !k || seenKeys.has(k)) return false;
+          seenKeys.add(k);
+          return true;
+        });
+
+      lines[i] = formatCollaborativeItemLine({
+        isDone: false,
+        title: NOTICE_ACK_LINE_TITLE,
+        voters: dedupedVoters,
+        replies: option?.replies,
+      });
+      return lines.join('\n');
+    }
+    checklistCounter++;
+  }
+
+  // 尚無簽收行：自動附加於末尾
+  const trimmedNote = (note || '').trimEnd();
+  const ackLine = formatCollaborativeItemLine({
+    isDone: false,
+    title: NOTICE_ACK_LINE_TITLE,
+    voters: [cleanMember],
+  });
+  return trimmedNote ? `${trimmedNote}\n${ackLine}` : ackLine;
+}
+
+/**
+ * 設定、更新或刪除指定成員對家庭留言的簡短補充回覆（完整保留既有簽收名單）
+ */
+export function setNoticeReply(
+  note: string = '',
+  memberName: string,
+  replyText: string,
+  knownMemberNames?: string[]
+): string {
+  const cleanMember = normalizeStoredVoterName(memberName) || (memberName || '').trim();
+  if (!cleanMember) return note;
+  const cleanReply = (replyText || '').replace(/\s+/g, ' ').trim();
+  const targetKey = getVoterCanonicalKey(cleanMember);
+
+  const lines = (note || '').split('\n');
+  let checklistCounter = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (!NOTICE_CHECKLIST_LINE_REGEX.test(trimmed)) continue;
+
+    if (isNoticeAckChecklistLine(trimmed)) {
+      const option = parseVoteOptionLine(trimmed, checklistCounter, knownMemberNames);
+      const nextReplies: MemoItemReply[] = option?.replies ? [...option.replies] : [];
+      const existingIdx = nextReplies.findIndex((r) => getVoterCanonicalKey(r.memberName) === targetKey);
+
+      if (!cleanReply) {
+        if (existingIdx >= 0) nextReplies.splice(existingIdx, 1);
+      } else if (existingIdx >= 0) {
+        nextReplies[existingIdx] = { memberName: cleanMember, text: cleanReply };
+      } else {
+        nextReplies.push({ memberName: cleanMember, text: cleanReply });
+      }
+
+      lines[i] = formatCollaborativeItemLine({
+        isDone: false,
+        title: NOTICE_ACK_LINE_TITLE,
+        voters: option?.voters || [],
+        replies: nextReplies,
+      });
+      return lines.join('\n');
+    }
+    checklistCounter++;
+  }
+
+  // 若尚無簽收行且回覆為空，直接原樣返回
+  if (!cleanReply) return note;
+
+  const trimmedNote = (note || '').trimEnd();
+  const ackLine = formatCollaborativeItemLine({
+    isDone: false,
+    title: NOTICE_ACK_LINE_TITLE,
+    voters: [],
+    replies: [{ memberName: cleanMember, text: cleanReply }],
+  });
+  return trimmedNote ? `${trimmedNote}\n${ackLine}` : ackLine;
+}
+
+/**
+ * 更新家庭留言內文中的「🚨 重要留言」與「🎯 對象：...」設定行，保留首行標籤、正文與尾部簽收行
+ */
+export function updateNoticeMetaInNote(
+  note: string = '',
+  options: {
+    isImportant?: boolean;
+    targetNames?: string[];
+  }
+): string {
+  const current = parseNoticeBoardSummary(note);
+  const nextImportant = options.isImportant !== undefined ? Boolean(options.isImportant) : current.isImportant;
+  const nextTargets = options.targetNames !== undefined
+    ? parseNoticeTargetNames(options.targetNames.join('、'))
+    : current.targetNames;
+
+  const rawLines = (note || '').split('\n');
+  let headerLine = '[📢 家庭留言]';
+  let ackLine: string | null = null;
+  const preservedLines: string[] = [];
+
+  rawLines.forEach((rawLine, idx) => {
+    const trimmed = rawLine.trim();
+    if (idx === 0) {
+      const m = trimmed.match(/^[\[［【]\s*([^\]］】]+)\s*[\]］】]\s*(.*)$/);
+      if (m) {
+        const tag = m[1].trim();
+        headerLine = tag.includes('家庭留言') || tag.includes('重要留言') || tag.includes('家庭公告')
+          ? '[📢 家庭留言]'
+          : `[${tag}]`;
+        const rest = m[2].trim();
+        if (rest && !NOTICE_IMPORTANT_LINE_REGEX.test(rest) && !NOTICE_TARGET_LINE_REGEX.test(rest)) {
+          preservedLines.push(rest);
+        }
+        return;
+      }
+    }
+
+    if (NOTICE_IMPORTANT_LINE_REGEX.test(trimmed)) return;
+    if (NOTICE_TARGET_LINE_REGEX.test(trimmed)) return;
+    if (trimmed && isNoticeAckChecklistLine(trimmed)) {
+      ackLine = trimmed;
+      return;
+    }
+    preservedLines.push(rawLine);
+  });
+
+  // 清除首尾空行
+  while (preservedLines.length > 0 && !preservedLines[0].trim()) preservedLines.shift();
+  while (preservedLines.length > 0 && !preservedLines[preservedLines.length - 1].trim()) preservedLines.pop();
+
+  const metaParts: string[] = [];
+  if (nextImportant) metaParts.push('🚨 重要留言');
+  if (nextTargets.length > 0) metaParts.push(`🎯 對象：${nextTargets.join('、')}`);
+
+  const headerParts: string[] = [headerLine];
+  if (metaParts.length > 0) {
+    headerParts.push(...metaParts);
+  }
+  const output: string[] = [...headerParts];
+  if (preservedLines.length > 0) {
+    output.push(...preservedLines);
+  }
+  if (ackLine) {
+    output.push(ackLine);
+  }
+  return output.join('\n');
+}
+
+/**
+ * 計算特定成員視角下的家庭留言確認狀態（全體家人自動排除發佈者，指定對象不打擾非指定成員）
+ */
+export function resolveNoticeAckStatus(params: {
+  tx: Pick<Transaction, 'paid_by' | 'creator_id' | 'is_settled'>;
+  notice: NoticeBoardSummary;
+  members: Profile[];
+  currentUser?: Profile | null;
+}): NoticeAckStatus {
+  const { tx, notice, members, currentUser } = params;
+  const senderProfile =
+    members.find((m) => m.id === tx.paid_by) ||
+    members.find((m) => m.id === tx.creator_id) ||
+    null;
+  const senderName =
+    normalizeStoredVoterName(senderProfile?.custom_name || senderProfile?.display_name) || '家人';
+  const senderKey = getVoterCanonicalKey(senderName);
+
+  const currentUserName =
+    normalizeStoredVoterName(currentUser?.custom_name || currentUser?.display_name) || '';
+  const currentUserKey = getVoterCanonicalKey(currentUserName);
+
+  const isCurrentUserSender = Boolean(
+    currentUser?.id &&
+      (tx.paid_by === currentUser.id ||
+        tx.creator_id === currentUser.id ||
+        (senderKey && currentUserKey && senderKey === currentUserKey))
+  );
+
+  // 需要確認之對象清單
+  let requiredMembers: string[] = [];
+  if (notice.isAllFamily) {
+    const seen = new Set<string>();
+    requiredMembers = members
+      .filter((m) => {
+        if (tx.paid_by && m.id === tx.paid_by) return false;
+        if (!tx.paid_by && tx.creator_id && m.id === tx.creator_id) return false;
+        return true;
+      })
+      .map((m) => normalizeStoredVoterName(m.custom_name || m.display_name))
+      .filter((name) => {
+        const key = getVoterCanonicalKey(name);
+        if (!name || !key || seen.has(key)) return false;
+        if (senderKey && key === senderKey) return false;
+        seen.add(key);
+        return true;
+      });
+  } else {
+    const seen = new Set<string>();
+    requiredMembers = notice.targetNames
+      .map((n) => normalizeStoredVoterName(n))
+      .filter((name) => {
+        const key = getVoterCanonicalKey(name);
+        if (!name || !key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+  }
+
+  const allAckedMembers = notice.acknowledgedMembers
+    .map((n) => normalizeStoredVoterName(n) || n.trim())
+    .filter(Boolean);
+
+  const ackedRequiredMembers = requiredMembers.filter((name) =>
+    hasMemberVotedOption(allAckedMembers, name)
+  );
+  const pendingRequiredMembers = requiredMembers.filter(
+    (name) => !hasMemberVotedOption(allAckedMembers, name)
+  );
+
+  const isCurrentUserTarget = Boolean(
+    currentUserKey &&
+      !isCurrentUserSender &&
+      (notice.isAllFamily ||
+        requiredMembers.some((name) => getVoterCanonicalKey(name) === currentUserKey))
+  );
+
+  const hasCurrentUserAcked = Boolean(
+    currentUserName && hasMemberVotedOption(allAckedMembers, currentUserName)
+  );
+
+  const needsCurrentUserAck = Boolean(
+    !tx.is_settled && isCurrentUserTarget && !hasCurrentUserAcked
+  );
+
+  const isAllTargetAcked = requiredMembers.length > 0 && pendingRequiredMembers.length === 0;
+
+  return {
+    senderName,
+    requiredMembers,
+    ackedRequiredMembers,
+    pendingRequiredMembers,
+    allAckedMembers,
+    isCurrentUserSender,
+    isCurrentUserTarget,
+    hasCurrentUserAcked,
+    needsCurrentUserAck,
+    isAllTargetAcked,
   };
 }

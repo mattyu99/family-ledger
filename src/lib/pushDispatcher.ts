@@ -130,6 +130,7 @@ export interface PushNotificationPayload {
   data?: Record<string, any>;
   isSilent?: boolean; // 若為 true 則不發出鈴聲，專用於靜默喚醒更新小工具
   targetMemberId?: string; // 🎯 精準推播：僅投遞給特定成員名下之連線裝置 (例如生活待辦辦妥僅通知紀錄者)
+  targetMemberIds?: string[]; // 🎯 多人精準推播：僅投遞給指定成員陣列名下之連線裝置（查無裝置時絕不降級廣播給全員）
 }
 
 /**
@@ -152,7 +153,13 @@ export async function sendFamilyPushNotification(payload: PushNotificationPayloa
       .neq('device_id', currentDeviceId)
       .not('push_token', 'is', null);
 
-    if (payload.targetMemberId) {
+    const multiTargets = Array.isArray(payload.targetMemberIds)
+      ? Array.from(new Set(payload.targetMemberIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)))
+      : null;
+
+    if (multiTargets && multiTargets.length > 0) {
+      query = query.in('member_id', multiTargets);
+    } else if (payload.targetMemberId) {
       query = query.eq('member_id', payload.targetMemberId);
     }
 
@@ -164,7 +171,10 @@ export async function sendFamilyPushNotification(payload: PushNotificationPayloa
       try {
         const anonKey = getSupabaseAnonKey();
         let anonUrl = `${getSupabaseUrl()}/rest/v1/member_devices?ledger_id=eq.${encodeURIComponent(payload.ledgerId)}&device_id=neq.${encodeURIComponent(currentDeviceId)}&push_token=not.is.null&select=device_id,push_token`;
-        if (payload.targetMemberId) {
+        if (multiTargets && multiTargets.length > 0) {
+          const encodedList = multiTargets.map(id => encodeURIComponent(id)).join(',');
+          anonUrl += `&member_id=in.(${encodedList})`;
+        } else if (payload.targetMemberId) {
           anonUrl += `&member_id=eq.${encodeURIComponent(payload.targetMemberId)}`;
         }
         const res = await fetch(
@@ -185,8 +195,8 @@ export async function sendFamilyPushNotification(payload: PushNotificationPayloa
       } catch {}
     }
 
-    // 若以 targetMemberId 精準查詢未果 (例如開團發起人裝置尚未對齊 member_id)，安全降級查詢同帳本名下其他成員裝置 (排除發送者本機)
-    if ((!devices || devices.length === 0) && payload.targetMemberId) {
+    // 僅對單一 targetMemberId (開團發起人) 允許降級查詢；多人指定對象 (targetMemberIds) 嚴格不降級廣播以免誤打擾非指定成員
+    if ((!devices || devices.length === 0) && payload.targetMemberId && !(multiTargets && multiTargets.length > 0)) {
       try {
         const { data: fallbackDevs } = await supabase
           .from('member_devices')

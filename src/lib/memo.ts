@@ -24,6 +24,7 @@ export const COLLAB_MEMO_QUICK_TAGS = [
   '📦 網購包裹',
   '🏅 任務獎勵',
   '🗳️ 家庭投票',
+  '📢 家庭留言',
 ];
 
 export const GENERAL_MEMO_QUICK_TAGS = [
@@ -74,6 +75,11 @@ export const COLLAB_KEYWORD_GUIDE_ITEMS: CollabKeywordGuideItem[] = [
   {
     tag: '🗳️ 家庭投票',
     keywords: '家庭投票、投票、決策',
+  },
+  {
+    tag: '📢 家庭留言',
+    scopeHint: '家庭公告／叮嚀',
+    keywords: '家庭留言、重要留言、家庭公告、留言板',
   },
 ];
 
@@ -2660,6 +2666,20 @@ export function formatLinkedTransactionSummary(tx?: {
       statusText = ' (進行中)';
     }
     return `🧹 連動家事：${shortChore}${statusText} ›`;
+  }
+
+  // 4.55 家庭留言板 (notice mode)
+  if (mode === 'notice') {
+    const rawNoticeTitle = summary.noticeInfo?.bodyText?.split('\n')[0] || summary.storeName || cleanTitle || '家庭留言';
+    const cleanNotice = rawNoticeTitle.replace(/^(?:📢|🚨|💬|\s)+/u, '').trim();
+    const shortNotice = cleanNotice.length > 10 ? `${cleanNotice.slice(0, 9)}…` : (cleanNotice || '家庭留言');
+    const ackCount = summary.noticeInfo?.acknowledgedMembers.length || 0;
+    const statusText = isSettled
+      ? ' (已結案)'
+      : ackCount > 0
+      ? ` (👌 ${ackCount}人收到)`
+      : ' (待確認)';
+    return `${summary.noticeInfo?.isImportant ? '🚨' : '📢'} 家庭留言：${shortNotice}${statusText} ›`;
   }
 
   // 4.6 一般接力待辦 (custom / default memo)

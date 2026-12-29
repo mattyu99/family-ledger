@@ -26,6 +26,7 @@ export const SWEETHOME_LUNAR_RECURRING_MEMO_ID = 'ee400000-0000-4000-8000-000000
 export const SWEETHOME_WEEKLY_RECURRING_MEMO_ID = 'ee400000-0000-4000-8000-000000000039';
 export const SWEETHOME_PERSONAL_MEMO_ID = 'ee400000-0000-4000-8000-000000000040';
 export const SWEETHOME_SCHOLARSHIP_MEMO_ID = 'ee400000-0000-4000-8000-000000000041';
+export const SWEETHOME_FAMILY_NOTICE_MEMO_ID = 'ee400000-0000-4000-8000-000000000042';
 export const SWEETHOME_DELETED_TX_ID = 'ee400000-0000-4000-8000-000000000091';
 export const SWEETHOME_KID3_TIMETABLE_ID = 'ee600000-0000-4000-8000-000000000001';
 export const SWEETHOME_KID1_TIMETABLE_ID = 'ee600000-0000-4000-8000-000000000002';
@@ -760,6 +761,22 @@ export const getSweethomeInitialTransactions = (): Transaction[] => {
       is_settled: false,
       is_reconciled: false,
       created_at: new Date(txBaseTime - 3600000 * 3).toISOString(),
+    },
+    {
+      id: SWEETHOME_FAMILY_NOTICE_MEMO_ID,
+      ledger_id: SWEETHOME_LEDGER_ID,
+      creator_id: SWEETHOME_MEMBERS[1].id,
+      paid_by: SWEETHOME_MEMBERS[1].id,
+      type: 'memo',
+      amount: 0,
+      merchant: '📢 家庭留言',
+      reminder_target: 'family',
+      category_id: SWEETHOME_CATEGORY_IDS.memo,
+      note: '[📢 家庭留言]\n🚨 重要留言\n🎯 對象：智爸、洋洋\n今晚媽媽臨時加班晚點回家，晚餐大家外食自理，備用鑰匙放在玄關鞋櫃上喔！\n- [ ] 確認已收到（洋洋：收到，我帶弟弟吃八方雲集！）',
+      transacted_at: new Date(txBaseTime - 1800000).toISOString(),
+      is_settled: false,
+      is_reconciled: false,
+      created_at: new Date(txBaseTime - 1800000).toISOString(),
     },
     {
       id: 'ee400000-0000-4000-8000-000000000026',

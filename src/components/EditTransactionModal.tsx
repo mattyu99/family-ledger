@@ -13,6 +13,7 @@ import {
 import { Text, TextInput } from './common/Text';
 
 import { HorizontalScrollView } from './HorizontalScrollView';
+import { FamilyNoticeEditorPanel } from './FamilyNoticeEditorPanel';
 import { TwoRowCategoryGrid } from './TwoRowCategoryGrid';
 import { useLedger } from '../context/LedgerContext';
 import { useTheme } from '../theme/ThemeContext';
@@ -2871,9 +2872,23 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                       activeOpacity={0.75}
                     >
                       <Text style={styles.memoCollabHintText} maxFontSizeMultiplier={1.08}>
-                        💡 點「🏷️ 分類標籤」啟用五大協作看板
+                        💡 點「🏷️ 分類標籤」啟用六大協作看板
                       </Text>
                     </TouchableOpacity>
+                  )}
+
+                  {/* 📢 家庭留言專屬設定面板（重要程度／指定通知對象／常用快選） */}
+                  {activeCollabBadge?.mode === 'notice' && canEdit && (
+                    <FamilyNoticeEditorPanel
+                      note={note}
+                      onChangeNote={(updater) => setNote((prev) => updater(prev))}
+                      members={members || []}
+                      senderId={paidBy || transaction?.paid_by || currentUser?.id}
+                      senderProfile={
+                        (members || []).find((m) => m.id === (paidBy || transaction?.paid_by || currentUser?.id)) ||
+                        currentUser
+                      }
+                    />
                   )}
 
                   {/* 📷 記事即時照片 / PDF 憑證縮圖列 (有附件才顯示，支援點擊檢視與一鍵移除) */}
@@ -5017,10 +5032,10 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
               contentContainerStyle={styles.memoDrawerScrollContent}
               showsVerticalScrollIndicator={false}
             >
-              {/* 第一區：五大協作看板（預設收合關鍵字小抄） */}
+              {/* 第一區：六大協作看板（預設收合關鍵字小抄） */}
               <View style={styles.memoDrawerSectionHeaderRow}>
                 <Text style={styles.memoDrawerSectionTitle} maxFontSizeMultiplier={1.08}>
-                  ⚡ 五大協作看板
+                  ⚡ 六大協作看板
                 </Text>
                 <TouchableOpacity
                   style={[

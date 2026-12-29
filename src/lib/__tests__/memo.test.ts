@@ -1181,6 +1181,7 @@ describe('生活備忘與待辦清單核心模組測試 (memo.ts)', () => {
           '📦 網購包裹',
           '🏅 任務獎勵',
           '🗳️ 家庭投票',
+          '📢 家庭留言',
         ]);
         expect(DEFAULT_MEMO_QUICK_TAGS).toEqual([
           ...COLLAB_MEMO_QUICK_TAGS,
