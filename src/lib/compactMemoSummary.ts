@@ -342,27 +342,15 @@ export function buildCompactMemoDisplayData(params: {
 
   // 第 2 行右側極簡歸屬標籤
   const isPersonal = item.reminder_target === 'personal' || decoded.reminderTarget === 'personal';
+  const payerDisplay = payer ? getProfileShortDisplay(payer) : null;
   let ownerLabel = '🌐 全家';
   if (isPersonal) {
-    ownerLabel = '👤 個人';
-  } else if (context === 'pinned_board') {
-    if (groupOrderSummary.mode === 'notice' && payer) {
-      const p = getProfileShortDisplay(payer);
-      ownerLabel = `${p.avatar} ${p.name}`;
-    } else if (isCollab || !payer) {
-      ownerLabel = '🌐 全家';
-    } else {
-      const p = getProfileShortDisplay(payer);
-      ownerLabel = `${p.avatar} ${p.name}`;
-    }
-  } else {
-    const p = payer ? getProfileShortDisplay(payer) : null;
-    if (isCompleted && completer && (!payer || completer.id !== payer.id)) {
-      const c = getProfileShortDisplay(completer);
-      ownerLabel = `${c.avatar} ${c.name} 辦妥`;
-    } else if (p) {
-      ownerLabel = `${p.avatar} ${p.name}`;
-    }
+    ownerLabel = payerDisplay ? `🔒 ${payerDisplay.name}` : '🔒 個人';
+  } else if (context === 'daily_list' && isCompleted && completer && (!payer || completer.id !== payer.id)) {
+    const c = getProfileShortDisplay(completer);
+    ownerLabel = `${c.avatar} ${c.name} 辦妥`;
+  } else if (payerDisplay) {
+    ownerLabel = `${payerDisplay.avatar} ${payerDisplay.name}`;
   }
 
   return {

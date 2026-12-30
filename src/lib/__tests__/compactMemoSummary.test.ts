@@ -53,7 +53,7 @@ describe('buildCompactMemoDisplayData', () => {
     expect(data.statusBadge?.tone).toBe('collab');
     expect(data.subtitle).toContain('2 份');
     expect(data.subtitle).not.toContain('50嵐 ·');
-    expect(data.ownerLabel).toBe('🌐 全家');
+    expect(data.ownerLabel).toBe('🐹 智爸');
   });
 
   it('正確解析家庭投票看板並避開泛用標題', () => {
@@ -75,7 +75,7 @@ describe('buildCompactMemoDisplayData', () => {
     expect(data.icon).toBe('🗳️');
     expect(data.title).toContain('週末聚餐去哪吃');
     expect(data.statusBadge?.label).toBe('投票中');
-    expect(data.ownerLabel).toBe('🌐 全家');
+    expect(data.ownerLabel).toBe('🐰 瑩媽');
   });
 
   it('正確解析賣場採買看板並顯示項目數', () => {
@@ -98,6 +98,15 @@ describe('buildCompactMemoDisplayData', () => {
     expect(data.title).toContain('好市多');
     expect(data.statusBadge?.label).toBe('採買中');
     expect(data.subtitle).toContain('2 項');
+    expect(data.ownerLabel).toBe('🐰 瑩媽');
+
+    const noPayerData = buildCompactMemoDisplayData({
+      item: tx,
+      knownMemberNames: ['智爸', '瑩媽'],
+      todayYmd: today,
+      context: 'pinned_board',
+    });
+    expect(noPayerData.ownerLabel).toBe('🌐 全家');
   });
 
   it('正確判斷逾期、今天到期、明天到期、未來天數與置頂', () => {
@@ -198,8 +207,21 @@ describe('buildCompactMemoDisplayData', () => {
       context: 'daily_list',
     });
 
-    expect(boardData.ownerLabel).toBe('👤 個人');
-    expect(listData.ownerLabel).toBe('👤 個人');
+    expect(boardData.ownerLabel).toBe('🔒 智爸');
+    expect(listData.ownerLabel).toBe('🔒 智爸');
+
+    const noPayerBoard = buildCompactMemoDisplayData({
+      item: tx,
+      todayYmd: today,
+      context: 'pinned_board',
+    });
+    const noPayerList = buildCompactMemoDisplayData({
+      item: tx,
+      todayYmd: today,
+      context: 'daily_list',
+    });
+    expect(noPayerBoard.ownerLabel).toBe('🔒 個人');
+    expect(noPayerList.ownerLabel).toBe('🔒 個人');
   });
 
   it('搜尋字命中子清單後段時，副標題自動切換為命中片段且標題命中時不重複覆寫', () => {
