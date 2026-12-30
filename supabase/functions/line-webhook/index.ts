@@ -447,7 +447,7 @@ Deno.serve(async (req: Request) => {
           if (!tokenRow) {
             await replyLineText(
               replyToken,
-              "❌ 綁定碼無效或已過期（有效時間 10 分鐘），請回「甜心記帳本」App 的「🔔 提醒與個人」重新點擊綁定按鈕。",
+              "❌ 綁定碼無效或已過期（有效時間 10 分鐘），請回「甜心小管家」App 的「🔔 提醒與個人」重新點擊綁定按鈕。",
               accessToken
             );
             continue;
@@ -509,7 +509,7 @@ Deno.serve(async (req: Request) => {
 
           await replyLineText(
             replyToken,
-            `✅ 綁定成功！${displayName ? `${displayName} 您好，` : ""}已連結您的甜心記帳本帳號。\n\n往後每晚 21:18 將為您送達專屬收支與提醒日報（僅含您的卡與本人／全家待辦，不外洩他人私事）。\n\n您隨時可回 App「🔔 提醒與個人」挑選要接收的帳簿，或直接傳送：\n・「暫停日報」\n・「恢復日報」\n・「狀態」`,
+            `✅ 綁定成功！${displayName ? `${displayName} 您好，` : ""}已連結您的甜心小管家帳號。\n\n往後每晚 21:18 將為您送達專屬收支與提醒日報（僅含您的卡與本人／全家待辦，不外洩他人私事）。\n\n您隨時可回 App「🔔 提醒與個人」挑選要接收的帳簿，或直接傳送：\n・「暫停日報」\n・「恢復日報」\n・「狀態」`,
             accessToken
           );
           continue;
@@ -528,7 +528,7 @@ Deno.serve(async (req: Request) => {
           if (!userBinding) {
             await replyLineText(
               replyToken,
-              "您尚未綁定甜心記帳本帳號，請從 App「🔔 提醒與個人」點擊一鍵綁定按鈕開始設定。",
+              "您尚未綁定甜心小管家帳號，請從 App「🔔 提醒與個人」點擊一鍵綁定按鈕開始設定。",
               accessToken
             );
             continue;
@@ -550,7 +550,7 @@ Deno.serve(async (req: Request) => {
           if (!userBinding) {
             await replyLineText(
               replyToken,
-              "您尚未綁定甜心記帳本帳號，請從 App「🔔 提醒與個人」點擊一鍵綁定按鈕開始設定。",
+              "您尚未綁定甜心小管家帳號，請從 App「🔔 提醒與個人」點擊一鍵綁定按鈕開始設定。",
               accessToken
             );
             continue;
@@ -572,7 +572,7 @@ Deno.serve(async (req: Request) => {
           if (!userBinding) {
             await replyLineText(
               replyToken,
-              "目前狀態：⚪ 尚未綁定甜心記帳本帳號。\n請從 App「🔔 提醒與個人」點擊「💚 一鍵開啟 LINE 綁定」即可完成連結。",
+              "目前狀態：⚪ 尚未綁定甜心小管家帳號。\n請從 App「🔔 提醒與個人」點擊「💚 一鍵開啟 LINE 綁定」即可完成連結。",
               accessToken
             );
             continue;
@@ -593,7 +593,7 @@ Deno.serve(async (req: Request) => {
 
           await replyLineText(
             replyToken,
-            `📊 您的甜心記帳本 LINE 日報狀態\n• 個人總開關：${userBinding.enabled ? "🟢 開啟中" : "⏸️ 已暫停"}\n• 安靜日免打擾：${userBinding.skip_quiet_day ? "🌙 開啟（零收支且無提醒不發送）" : "🔔 每天固定報告"}\n• 接收帳簿 (${activeNames.length} 本)：${activeNames.length > 0 ? activeNames.join("、") : "尚未勾選任何帳簿（可回 App 勾選）"}`,
+            `📊 您的甜心小管家 LINE 日報狀態\n• 個人總開關：${userBinding.enabled ? "🟢 開啟中" : "⏸️ 已暫停"}\n• 安靜日免打擾：${userBinding.skip_quiet_day ? "🌙 開啟（零收支且無提醒不發送）" : "🔔 每天固定報告"}\n• 接收帳簿 (${activeNames.length} 本)：${activeNames.length > 0 ? activeNames.join("、") : "尚未勾選任何帳簿（可回 App 勾選）"}`,
             accessToken
           );
           continue;
@@ -634,7 +634,7 @@ Deno.serve(async (req: Request) => {
           if (!tokenRow || !tokenRow.ledger_id || tokenRow.ledger_id === DEMO_LEDGER_ID) {
             await replyLineText(
               replyToken,
-              "❌ 群組綁定碼無效或已過期（有效時間 10 分鐘），請管理員回「甜心記帳本」App 的「🔔 提醒與個人」重新產生群組綁定碼。",
+              "❌ 群組綁定碼無效或已過期（有效時間 10 分鐘），請管理員回「甜心小管家」App 的「🔔 提醒與個人」重新產生群組綁定碼。",
               accessToken
             );
             continue;

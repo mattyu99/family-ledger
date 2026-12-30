@@ -234,6 +234,11 @@ const AppContent: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'transactions' | 'life' | 'analytics' | 'bills' | 'family'>('transactions');
   const [lifeSubTab, setLifeSubTab] = useState<LifeSubTab>('todo');
   const [lifeFocusMemoId, setLifeFocusMemoId] = useState<string | null>(null);
+  const [lifeAutoOpenPosterRequest, setLifeAutoOpenPosterRequest] = useState<{
+    tick: number;
+    memberId?: string;
+  } | null>(null);
+  const pendingQuickActionMemberIdRef = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (activeTab !== 'life') {
       setLifeFocusMemoId(null);
@@ -792,7 +797,7 @@ const AppContent: React.FC = () => {
     setModalTransferCategory(undefined);
   }, []);
 
-  const executeQuickAction = useCallback((kind: QuickActionKind) => {
+  const executeQuickAction = useCallback((kind: QuickActionKind, options?: { memberId?: string }) => {
     if (quickActionOpenTimerRef.current) {
       clearTimeout(quickActionOpenTimerRef.current);
       quickActionOpenTimerRef.current = null;
@@ -804,6 +809,36 @@ const AppContent: React.FC = () => {
     if (kind === 'todo') {
       setLifeSubTab('todo');
       setActiveTab('life');
+      return;
+    }
+    if (kind === 'calendar') {
+      setLifeSubTab('calendar');
+      setActiveTab('life');
+      return;
+    }
+    if (kind === 'timetable') {
+      setLifeSubTab('weekly');
+      setActiveTab('life');
+      setLifeAutoOpenPosterRequest({ tick: Date.now(), memberId: options?.memberId });
+      return;
+    }
+    if (kind === 'transit') {
+      setActiveTab('bills');
+      const openTransit = () => {
+        setReconcileAccountType('stored_value');
+        setReconcileAccountId(undefined);
+        setReconcileModalScope('my');
+        setReconcileModalTargetMemberId(undefined);
+        setReconcileModalVisible(true);
+      };
+      if (needsDialogRelease) {
+        quickActionOpenTimerRef.current = setTimeout(() => {
+          quickActionOpenTimerRef.current = null;
+          openTransit();
+        }, Platform.OS === 'ios' ? 220 : 120);
+      } else {
+        openTransit();
+      }
       return;
     }
 
@@ -832,9 +867,10 @@ const AppContent: React.FC = () => {
     }
   }, [closeAllOverlaysForQuickAction]);
 
-  const dispatchQuickAction = useCallback((kind: QuickActionKind) => {
+  const dispatchQuickAction = useCallback((kind: QuickActionKind, options?: { memberId?: string }) => {
     if (isAppLockedRef.current || isPendingResumeLock()) {
       pendingQuickActionRef.current = kind;
+      pendingQuickActionMemberIdRef.current = options?.memberId;
       if (pendingLockFallbackTimerRef.current) {
         clearTimeout(pendingLockFallbackTimerRef.current);
         pendingLockFallbackTimerRef.current = null;
@@ -843,13 +879,15 @@ const AppContent: React.FC = () => {
         pendingLockFallbackTimerRef.current = setTimeout(() => {
           pendingLockFallbackTimerRef.current = null;
           if (!isAppLockedRef.current && pendingQuickActionRef.current === kind) {
+            const queuedMemberId = pendingQuickActionMemberIdRef.current;
             pendingQuickActionRef.current = null;
-            executeQuickAction(kind);
+            pendingQuickActionMemberIdRef.current = undefined;
+            executeQuickAction(kind, queuedMemberId ? { memberId: queuedMemberId } : undefined);
           }
         }, 600);
       }
     } else {
-      executeQuickAction(kind);
+      executeQuickAction(kind, options);
     }
   }, [executeQuickAction, isPendingResumeLock]);
 
@@ -859,7 +897,7 @@ const AppContent: React.FC = () => {
       if (!parsed) return;
       if (!shouldExecuteQuickActionFromUrl(parsed, source, quickActionDedupeRef.current)) return;
       recordQuickActionHandled(quickActionDedupeRef.current, parsed);
-      dispatchQuickAction(parsed.kind);
+      dispatchQuickAction(parsed.kind, parsed.memberId ? { memberId: parsed.memberId } : undefined);
     },
     [dispatchQuickAction]
   );
@@ -894,9 +932,11 @@ const AppContent: React.FC = () => {
         pendingLockFallbackTimerRef.current = null;
       }
       const queuedAction = pendingQuickActionRef.current;
+      const queuedMemberId = pendingQuickActionMemberIdRef.current;
       pendingQuickActionRef.current = null;
+      pendingQuickActionMemberIdRef.current = undefined;
       const timer = setTimeout(() => {
-        executeQuickAction(queuedAction);
+        executeQuickAction(queuedAction, queuedMemberId ? { memberId: queuedMemberId } : undefined);
       }, 350);
       return () => clearTimeout(timer);
     }
@@ -1144,9 +1184,9 @@ const AppContent: React.FC = () => {
                     : '跨裝置即時同步'}
                 </Text>
               </View>
-              <Text style={[styles.welcomeTitle, { color: colors.text.primary }]}>甜心記帳本</Text>
+              <Text style={[styles.welcomeTitle, { color: colors.text.primary }]}>甜心小管家</Text>
               <Text style={[styles.welcomeDesc, { color: colors.text.secondary }]}>
-                專為家庭與伴侶打造的共享公帳。支援多人即時記帳、零用錢撥款、預算控管與週期帳單管理。
+                專為家庭打造的智慧生活與理財中樞。支援多人即時記帳、零用錢撥款、生活待辦、家庭課表與六大協作看板。
               </Text>
             </View>
 
@@ -1258,7 +1298,7 @@ const AppContent: React.FC = () => {
           {/* 第一行：純品牌 Slogan 緩衝列 */}
           <View style={styles.topBarSubtitleRow}>
             <Text style={[styles.ledgerSubtitle, { color: colors.text.muted }]} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.15}>
-              💖 甜心記帳本 · 一起記錄生活點滴
+              💖 甜心小管家 · 一起守護家的日常
             </Text>
           </View>
 
@@ -1659,6 +1699,8 @@ const AppContent: React.FC = () => {
               setTimetableModalInitialId(initialTimetableId);
               setTimetableModalVisible(true);
             }}
+            autoOpenPosterRequest={lifeAutoOpenPosterRequest}
+            onConsumeAutoOpenPoster={() => setLifeAutoOpenPosterRequest(null)}
           />
         )}
 
@@ -1703,7 +1745,7 @@ const AppContent: React.FC = () => {
               if (isDemoLedger) {
                 showAlert(
                   '🔒 管理員專屬功能',
-                  '在甜心記帳本中，只有「家庭創建者（管理員）」可以邀請或管理家庭成員，確保家庭財務資料不被誤刪或外洩。\n\n當您建立自己的正式帳本時，您就是最高管理員喔！'
+                  '在甜心小管家裡，只有「家庭創建者（管理員）」可以邀請或管理家庭成員，確保家庭財務資料不被誤刪或外洩。\n\n當您建立自己的正式帳本時，您就是最高管理員喔！'
                 );
                 return;
               }
@@ -2459,7 +2501,7 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, E
           <View style={{ backgroundColor: '#1E293B', borderRadius: 16, padding: 24, width: '100%', maxWidth: 400, alignItems: 'center', borderWidth: 1, borderColor: '#334155' }}>
             <RNText style={{ fontSize: 36, marginBottom: 12 }}>🛡️</RNText>
             <RNText style={{ fontSize: 18, fontWeight: '700', color: '#F8FAFC', marginBottom: 8, textAlign: 'center' }}>
-              甜心記帳本 安全啟動防護
+              甜心小管家 安全啟動防護
             </RNText>
             <RNText style={{ fontSize: 13, color: '#94A3B8', marginBottom: 12, textAlign: 'center', lineHeight: 20 }}>
               應用程式偵測到載入異常，已自動啟動防護機制，點擊下方按鈕即可重新進入。
@@ -2644,7 +2686,7 @@ const AppBootGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
             ]}
           >
             <RNText style={[styles.bootTitle, { color: colors.text.primary }]}>
-              甜心記帳本
+              甜心小管家
             </RNText>
             <View
               style={[
@@ -2656,13 +2698,13 @@ const AppBootGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
               ]}
             >
               <RNText style={[styles.bootSubtitleText, { color: colors.brand.primaryText }]}>
-                💖 一起記錄生活點滴
+                💖 一起守護家的日常
               </RNText>
             </View>
           </Animated.View>
           <Animated.View style={[styles.bootFooterWrap, { opacity: textOpacity }]}>
             <RNText style={[styles.bootFooterText, { color: colors.text.muted }]}>
-              守護家的每一份日常溫度 · v{APP_BASE_VERSION}
+              把生活點滴化作溫暖足跡 · v{APP_BASE_VERSION}
             </RNText>
           </Animated.View>
         </Animated.View>

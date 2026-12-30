@@ -1276,7 +1276,7 @@ describe('groupOrder 工具庫單元測試', () => {
 
     it('一般生活記事（如靈感筆記、訪客留言等）即使內文提及開團或投票關鍵字亦絕不誤判為協作看板', () => {
       const inspirationNote =
-        '[💡 靈感筆記] 甜心記帳本體驗小秘訣 (歡迎試玩！)\n- [ ] 試玩置頂的「點餐開團、家事懸賞、家庭投票」六大協作看板！';
+        '[💡 靈感筆記] 甜心小管家體驗小秘訣 (歡迎試玩！)\n- [ ] 試玩置頂的「點餐開團、家事懸賞、家庭投票」六大協作看板！';
       expect(isGroupOrderMemo('靈感筆記', inspirationNote)).toBe(false);
       expect(computeGroupOrderSummary(inspirationNote, '體驗帳本秘訣').isGroupOrder).toBe(false);
 

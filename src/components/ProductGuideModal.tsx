@@ -178,7 +178,7 @@ const GUIDE_ITEMS: GuideItem[] = [
     tagBg: '#FFFBEB',
     tagColor: '#B45309',
     steps: [
-      '手機桌面長按甜心記帳本 App 圖示，直接彈出「記支出」、「記收入」、「掃描發票」、「隨手記事」4 大捷徑。',
+      '手機桌面長按甜心小管家 App 圖示，直接彈出「記支出」、「記收入」、「掃描發票」、「隨手記事」4 大捷徑。',
       '點擊「掃描發票」一秒直通相機，對準發票直接掃描，記帳免等待。',
       '支援 familyledger://quick-action 自訂 URL Scheme，可串接 iOS 捷徑與 Siri 語音呼叫。',
     ],
@@ -305,7 +305,7 @@ export const ProductGuideModal: React.FC<ProductGuideModalProps> = ({ visible, o
             <View style={{ flex: 1 }}>
               <Text style={styles.title} maxFontSizeMultiplier={1.15}>📖 產品介紹與操作指南</Text>
               <Text style={styles.subtitle} maxFontSizeMultiplier={1.12}>
-                甜心記帳本 • 18 大家庭生活與理財操作速查
+                甜心小管家 • 18 大家庭生活與理財操作速查
               </Text>
             </View>
             <TouchableOpacity
@@ -322,9 +322,9 @@ export const ProductGuideModal: React.FC<ProductGuideModalProps> = ({ visible, o
             <View style={styles.introBanner}>
               <View style={styles.introBadgeRow}>
                 <View style={styles.introBadge}>
-                  <Text style={styles.introBadgeText}>💖 甜心記帳本核心理念</Text>
+                  <Text style={styles.introBadgeText}>💖 甜心小管家核心理念</Text>
                 </View>
-                <Text style={styles.introSubText}>Sweetheart Family Ledger</Text>
+                <Text style={styles.introSubText}>Sweetheart Family Hub</Text>
               </View>
               <Text style={styles.introTitle}>
                 專為雙薪家庭、新手爸媽與全家人打造的智慧公帳協作系統

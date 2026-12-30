@@ -1,7 +1,16 @@
 import * as QuickActions from 'expo-quick-actions';
 import { Platform } from 'react-native';
 
-export type QuickActionKind = 'expense' | 'income' | 'scan' | 'memo' | 'todo' | 'barcode';
+export type QuickActionKind =
+  | 'expense'
+  | 'income'
+  | 'scan'
+  | 'memo'
+  | 'todo'
+  | 'barcode'
+  | 'calendar'
+  | 'timetable'
+  | 'transit';
 
 export interface QuickActionItemConfig {
   id: string;
@@ -116,6 +125,9 @@ export function parseQuickAction(action?: QuickActions.Action | null): QuickActi
   if (paramMode === 'memo' || action.id === 'quick_memo') return 'memo';
   if (paramMode === 'todo' || action.id === 'quick_todo') return 'todo';
   if (paramMode === 'barcode' || action.id === 'quick_barcode') return 'barcode';
+  if (paramMode === 'calendar' || action.id === 'quick_calendar') return 'calendar';
+  if (paramMode === 'timetable' || paramMode === 'timetable_poster' || action.id === 'quick_timetable') return 'timetable';
+  if (paramMode === 'transit' || action.id === 'quick_transit') return 'transit';
   return null;
 }
 
@@ -130,6 +142,9 @@ export function parseQuickActionUrl(url?: string | null): QuickActionKind | null
       return null;
     }
     if (lower.includes('mode=barcode') || lower.includes('action=barcode') || lower.includes('mode=carrier_barcode')) return 'barcode';
+    if (lower.includes('mode=timetable') || lower.includes('action=timetable') || lower.includes('mode=timetable_poster')) return 'timetable';
+    if (lower.includes('mode=calendar') || lower.includes('action=calendar')) return 'calendar';
+    if (lower.includes('mode=transit') || lower.includes('action=transit') || lower.includes('mode=stored_value')) return 'transit';
     if (lower.includes('mode=todo') || lower.includes('action=todo') || lower.includes('mode=memo_todo') || lower.includes('mode=memo_list')) return 'todo';
     if (lower.includes('mode=scan') || lower.includes('action=scan')) return 'scan';
     if (lower.includes('mode=income') || lower.includes('action=income')) return 'income';
@@ -145,6 +160,7 @@ export interface ParsedQuickActionUrl {
   kind: QuickActionKind;
   timestampMs: number | null;
   rawUrl: string;
+  memberId?: string;
 }
 
 export interface QuickActionDedupeState {
@@ -180,10 +196,23 @@ export function parseQuickActionUrlDetails(url?: string | null): ParsedQuickActi
     }
   }
 
+  let memberId: string | undefined;
+  const memberMatch = url.match(/(?:[?&#]|^)memberId=([^&#]+)/i);
+  if (memberMatch && memberMatch[1]) {
+    try {
+      const decodedMember = decodeURIComponent(memberMatch[1]).trim();
+      if (decodedMember) memberId = decodedMember;
+    } catch {
+      const rawMember = memberMatch[1].trim();
+      if (rawMember) memberId = rawMember;
+    }
+  }
+
   return {
     kind,
     timestampMs,
     rawUrl: url,
+    ...(memberId ? { memberId } : {}),
   };
 }
 

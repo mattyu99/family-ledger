@@ -68,7 +68,7 @@ export const AppLockOverlay: React.FC = () => {
           </View>
 
           <Text style={[styles.title, { color: colors.text.primary }]} allowFontScaling={false}>
-            甜心記帳本
+            甜心小管家
           </Text>
           <Text style={[styles.subtitle, { color: colors.text.secondary }]} allowFontScaling={false}>
             財務隱私全面安全防護中

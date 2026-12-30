@@ -449,7 +449,7 @@ export const EditMemberModal: React.FC<EditMemberModalProps> = ({
                               activeOpacity={0.7}
                               onPress={async () => {
                                 const ok = await testLocalPushNotification(
-                                  '🔔 甜心記帳本測試通知',
+                                  '🔔 甜心小管家測試通知',
                                   '若您看到此通知，代表手機通知功能一切正常！'
                                 );
                                 const diag = await getPushDiagnostics();

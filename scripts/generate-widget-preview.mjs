@@ -136,7 +136,7 @@ const htmlContent = `<!DOCTYPE html>
 
         <!-- Widget 模擬容器 -->
         <div class="widget-box ring-2 ring-indigo-500/30">
-          <div class="text-[12px] font-bold text-slate-100 mb-2 truncate">甜心記帳本 🍟</div>
+          <div class="text-[12px] font-bold text-slate-100 mb-2 truncate">甜心小管家 🍟</div>
           <div class="grid grid-cols-2 grid-rows-2 flex-1">
             <div class="btn-cell pt-1 pb-1 justify-between">
               <img src="data:image/png;base64,${tightExpenseB64}" class="w-[45px] h-[45px] object-contain -mt-0.5 drop-shadow-md">
@@ -172,7 +172,7 @@ const htmlContent = `<!DOCTYPE html>
         
         <!-- Widget 模擬容器 -->
         <div class="widget-box">
-          <div class="text-[12px] font-bold text-slate-100 mb-2 truncate">甜心記帳本 🍟</div>
+          <div class="text-[12px] font-bold text-slate-100 mb-2 truncate">甜心小管家 🍟</div>
           <div class="grid grid-cols-2 grid-rows-2 flex-1">
             <div class="btn-cell">
               <img src="data:image/png;base64,${expenseB64}" class="w-[32px] h-[32px] object-contain">
@@ -208,7 +208,7 @@ const htmlContent = `<!DOCTYPE html>
 
         <!-- Widget 模擬容器 -->
         <div class="widget-box">
-          <div class="text-[12px] font-bold text-slate-100 mb-2 truncate">甜心記帳本 🍟</div>
+          <div class="text-[12px] font-bold text-slate-100 mb-2 truncate">甜心小管家 🍟</div>
           <div class="grid grid-cols-2 grid-rows-2 flex-1">
             <div class="btn-cell p-1">
               <img src="data:image/png;base64,${tightExpenseB64}" class="w-[50px] h-[50px] object-contain drop-shadow-md">
@@ -240,7 +240,7 @@ const htmlContent = `<!DOCTYPE html>
 
         <!-- Widget 模擬容器 -->
         <div class="widget-box">
-          <div class="text-[12px] font-bold text-slate-100 mb-2 truncate">甜心記帳本 🍟</div>
+          <div class="text-[12px] font-bold text-slate-100 mb-2 truncate">甜心小管家 🍟</div>
           <div class="grid grid-cols-2 grid-rows-2 flex-1">
             <div class="btn-cell">
               <span class="text-[26px] leading-none mb-0.5">💸</span>

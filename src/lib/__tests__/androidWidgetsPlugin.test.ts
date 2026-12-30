@@ -45,7 +45,7 @@ describe('withAndroidWidgets plugin - 4x1 黃金比例手機條碼載具小工�
 
     const withAndroidWidgets = require('../../../plugins/withAndroidWidgets');
     withAndroidWidgets({
-      name: '甜心記帳本',
+      name: '甜心小管家',
       slug: 'family-ledger',
       android: { package: 'com.mattyu.familyledger' },
     });
@@ -68,6 +68,26 @@ describe('withAndroidWidgets plugin - 4x1 黃金比例手機條碼載具小工�
     };
     const updatedManifestConfig = await manifestHandler!(manifestConfig);
     const receivers = updatedManifestConfig.modResults.manifest.application[0].receiver;
+    const memoReceiver = receivers.find(
+      (r: any) => r.$['android:name'] === '.MemoTodayWidgetProvider'
+    );
+    expect(memoReceiver).toBeDefined();
+    expect(memoReceiver.$['android:label']).toBe('甜心小管家 - 今日生活看板');
+    const memoActions = memoReceiver['intent-filter'][0].action.map(
+      (a: any) => a.$['android:name']
+    );
+    expect(memoActions).toContain('com.mattyu.familyledger.ACTION_SWITCH_MEMO_TAB');
+
+    const studentReceiver = receivers.find(
+      (r: any) => r.$['android:name'] === '.StudentHubWidgetProvider'
+    );
+    expect(studentReceiver).toBeDefined();
+    expect(studentReceiver.$['android:label']).toBe('甜心小管家 - 學生上學小管家');
+    const studentActions = studentReceiver['intent-filter'][0].action.map(
+      (a: any) => a.$['android:name']
+    );
+    expect(studentActions).toContain('com.mattyu.familyledger.ACTION_NEXT_STUDENT');
+
     const barcodeReceiver = receivers.find(
       (r: any) => r.$['android:name'] === '.BarcodeWidgetProvider'
     );
@@ -189,5 +209,49 @@ describe('withAndroidWidgets plugin - 4x1 黃金比例手機條碼載具小工�
     expect(barcodeProviderJava).toContain('Bitmap.Config.RGB_565');
     expect(barcodeProviderJava).toContain('int quietUnits = 6;');
     expect(barcodeProviderJava).toContain('renderCode39Bitmap(activeBarcode, 1200, 96)');
+
+    // 6. 驗證 3x2 今日生活看板（待辦｜行程雙分頁）無 <View> 標籤且包含雙分頁資源
+    const memoLayout = fs.readFileSync(
+      path.join(resDir, 'layout', 'widget_memo_today.xml'),
+      'utf8'
+    );
+    const memoPreviewLayout = fs.readFileSync(
+      path.join(resDir, 'layout', 'widget_memo_today_preview.xml'),
+      'utf8'
+    );
+    const memoJava = fs.readFileSync(
+      path.join(tmpDir, 'android', 'app', 'src', 'main', 'java', 'com', 'mattyu', 'familyledger', 'MemoTodayWidgetProvider.java'),
+      'utf8'
+    );
+    expect(memoLayout).not.toMatch(/<View[\s>]/);
+    expect(memoPreviewLayout).not.toMatch(/<View[\s>]/);
+    expect(memoLayout).toContain('📋 待辦');
+    expect(memoLayout).toContain('📅 行程');
+    expect(memoJava).toContain('ACTION_SWITCH_MEMO_TAB');
+    expect(memoJava).toContain('scheduleItems');
+    expect(memoJava).toContain('isImportantNotice');
+
+    // 7. 驗證 3x2 學生上學小管家無 <View> 標籤且底部為 悠遊卡｜記支出｜一頁課表
+    const studentLayout = fs.readFileSync(
+      path.join(resDir, 'layout', 'widget_student_hub.xml'),
+      'utf8'
+    );
+    const studentPreviewLayout = fs.readFileSync(
+      path.join(resDir, 'layout', 'widget_student_hub_preview.xml'),
+      'utf8'
+    );
+    const studentJava = fs.readFileSync(
+      path.join(tmpDir, 'android', 'app', 'src', 'main', 'java', 'com', 'mattyu', 'familyledger', 'StudentHubWidgetProvider.java'),
+      'utf8'
+    );
+    expect(studentLayout).not.toMatch(/<View[\s>]/);
+    expect(studentPreviewLayout).not.toMatch(/<View[\s>]/);
+    expect(studentLayout).toContain('💸 記支出');
+    expect(studentLayout).toContain('📅 一頁課表');
+    expect(studentLayout).toContain('btn_student_transit');
+    expect(studentJava).toContain('studentCards');
+    expect(studentJava).toContain('ACTION_NEXT_STUDENT');
+    expect(studentJava).toContain('mode=timetable');
+    expect(studentJava).toContain('mode=transit');
   });
 });

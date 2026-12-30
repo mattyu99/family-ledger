@@ -39,7 +39,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ visible, onClose
             <View style={{ flex: 1 }}>
               <Text style={styles.title} maxFontSizeMultiplier={1.15}>📜 版本更新歷程</Text>
               <Text style={styles.subtitle} maxFontSizeMultiplier={1.12}>
-                甜心記帳本最新修訂版本：v{APP_FULL_VERSION}
+                甜心小管家最新修訂版本：v{APP_FULL_VERSION}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
@@ -57,7 +57,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ visible, onClose
                 <Text style={styles.currentDateText}>發布於 {CHANGELOG_HISTORY[0]?.date || '2026-10-20'}</Text>
               </View>
               <Text style={styles.currentBannerDesc}>
-                💡 甜心記帳本採用 EAS OTA 雲端無感熱更新。每次小版號遞增代表最新功能與修復已推送至雲端，重新啟動 App 即可自動同步至最新狀態！
+                💡 甜心小管家採用 EAS OTA 雲端無感熱更新。每次小版號遞增代表最新功能與修復已推送至雲端，重新啟動 App 即可自動同步至最新狀態！
               </Text>
             </View>
 

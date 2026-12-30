@@ -309,7 +309,7 @@ export const buildBackupPayload = ({
   carrierRules,
   timetables,
 }: BuildBackupPayloadInput) => ({
-  app: '甜心記帳本',
+  app: '甜心小管家',
   version: APP_FULL_VERSION,
   exported_at: new Date().toISOString(),
   ledger: {

@@ -213,7 +213,7 @@ export const shareExportDownloadLink = async (params: {
 }): Promise<boolean> => {
   const { ledgerName, filename, downloadUrl, summaryText } = params;
   const message = [
-    `🛡️ 甜心記帳本【${ledgerName || '家庭記帳本'}】資料備份`,
+    `🛡️ 甜心小管家【${ledgerName || '家庭記帳本'}】資料備份`,
     `📁 備份檔名：${filename}`,
     summaryText ? `📊 帳本要素：${summaryText}` : '',
     `🔗 專屬下載連結：\n${downloadUrl}`,

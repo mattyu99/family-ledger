@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>上傳信用卡電子帳單 - 甜心記帳本</title>
+  <title>上傳信用卡電子帳單 - 甜心小管家</title>
   <style>
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
     body {
@@ -148,7 +148,7 @@
     <div id="statusBox" class="status"></div>
 
     <button type="button" id="returnAppBtn" onclick="returnToApp(true)" class="btn btn-success" style="display:none;">
-      ✅ 上傳完成！點此返回甜心記帳本 App
+      ✅ 上傳完成！點此返回甜心小管家 App
     </button>
 
     <button type="button" id="reuploadBtn" onclick="document.getElementById('fileInput').click()" class="btn btn-secondary" style="display:none;">
@@ -156,7 +156,7 @@
     </button>
 
     <button type="button" id="cancelBtn" onclick="returnToApp(false)" class="btn btn-secondary">
-      返回甜心記帳本 App
+      返回甜心小管家 App
     </button>
   </div>
 
@@ -182,7 +182,7 @@
     if (badgeParam) document.getElementById('badgeText').textContent = badgeParam;
     if (titleParam) {
       document.getElementById('pageTitleText').textContent = titleParam;
-      document.title = `${titleParam} - 甜心記帳本`;
+      document.title = `${titleParam} - 甜心小管家`;
     }
     if (subParam) document.getElementById('pageSubText').textContent = subParam;
     if (targetLabelParam) document.getElementById('targetLabelText').textContent = targetLabelParam;
@@ -199,7 +199,7 @@
       // 1. 嘗試關閉外部彈出分頁
       try { window.close(); } catch (e) {}
 
-      // 2. Android 優先使用原生 Package Launcher Intent 喚起甜心記帳本 App
+      // 2. Android 優先使用原生 Package Launcher Intent 喚起甜心小管家 App
       if (isAndroid) {
         const intentUrl = 'intent://#Intent;package=com.mattyu.familyledger;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;end';
         try {
@@ -218,9 +218,9 @@
       setTimeout(() => {
         statusEl.className = 'status success';
         if (isUploaded) {
-          statusEl.innerHTML = '✅ <b>雲端歸檔已完成！</b><br/>若瀏覽器未自動切換，請直接按手機左下角<b>「返回鍵 ◀」</b>或從<b>「多工畫面」</b>切回【甜心記帳本 App】，App 將自動顯示已上傳的帳單 📎';
+          statusEl.innerHTML = '✅ <b>雲端歸檔已完成！</b><br/>若瀏覽器未自動切換，請直接按手機左下角<b>「返回鍵 ◀」</b>或從<b>「多工畫面」</b>切回【甜心小管家 App】，App 將自動顯示已上傳的帳單 📎';
         } else {
-          statusEl.innerHTML = '💡 請直接按手機左下角<b>「返回鍵 ◀」</b>或從<b>「多工畫面」</b>切回【甜心記帳本 App】即可。';
+          statusEl.innerHTML = '💡 請直接按手機左下角<b>「返回鍵 ◀」</b>或從<b>「多工畫面」</b>切回【甜心小管家 App】即可。';
         }
       }, 350);
     }
@@ -287,7 +287,7 @@
       if (!file) return;
       if (!ledgerId || !cardId || !cycleKey) {
         statusBox.className = 'status error';
-        statusBox.textContent = '❌ 缺少帳本或卡片參數，請從甜心記帳本 App 重新點選上傳。';
+        statusBox.textContent = '❌ 缺少帳本或卡片參數，請從甜心小管家 App 重新點選上傳。';
         return;
       }
       if (file.size > 20 * 1024 * 1024) {
@@ -340,7 +340,7 @@
 
         const kb = (blob.size / 1024).toFixed(1);
         statusBox.className = 'status success';
-        statusBox.innerHTML = `🎉 <b>${file.name} (${kb} KB)</b> 已成功歸檔！<br/>請點選下方綠色按鈕或按手機<b>「返回鍵 ◀」</b>切回甜心記帳本 App 📎`;
+        statusBox.innerHTML = `🎉 <b>${file.name} (${kb} KB)</b> 已成功歸檔！<br/>請點選下方綠色按鈕或按手機<b>「返回鍵 ◀」</b>切回甜心小管家 App 📎`;
         document.getElementById('dropZone').style.display = 'none';
         document.getElementById('returnAppBtn').style.display = 'block';
         document.getElementById('reuploadBtn').style.display = 'block';

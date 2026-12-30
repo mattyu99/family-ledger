@@ -203,7 +203,7 @@ export const generateAttachmentArchiveHtml = (params: {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>甜心記帳本 - ${ledgerName} - 附件離線封存庫</title>
+  <title>甜心小管家 - ${ledgerName} - 附件離線封存庫</title>
   <style>
     :root {
       --bg: #0F172A;
@@ -470,7 +470,7 @@ export const generateAttachmentArchiveHtml = (params: {
     <header>
       <div class="header-top">
         <div class="brand">
-          <span>💖 甜心記帳本</span>
+          <span>💖 甜心小管家</span>
           <span style="font-size: 14px; background: rgba(236,72,153,0.2); padding: 3px 8px; border-radius: 6px;">全附件離線封存庫</span>
         </div>
         <div class="export-date">匯出於：${formattedDate}</div>
@@ -721,7 +721,7 @@ export const exportAttachmentArchive = async (params: {
 }): Promise<FileExportResult> => {
   const { ledgerId, ledgerName, stats } = params;
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  const filename = `甜心記帳本_${ledgerName || '家庭公帳'}_附件離線封存庫_${dateStr}.html`;
+  const filename = `甜心小管家_${ledgerName || '家庭公帳'}_附件離線封存庫_${dateStr}.html`;
   const htmlContent = generateAttachmentArchiveHtml({ ledgerName, stats });
 
   return exportAndDownloadFile({

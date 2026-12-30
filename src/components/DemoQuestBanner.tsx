@@ -717,7 +717,7 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
           <View style={[styles.celebrationCard, isDark && styles.celebrationCardDark]}>
             <Text style={{ fontSize: 36, marginBottom: 8 }}>💡</Text>
             <Text style={[styles.celebrationTitle, isDark && styles.textDark]}>
-              甜心記帳本「公私分明」核心理念
+              甜心小管家「公私分明」核心理念
             </Text>
             <View style={[styles.philosophyModalBox, isDark && styles.philosophyModalBoxDark]}>
               <Text style={[styles.philosophyItemText, isDark && styles.philosophyItemTextDark]}>

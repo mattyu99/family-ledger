@@ -59,9 +59,11 @@ function buildCode39PreviewBarsVectorXml(rawCode = '/DAD+123') {
  * Expo Config Plugin: 為 Android 原生平台自動注入桌面小工具 (Home Screen AppWidgets)
  * 包含：
  * 1. 2x2 極速發票與記帳小工具 (QuickActionsWidget)
- * 2. 4x2 今日生活待辦與快捷複合看板小工具 (MemoTodayWidget)
- * 3. 離開 App 回桌面 0 秒秒級自動強刷 (MainActivity.onPause Broadcast)
- * 4. 桌面小工具右上角 🔄 即時手動重新整理按鈕 (PendingIntent Broadcast)
+ * 2. 3x2 今日生活看板雙分頁小工具 (MemoTodayWidget：待辦｜行程＋重要留言置頂)
+ * 3. 3x2 學生上學小管家小工具 (StudentHubWidget：課表必帶、接送、留言、悠遊卡、記支出、一頁課表)
+ * 4. 4x1 手機條碼載具快切小工具 (BarcodeWidget)
+ * 5. 離開 App 回桌面 0 秒秒級自動強刷 (MainActivity.onPause Broadcast)
+ * 6. 桌面小工具右上角 🔄 即時手動重新整理按鈕 (PendingIntent Broadcast)
  */
 function withAndroidWidgets(config) {
   // 1. 修改 AndroidManifest.xml 註冊 Receiver 與自訂廣播 Action
@@ -98,7 +100,7 @@ function withAndroidWidgets(config) {
         $: {
           'android:name': '.QuickActionsWidgetProvider',
           'android:exported': 'true',
-          'android:label': '甜心記帳 - 極速捷徑',
+          'android:label': '甜心小管家 - 極速捷徑',
         },
         'intent-filter': [
           {
@@ -123,7 +125,7 @@ function withAndroidWidgets(config) {
       addActionToReceiver(quickReceiver, 'com.mattyu.familyledger.ACTION_UPDATE_WIDGETS');
     }
 
-    // 註冊 4x2 今日生活待辦小工具
+    // 註冊 3x2 今日生活看板雙分頁小工具（📋 待辦｜📅 行程）
     const memoTodayReceiverName = `${packageName}.MemoTodayWidgetProvider`;
     let memoReceiver = mainApplication.receiver.find(
       (r) => r.$['android:name'] === memoTodayReceiverName || r.$['android:name'] === '.MemoTodayWidgetProvider'
@@ -134,7 +136,7 @@ function withAndroidWidgets(config) {
         $: {
           'android:name': '.MemoTodayWidgetProvider',
           'android:exported': 'true',
-          'android:label': '甜心記帳 - 今日生活待辦',
+          'android:label': '甜心小管家 - 今日生活看板',
         },
         'intent-filter': [
           {
@@ -142,6 +144,7 @@ function withAndroidWidgets(config) {
               { $: { 'android:name': 'android.appwidget.action.APPWIDGET_UPDATE' } },
               { $: { 'android:name': 'com.mattyu.familyledger.ACTION_UPDATE_WIDGETS' } },
               { $: { 'android:name': 'com.mattyu.familyledger.ACTION_REFRESH_MEMO' } },
+              { $: { 'android:name': 'com.mattyu.familyledger.ACTION_SWITCH_MEMO_TAB' } },
             ],
           },
         ],
@@ -159,6 +162,47 @@ function withAndroidWidgets(config) {
       addActionToReceiver(memoReceiver, 'android.appwidget.action.APPWIDGET_UPDATE');
       addActionToReceiver(memoReceiver, 'com.mattyu.familyledger.ACTION_UPDATE_WIDGETS');
       addActionToReceiver(memoReceiver, 'com.mattyu.familyledger.ACTION_REFRESH_MEMO');
+      addActionToReceiver(memoReceiver, 'com.mattyu.familyledger.ACTION_SWITCH_MEMO_TAB');
+    }
+
+    // 註冊 3x2 學生上學小管家小工具
+    const studentHubReceiverName = `${packageName}.StudentHubWidgetProvider`;
+    let studentReceiver = mainApplication.receiver.find(
+      (r) => r.$['android:name'] === studentHubReceiverName || r.$['android:name'] === '.StudentHubWidgetProvider'
+    );
+
+    if (!studentReceiver) {
+      studentReceiver = {
+        $: {
+          'android:name': '.StudentHubWidgetProvider',
+          'android:exported': 'true',
+          'android:label': '甜心小管家 - 學生上學小管家',
+        },
+        'intent-filter': [
+          {
+            action: [
+              { $: { 'android:name': 'android.appwidget.action.APPWIDGET_UPDATE' } },
+              { $: { 'android:name': 'com.mattyu.familyledger.ACTION_UPDATE_WIDGETS' } },
+              { $: { 'android:name': 'com.mattyu.familyledger.ACTION_REFRESH_STUDENT' } },
+              { $: { 'android:name': 'com.mattyu.familyledger.ACTION_NEXT_STUDENT' } },
+            ],
+          },
+        ],
+        'meta-data': [
+          {
+            $: {
+              'android:name': 'android.appwidget.provider',
+              'android:resource': '@xml/widget_student_hub_info',
+            },
+          },
+        ],
+      };
+      mainApplication.receiver.push(studentReceiver);
+    } else {
+      addActionToReceiver(studentReceiver, 'android.appwidget.action.APPWIDGET_UPDATE');
+      addActionToReceiver(studentReceiver, 'com.mattyu.familyledger.ACTION_UPDATE_WIDGETS');
+      addActionToReceiver(studentReceiver, 'com.mattyu.familyledger.ACTION_REFRESH_STUDENT');
+      addActionToReceiver(studentReceiver, 'com.mattyu.familyledger.ACTION_NEXT_STUDENT');
     }
 
     // 註冊 4x1 手機條碼載具小工具
@@ -172,7 +216,7 @@ function withAndroidWidgets(config) {
         $: {
           'android:name': '.BarcodeWidgetProvider',
           'android:exported': 'true',
-          'android:label': '甜心記帳 - 手機條碼載具',
+          'android:label': '甜心小管家 - 手機條碼載具',
         },
         'intent-filter': [
           {
@@ -395,6 +439,29 @@ function withAndroidWidgets(config) {
 </shape>`;
       fs.writeFileSync(path.join(drawableDir, 'widget_barcode_switch_bg.xml'), switchBgXml, 'utf8');
 
+      const tabActiveBgXml = `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#E11D48" />
+    <corners android:radius="8dp" />
+</shape>`;
+      fs.writeFileSync(path.join(drawableDir, 'widget_tab_active_bg.xml'), tabActiveBgXml, 'utf8');
+
+      const tabInactiveBgXml = `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#1E293B" />
+    <corners android:radius="8dp" />
+    <stroke android:width="1dp" android:color="#334155" />
+</shape>`;
+      fs.writeFileSync(path.join(drawableDir, 'widget_tab_inactive_bg.xml'), tabInactiveBgXml, 'utf8');
+
+      const studentPillLowBgXml = `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#7C2D12" />
+    <corners android:radius="8dp" />
+    <stroke android:width="1dp" android:color="#F97316" />
+</shape>`;
+      fs.writeFileSync(path.join(drawableDir, 'widget_student_pill_low_bg.xml'), studentPillLowBgXml, 'utf8');
+
       // 2.1.1 複製切除留白之 3D 黏土小工具專屬圖片至 Android 原生 drawable 目錄
       // 注意：使用 widget_icon_* 專屬命名，徹底避免與系統桌面捷徑 (shortcut_*) 發生資源名稱衝突 (Name Shadowing)
       const widgetsSourceDir = path.join(projectRoot, 'assets', 'widgets');
@@ -433,7 +500,7 @@ function withAndroidWidgets(config) {
         android:id="@+id/quick_widget_badge"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="甜心記帳本 🍟"
+        android:text="甜心小管家 💖"
         android:textColor="#F8FAFC"
         android:textSize="12sp"
         android:textStyle="bold"
@@ -594,35 +661,53 @@ function withAndroidWidgets(config) {
         android:gravity="center_vertical"
         android:layout_marginBottom="4dp">
         <TextView
-            android:id="@+id/memo_widget_title"
+            android:id="@+id/tab_memo_todo"
+            android:layout_width="wrap_content"
+            android:layout_height="22dp"
+            android:background="@drawable/widget_tab_active_bg"
+            android:gravity="center"
+            android:paddingLeft="7dp"
+            android:paddingRight="7dp"
+            android:text="📋 待辦"
+            android:textColor="#FFFFFF"
+            android:textSize="10.5sp"
+            android:textStyle="bold"
+            android:singleLine="true" />
+        <TextView
+            android:id="@+id/tab_memo_schedule"
+            android:layout_width="wrap_content"
+            android:layout_height="22dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/widget_tab_inactive_bg"
+            android:gravity="center"
+            android:paddingLeft="7dp"
+            android:paddingRight="7dp"
+            android:text="📅 行程"
+            android:textColor="#CBD5E1"
+            android:textSize="10.5sp"
+            android:textStyle="bold"
+            android:singleLine="true" />
+        <TextView
+            android:id="@+id/memo_widget_badge"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="📋 今日生活待辦"
-            android:textColor="#F8FAFC"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:singleLine="true"
-            android:ellipsize="end" />
-        <TextView
-            android:id="@+id/memo_widget_badge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:maxWidth="105dp"
-            android:text="測試記帳本 🍟"
+            android:gravity="end"
+            android:layout_marginStart="6dp"
+            android:text="甜心小管家 💖"
             android:textColor="#94A3B8"
             android:textSize="10sp"
             android:singleLine="true"
             android:ellipsize="end" />
         <TextView
             android:id="@+id/btn_memo_refresh"
-            android:layout_width="26dp"
+            android:layout_width="24dp"
             android:layout_height="22dp"
             android:gravity="center"
             android:text="🔄"
             android:textSize="11sp"
-            android:layout_marginStart="4dp"
-            android:padding="2dp" />
+            android:layout_marginStart="3dp"
+            android:padding="1dp" />
     </LinearLayout>
 
     <LinearLayout
@@ -803,27 +888,49 @@ function withAndroidWidgets(config) {
         android:gravity="center_vertical"
         android:layout_marginBottom="4dp">
         <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="22dp"
+            android:background="@drawable/widget_tab_active_bg"
+            android:gravity="center"
+            android:paddingLeft="7dp"
+            android:paddingRight="7dp"
+            android:text="📋 待辦"
+            android:textColor="#FFFFFF"
+            android:textSize="10.5sp"
+            android:textStyle="bold"
+            android:singleLine="true" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="22dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/widget_tab_inactive_bg"
+            android:gravity="center"
+            android:paddingLeft="7dp"
+            android:paddingRight="7dp"
+            android:text="📅 行程"
+            android:textColor="#CBD5E1"
+            android:textSize="10.5sp"
+            android:textStyle="bold"
+            android:singleLine="true" />
+        <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="📋 今日生活待辦"
-            android:textColor="#F8FAFC"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="甜心記帳本 🍟"
+            android:gravity="end"
+            android:layout_marginStart="6dp"
+            android:text="甜心小管家 💖"
             android:textColor="#94A3B8"
-            android:textSize="10sp" />
+            android:textSize="10sp"
+            android:singleLine="true"
+            android:ellipsize="end" />
         <TextView
-            android:layout_width="26dp"
+            android:layout_width="24dp"
             android:layout_height="22dp"
             android:gravity="center"
             android:text="🔄"
             android:textSize="11sp"
-            android:layout_marginStart="4dp"
-            android:padding="2dp" />
+            android:layout_marginStart="3dp"
+            android:padding="1dp" />
     </LinearLayout>
 
     <LinearLayout
@@ -1198,6 +1305,285 @@ function withAndroidWidgets(config) {
     android:description="@string/widget_memo_today_desc" />`;
       fs.writeFileSync(path.join(xmlDir, 'widget_memo_today_info.xml'), memoTodayInfoXml, 'utf8');
 
+      // 2.3.2 注入 3x2 學生上學小管家小工具佈局與預覽 (widget_student_hub.xml & preview)
+      const studentHubLayoutXml = `<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@drawable/widget_card_bg"
+    android:padding="9dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginBottom="4dp">
+        <TextView
+            android:id="@+id/student_widget_header"
+            android:layout_width="0dp"
+            android:layout_height="22dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:text="🎒 今日上學小管家"
+            android:textColor="#F8FAFC"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:singleLine="true"
+            android:ellipsize="end" />
+        <TextView
+            android:id="@+id/btn_student_switch"
+            android:layout_width="wrap_content"
+            android:layout_height="20dp"
+            android:background="@drawable/widget_tab_inactive_bg"
+            android:gravity="center"
+            android:paddingLeft="6dp"
+            android:paddingRight="6dp"
+            android:text="⇄ 換人"
+            android:textColor="#CBD5E1"
+            android:textSize="9.5sp"
+            android:singleLine="true"
+            android:visibility="gone" />
+        <TextView
+            android:id="@+id/btn_student_refresh"
+            android:layout_width="24dp"
+            android:layout_height="22dp"
+            android:gravity="center"
+            android:text="🔄"
+            android:textSize="11sp"
+            android:layout_marginStart="3dp"
+            android:padding="1dp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/student_body_container"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/student_line_1"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="👕 穿體育服 · 帶直笛"
+            android:textColor="#F8FAFC"
+            android:textSize="11sp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:layout_marginBottom="3dp" />
+
+        <TextView
+            android:id="@+id/student_line_2"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="⏰ 16:00放學 · 無課後排程"
+            android:textColor="#E2E8F0"
+            android:textSize="11sp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:layout_marginBottom="3dp" />
+
+        <TextView
+            android:id="@+id/student_line_3"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="✨ 目前無特別交代事項"
+            android:textColor="#FDE68A"
+            android:textSize="11sp"
+            android:singleLine="true"
+            android:ellipsize="end" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="5dp">
+
+        <TextView
+            android:id="@+id/btn_student_transit"
+            android:layout_width="0dp"
+            android:layout_height="26dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center"
+            android:text="🚌 悠遊卡"
+            android:textColor="#7DD3FC"
+            android:textSize="10.5sp"
+            android:singleLine="true"
+            android:layout_marginEnd="4dp" />
+
+        <TextView
+            android:id="@+id/btn_student_expense"
+            android:layout_width="0dp"
+            android:layout_height="26dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center"
+            android:text="💸 記支出"
+            android:textColor="#F8FAFC"
+            android:textSize="10.5sp"
+            android:singleLine="true"
+            android:layout_marginEnd="4dp" />
+
+        <TextView
+            android:id="@+id/btn_student_poster"
+            android:layout_width="0dp"
+            android:layout_height="26dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center"
+            android:text="📅 一頁課表"
+            android:textColor="#5EEAD4"
+            android:textSize="10.5sp"
+            android:singleLine="true" />
+    </LinearLayout>
+</LinearLayout>`;
+      fs.writeFileSync(path.join(layoutDir, 'widget_student_hub.xml'), studentHubLayoutXml, 'utf8');
+
+      const studentHubPreviewLayoutXml = `<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@drawable/widget_card_bg"
+    android:padding="9dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginBottom="4dp">
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="22dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:text="🎒 豆豆 · 今日上學"
+            android:textColor="#F8FAFC"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:singleLine="true" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="20dp"
+            android:background="@drawable/widget_tab_inactive_bg"
+            android:gravity="center"
+            android:paddingLeft="6dp"
+            android:paddingRight="6dp"
+            android:text="⇄ 換人"
+            android:textColor="#CBD5E1"
+            android:textSize="9.5sp"
+            android:singleLine="true" />
+        <TextView
+            android:layout_width="24dp"
+            android:layout_height="22dp"
+            android:gravity="center"
+            android:text="🔄"
+            android:textSize="11sp"
+            android:layout_marginStart="3dp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="👕 穿體育服 · 帶直笛、水壺"
+            android:textColor="#F8FAFC"
+            android:textSize="11sp"
+            android:singleLine="true"
+            android:layout_marginBottom="3dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="⏰ 16:00放學 · 17:30英文班｜媽媽接"
+            android:textColor="#E2E8F0"
+            android:textSize="11sp"
+            android:singleLine="true"
+            android:layout_marginBottom="3dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="📢 媽媽：放學直接去阿嬤家"
+            android:textColor="#FDE68A"
+            android:textSize="11sp"
+            android:singleLine="true" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="5dp">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="26dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center"
+            android:text="🚌 $245"
+            android:textColor="#7DD3FC"
+            android:textSize="10.5sp"
+            android:singleLine="true"
+            android:layout_marginEnd="4dp" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="26dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center"
+            android:text="💸 記支出"
+            android:textColor="#F8FAFC"
+            android:textSize="10.5sp"
+            android:singleLine="true"
+            android:layout_marginEnd="4dp" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="26dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center"
+            android:text="📅 一頁課表"
+            android:textColor="#5EEAD4"
+            android:textSize="10.5sp"
+            android:singleLine="true" />
+    </LinearLayout>
+</LinearLayout>`;
+      fs.writeFileSync(path.join(layoutDir, 'widget_student_hub_preview.xml'), studentHubPreviewLayoutXml, 'utf8');
+
+      const studentHubInfoXml = `<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:targetCellWidth="3"
+    android:targetCellHeight="2"
+    android:minWidth="180dp"
+    android:minHeight="110dp"
+    android:minResizeWidth="180dp"
+    android:minResizeHeight="110dp"
+    android:maxResizeWidth="500dp"
+    android:maxResizeHeight="400dp"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/widget_student_hub"
+    android:previewLayout="@layout/widget_student_hub_preview"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:description="@string/widget_student_hub_desc" />`;
+      fs.writeFileSync(path.join(xmlDir, 'widget_student_hub_info.xml'), studentHubInfoXml, 'utf8');
+
       const barcodeInfoXml = `<?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:targetCellWidth="4"
@@ -1225,13 +1611,19 @@ function withAndroidWidgets(config) {
       if (!stringsXml.includes('widget_quick_actions_desc')) {
         stringsXml = stringsXml.replace(
           '</resources>',
-          '    <string name="widget_quick_actions_desc">甜心記帳極速捷徑：桌面 1 鍵啟動記支出、掃發票、記收入與隨手筆記。</string>\n    <string name="widget_memo_today_desc">甜心記帳生活備忘：桌面即時檢視今日與逾期待辦，隨時掌握家庭任務。</string>\n</resources>'
+          '    <string name="widget_quick_actions_desc">甜心小管家極速捷徑：桌面 1 鍵啟動記支出、掃發票、記收入與隨手筆記。</string>\n    <string name="widget_memo_today_desc">甜心小管家生活看板：雙分頁秒切「待辦（含重要留言）」與「今明行程」。</string>\n</resources>'
+        );
+      }
+      if (!stringsXml.includes('widget_student_hub_desc')) {
+        stringsXml = stringsXml.replace(
+          '</resources>',
+          '    <string name="widget_student_hub_desc">甜心小管家學生百寶箱：課表必帶、放學接送、爸媽留言、悠遊卡餘額、記支出與一頁課表。</string>\n</resources>'
         );
       }
       if (!stringsXml.includes('widget_barcode_desc')) {
         stringsXml = stringsXml.replace(
           '</resources>',
-          '    <string name="widget_barcode_desc">甜心記帳手機條碼載具：免開 App 在手機桌面直接出示財政部電子發票條碼。</string>\n</resources>'
+          '    <string name="widget_barcode_desc">甜心小管家手機條碼載具：免開 App 在手機桌面直接出示財政部電子發票條碼。</string>\n</resources>'
         );
       }
       fs.writeFileSync(stringsPath, stringsXml, 'utf8');
@@ -1357,10 +1749,26 @@ import java.io.File;
 
 public class MemoTodayWidgetProvider extends AppWidgetProvider {
 
+    private static final String PREFS_NAME = "widget_memo_prefs";
+    private static final String KEY_TAB_PREFIX = "tab_";
+    private static final String EXTRA_TAB = "extra_tab";
+    private static final String ACTION_SWITCH_TAB = "com.mattyu.familyledger.ACTION_SWITCH_MEMO_TAB";
+
     @Override
     public void onReceive(Context context, Intent intent) {
         super.onReceive(context, intent);
         String action = intent != null ? intent.getAction() : null;
+        if (ACTION_SWITCH_TAB.equals(action)) {
+            int widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
+            String targetTab = intent.getStringExtra(EXTRA_TAB);
+            if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID && ("todo".equals(targetTab) || "schedule".equals(targetTab))) {
+                SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                prefs.edit().putString(KEY_TAB_PREFIX + widgetId, targetTab).apply();
+                AppWidgetManager appWidgetManager = AppWidgetManager.getInstance(context);
+                updateAppWidget(context, appWidgetManager, widgetId);
+            }
+            return;
+        }
         if ("com.mattyu.familyledger.ACTION_UPDATE_WIDGETS".equals(action) ||
             "com.mattyu.familyledger.ACTION_REFRESH_MEMO".equals(action)) {
             try {
@@ -1386,13 +1794,21 @@ public class MemoTodayWidgetProvider extends AppWidgetProvider {
 
     private static void updateAppWidget(Context context, AppWidgetManager appWidgetManager, int appWidgetId) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_memo_today);
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String activeTab = prefs.getString(KEY_TAB_PREFIX + appWidgetId, "todo");
+        boolean isScheduleTab = "schedule".equals(activeTab);
+
+        // 更新頂部雙分頁視覺狀態（📋 待辦｜📅 行程）
+        views.setInt(R.id.tab_memo_todo, "setBackgroundResource", isScheduleTab ? R.drawable.widget_tab_inactive_bg : R.drawable.widget_tab_active_bg);
+        views.setTextColor(R.id.tab_memo_todo, isScheduleTab ? 0xFFCBD5E1 : 0xFFFFFFFF);
+        views.setInt(R.id.tab_memo_schedule, "setBackgroundResource", isScheduleTab ? R.drawable.widget_tab_active_bg : R.drawable.widget_tab_inactive_bg);
+        views.setTextColor(R.id.tab_memo_schedule, isScheduleTab ? 0xFFFFFFFF : 0xFFCBD5E1);
 
         // 嘗試讀取本地快照
-        String ledgerName = "家庭記帳本";
-        String title1 = null, badge1 = null; int color1 = 0xFF94A3B8;
-        String title2 = null, badge2 = null; int color2 = 0xFF94A3B8;
-        String title3 = null, badge3 = null; int color3 = 0xFF94A3B8;
-        String title4 = null, badge4 = null; int color4 = 0xFF94A3B8;
+        String ledgerName = "甜心小管家";
+        String[] titles = new String[4];
+        String[] badges = new String[4];
+        int[] colors = new int[]{0xFF94A3B8, 0xFF94A3B8, 0xFF94A3B8, 0xFF94A3B8};
 
         try {
             File dbFile = context.getDatabasePath("RKStorage");
@@ -1406,86 +1822,46 @@ public class MemoTodayWidgetProvider extends AppWidgetProvider {
                         if (json.has("ledgerName")) {
                             ledgerName = json.getString("ledgerName");
                         }
-                        if (json.has("pendingMemos")) {
+                        if (isScheduleTab) {
+                            JSONArray items = json.optJSONArray("scheduleItems");
+                            if (items != null) {
+                                for (int i = 0; i < Math.min(4, items.length()); i++) {
+                                    JSONObject s = items.getJSONObject(i);
+                                    titles[i] = s.optString("title", "");
+                                    badges[i] = s.optString("badgeText", "");
+                                    boolean isHighlight = s.optBoolean("isHighlight", false);
+                                    boolean isTomorrow = s.optBoolean("isTomorrow", false);
+                                    colors[i] = isHighlight ? 0xFF5EEAD4 : (isTomorrow ? 0xFFFDE68A : 0xFF7DD3FC);
+                                }
+                            }
+                        } else if (json.has("pendingMemos")) {
                             JSONArray memos = json.getJSONArray("pendingMemos");
-                            if (memos.length() > 0) {
-                                JSONObject m = memos.getJSONObject(0);
+                            for (int i = 0; i < Math.min(4, memos.length()); i++) {
+                                JSONObject m = memos.getJSONObject(i);
+                                boolean isImportantNotice = m.optBoolean("isImportantNotice", false);
+                                boolean isFamilyNotice = m.optBoolean("isFamilyNotice", false);
                                 boolean isOverdue = m.optBoolean("isOverdue", false);
                                 String cleanTitle = m.has("rawTitle") ? m.getString("rawTitle") : m.optString("title", "");
-                                title1 = (isOverdue ? "⚠️ " : "⭕ ") + cleanTitle;
-                                String date = m.optString("reminderDate", "");
-                                String assignee = m.optString("assigneeName", "");
-                                if (isOverdue) {
-                                    badge1 = "已逾期";
-                                    color1 = 0xFFF87171;
-                                } else if (!date.isEmpty()) {
-                                    badge1 = date.length() >= 5 ? date.substring(date.length() - 5) : date;
-                                    if (!assignee.isEmpty()) badge1 += " · " + assignee;
-                                    color1 = 0xFF94A3B8;
+                                if (isFamilyNotice) {
+                                    titles[i] = cleanTitle;
+                                    badges[i] = m.optString("badgeText", "留言");
+                                    colors[i] = isImportantNotice ? 0xFFFB7185 : 0xFFFDE68A;
                                 } else {
-                                    badge1 = "日常";
-                                    if (!assignee.isEmpty()) badge1 += " · " + assignee;
-                                    color1 = 0xFF94A3B8;
-                                }
-                            }
-                            if (memos.length() > 1) {
-                                JSONObject m = memos.getJSONObject(1);
-                                boolean isOverdue = m.optBoolean("isOverdue", false);
-                                String cleanTitle = m.has("rawTitle") ? m.getString("rawTitle") : m.optString("title", "");
-                                title2 = (isOverdue ? "⚠️ " : "⭕ ") + cleanTitle;
-                                String date = m.optString("reminderDate", "");
-                                String assignee = m.optString("assigneeName", "");
-                                if (isOverdue) {
-                                    badge2 = "已逾期";
-                                    color2 = 0xFFF87171;
-                                } else if (!date.isEmpty()) {
-                                    badge2 = date.length() >= 5 ? date.substring(date.length() - 5) : date;
-                                    if (!assignee.isEmpty()) badge2 += " · " + assignee;
-                                    color2 = 0xFF94A3B8;
-                                } else {
-                                    badge2 = "日常";
-                                    if (!assignee.isEmpty()) badge2 += " · " + assignee;
-                                    color2 = 0xFF94A3B8;
-                                }
-                            }
-                            if (memos.length() > 2) {
-                                JSONObject m = memos.getJSONObject(2);
-                                boolean isOverdue = m.optBoolean("isOverdue", false);
-                                String cleanTitle = m.has("rawTitle") ? m.getString("rawTitle") : m.optString("title", "");
-                                title3 = (isOverdue ? "⚠️ " : "⭕ ") + cleanTitle;
-                                String date = m.optString("reminderDate", "");
-                                String assignee = m.optString("assigneeName", "");
-                                if (isOverdue) {
-                                    badge3 = "已逾期";
-                                    color3 = 0xFFF87171;
-                                } else if (!date.isEmpty()) {
-                                    badge3 = date.length() >= 5 ? date.substring(date.length() - 5) : date;
-                                    if (!assignee.isEmpty()) badge3 += " · " + assignee;
-                                    color3 = 0xFF94A3B8;
-                                } else {
-                                    badge3 = "日常";
-                                    if (!assignee.isEmpty()) badge3 += " · " + assignee;
-                                    color3 = 0xFF94A3B8;
-                                }
-                            }
-                            if (memos.length() > 3) {
-                                JSONObject m = memos.getJSONObject(3);
-                                boolean isOverdue = m.optBoolean("isOverdue", false);
-                                String cleanTitle = m.has("rawTitle") ? m.getString("rawTitle") : m.optString("title", "");
-                                title4 = (isOverdue ? "⚠️ " : "⭕ ") + cleanTitle;
-                                String date = m.optString("reminderDate", "");
-                                String assignee = m.optString("assigneeName", "");
-                                if (isOverdue) {
-                                    badge4 = "已逾期";
-                                    color4 = 0xFFF87171;
-                                } else if (!date.isEmpty()) {
-                                    badge4 = date.length() >= 5 ? date.substring(date.length() - 5) : date;
-                                    if (!assignee.isEmpty()) badge4 += " · " + assignee;
-                                    color4 = 0xFF94A3B8;
-                                } else {
-                                    badge4 = "日常";
-                                    if (!assignee.isEmpty()) badge4 += " · " + assignee;
-                                    color4 = 0xFF94A3B8;
+                                    titles[i] = (isOverdue ? "⚠️ " : "⭕ ") + cleanTitle;
+                                    String date = m.optString("reminderDate", "");
+                                    String assignee = m.optString("assigneeName", "");
+                                    if (isOverdue) {
+                                        badges[i] = "已逾期";
+                                        colors[i] = 0xFFF87171;
+                                    } else if (!date.isEmpty()) {
+                                        badges[i] = date.length() >= 5 ? date.substring(date.length() - 5) : date;
+                                        if (!assignee.isEmpty()) badges[i] += " · " + assignee;
+                                        colors[i] = 0xFF94A3B8;
+                                    } else {
+                                        badges[i] = "日常";
+                                        if (!assignee.isEmpty()) badges[i] += " · " + assignee;
+                                        colors[i] = 0xFF94A3B8;
+                                    }
                                 }
                             }
                         }
@@ -1499,49 +1875,57 @@ public class MemoTodayWidgetProvider extends AppWidgetProvider {
 
         views.setTextViewText(R.id.memo_widget_badge, ledgerName);
 
-        if (title1 != null) {
-            views.setTextViewText(R.id.memo_item_1, title1);
-            views.setTextViewText(R.id.memo_badge_1, badge1 != null ? badge1 : "");
-            views.setTextColor(R.id.memo_badge_1, color1);
-            views.setViewVisibility(R.id.memo_badge_1, badge1 != null ? View.VISIBLE : View.GONE);
-            views.setViewVisibility(R.id.memo_row_1, View.VISIBLE);
+        int[] rowIds = new int[]{R.id.memo_row_1, R.id.memo_row_2, R.id.memo_row_3, R.id.memo_row_4};
+        int[] itemIds = new int[]{R.id.memo_item_1, R.id.memo_item_2, R.id.memo_item_3, R.id.memo_item_4};
+        int[] badgeIds = new int[]{R.id.memo_badge_1, R.id.memo_badge_2, R.id.memo_badge_3, R.id.memo_badge_4};
+        String rowDeepLink = isScheduleTab ? "familyledger://quick-action?mode=calendar" : "familyledger://quick-action?mode=todo";
+
+        if (titles[0] != null) {
+            for (int i = 0; i < 4; i++) {
+                if (titles[i] != null) {
+                    views.setTextViewText(itemIds[i], titles[i]);
+                    views.setTextViewText(badgeIds[i], badges[i] != null ? badges[i] : "");
+                    views.setTextColor(badgeIds[i], colors[i]);
+                    views.setViewVisibility(badgeIds[i], (badges[i] != null && !badges[i].isEmpty()) ? View.VISIBLE : View.GONE);
+                    views.setViewVisibility(rowIds[i], View.VISIBLE);
+                    setupClick(context, views, rowIds[i], rowDeepLink, 211 + i * 3);
+                    setupClick(context, views, itemIds[i], rowDeepLink, 212 + i * 3);
+                    setupClick(context, views, badgeIds[i], rowDeepLink, 213 + i * 3);
+                } else {
+                    views.setViewVisibility(rowIds[i], View.GONE);
+                }
+            }
         } else {
-            views.setTextViewText(R.id.memo_item_1, "🎉 今日尚無未辦妥之備忘事項");
+            views.setTextViewText(R.id.memo_item_1, isScheduleTab ? "✨ 今明尚無排定行程與課表" : "🎉 今日尚無未辦妥之備忘事項");
             views.setViewVisibility(R.id.memo_badge_1, View.GONE);
             views.setViewVisibility(R.id.memo_row_1, View.VISIBLE);
-        }
-
-        if (title2 != null) {
-            views.setTextViewText(R.id.memo_item_2, title2);
-            views.setTextViewText(R.id.memo_badge_2, badge2 != null ? badge2 : "");
-            views.setTextColor(R.id.memo_badge_2, color2);
-            views.setViewVisibility(R.id.memo_badge_2, badge2 != null ? View.VISIBLE : View.GONE);
-            views.setViewVisibility(R.id.memo_row_2, View.VISIBLE);
-        } else {
             views.setViewVisibility(R.id.memo_row_2, View.GONE);
-        }
-
-        if (title3 != null) {
-            views.setTextViewText(R.id.memo_item_3, title3);
-            views.setTextViewText(R.id.memo_badge_3, badge3 != null ? badge3 : "");
-            views.setTextColor(R.id.memo_badge_3, color3);
-            views.setViewVisibility(R.id.memo_badge_3, badge3 != null ? View.VISIBLE : View.GONE);
-            views.setViewVisibility(R.id.memo_row_3, View.VISIBLE);
-        } else {
             views.setViewVisibility(R.id.memo_row_3, View.GONE);
-        }
-
-        if (title4 != null) {
-            views.setTextViewText(R.id.memo_item_4, title4);
-            views.setTextViewText(R.id.memo_badge_4, badge4 != null ? badge4 : "");
-            views.setTextColor(R.id.memo_badge_4, color4);
-            views.setViewVisibility(R.id.memo_badge_4, badge4 != null ? View.VISIBLE : View.GONE);
-            views.setViewVisibility(R.id.memo_row_4, View.VISIBLE);
-        } else {
             views.setViewVisibility(R.id.memo_row_4, View.GONE);
+            setupClick(context, views, R.id.memo_row_1, rowDeepLink, 211);
+            setupClick(context, views, R.id.memo_item_1, rowDeepLink, 212);
         }
 
-        // 綁定右上角 🔄 手動刷新按鈕 (發送廣播直達 Provider 本身，免開 App 即刻重繪)
+        // 綁定頂部雙分頁切換廣播
+        Intent todoTabIntent = new Intent(context, MemoTodayWidgetProvider.class);
+        todoTabIntent.setAction(ACTION_SWITCH_TAB);
+        todoTabIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+        todoTabIntent.putExtra(EXTRA_TAB, "todo");
+        views.setOnClickPendingIntent(
+            R.id.tab_memo_todo,
+            PendingIntent.getBroadcast(context, appWidgetId * 10 + 1, todoTabIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
+        );
+
+        Intent scheduleTabIntent = new Intent(context, MemoTodayWidgetProvider.class);
+        scheduleTabIntent.setAction(ACTION_SWITCH_TAB);
+        scheduleTabIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+        scheduleTabIntent.putExtra(EXTRA_TAB, "schedule");
+        views.setOnClickPendingIntent(
+            R.id.tab_memo_schedule,
+            PendingIntent.getBroadcast(context, appWidgetId * 10 + 2, scheduleTabIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
+        );
+
+        // 綁定右上角 🔄 手動刷新按鈕
         Intent refreshIntent = new Intent(context, MemoTodayWidgetProvider.class);
         refreshIntent.setAction("com.mattyu.familyledger.ACTION_REFRESH_MEMO");
         PendingIntent refreshPendingIntent = PendingIntent.getBroadcast(
@@ -1552,22 +1936,7 @@ public class MemoTodayWidgetProvider extends AppWidgetProvider {
         );
         views.setOnClickPendingIntent(R.id.btn_memo_refresh, refreshPendingIntent);
 
-        // 綁定待辦事項項目與標題點擊，直達「生活備忘與待辦總覽」
-        setupClick(context, views, R.id.memo_widget_title, "familyledger://quick-action?mode=todo", 210);
-        setupClick(context, views, R.id.memo_row_1, "familyledger://quick-action?mode=todo", 211);
-        setupClick(context, views, R.id.memo_item_1, "familyledger://quick-action?mode=todo", 212);
-        setupClick(context, views, R.id.memo_badge_1, "familyledger://quick-action?mode=todo", 213);
-        setupClick(context, views, R.id.memo_row_2, "familyledger://quick-action?mode=todo", 214);
-        setupClick(context, views, R.id.memo_item_2, "familyledger://quick-action?mode=todo", 215);
-        setupClick(context, views, R.id.memo_badge_2, "familyledger://quick-action?mode=todo", 216);
-        setupClick(context, views, R.id.memo_row_3, "familyledger://quick-action?mode=todo", 217);
-        setupClick(context, views, R.id.memo_item_3, "familyledger://quick-action?mode=todo", 218);
-        setupClick(context, views, R.id.memo_badge_3, "familyledger://quick-action?mode=todo", 219);
-        setupClick(context, views, R.id.memo_row_4, "familyledger://quick-action?mode=todo", 220);
-        setupClick(context, views, R.id.memo_item_4, "familyledger://quick-action?mode=todo", 221);
-        setupClick(context, views, R.id.memo_badge_4, "familyledger://quick-action?mode=todo", 222);
-
-        // 綁定按鈕動作
+        // 綁定底部 3 顆極速按鈕動作
         setupClick(context, views, R.id.btn_memo_add_expense, "familyledger://quick-action?mode=expense", 201);
         setupClick(context, views, R.id.btn_memo_scan, "familyledger://quick-action?mode=scan", 202);
         setupClick(context, views, R.id.btn_memo_view_all, "familyledger://quick-action?mode=memo", 203);
@@ -1928,6 +2297,181 @@ public class BarcodeWidgetProvider extends AppWidgetProvider {
 }
 `;
       fs.writeFileSync(path.join(androidJavaDir, 'BarcodeWidgetProvider.java'), barcodeWidgetJava, 'utf8');
+
+      // 2.9 注入 Java 類別 StudentHubWidgetProvider.java (3x2 學生上學小管家)
+      const studentHubJava = `package ${packageName};
+
+import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProvider;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.net.Uri;
+import android.view.View;
+import android.widget.RemoteViews;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.File;
+
+public class StudentHubWidgetProvider extends AppWidgetProvider {
+
+    private static final String PREFS_NAME = "widget_student_prefs";
+    private static final String KEY_INDEX_PREFIX = "idx_";
+    private static final String ACTION_NEXT_STUDENT = "com.mattyu.familyledger.ACTION_NEXT_STUDENT";
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        super.onReceive(context, intent);
+        String action = intent != null ? intent.getAction() : null;
+        if (ACTION_NEXT_STUDENT.equals(action)) {
+            int widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
+            if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                int currentIdx = prefs.getInt(KEY_INDEX_PREFIX + widgetId, 0);
+                prefs.edit().putInt(KEY_INDEX_PREFIX + widgetId, currentIdx + 1).apply();
+                updateAppWidget(context, AppWidgetManager.getInstance(context), widgetId);
+            }
+            return;
+        }
+        if ("com.mattyu.familyledger.ACTION_UPDATE_WIDGETS".equals(action) ||
+            "com.mattyu.familyledger.ACTION_REFRESH_STUDENT".equals(action)) {
+            try {
+                AppWidgetManager appWidgetManager = AppWidgetManager.getInstance(context);
+                android.content.ComponentName thisAppWidget = new android.content.ComponentName(context, StudentHubWidgetProvider.class);
+                int[] appWidgetIds = appWidgetManager.getAppWidgetIds(thisAppWidget);
+                if (appWidgetIds != null && appWidgetIds.length > 0) {
+                    for (int appWidgetId : appWidgetIds) {
+                        updateAppWidget(context, appWidgetManager, appWidgetId);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    @Override
+    public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
+        for (int appWidgetId : appWidgetIds) {
+            updateAppWidget(context, appWidgetManager, appWidgetId);
+        }
+    }
+
+    private static void updateAppWidget(Context context, AppWidgetManager appWidgetManager, int appWidgetId) {
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_student_hub);
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        int selectedIdx = prefs.getInt(KEY_INDEX_PREFIX + appWidgetId, 0);
+
+        String headerText = "🎒 學生上學小管家";
+        String line1 = "☀️ 尚未建立家庭課表";
+        String line2 = "🏡 開啟 App 即可設定週課表與接送";
+        String line3 = "✨ 目前無特別交代事項";
+        String transitLabel = "🚌 悠遊卡";
+        boolean transitLow = false;
+        String targetMemberId = "";
+        int totalStudents = 0;
+
+        try {
+            File dbFile = context.getDatabasePath("RKStorage");
+            if (dbFile != null && dbFile.exists()) {
+                SQLiteDatabase db = SQLiteDatabase.openDatabase(dbFile.getPath(), null, SQLiteDatabase.OPEN_READONLY);
+                Cursor cursor = db.rawQuery("SELECT value FROM catalystLocalStorage WHERE key = ?", new String[]{"@family_ledger_widget_snapshot"});
+                if (cursor != null) {
+                    if (cursor.moveToFirst()) {
+                        JSONObject json = new JSONObject(cursor.getString(0));
+                        JSONArray cards = json.optJSONArray("studentCards");
+                        if (cards != null && cards.length() > 0) {
+                            totalStudents = cards.length();
+                            int safeIdx = ((selectedIdx % totalStudents) + totalStudents) % totalStudents;
+                            JSONObject c = cards.getJSONObject(safeIdx);
+                            String name = c.optString("memberName", "學生");
+                            String dayLabel = c.optString("dayLabel", "今日");
+                            headerText = "🎒 " + name + " · " + dayLabel + "上學";
+                            line1 = c.optString("line1", line1);
+                            line2 = c.optString("line2", line2);
+                            line3 = c.optString("line3", line3);
+                            targetMemberId = c.optString("memberId", "");
+                            if (c.has("transitCardBalance") && !c.isNull("transitCardBalance")) {
+                                int bal = c.optInt("transitCardBalance", 0);
+                                transitLabel = "🚌 $" + bal;
+                                transitLow = c.optBoolean("transitCardLow", false);
+                            }
+                        }
+                    }
+                    cursor.close();
+                }
+                db.close();
+            }
+        } catch (Exception ignored) {
+        }
+
+        views.setTextViewText(R.id.student_widget_header, headerText);
+        views.setTextViewText(R.id.student_line_1, line1);
+        views.setTextViewText(R.id.student_line_2, line2);
+        views.setTextViewText(R.id.student_line_3, line3);
+        views.setTextViewText(R.id.btn_student_transit, transitLabel);
+        views.setInt(R.id.btn_student_transit, "setBackgroundResource", transitLow ? R.drawable.widget_student_pill_low_bg : R.drawable.widget_btn_bg);
+        views.setTextColor(R.id.btn_student_transit, transitLow ? 0xFFFDBA74 : 0xFF7DD3FC);
+
+        views.setViewVisibility(R.id.btn_student_switch, totalStudents > 1 ? View.VISIBLE : View.GONE);
+        if (totalStudents > 1) {
+            Intent switchIntent = new Intent(context, StudentHubWidgetProvider.class);
+            switchIntent.setAction(ACTION_NEXT_STUDENT);
+            switchIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+            PendingIntent switchPi = PendingIntent.getBroadcast(
+                context,
+                appWidgetId * 10 + 7,
+                switchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            views.setOnClickPendingIntent(R.id.btn_student_switch, switchPi);
+            views.setOnClickPendingIntent(R.id.student_widget_header, switchPi);
+        }
+
+        Intent refreshIntent = new Intent(context, StudentHubWidgetProvider.class);
+        refreshIntent.setAction("com.mattyu.familyledger.ACTION_REFRESH_STUDENT");
+        views.setOnClickPendingIntent(
+            R.id.btn_student_refresh,
+            PendingIntent.getBroadcast(context, 401, refreshIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
+        );
+
+        String posterUri = targetMemberId.isEmpty()
+            ? "familyledger://quick-action?mode=timetable"
+            : "familyledger://quick-action?mode=timetable&memberId=" + Uri.encode(targetMemberId);
+
+        setupClick(context, views, R.id.student_body_container, posterUri, appWidgetId * 10 + 1);
+        setupClick(context, views, R.id.student_line_1, posterUri, appWidgetId * 10 + 2);
+        setupClick(context, views, R.id.student_line_2, posterUri, appWidgetId * 10 + 3);
+        setupClick(context, views, R.id.student_line_3, posterUri, appWidgetId * 10 + 4);
+        setupClick(context, views, R.id.btn_student_transit, "familyledger://quick-action?mode=transit", appWidgetId * 10 + 5);
+        setupClick(context, views, R.id.btn_student_expense, "familyledger://quick-action?mode=expense", appWidgetId * 10 + 6);
+        setupClick(context, views, R.id.btn_student_poster, posterUri, appWidgetId * 10 + 8);
+
+        appWidgetManager.updateAppWidget(appWidgetId, views);
+    }
+
+    private static void setupClick(Context context, RemoteViews views, int viewId, String uriString, int requestCode) {
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(uriString));
+        intent.setClass(context, MainActivity.class);
+        intent.setPackage(context.getPackageName());
+        intent.addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK |
+            Intent.FLAG_ACTIVITY_CLEAR_TOP |
+            Intent.FLAG_ACTIVITY_SINGLE_TOP
+        );
+        PendingIntent pendingIntent = PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        views.setOnClickPendingIntent(viewId, pendingIntent);
+    }
+}
+`;
+      fs.writeFileSync(path.join(androidJavaDir, 'StudentHubWidgetProvider.java'), studentHubJava, 'utf8');
 
       return config;
     },

@@ -1,10 +1,10 @@
 {
   "expo": {
-    "name": "甜心記帳本",
+    "name": "甜心小管家",
     "slug": "family-ledger",
     "scheme": "familyledger",
-    "version": "1.0.21",
-    "runtimeVersion": "1.0.1",
+    "version": "1.1.0",
+    "runtimeVersion": "1.1.0",
     "updates": {
       "url": "https://u.expo.dev/c85782b1-d64f-4182-a947-5d8363892f4c"
     },
@@ -26,7 +26,7 @@
     "android": {
       "package": "com.mattyu.familyledger",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 19,
+      "versionCode": 20,
       "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#FFF0F5",

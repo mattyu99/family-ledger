@@ -320,4 +320,105 @@ describe('Android 桌面小工具快照萃取與待辦隱私分流測試 (widget
     expect(snapshot.sharedMobileBarcode).toBe('/DAD5678');
     expect(snapshot.sharedMobileBarcodeOwnerName).toBe('智爸');
   });
+
+  it('未簽收之重要家庭留言應優先置頂於待辦小工具第 1 列並標示待簽收', () => {
+    const txsWithNotice: Transaction[] = [
+      ...mockTransactions,
+      {
+        id: 'tx-important-notice',
+        ledger_id: 'ledger-main-id',
+        type: 'memo',
+        amount: 0,
+        creator_id: 'user-mom',
+        paid_by: 'user-mom',
+        reminder_target: 'family',
+        merchant: '重要留言',
+        note: '[📢 家庭留言]\n🚨 重要留言\n🎯 對象：智爸\n明天提前接小寶放學',
+        category_id: 'cat-1',
+        transacted_at: '2026-12-30T08:00:00.000Z',
+        created_at: '2026-12-30T08:00:00.000Z',
+        is_settled: false,
+      },
+    ];
+    const snapshot = extractWidgetSnapshot(mockLedger, txsWithNotice, mockMembers, 'user-dad');
+    expect(snapshot.pendingMemos[0].id).toBe('tx-important-notice');
+    expect(snapshot.pendingMemos[0].isImportantNotice).toBe(true);
+    expect(snapshot.pendingMemos[0].badgeText).toBe('待簽收');
+    expect(snapshot.pendingMemos[0].rawTitle).toContain('🚨');
+  });
+
+  it('學生上學小管家卡片與行程分頁應整合課表必帶、接送、留言與悠遊卡餘額，且本人固定排第 1 張', () => {
+    const accounts: PaymentAccount[] = [
+      {
+        id: 'acc-kid-easycard',
+        ledger_id: 'ledger-main-id',
+        name: '小寶悠遊卡',
+        type: 'stored_value',
+        user_id: 'user-kid',
+        balance: 85,
+        sort_order: 1,
+        created_at: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+    const timetables: any[] = [
+      {
+        id: 'tt-kid',
+        ledger_id: 'ledger-main-id',
+        member_id: 'user-kid',
+        title: '國小三年級',
+        mode: 'school',
+        preset: 'elementary',
+        periods: [{ key: '1', label: '第1節', startTime: '08:40', endTime: '09:20' }],
+        school_grid: {
+          mon: { '1': { subject: '體育' } },
+          tue: { '1': { subject: '體育' } },
+          wed: { '1': { subject: '體育' } },
+          thu: { '1': { subject: '體育' } },
+          fri: { '1': { subject: '體育' } },
+          sat: { '1': { subject: '體育' } },
+          sun: { '1': { subject: '體育' } },
+        },
+        subject_rules: [{ id: 'rule-pe', keyword: '體育', badge: '👕 穿體育服', isOutfit: true }],
+        daily_dismissal: {},
+        after_school_events: [],
+        day_overrides: [],
+        exam_countdowns: [],
+        is_archived: false,
+      },
+    ];
+    const txsWithKidNotice: Transaction[] = [
+      {
+        id: 'tx-kid-notice',
+        ledger_id: 'ledger-main-id',
+        type: 'memo',
+        amount: 0,
+        creator_id: 'user-mom',
+        paid_by: 'user-mom',
+        reminder_target: 'family',
+        merchant: '家庭留言',
+        note: '[📢 家庭留言]\n🎯 對象：小寶\n放學直接去阿嬤家',
+        category_id: 'cat-1',
+        transacted_at: '2026-12-30T08:00:00.000Z',
+        created_at: '2026-12-30T08:00:00.000Z',
+        is_settled: false,
+      },
+    ];
+    const snapshot = extractWidgetSnapshot(
+      mockLedger,
+      txsWithKidNotice,
+      mockMembers,
+      'user-kid',
+      accounts,
+      timetables
+    );
+    expect(snapshot.scheduleItems && snapshot.scheduleItems.length).toBeGreaterThan(0);
+    expect(snapshot.scheduleItems![0].title).toContain('小寶');
+    expect(snapshot.studentCards && snapshot.studentCards.length).toBe(1);
+    const card = snapshot.studentCards![0];
+    expect(card.memberName).toBe('小寶');
+    expect(card.line1).toContain('穿體育服');
+    expect(card.line3).toContain('放學直接去阿嬤家');
+    expect(card.transitCardBalance).toBe(85);
+    expect(card.transitCardLow).toBe(true);
+  });
 });

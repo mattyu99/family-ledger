@@ -1561,7 +1561,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
       {/* 海報右下角低調品牌浮水印 */}
       <View style={styles.watermarkRow}>
         <Text style={styles.watermarkText} disableScaling>
-          甜心記帳本 · 家庭課表備忘
+          甜心小管家 · 家庭課表備忘
         </Text>
       </View>
     </View>

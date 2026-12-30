@@ -298,18 +298,18 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
 
   useEffect(() => {
     if (activeSheet === 'widget' && currentLedger?.id) {
-      syncWidgetData(currentLedger, transactions, members, currentUser?.id, paymentAccounts)
+      syncWidgetData(currentLedger, transactions, members, currentUser?.id, paymentAccounts, timetables)
         .then(setWidgetSnapshot)
         .catch(() => {});
     } else {
       getWidgetSnapshot().then(setWidgetSnapshot);
     }
-  }, [transactions, currentLedger, paymentAccounts, currentUser?.id, members, activeSheet]);
+  }, [transactions, currentLedger, paymentAccounts, currentUser?.id, members, timetables, activeSheet]);
 
   const handleManualSyncWidget = async () => {
     setIsSyncingWidget(true);
     try {
-      const fresh = await syncWidgetData(currentLedger, transactions, members, currentUser?.id, paymentAccounts);
+      const fresh = await syncWidgetData(currentLedger, transactions, members, currentUser?.id, paymentAccounts, timetables);
       setWidgetSnapshot(fresh);
       const nowTime = new Date().toLocaleTimeString('zh-TW', {
         hour: '2-digit',
@@ -424,7 +424,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
       if (!granted) {
         showAlert(
           '請允許通知權限',
-          '甜心記帳本需要通知權限，才能在信用卡出帳日隔天與繳款期限前發送提醒通知。請至手機「設定」中開啟通知！'
+          '甜心小管家需要通知權限，才能在信用卡出帳日隔天與繳款期限前發送提醒通知。請至手機「設定」中開啟通知！'
         );
         return;
       }
@@ -490,7 +490,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
     if (success) {
       showAlert('測試通知已發送', `已發送「${cardName}」帳單出帳測試通知！\n請留意手機螢幕頂部或通知中心橫幅。`);
     } else {
-      showAlert('發送失敗', '請確認手機系統已允許「甜心記帳本」發送通知。');
+      showAlert('發送失敗', '請確認手機系統已允許「甜心小管家」發送通知。');
     }
   };
 
@@ -508,7 +508,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
       if (!granted) {
         showAlert(
           '請允許通知權限',
-          `甜心記帳本需要通知權限，才能於生活記事到期前與當天上午 ${notifPrefs.dailyReminderTime} 發送待辦提醒。請至手機「設定」中開啟通知！`
+          `甜心小管家需要通知權限，才能於生活記事到期前與當天上午 ${notifPrefs.dailyReminderTime} 發送待辦提醒。請至手機「設定」中開啟通知！`
         );
         return;
       }
@@ -545,7 +545,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
     if (success) {
       showAlert('測試通知已發送', `已發送生活記事「${title}」測試通知！\n請留意手機螢幕頂部或通知中心橫幅。`);
     } else {
-      showAlert('發送失敗', '請確認手機系統已允許「甜心記帳本」發送通知。');
+      showAlert('發送失敗', '請確認手機系統已允許「甜心小管家」發送通知。');
     }
   };
 
@@ -573,7 +573,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
       if (!granted) {
         showAlert(
           '請允許通知權限',
-          `甜心記帳本需要通知權限，才能於前一晚 ${timetableNotifPrefs.reminderTime} 發送明日上學與接送提醒！`
+          `甜心小管家需要通知權限，才能於前一晚 ${timetableNotifPrefs.reminderTime} 發送明日上學與接送提醒！`
         );
         return;
       }
@@ -613,7 +613,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
     } else if (!isNotificationSupported()) {
       showAlert(`👁️ ${res.previewTitle}`, `${res.previewBody}\n\n（Web 端僅預覽內容，手機 App 可直接響鈴推播）`);
     } else {
-      showAlert('發送失敗', '請確認手機系統已允許「甜心記帳本」發送通知。');
+      showAlert('發送失敗', '請確認手機系統已允許「甜心小管家」發送通知。');
     }
   };
 
@@ -982,7 +982,7 @@ export const FamilySettingsScreen: React.FC<FamilySettingsScreenProps> = ({
               ]}
               numberOfLines={1}
             >
-              甜心記帳本
+              甜心小管家
             </Text>
             <View style={[styles.topVersionBadge, { backgroundColor: colors.brand.primary }]}>
               <Text style={[styles.topVersionBadgeText, { color: colors.brand.onPrimary }]} numberOfLines={1}>v{APP_VERSION} 📜</Text>

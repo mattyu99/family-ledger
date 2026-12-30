@@ -229,7 +229,7 @@ describe('本機快取瘦身與 SQLITE_FULL 滿載防禦 (storageCache)', () => 
     const withAsyncStorageSize = require('../../../plugins/withAsyncStorageSize');
 
     const baseConfig = {
-      name: '甜心記帳本',
+      name: '甜心小管家',
       slug: 'family-ledger',
       _internal: {},
       mods: {},

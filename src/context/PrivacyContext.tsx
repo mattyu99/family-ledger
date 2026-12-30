@@ -168,7 +168,7 @@ export const PrivacyProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // 6. 解鎖全域 App 鎖（嚴格模式：無硬體或未錄入時不靜默放行，停留在鎖屏引導改用 PIN 碼備援解鎖）
   const unlockApp = useCallback(async (): Promise<boolean> => {
     const res = await authenticateWithBiometrics(
-      `請解鎖甜心記帳本 (${capability.biometryType})`,
+      `請解鎖甜心小管家 (${capability.biometryType})`,
       undefined,
       { strict: true }
     );

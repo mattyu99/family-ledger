@@ -210,7 +210,7 @@ export function filterMemosForRecipient<
  * 將一或多張 Flex Bubble 封裝為單次推播載荷（多帳簿自動轉為 Carousel，節省推播額度）
  */
 export function wrapFlexBubblesToPayload(bubbles: any[], altText: string): any {
-  const safeAltText = String(altText || '💖 甜心記帳本・今日收支日報').slice(0, 390);
+  const safeAltText = String(altText || '💖 甜心小管家・今日收支日報').slice(0, 390);
   if (bubbles.length <= 1) {
     return {
       type: 'flex',

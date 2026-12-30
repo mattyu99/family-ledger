@@ -195,7 +195,7 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
 
       return {
         isValid: true,
-        appName: data.app || '甜心記帳本',
+        appName: data.app || '甜心小管家',
         version: typeof data.version === 'string' && data.version.trim() ? data.version.trim() : '1.0.3',
         exportedAt: data.exported_at ? new Date(data.exported_at).toLocaleString() : '未知',
         txCount: data.transactions.length,
@@ -392,8 +392,8 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     const isCsv = exportTab === 'csv';
     const filename = isCsv
-      ? `甜心記帳本_${currentLedger?.name || '家庭公帳'}_${dateStr}.csv`
-      : `甜心記帳本_${currentLedger?.name || '家庭公帳'}_完整備份_${dateStr}.json`;
+      ? `甜心小管家_${currentLedger?.name || '家庭公帳'}_${dateStr}.csv`
+      : `甜心小管家_${currentLedger?.name || '家庭公帳'}_完整備份_${dateStr}.json`;
     const content = isCsv ? csvContent : jsonContent;
     const mimeType = isCsv ? 'text/csv;charset=utf-8;' : 'application/json;charset=utf-8;';
 
@@ -439,8 +439,8 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     const isCsv = exportTab === 'csv';
     const filename = isCsv
-      ? `甜心記帳本_${currentLedger?.name || '家庭公帳'}_${dateStr}.csv`
-      : `甜心記帳本_${currentLedger?.name || '家庭公帳'}_完整備份_${dateStr}.json`;
+      ? `甜心小管家_${currentLedger?.name || '家庭公帳'}_${dateStr}.csv`
+      : `甜心小管家_${currentLedger?.name || '家庭公帳'}_完整備份_${dateStr}.json`;
 
     if (!lastDownloadUrl) {
       await handleDownloadOrExport();
@@ -763,7 +763,7 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
               >
                 <View style={styles.exportTipBox}>
                   <Text style={styles.exportTipText} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
-                    💡 支援由甜心記帳本匯出的 .json 備份檔。您可點擊「選擇本機 .json 備份檔案」直接讀取，或使用剪貼簿貼上備份內容進行還原。
+                    💡 支援由甜心小管家匯出的 .json 備份檔。您可點擊「選擇本機 .json 備份檔案」直接讀取，或使用剪貼簿貼上備份內容進行還原。
                   </Text>
                 </View>
 
@@ -918,7 +918,7 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
                   </View>
                 ) : restoreJsonInput.trim().length > 0 ? (
                   <View style={styles.invalidJsonBox}>
-                    <Text style={styles.invalidJsonText}>⚠️ 無法解析此內容為有效的甜心記帳本備份格式，請確認 JSON 是否完整</Text>
+                    <Text style={styles.invalidJsonText}>⚠️ 無法解析此內容為有效的甜心小管家備份格式，請確認 JSON 是否完整</Text>
                   </View>
                 ) : null}
               </ScrollView>

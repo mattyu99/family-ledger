@@ -94,6 +94,8 @@ export interface LifeScreenProps {
     merchant?: string;
   }) => void;
   onOpenTimetableSettings: (initialTimetableId?: string) => void;
+  autoOpenPosterRequest?: { tick: number; memberId?: string } | null;
+  onConsumeAutoOpenPoster?: () => void;
 }
 
 export const LifeScreen: React.FC<LifeScreenProps> = ({
@@ -107,6 +109,8 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
   onCompleteMemo,
   onQuickAddExpense,
   onOpenTimetableSettings,
+  autoOpenPosterRequest,
+  onConsumeAutoOpenPoster,
 }) => {
   const { isDark, colors } = useTheme();
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
@@ -324,6 +328,22 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
   // 日常動作所需之輕量子彈窗（僅支援單日臨時異動與一頁海報）
   const [overrideEditorReq, setOverrideEditorReq] = useState<TimetableEditorRequest | null>(null);
   const [posterTimetable, setPosterTimetable] = useState<LedgerTimetable | null>(null);
+
+  // 來自桌面「學生上學小管家」小工具的一鍵開啟一頁課表海報請求
+  useEffect(() => {
+    if (!autoOpenPosterRequest) return;
+    const targetTt =
+      (autoOpenPosterRequest.memberId
+        ? activeTimetables.find((t) => t.member_id === autoOpenPosterRequest.memberId)
+        : undefined) ||
+      orderedWeeklyTimetables[0] ||
+      null;
+    if (targetTt) {
+      setSelectedWeeklyId(targetTt.id);
+      setPosterTimetable(targetTt);
+    }
+    onConsumeAutoOpenPoster?.();
+  }, [autoOpenPosterRequest, activeTimetables, orderedWeeklyTimetables, onConsumeAutoOpenPoster]);
 
   // 行事曆點擊待辦文字 → 切至「待辦」分頁並聚焦該筆
   const [internalFocusMemoId, setInternalFocusMemoId] = useState<string | null>(null);

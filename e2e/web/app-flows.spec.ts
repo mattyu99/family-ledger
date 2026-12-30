@@ -57,7 +57,7 @@ async function injectActiveLedgerState(page: Page) {
 test.describe('家庭記帳本 Web 端：冷啟動訪客引導體驗', () => {
   test('冷啟動訪客引導畫面正常載入，能呈現建立帳本與加入選項', async ({ page }) => {
     await page.goto('/family-ledger/');
-    await expect(page).toHaveTitle(/甜心記帳本/);
+    await expect(page).toHaveTitle(/甜心小管家/);
 
     // 驗證未加入帳本時的迎賓引導介面
     await expect(page.getByText('跨裝置即時同步').first()).toBeVisible();
@@ -78,7 +78,7 @@ test.describe('家庭記帳本 Web 端：核心分頁導航與操作流', () => 
 
   test('進入主畫面並呈現底部四個核心分頁導航', async ({ page }) => {
     await page.goto('/family-ledger/');
-    await expect(page).toHaveTitle(/甜心記帳本/);
+    await expect(page).toHaveTitle(/甜心小管家/);
 
     // 驗證底部四個核心分頁標籤存在且可視
     await expect(page.getByText('明細', { exact: true }).last()).toBeVisible();
@@ -130,7 +130,7 @@ test.describe('家庭記帳本 Web 端：核心分頁導航與操作流', () => 
   test('分頁切換：點擊「家庭設定」能呈現公帳版本與設定選項', async ({ page }) => {
     await page.goto('/family-ledger/');
     await page.getByText('家庭設定', { exact: true }).last().click();
-    await expect(page.getByText(/甜心記帳本/).first()).toBeVisible();
+    await expect(page.getByText(/甜心小管家/).first()).toBeVisible();
     await expect(page.getByText(/家庭成員名單/).first()).toBeVisible();
     await expect(page.getByText(/字型大小與顯示/).first()).toBeVisible();
   });

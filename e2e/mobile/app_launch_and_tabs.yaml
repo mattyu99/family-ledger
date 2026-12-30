@@ -2,7 +2,7 @@ appId: com.mattyu.familyledger
 ---
 # 流程 1：啟動 App 並驗證四大核心分頁切換
 - launchApp
-- assertVisible: "甜心記帳本"
+- assertVisible: "甜心小管家"
 
 # 切換至「統計」分頁
 - tapOn: "統計"
@@ -14,7 +14,7 @@ appId: com.mattyu.familyledger
 
 # 切換至「家庭設定」分頁
 - tapOn: "家庭設定"
-- assertVisible: ".*(甜心記帳本|家庭成員|字體大小).*"
+- assertVisible: ".*(甜心小管家|家庭成員|字體大小).*"
 
 # 切換回「明細」分頁
 - tapOn: "明細"

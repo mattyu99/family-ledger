@@ -128,7 +128,7 @@ async function seed() {
   const { error: ledgerErr } = await supabase.from('ledgers').upsert({
     id: DEMO_LEDGER_ID,
     name: '💖 甜心示範家庭',
-    description: '甜心記帳本官方標準示範家庭帳本（體驗試玩專用）',
+    description: '甜心小管家官方標準示範家庭帳本（體驗試玩專用）',
     currency: 'TWD',
     is_read_only: false,
     allow_new_members: true,
@@ -804,7 +804,7 @@ async function seed() {
       amount: 0,
       merchant: '✨ 體驗帳本秘訣',
       category_id: DEMO_CATEGORIES[12].id, // 生活備忘
-      note: '[💡 靈感筆記] 甜心記帳本體驗小秘訣 (歡迎試玩！)\n- [x] 點擊頂部任務條，把「智爸」換成您自己的名字！\n- [x] 點擊發票對獎，看那張中了 200 元的幸運發票。\n- [ ] 試著新增一筆咖啡消費，體驗極速記帳手感。\n- [ ] 試玩所有變更僅存於本機，隨時可一鍵還原！',
+      note: '[💡 靈感筆記] 甜心小管家體驗小秘訣 (歡迎試玩！)\n- [x] 點擊頂部任務條，把「智爸」換成您自己的名字！\n- [x] 點擊發票對獎，看那張中了 200 元的幸運發票。\n- [ ] 試著新增一筆咖啡消費，體驗極速記帳手感。\n- [ ] 試玩所有變更僅存於本機，隨時可一鍵還原！',
       transacted_at: new Date(txBaseTime - 3600000 * 20).toISOString(),
       is_settled: true,
       is_reconciled: false,
@@ -835,7 +835,7 @@ async function seed() {
       merchant: '💌 迎賓留言板',
       reminder_target: 'family',
       category_id: DEMO_CATEGORIES[12].id,
-      note: '[💌 訪客留言] SWEETHOME 迎賓交流板與許願池 #訪客留言\n歡迎來到甜心記帳本示範家庭！本則記事已公開至全台示範看板。\n大家可直接在下方留言交流，或點擊頂部【＋記一筆】發布新留言！\n- [ ] 試用心得回饋 (台北小智: 介面好清爽，五大協作看板超實用！) (台中林小姐: 點餐大字報單在櫃檯超讚 👍)\n- [ ] 新功能許願池 (高雄阿豪: 希望增加更多圖示與主題色) (官方接待員: 收到！已排入設計開發排程囉 🚀)',
+      note: '[💌 訪客留言] SWEETHOME 迎賓交流板與許願池 #訪客留言\n歡迎來到甜心小管家示範家庭！本則記事已公開至全台示範看板。\n大家可直接在下方留言交流，或點擊頂部【＋記一筆】發布新留言！\n- [ ] 試用心得回饋 (台北小智: 介面好清爽，五大協作看板超實用！) (台中林小姐: 點餐大字報單在櫃檯超讚 👍)\n- [ ] 新功能許願池 (高雄阿豪: 希望增加更多圖示與主題色) (官方接待員: 收到！已排入設計開發排程囉 🚀)',
       transacted_at: new Date(txBaseTime - 3600000 * 9).toISOString(),
       reminder_date: todayYmd,
       is_settled: false,

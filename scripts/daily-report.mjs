@@ -1664,7 +1664,7 @@ export function buildFlexBubble({
           type: 'box',
           layout: 'horizontal',
           contents: [
-            { type: 'text', text: '💖 甜心記帳本', weight: 'bold', color: '#E11D48', size: 'sm' },
+            { type: 'text', text: '💖 甜心小管家', weight: 'bold', color: '#E11D48', size: 'sm' },
             {
               type: 'text',
               text: ledgerName || '家庭公帳',
@@ -1723,7 +1723,7 @@ export function buildFlexBubble({
 export function buildFlexMessage(reportData) {
   return {
     type: 'flex',
-    altText: `💖 甜心記帳本・${reportData.ledgerName || '今日'}收支日報 (今日支出: NT$ ${Number(reportData.todayExpense || 0).toLocaleString()})`,
+    altText: `💖 甜心小管家・${reportData.ledgerName || '今日'}收支日報 (今日支出: NT$ ${Number(reportData.todayExpense || 0).toLocaleString()})`,
     contents: buildFlexBubble(reportData),
   };
 }
@@ -1731,7 +1731,7 @@ export function buildFlexMessage(reportData) {
 /**
  * 將多本帳簿報表封裝為單一推播載荷（1 本出單張 Bubble，2~12 本自動轉 Carousel，節省推播額度）
  */
-export function buildCarouselFlexMessage(reportDataList, altPrefix = '💖 甜心記帳本・今日收支日報') {
+export function buildCarouselFlexMessage(reportDataList, altPrefix = '💖 甜心小管家・今日收支日報') {
   if (!Array.isArray(reportDataList) || reportDataList.length === 0) return null;
   if (reportDataList.length === 1) {
     return buildFlexMessage(reportDataList[0]);
@@ -1774,7 +1774,7 @@ export function buildTextMessage({
 }) {
   const expenseCount = typeof todayExpenseCount === 'number' ? todayExpenseCount : todayCount;
   const lines = [
-    `💖 甜心記帳本 · 收支日報${audienceLabel ? ` (${audienceLabel})` : ''}`,
+    `💖 甜心小管家 · 收支日報${audienceLabel ? ` (${audienceLabel})` : ''}`,
     `🏠 ${ledgerName || '家庭公帳'}`,
     `📅 ${formattedDate}`,
     `───────────────`,
@@ -2329,7 +2329,7 @@ export async function main() {
         continue;
       }
 
-      const flexPayload = buildCarouselFlexMessage(userReports, '💖 甜心記帳本・您的專屬收支日報');
+      const flexPayload = buildCarouselFlexMessage(userReports, '💖 甜心小管家・您的專屬收支日報');
       const textPayload = buildCombinedTextMessage(userReports);
       console.log(`\n📤 準備發送給個人訂閱者「${ub.line_display_name || ub.user_id}」(${userReports.length} 本帳簿)...`);
       await sendLineMessage(ub.line_user_id, LINE_CHANNEL_ACCESS_TOKEN, flexPayload, textPayload);
@@ -2405,7 +2405,7 @@ export async function main() {
 
   if (ledgersToReport.length === 0) {
     const fallbackText = [
-      '💖 甜心記帳本 · 系統守護打卡',
+      '💖 甜心小管家 · 系統守護打卡',
       `📅 ${timeRange.formattedDate}`,
       '───────────────',
       '🌟 雲端資料庫 Keep-Alive 自動存取已順利完成！',
@@ -2416,7 +2416,7 @@ export async function main() {
 
     const fallbackFlex = {
       type: 'flex',
-      altText: '💖 甜心記帳本・系統守護打卡',
+      altText: '💖 甜心小管家・系統守護打卡',
       contents: {
         type: 'bubble',
         header: {
@@ -2425,7 +2425,7 @@ export async function main() {
           backgroundColor: '#FFF1F2',
           paddingAll: '16px',
           contents: [
-            { type: 'text', text: '💖 甜心記帳本', weight: 'bold', color: '#E11D48', size: 'sm' },
+            { type: 'text', text: '💖 甜心小管家', weight: 'bold', color: '#E11D48', size: 'sm' },
             { type: 'text', text: '系統守護打卡', weight: 'bold', size: 'lg', color: '#1C1917', margin: 'xs' },
             { type: 'text', text: `📅 ${timeRange.formattedDate}`, size: 'xs', color: '#78716C', margin: 'xs' },
           ],

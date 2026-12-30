@@ -54,7 +54,7 @@ export const SystemMaintenanceModal: React.FC<SystemMaintenanceModalProps> = ({
       visible={visible}
       onClose={onClose}
       title="🔧 系統資訊與維護"
-      subtitle="甜心記帳本跨平台運行狀態、本機快取校準與操作指南"
+      subtitle="甜心小管家跨平台運行狀態、本機快取校準與操作指南"
       headerRight={headerBadge}
     >
       {/* 系統版本與更新狀態詳情 */}
