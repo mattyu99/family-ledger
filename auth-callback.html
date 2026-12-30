@@ -274,6 +274,23 @@
             }
           });
 
+          let hasProcessedSession = false;
+
+          function buildAppAuthReturnUrl(params, useAndroidIntent) {
+            const qs = new URLSearchParams();
+            if (params.action) qs.set('action', params.action);
+            if (params.code) qs.set('code', params.code);
+            if (params.email) qs.set('email', params.email);
+            if (params.accessToken && params.refreshToken) {
+              qs.set('access_token', params.accessToken);
+              qs.set('refresh_token', params.refreshToken);
+            }
+            if (useAndroidIntent) {
+              return `intent://auth-success?${qs.toString()}#Intent;scheme=familyledger;package=com.mattyu.familyledger;end`;
+            }
+            return `familyledger://auth-success?${qs.toString()}`;
+          }
+
           async function handleAuth() {
             try {
               let action = urlParams.get('action') || 'bind_google';
@@ -293,21 +310,28 @@
 
               if (!session || !session.user) {
                 supabase.auth.onAuthStateChange(async (event, newSession) => {
-                  if (newSession && newSession.user) {
-                    processUserSession(newSession.user, action, profileId, ledgerId, displayName);
+                  if (!hasProcessedSession && newSession && newSession.user) {
+                    hasProcessedSession = true;
+                    await processUserSession(newSession, action, profileId, ledgerId, displayName);
                   }
                 });
                 return;
               }
 
-              await processUserSession(session.user, action, profileId, ledgerId, displayName);
+              if (!hasProcessedSession) {
+                hasProcessedSession = true;
+                await processUserSession(session, action, profileId, ledgerId, displayName);
+              }
             } catch (err) {
               console.error('OAuth 授權異常:', err);
               showError(err.message || '授權處理過程中發生錯誤，請返回 APP 重試。');
             }
           }
 
-          async function processUserSession(user, action, profileId, ledgerId, displayName) {
+          async function processUserSession(session, action, profileId, ledgerId, displayName) {
+            const user = session.user;
+            const accessToken = session.access_token || '';
+            const refreshToken = session.refresh_token || '';
             currentEmail = user.email || '';
 
             if (action === 'claim') {
@@ -332,7 +356,7 @@
                 updated_at: new Date().toISOString()
               }).eq('id', matchedProfile.id);
 
-              showClaimSuccess(matchedProfile.display_name, currentEmail, claimCode);
+              showClaimSuccess(matchedProfile.display_name, currentEmail, claimCode, accessToken, refreshToken);
             } else if (action === 'login') {
               let syncCode = urlParams.get('sync_code');
               if (!syncCode && window.location.hash) {
@@ -365,12 +389,18 @@
                 .eq('auth_email', currentEmail.toLowerCase())
                 .eq('is_locked', true);
 
-              showLoginSuccess(currentEmail, boundProfiles || [], syncCode);
+              showLoginSuccess(currentEmail, boundProfiles || [], syncCode, accessToken, refreshToken);
 
               // 嘗試自動喚回原生 App (嘗試 Android intent 與 custom scheme)
               setTimeout(() => {
                 try {
-                  window.location.href = `intent://auth-success?action=login&code=${syncCode}&email=${encodeURIComponent(currentEmail)}#Intent;scheme=familyledger;package=com.mattyu.familyledger;end`;
+                  window.location.href = buildAppAuthReturnUrl({
+                    action: 'login',
+                    code: syncCode,
+                    email: currentEmail,
+                    accessToken,
+                    refreshToken,
+                  }, true);
                 } catch (e) {}
               }, 800);
             } else {
@@ -403,18 +433,23 @@
                 }
               }
 
-              showBindSuccess(finalName || '已綁定成員', currentEmail);
+              showBindSuccess(finalName || '已綁定成員', currentEmail, accessToken, refreshToken);
 
               // 自動嘗試喚回原生 App
               setTimeout(() => {
                 try {
-                  window.location.href = `intent://auth-success?action=bind_google&email=${encodeURIComponent(currentEmail)}#Intent;scheme=familyledger;package=com.mattyu.familyledger;end`;
+                  window.location.href = buildAppAuthReturnUrl({
+                    action: 'bind_google',
+                    email: currentEmail,
+                    accessToken,
+                    refreshToken,
+                  }, true);
                 } catch (e) {}
               }, 800);
             }
           }
 
-          function showLoginSuccess(email, boundProfiles, syncCode) {
+          function showLoginSuccess(email, boundProfiles, syncCode, accessToken, refreshToken) {
             document.getElementById('statusIcon').className = 'icon-box success';
             document.getElementById('statusIcon').innerHTML = '🎉';
             document.getElementById('statusTitle').innerText = 'Google 帳號登入成功！';
@@ -427,6 +462,14 @@
             } else {
               namesHtml = '（登入成功，即將為您同步）';
             }
+
+            const returnIntentUrl = buildAppAuthReturnUrl({
+              action: 'login',
+              code: syncCode,
+              email,
+              accessToken,
+              refreshToken,
+            }, true);
 
             const contentArea = document.getElementById('contentArea');
             contentArea.innerHTML = `
@@ -463,17 +506,24 @@
                 </div>
               </div>
               <button onclick="navigator.clipboard.writeText('${syncCode}'); alert('已複製授權碼：' + '${syncCode}' + '，請回 App 貼上驗證！');" class="btn" style="background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%); margin-bottom: 8px;">📋 點此複製 6 位數授權碼 (${syncCode})</button>
-              <a href="intent://auth-success?action=login&code=${syncCode}&email=${encodeURIComponent(email)}#Intent;scheme=familyledger;package=com.mattyu.familyledger;end" class="btn" style="background: linear-gradient(135deg, #10B981 0%, #059669 100%); box-shadow: 0 4px 12px rgba(16, 185, 129, 0.25); text-align: center; text-decoration: none; margin-bottom: 8px;">🚀 返回「甜心記帳本」App</a>
+              <a href="${returnIntentUrl}" class="btn" style="background: linear-gradient(135deg, #10B981 0%, #059669 100%); box-shadow: 0 4px 12px rgba(16, 185, 129, 0.25); text-align: center; text-decoration: none; margin-bottom: 8px;">🚀 返回「甜心記帳本」App</a>
               <button class="btn btn-secondary" onclick="tryCloseOrBack()">✕ 關閉此分頁</button>
             `;
             actionArea.style.display = 'block';
           }
 
-          function showBindSuccess(name, email) {
+          function showBindSuccess(name, email, accessToken, refreshToken) {
             document.getElementById('statusIcon').className = 'icon-box success';
             document.getElementById('statusIcon').innerHTML = '🛡️';
             document.getElementById('statusTitle').innerText = 'Google 帳號綁定成功！';
             document.getElementById('statusDesc').innerText = '您的公帳身分稱謂已受到安全電子鎖完整保護';
+
+            const returnSchemeUrl = buildAppAuthReturnUrl({
+              action: 'bind_google',
+              email,
+              accessToken,
+              refreshToken,
+            }, false);
 
             const contentArea = document.getElementById('contentArea');
             contentArea.innerHTML = `
@@ -502,17 +552,25 @@
                   請從螢幕底部<strong>「向上輕滑」</strong>或點擊下方按鈕切換回「甜心記帳本」App，身分防偽鎖已即時生效！
                 </div>
               </div>
-              <a href="familyledger://auth-success?action=bind_google&email=${encodeURIComponent(email)}" class="btn" style="text-align: center; text-decoration: none; margin-bottom: 8px;">🚀 返回「甜心記帳本」App</a>
+              <a href="${returnSchemeUrl}" class="btn" style="text-align: center; text-decoration: none; margin-bottom: 8px;">🚀 返回「甜心記帳本」App</a>
               <button class="btn btn-secondary" onclick="tryCloseOrBack()">✕ 關閉此分頁</button>
             `;
             actionArea.style.display = 'block';
           }
 
-          function showClaimSuccess(name, email, code) {
+          function showClaimSuccess(name, email, code, accessToken, refreshToken) {
             document.getElementById('statusIcon').className = 'icon-box success';
             document.getElementById('statusIcon').innerHTML = '🔑';
             document.getElementById('statusTitle').innerText = '身分認領驗證成功！';
             document.getElementById('statusDesc').innerText = '已在公帳中找到您的專屬身分稱謂';
+
+            const returnSchemeUrl = buildAppAuthReturnUrl({
+              action: 'claim',
+              code,
+              email,
+              accessToken,
+              refreshToken,
+            }, false);
 
             const contentArea = document.getElementById('contentArea');
             contentArea.innerHTML = `
@@ -540,7 +598,7 @@
                   請記下上方 6 位數認領碼，切換回 App 輸入即可完成身分恢復！
                 </div>
               </div>
-              <a href="familyledger://auth-success?action=claim&code=${code}&email=${encodeURIComponent(email)}" class="btn" style="text-align: center; text-decoration: none; margin-bottom: 8px;">🚀 返回 App 自動填入認領碼</a>
+              <a href="${returnSchemeUrl}" class="btn" style="text-align: center; text-decoration: none; margin-bottom: 8px;">🚀 返回 App 自動填入認領碼</a>
               <button class="btn btn-secondary" onclick="tryCloseOrBack()">✕ 關閉此分頁</button>
             `;
             actionArea.style.display = 'block';
