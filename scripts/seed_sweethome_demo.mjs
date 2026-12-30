@@ -127,7 +127,7 @@ async function seed() {
   console.log('[1/6] 建立 SWEETHOME 帳本主檔...');
   const { error: ledgerErr } = await supabase.from('ledgers').upsert({
     id: DEMO_LEDGER_ID,
-    name: '💖 甜心示範家庭 (SWEETHOME)',
+    name: '💖 甜心示範家庭',
     description: '甜心記帳本官方標準示範家庭帳本（體驗試玩專用）',
     currency: 'TWD',
     is_read_only: false,

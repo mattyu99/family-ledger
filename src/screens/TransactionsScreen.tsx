@@ -1612,14 +1612,14 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             : `已 ${daysSinceLastBackup} 天未備份 · 點此立即存檔`,
         expandedTitle:
           daysSinceLastBackup === null
-            ? '家庭帳本尚未備份至個人雲端'
-            : `定期備份提醒 (已間隔 ${daysSinceLastBackup} 天)`,
-        expandedDesc:
+            ? '帳本尚未備份'
+            : '定期備份提醒',
+        expandedSubtext:
           daysSinceLastBackup === null
-            ? `您目前已有 ${transactions.length} 筆明細，建議將資料存檔至 Google 雲端硬碟或個人電腦，確保家庭資料永久安全。`
-            : `您設定每 ${autoBackupInterval} 天定期提醒備份，目前已達 ${daysSinceLastBackup} 天，建議花 3 秒存檔一份最新資料至雲端硬碟。`,
-        actionLabel: '🚀 立即備份至雲端硬碟',
-        dismissLabel: '✕ 稍後提醒',
+            ? `已有 ${transactions.length} 筆明細 · 建議存檔雲端`
+            : `每 ${autoBackupInterval} 天提醒 · 已間隔 ${daysSinceLastBackup} 天`,
+        actionLabel: '立即備份',
+        dismissLabel: '✕ 稍後',
         hasExpandableDetail: true,
         onPress: () => onOpenExportModal('json'),
         onDismiss: () => setIsReminderDismissed(true),

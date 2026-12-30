@@ -61,6 +61,12 @@ export const isDemoLedgerId = (id?: string | null): boolean => {
   );
 };
 
+export const normalizeDemoLedgerName = (ledgerId: string | null | undefined, name: string): string => {
+  if (!isDemoLedgerId(ledgerId)) return name;
+  const cleaned = (name || '').replace(/\s*\(SWEETHOME\)/i, '').trim();
+  return cleaned || SWEETHOME_LEDGER.name;
+};
+
 export const SWEETHOME_MEMBERS: Profile[] = [
   { id: 'ee200000-0000-4000-8000-000000000001', display_name: '智爸 (爸爸)', avatar_url: '👨', role: 'owner' },
   { id: 'ee200000-0000-4000-8000-000000000002', display_name: '瑩媽 (媽媽)', avatar_url: '👩', role: 'member' },
@@ -89,7 +95,7 @@ export const sanitizeSweethomeMembers = (rawMembers?: Profile[] | null): Profile
 
 export const SWEETHOME_LEDGER: Ledger = {
   id: SWEETHOME_LEDGER_ID,
-  name: '💖 甜心示範家庭 (SWEETHOME)',
+  name: '💖 甜心示範家庭',
   description: '甜心記帳本官方標準示範家庭帳本（體驗試玩專用）',
   currency: 'TWD',
   created_by: SWEETHOME_MEMBERS[0].id,

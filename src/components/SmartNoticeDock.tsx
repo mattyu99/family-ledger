@@ -418,6 +418,94 @@ const SmartNoticeDockComponent: React.FC<SmartNoticeDockProps> = ({
                 );
               }
 
+              if (item.dismissLabel && item.onDismiss) {
+                return (
+                  <View
+                    key={item.id}
+                    style={[
+                      styles.expandedRowCard,
+                      { backgroundColor: palette.bg, borderColor: palette.border },
+                    ]}
+                  >
+                    <TouchableOpacity
+                      style={styles.expandedRowTopLine}
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        onCollapse();
+                        item.onPress();
+                      }}
+                    >
+                      <Text style={styles.expandedRowIcon}>{item.icon}</Text>
+                      <Text
+                        style={[
+                          styles.expandedRowText,
+                          styles.expandedRowTitleFlex,
+                          { color: palette.text },
+                        ]}
+                        numberOfLines={2}
+                        maxFontSizeMultiplier={1.1}
+                      >
+                        {item.expandedTitle}
+                      </Text>
+                      <View style={[styles.expandedRowPill, { backgroundColor: palette.pillBg }]}>
+                        <Text
+                          style={[styles.expandedRowPillText, { color: palette.pillText }]}
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={1.08}
+                        >
+                          {item.actionLabel ? `${item.actionLabel} ›` : '查看 ›'}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+
+                    <View style={styles.expandedRowBottomLine}>
+                      {item.expandedSubtext ? (
+                        <TouchableOpacity
+                          style={styles.expandedRowSubtextFlex}
+                          activeOpacity={0.8}
+                          onPress={() => {
+                            onCollapse();
+                            item.onPress();
+                          }}
+                        >
+                          <Text
+                            style={[styles.expandedRowSubtext, { color: palette.text }]}
+                            numberOfLines={2}
+                            maxFontSizeMultiplier={1.08}
+                          >
+                            {item.expandedSubtext}
+                          </Text>
+                        </TouchableOpacity>
+                      ) : (
+                        <View style={styles.expandedRowSubtextSpacer} />
+                      )}
+                      <TouchableOpacity
+                        style={[
+                          styles.expandedRowDismissBtn,
+                          { backgroundColor: palette.badgeBg, borderColor: palette.badgeBorder },
+                        ]}
+                        activeOpacity={0.75}
+                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                        onPress={() => {
+                          if (items.length <= 1) {
+                            onCollapse();
+                          }
+                          item.onDismiss?.();
+                        }}
+                      >
+                        <Text
+                          style={[styles.expandedRowBadgeText, { color: palette.badgeText }]}
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={1.08}
+                        >
+                          {item.dismissLabel}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                );
+              }
+
               return (
                 <TouchableOpacity
                   key={item.id}
@@ -698,6 +786,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     expandedRowBadge: {
       paddingHorizontal: 7,
       paddingVertical: 2,
+      borderRadius: 999,
+      borderWidth: 1,
+      flexShrink: 0,
+    },
+    expandedRowDismissBtn: {
+      paddingHorizontal: 8,
+      paddingVertical: 2.5,
       borderRadius: 999,
       borderWidth: 1,
       flexShrink: 0,

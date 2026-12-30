@@ -16,7 +16,7 @@ import { useLedger } from '../../context/LedgerContext';
 import { useTheme } from '../../theme/ThemeContext';
 import { ThemeColors } from '../../theme/colors';
 import { supabase, getSupabaseUrl, getSupabaseAnonKey, isSupabaseConfigured } from '../../lib/supabase';
-import { isDemoLedgerId } from '../../constants/sweethomeDemo';
+import { isDemoLedgerId, normalizeDemoLedgerName } from '../../constants/sweethomeDemo';
 import { countTransactionsForLedger, mergeLedgerTxCounts } from '../../lib/ledgerUtils';
 import { showAlert, showConfirm as showConfirmBase } from '../../lib/alert';
 // statementStorage helper removed
@@ -350,7 +350,7 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
                   <Text
                     style={[
                       styles.googleCardTitle,
-                      { color: isGoogleAuthenticated ? '#15803D' : colors.brand.onPrimary },
+                      { color: isGoogleAuthenticated ? (isDark ? '#4ADE80' : '#15803D') : colors.brand.onPrimary },
                     ]}
                   >
                     {isSyncingLedgers
@@ -362,7 +362,7 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
                   <Text
                     style={[
                       styles.googleCardDesc,
-                      { color: isGoogleAuthenticated ? '#166534' : colors.brand.heroSubtext },
+                      { color: isGoogleAuthenticated ? (isDark ? '#BBF7D0' : '#166534') : colors.brand.heroSubtext },
                     ]}
                   >
                     {isSyncingLedgers
@@ -428,6 +428,7 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
                     : (userInfo?.avatarUrl || (l.id === currentLedger.id ? l.userAvatar : ''));
                   const isAdmin = isBound && (l.userRole === 'owner' || l.userRole === 'admin');
                   const txCount = ledgerTxCountMap[l.id];
+                  const ledgerDisplayName = normalizeDemoLedgerName(l.id, l.name);
 
                   return (
                     <View
@@ -449,11 +450,11 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
 
                           showConfirm(
                             '切換家庭公帳',
-                            `確定要切換至「${l.name}」嗎？\n\n${targetUserMsg}`,
+                            `確定要切換至「${ledgerDisplayName}」嗎？\n\n${targetUserMsg}`,
                             async () => {
                               onClose();
                               await switchLedgerById(l.id);
-                              showAlert('切換成功', `已切換至「${l.name}」！`);
+                              showAlert('切換成功', `已切換至「${ledgerDisplayName}」！`);
                             }
                           );
                         }}
@@ -468,7 +469,7 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
                               ]}
                               numberOfLines={1}
                             >
-                              {l.name}
+                              {ledgerDisplayName}
                             </Text>
                             {isCurrent && (
                               <View style={styles.currentBadge}>
@@ -509,7 +510,7 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
                               }
                               showConfirm(
                                 '退出此帳本',
-                                `確定要退出「${l.name}」嗎？退出後該帳本將從您的帳本清單中移除。`,
+                                `確定要退出「${ledgerDisplayName}」嗎？退出後該帳本將從您的帳本清單中移除。`,
                                 async () => {
                                   await leaveLedgerById(l.id);
                                   if (isCurrent) {
@@ -640,7 +641,7 @@ export const SwitchLedgerModal: React.FC<SwitchLedgerModalProps> = ({
                             )}
                             {l.allow_new_members === false && (
                               <View style={[styles.statusPill, { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.15)' : '#FEE2E2' }]}>
-                                <Text style={[styles.statusPillText, { color: '#DC2626' }]}>🔒 門禁已鎖（防護外流中）</Text>
+                                <Text style={[styles.statusPillText, { color: isDark ? '#FCA5A5' : '#DC2626' }]}>🔒 門禁已鎖（防護外流中）</Text>
                               </View>
                             )}
                           </View>
@@ -937,7 +938,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     leaveMiniBtnText: {
       fontSize: 11,
-      color: '#EF4444',
+      color: isDark ? '#FCA5A5' : '#DC2626',
       fontWeight: '700',
     },
     ledgerSubRow: {
@@ -1058,14 +1059,14 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       fontWeight: '600',
     },
     unreadBadge: {
-      backgroundColor: '#FEE2E2',
+      backgroundColor: isDark ? 'rgba(239, 68, 68, 0.25)' : '#FEE2E2',
       paddingHorizontal: 6,
       paddingVertical: 2,
       borderRadius: 6,
     },
     unreadBadgeText: {
       fontSize: 10,
-      color: '#DC2626',
+      color: isDark ? '#FCA5A5' : '#DC2626',
       fontWeight: '700',
     },
     offlinePendingBadge: {
@@ -1137,7 +1138,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       marginBottom: 10,
     },
     createLedgerBtnText: {
-      color: '#16A34A',
+      color: isDark ? '#4ADE80' : '#15803D',
       fontSize: 13,
       fontWeight: '700',
     },

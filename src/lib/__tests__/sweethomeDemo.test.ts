@@ -5,6 +5,7 @@ import {
   SWEETHOME_DELETED_TX_ID,
   SWEETHOME_KID1_TIMETABLE_ID,
   SWEETHOME_KID3_TIMETABLE_ID,
+  SWEETHOME_LEDGER,
   SWEETHOME_LEDGER_ID,
   SWEETHOME_LUNAR_RECURRING_MEMO_ID,
   SWEETHOME_MEMBERS,
@@ -18,6 +19,7 @@ import {
   getSweethomeRecurringRules,
   getSweethomeTimetables,
   isDemoLedgerId,
+  normalizeDemoLedgerName,
   isDemoPublicVisitorMemo,
   isLegacyDemoRelayMemo,
   isLegacyDemoVoteMemo,
@@ -335,5 +337,12 @@ describe('SWEETHOME 示範慢箋舊版快取升級 (sweethomeDemo)', () => {
     const upKid1 = upgradedTT.find((t) => t.id === SWEETHOME_KID1_TIMETABLE_ID)!;
     expect(upKid1.preset).toBe('elementary');
     expect(upKid1.day_overrides).toEqual([customOverride]);
+  });
+
+  it('SWEETHOME_LEDGER 名稱不含 (SWEETHOME) 且 normalizeDemoLedgerName 可清理舊快取名稱不影響一般帳本', () => {
+    expect(SWEETHOME_LEDGER.name).toBe('💖 甜心示範家庭');
+    expect(normalizeDemoLedgerName(SWEETHOME_LEDGER_ID, '💖 甜心示範家庭 (SWEETHOME)')).toBe('💖 甜心示範家庭');
+    expect(normalizeDemoLedgerName(SWEETHOME_LEDGER_ID, '  (SWEETHOME)  ')).toBe('💖 甜心示範家庭');
+    expect(normalizeDemoLedgerName('11111111-1111-4111-8111-111111111111', '幸福家庭公帳 (SWEETHOME)')).toBe('幸福家庭公帳 (SWEETHOME)');
   });
 });

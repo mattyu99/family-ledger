@@ -130,6 +130,7 @@ import {
   getSweethomeTimetables,
   getSweethomeInitialDeletedTransactions,
   isDemoLedgerId,
+  normalizeDemoLedgerName,
   isDemoPublicVisitorMemo,
   sanitizeSweethomeMembers,
   upgradeLegacyDemoTransactions,
@@ -1966,12 +1967,27 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (nextCategories) setCategories(nextCategories);
       if (nextCategoryAliasMap) setCategoryAliasMap(nextCategoryAliasMap);
       if (nextLedgersList !== null) {
-        setLedgers(nextLedgersList);
+        setLedgers(
+          nextLedgersList.map((l) => {
+            const cleanName = normalizeDemoLedgerName(l.id, l.name);
+            return cleanName === l.name ? l : { ...l, name: cleanName };
+          })
+        );
       } else if (prependSavedLedgerToList) {
-        const targetLedger = prependSavedLedgerToList;
+        const cleanPrependName = normalizeDemoLedgerName(prependSavedLedgerToList.id, prependSavedLedgerToList.name);
+        const targetLedger = cleanPrependName === prependSavedLedgerToList.name
+          ? prependSavedLedgerToList
+          : { ...prependSavedLedgerToList, name: cleanPrependName };
         setLedgers(prev => (prev.some(l => l.id === targetLedger.id) ? prev : [targetLedger, ...prev]));
       }
-      if (nextCurrentLedger !== null) setCurrentLedger(nextCurrentLedger);
+      if (nextCurrentLedger !== null) {
+        const cleanCurrentName = normalizeDemoLedgerName(nextCurrentLedger.id, nextCurrentLedger.name);
+        setCurrentLedger(
+          cleanCurrentName === nextCurrentLedger.name
+            ? nextCurrentLedger
+            : { ...nextCurrentLedger, name: cleanCurrentName }
+        );
+      }
       if (nextTransactions !== null) setTransactions(nextTransactions);
       if (nextCurrentUser !== null) setCurrentUser(nextCurrentUser);
       if (nextMembers !== null) setMembers(nextMembers);
@@ -12313,12 +12329,28 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     getMemberById,
   ]);
 
+  const normalizedCurrentLedger = React.useMemo(() => {
+    const cleanName = normalizeDemoLedgerName(currentLedger.id, currentLedger.name);
+    return cleanName === currentLedger.name ? currentLedger : { ...currentLedger, name: cleanName };
+  }, [currentLedger]);
+
+  const normalizedLedgers = React.useMemo(() => {
+    let changed = false;
+    const mapped = ledgers.map((l) => {
+      const cleanName = normalizeDemoLedgerName(l.id, l.name);
+      if (cleanName === l.name) return l;
+      changed = true;
+      return { ...l, name: cleanName };
+    });
+    return changed ? mapped : ledgers;
+  }, [ledgers]);
+
   // 一鍵切換本機成員身分（包含管理員 PIN 碼權限防護）
   return (
     <LedgerContext.Provider
       value={{
-        currentLedger,
-        ledgers,
+        currentLedger: normalizedCurrentLedger,
+        ledgers: normalizedLedgers,
         members,
         categories,
         transactions,
