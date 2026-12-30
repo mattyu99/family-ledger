@@ -124,8 +124,12 @@ describe('offlineQueue 離線佇列與防誤刪回歸防護測試', () => {
   });
 
   describe('3. LedgerContext.tsx 離線防自毀回歸防護檢查', () => {
-    const ledgerContextPath = path.resolve(__dirname, '../../context/LedgerContext.tsx');
-    const source: string = fs.readFileSync(ledgerContextPath, 'utf-8');
+    const source: string = [
+      '../../context/LedgerContext.tsx',
+      '../../hooks/useLedgerOfflineSync.ts',
+    ]
+      .map((rel) => fs.readFileSync(path.resolve(__dirname, rel), 'utf-8'))
+      .join('\n');
 
     it('isTransactionDeletedForLedger 不得以畫面清單缺席推測交易已刪除', () => {
       const start = source.indexOf('const isTransactionDeletedForLedger =');
