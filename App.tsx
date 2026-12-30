@@ -19,7 +19,7 @@ import {
   Image,
   BackHandler,
 } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Updates from 'expo-updates';
 import * as QuickActions from 'expo-quick-actions';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -211,6 +211,15 @@ const AppContent: React.FC = () => {
   const demoColors = useMemo(() => getDemoUiColors(themePreset, isDark), [themePreset, isDark]);
   const { fontScale } = useFontSize();
   const { width: windowWidth } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const bottomNavPaddingBottom =
+    Platform.OS === 'android'
+      ? insets.bottom >= 36
+        ? insets.bottom
+        : insets.bottom > 0
+          ? Math.max(insets.bottom - 10, 8)
+          : 8
+      : Math.max(insets.bottom, 8);
   const isCompactTopBar = fontScale >= 1.12 && windowWidth < 385;
   const {
     currentLedger,
@@ -1357,7 +1366,7 @@ const AppContent: React.FC = () => {
   // 2. 主介面視圖
   return (
     <View style={[styles.container, { backgroundColor: colors.background.canvas }]}>
-      <SafeAreaView style={[styles.container, { backgroundColor: colors.background.canvas }]} edges={['bottom', 'left', 'right']}>
+      <SafeAreaView style={[styles.container, { backgroundColor: colors.background.canvas }]} edges={['left', 'right']}>
         <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={colors.background.card} translucent={true} />
 
       {/* 頂部導航列 (溫馨雙行品牌架構) */}
@@ -1562,7 +1571,7 @@ const AppContent: React.FC = () => {
       )}
 
       {/* 主頁籤內容 */}
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, position: 'relative' }}>
         {/* 🎮 體驗帳本專屬新手任務探索橫幅 */}
         {showDemoUi && (
           <DemoQuestBanner
@@ -1882,35 +1891,35 @@ const AppContent: React.FC = () => {
             }}
           />
         )}
-      </View>
 
-      {/* 浮動記帳按鈕 (FAB) - 僅在「明細」分頁顯示 */}
-      {activeTab === 'transactions' && (
-        Boolean(currentLedger.is_read_only) ? (
-          <TouchableOpacity
-            style={[styles.fab, { backgroundColor: '#64748B' }]}
-            onPress={() => {
-              showAlert(
-                '🔒 唯讀帳本保護中',
-                `「${currentLedger.name}」已開啟唯讀封存保護，無法新增記帳。\n若需異動，管理員可至「切換帳本」解除唯讀鎖定。`
-              );
-            }}
-          >
-            <Text style={styles.fabText}>🔒</Text>
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity
-            style={[styles.fab, { backgroundColor: colors.brand.primary, shadowColor: colors.brand.primary }]}
-            onPress={() => {
-              setModalMode('expense');
-              setModalRecipientId(undefined);
-              setModalVisible(true);
-            }}
-          >
-            <Text style={[styles.fabText, { color: colors.brand.onPrimary }]}>＋</Text>
-          </TouchableOpacity>
-        )
-      )}
+        {/* 浮動記帳按鈕 (FAB) - 僅在「明細」分頁顯示 */}
+        {activeTab === 'transactions' && (
+          Boolean(currentLedger.is_read_only) ? (
+            <TouchableOpacity
+              style={[styles.fab, { backgroundColor: '#64748B' }]}
+              onPress={() => {
+                showAlert(
+                  '🔒 唯讀帳本保護中',
+                  `「${currentLedger.name}」已開啟唯讀封存保護，無法新增記帳。\n若需異動，管理員可至「切換帳本」解除唯讀鎖定。`
+                );
+              }}
+            >
+              <Text style={styles.fabText}>🔒</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={[styles.fab, { backgroundColor: colors.brand.primary, shadowColor: colors.brand.primary }]}
+              onPress={() => {
+                setModalMode('expense');
+                setModalRecipientId(undefined);
+                setModalVisible(true);
+              }}
+            >
+              <Text style={[styles.fabText, { color: colors.brand.onPrimary }]}>＋</Text>
+            </TouchableOpacity>
+          )
+        )}
+      </View>
 
       {/* 🌟 SWEETHOME 體驗帳本專屬轉換橫幅 */}
       {showDemoUi && (
@@ -1947,7 +1956,16 @@ const AppContent: React.FC = () => {
       )}
 
       {/* 底部導航頁籤（依日常使用頻率：明細 → 生活 → 統計 → 帳單 → 設定） */}
-      <View style={[styles.bottomNav, { backgroundColor: colors.background.card, borderTopColor: colors.border.default }]}>
+      <View
+        style={[
+          styles.bottomNav,
+          {
+            backgroundColor: colors.background.card,
+            borderTopColor: colors.border.default,
+            paddingBottom: bottomNavPaddingBottom,
+          },
+        ]}
+      >
         <TouchableOpacity
           style={[styles.navItem, activeTab === 'transactions' && { borderTopColor: colors.brand.primary }]}
           onPress={() => {
@@ -3231,7 +3249,7 @@ const styles = StyleSheet.create({
   fab: {
     position: 'absolute',
     right: 20,
-    bottom: 80,
+    bottom: 16,
     width: 56,
     height: 56,
     borderRadius: 28,
@@ -3289,7 +3307,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
     borderTopColor: '#E2E8F0',
-    paddingVertical: 6,
+    paddingTop: 6,
     paddingBottom: 8,
   },
   navItem: {
