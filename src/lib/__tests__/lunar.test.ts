@@ -151,10 +151,13 @@ describe('國曆農曆轉換與節氣提醒推算模組 (lunar.ts)', () => {
 
   describe('LedgerContext 方案 A 單筆週期記事原地推進防呆守門', () => {
     it('updateTransaction 應支援 complete_period / skip_period / stop_and_settle / undo_latest_checkin 並保留打卡履歷', () => {
-      const source = fs.readFileSync(
-        path.resolve(__dirname, '../../context/LedgerContext.tsx'),
-        'utf8'
-      );
+      const source = [
+        '../../context/LedgerContext.tsx',
+        '../../context/ledgerContextTypes.ts',
+        '../../hooks/useLedgerTransactions.ts',
+      ]
+        .map((rel) => fs.readFileSync(path.resolve(__dirname, rel), 'utf8'))
+        .join('\n');
 
       expect(source).toContain("recurringAction?: 'complete_period' | 'skip_period' | 'stop_and_settle' | 'undo_latest_checkin'");
       expect(source).toContain('appendRecurringCheckInLog(');
