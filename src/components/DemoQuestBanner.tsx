@@ -397,8 +397,8 @@ export const DemoQuestBanner: React.FC<DemoQuestBannerProps> = ({
     {
       id: 'quest_memo',
       tag: '📝 任務 7',
-      title: '體驗五大記事協作看板',
-      desc: '試玩點餐開團、家事懸賞發零用錢、家庭投票與推車採買',
+      title: '體驗六大記事協作看板',
+      desc: '試玩點餐開團、任務獎勵、家庭投票、賣場採買與家庭留言',
       actionText: '看看板',
       action: () => handleQuestAction('quest_memo', onOpenMemos),
     },
