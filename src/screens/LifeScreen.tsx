@@ -104,6 +104,10 @@ export interface LifeScreenProps {
   onOpenTimetableSettings: (initialTimetableId?: string) => void;
   autoOpenPosterRequest?: { tick: number; memberId?: string } | null;
   onConsumeAutoOpenPoster?: () => void;
+  autoSelectCalendarMemberRequest?: { tick: number; memberId?: string } | null;
+  onConsumeAutoSelectCalendarMember?: () => void;
+  onPosterClose?: () => void;
+  onPosterHardwareBackClose?: () => void;
 }
 
 export const LifeScreen: React.FC<LifeScreenProps> = ({
@@ -119,6 +123,10 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
   onOpenTimetableSettings,
   autoOpenPosterRequest,
   onConsumeAutoOpenPoster,
+  autoSelectCalendarMemberRequest,
+  onConsumeAutoSelectCalendarMember,
+  onPosterClose,
+  onPosterHardwareBackClose,
 }) => {
   const { isDark, colors } = useTheme();
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
@@ -336,6 +344,19 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
   // 日常動作所需之輕量子彈窗（僅支援單日臨時異動與一頁海報）
   const [overrideEditorReq, setOverrideEditorReq] = useState<TimetableEditorRequest | null>(null);
   const [posterTimetable, setPosterTimetable] = useState<LedgerTimetable | null>(null);
+
+  // 來自桌面小工具的一鍵開啟指定成員行事曆請求
+  useEffect(() => {
+    if (!autoSelectCalendarMemberRequest) return;
+    const reqMemberId = autoSelectCalendarMemberRequest.memberId;
+    if (
+      reqMemberId &&
+      (reqMemberId === currentUser?.id || members.some((m) => m.id === reqMemberId))
+    ) {
+      setCalendarMemberFilter(reqMemberId);
+    }
+    onConsumeAutoSelectCalendarMember?.();
+  }, [autoSelectCalendarMemberRequest, currentUser?.id, members, onConsumeAutoSelectCalendarMember]);
 
   // 來自桌面「學生上學小管家」小工具的一鍵開啟一頁課表海報請求
   useEffect(() => {
@@ -1560,7 +1581,14 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
         visible={Boolean(posterTimetable)}
         timetable={posterTimetable}
         members={members}
-        onClose={() => setPosterTimetable(null)}
+        onClose={() => {
+          setPosterTimetable(null);
+          onPosterClose?.();
+        }}
+        onHardwareBackClose={() => {
+          setPosterTimetable(null);
+          onPosterHardwareBackClose?.();
+        }}
       />
 
       {/* ==================== 選擇行事曆成員 Bottom Sheet（風格對齊明細頁） ==================== */}

@@ -62,6 +62,7 @@ export const Code39BarcodeView: React.FC<Code39BarcodeViewProps> = ({
 export interface MobileBarcodeModalProps {
   visible: boolean;
   onClose: () => void;
+  onHardwareBackClose?: () => void;
   onOpenManageBarcodes?: () => void;
   initialBarcode?: string;
 }
@@ -69,6 +70,7 @@ export interface MobileBarcodeModalProps {
 export const MobileBarcodeModal: React.FC<MobileBarcodeModalProps> = ({
   visible,
   onClose,
+  onHardwareBackClose,
   onOpenManageBarcodes,
   initialBarcode,
 }) => {
@@ -113,6 +115,11 @@ export const MobileBarcodeModal: React.FC<MobileBarcodeModalProps> = ({
   const handleClose = () => {
     setSelectedBarcode('');
     onClose();
+  };
+
+  const handleHardwareBackClose = () => {
+    setSelectedBarcode('');
+    (onHardwareBackClose ?? onClose)();
   };
 
   const activeEntry: FamilyMobileBarcodeEntry | undefined = useMemo(() => {
@@ -166,7 +173,7 @@ export const MobileBarcodeModal: React.FC<MobileBarcodeModalProps> = ({
       visible={visible}
       animationType="slide"
       transparent
-      onRequestClose={handleClose}
+      onRequestClose={handleHardwareBackClose}
     >
       <View style={styles.overlay}>
         <TouchableOpacity

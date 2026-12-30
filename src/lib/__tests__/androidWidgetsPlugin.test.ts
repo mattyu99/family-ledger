@@ -251,7 +251,16 @@ describe('withAndroidWidgets plugin - 4x1 黃金比例手機條碼載具小工�
     expect(studentLayout).toContain('btn_student_transit');
     expect(studentJava).toContain('studentCards');
     expect(studentJava).toContain('ACTION_NEXT_STUDENT');
+    expect(studentJava).toContain('headerTitle');
+    expect(studentJava).toContain('posterBtnLabel');
+    expect(studentJava).toContain('timetableMode');
+    expect(studentJava).toContain('一頁排程');
+    expect(studentJava).toContain('mode=calendar');
     expect(studentJava).toContain('mode=timetable');
     expect(studentJava).toContain('mode=transit');
+    expect(studentJava).toContain('mode=expense');
+    expect(studentJava).toContain('memberQuery');
+    expect(studentJava).toContain('transitUri');
+    expect(studentJava).toContain('expenseUri');
   });
 });

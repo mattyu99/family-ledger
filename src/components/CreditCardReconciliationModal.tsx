@@ -74,6 +74,7 @@ const showConfirm = (title: string, message: string, onConfirm: () => void) => {
 export interface CreditCardReconciliationModalProps {
   visible: boolean;
   onClose: () => void;
+  onHardwareBackClose?: () => void;
   onEditTransaction?: (tx: Transaction) => void;
   initialAccountType?: 'credit_card' | 'stored_value';
   initialAccountId?: string;
@@ -141,6 +142,7 @@ const isTopUpTransaction = (t: Transaction, card: PaymentAccount, allAccounts?: 
 export const CreditCardReconciliationModal: React.FC<CreditCardReconciliationModalProps> = ({
   visible,
   onClose,
+  onHardwareBackClose,
   onEditTransaction,
   initialAccountType,
   initialAccountId,
@@ -975,7 +977,7 @@ export const CreditCardReconciliationModal: React.FC<CreditCardReconciliationMod
   const quotaPercent = Math.min(100, (totalStorageBytes / quotaMaxBytes) * 100);
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onHardwareBackClose ?? onClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
         style={styles.overlay}

@@ -45,6 +45,7 @@ interface TimetablePosterModalProps {
   timetable: LedgerTimetable | null;
   members: Profile[];
   onClose: () => void;
+  onHardwareBackClose?: () => void;
 }
 
 export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
@@ -52,6 +53,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
   timetable,
   members,
   onClose,
+  onHardwareBackClose,
 }) => {
   const { isDark, themePreset } = useTheme();
   const { fontScale } = useFontSize();
@@ -127,11 +129,11 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
         setPureMode(false);
         return true;
       }
-      onClose();
+      (onHardwareBackClose ?? onClose)();
       return true;
     });
     return () => sub.remove();
-  }, [visible, pureMode, onClose]);
+  }, [visible, pureMode, onClose, onHardwareBackClose]);
 
   const enterPureMode = () => {
     setPureMode(true);
@@ -1573,7 +1575,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
       transparent={false}
       animationType="fade"
       statusBarTranslucent
-      onRequestClose={() => (pureMode ? exitPureMode() : onClose())}
+      onRequestClose={() => (pureMode ? exitPureMode() : (onHardwareBackClose ?? onClose)())}
     >
       <SafeAreaProvider>
         <SafeAreaView style={styles.safeRoot} edges={['top', 'bottom', 'left', 'right']}>

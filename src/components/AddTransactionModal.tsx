@@ -199,6 +199,7 @@ const getCategoryPresetMerchants = (catName?: string, type?: TransactionType): s
 interface AddTransactionModalProps {
   visible: boolean;
   onClose: () => void;
+  onHardwareBackClose?: () => void;
   onSuccess?: (createdTxId?: string) => void;
   initialMode?: 'expense' | 'income' | 'transfer' | 'allowance' | 'memo';
   defaultRecipientId?: string;
@@ -220,6 +221,7 @@ interface AddTransactionModalProps {
 export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   visible,
   onClose,
+  onHardwareBackClose,
   onSuccess,
   initialMode = 'expense',
   defaultRecipientId,
@@ -1711,6 +1713,11 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     onClose();
   }, [resetForm, onClose]);
 
+  const handleHardwareBackClose = React.useCallback(() => {
+    resetForm();
+    (onHardwareBackClose ?? onClose)();
+  }, [resetForm, onHardwareBackClose, onClose]);
+
   // 快捷金額累加
   const handleQuickAddAmount = (addVal: number) => {
     const cur = parseFloat(amount) || 0;
@@ -2335,7 +2342,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       visible={visible}
       animationType="slide"
       transparent
-      onRequestClose={handleClose}
+      onRequestClose={handleHardwareBackClose}
       onShow={() => scrollViewRef.current?.scrollTo({ y: 0, animated: false })}
     >
       <KeyboardAvoidingView

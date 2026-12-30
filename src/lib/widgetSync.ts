@@ -41,6 +41,9 @@ export interface WidgetStudentCard {
   memberId: string;
   memberName: string;
   timetableId?: string;
+  timetableMode?: 'school' | 'schedule';
+  headerTitle?: string;
+  posterBtnLabel?: string;
   dayLabel: '今日' | '明日';
   line1: string;
   line2: string;
@@ -370,9 +373,11 @@ export function extractWidgetSnapshot(
     const badgeText = summary.dismissalInfo.time
       ? `${scheduleDayTag} ${summary.dismissalInfo.time}`
       : scheduleDayTag;
+    const itemIcon = tt.mode === 'schedule' ? '🗓️' : '🎒';
+    const fallbackLabel = tt.mode === 'schedule' ? '今日排程' : '上學排程';
     scheduleItems.push({
       id: `tt-${tt.id}`,
-      title: `🎒 ${shortName} ${parts.join('｜') || '上學排程'}`,
+      title: `${itemIcon} ${shortName} ${parts.join('｜') || fallbackLabel}`,
       badgeText,
       isTomorrow: useTomorrow,
       isHighlight: summary.events.some((e) => e.isPickupByCurrentUser),
@@ -418,34 +423,72 @@ export function extractWidgetSnapshot(
     const transitBalance = transitCard ? Math.round(Number(transitCard.balance) || 0) : undefined;
     const transitLow = typeof transitBalance === 'number' ? transitBalance < 100 : false;
 
+    const timetableMode: 'school' | 'schedule' = tt?.mode === 'schedule' ? 'schedule' : 'school';
+    const isScheduleMode = timetableMode === 'schedule';
+    const headerTitle = tt
+      ? isScheduleMode
+        ? `🗓️ ${rawName} · ${scheduleDayTag}排程`
+        : `🎒 ${rawName} · ${scheduleDayTag}上學`
+      : `🗓️ ${rawName} · ${scheduleDayTag}日常`;
+    const posterBtnLabel = isScheduleMode ? '📅 一頁排程' : '📅 一頁課表';
+
     let line1 = `☀️ ${scheduleDayTag}尚未建立課表`;
     let line2 = '🏡 點此進入課表排程新增';
     if (tt) {
       const summary = resolveDayScheduleSummary(tt, targetDate, normalizedProfiles as any, currentUserId);
-      if (summary.bringReminders.length > 0) {
-        const bringText = summary.bringReminders.slice(0, 3).join(' · ');
-        const hasLeadingEmoji = /^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(bringText);
-        line1 = hasLeadingEmoji ? bringText : `👕 ${bringText}`;
-      } else if (summary.schoolClasses.length > 0) {
-        const firstTwo = summary.schoolClasses.slice(0, 2).map((c) => c.cell.subject).join('、');
-        line1 = `📚 ${summary.schoolClasses.length}節課 · ${firstTwo}`;
+      if (isScheduleMode) {
+        if (summary.bringReminders.length > 0) {
+          const bringText = summary.bringReminders.slice(0, 3).join(' · ');
+          const hasLeadingEmoji = /^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(bringText);
+          line1 = hasLeadingEmoji ? bringText : `🎒 ${bringText}`;
+          if (summary.events.length > 0) {
+            const ev = summary.events[0];
+            const pickupClean = ev.pickupDisplayText
+              ? ev.pickupDisplayText.replace(/^[\u{1F300}-\u{1FAFF}\s]+/u, '').trim()
+              : '';
+            line2 = `⏰ ${ev.startTime ? `${ev.startTime} ` : ''}${ev.title}${pickupClean ? `｜${pickupClean}` : ''}`;
+          } else {
+            line2 = `🏡 ${scheduleDayTag}無固定排程`;
+          }
+        } else if (summary.events.length > 0) {
+          const ev0 = summary.events[0];
+          line1 = `⏰ ${ev0.startTime ? `${ev0.startTime} ` : ''}${ev0.title}${ev0.location ? ` · ${ev0.location}` : ''}`;
+          if (summary.events.length > 1) {
+            const ev1 = summary.events[1];
+            line2 = `🗓️ ${ev1.startTime ? `${ev1.startTime} ` : ''}${ev1.title}${ev1.location ? ` · ${ev1.location}` : ''}`;
+          } else {
+            line2 = `🏡 ${scheduleDayTag}共 1 項排程`;
+          }
+        } else {
+          line1 = `☀️ ${scheduleDayTag}無固定排程`;
+          line2 = '🏡 點此查看行事曆或新增排程';
+        }
       } else {
-        line1 = `☀️ ${scheduleDayTag}無正課安排`;
-      }
+        if (summary.bringReminders.length > 0) {
+          const bringText = summary.bringReminders.slice(0, 3).join(' · ');
+          const hasLeadingEmoji = /^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(bringText);
+          line1 = hasLeadingEmoji ? bringText : `👕 ${bringText}`;
+        } else if (summary.schoolClasses.length > 0) {
+          const firstTwo = summary.schoolClasses.slice(0, 2).map((c) => c.cell.subject).join('、');
+          line1 = `📚 ${summary.schoolClasses.length}節課 · ${firstTwo}`;
+        } else {
+          line1 = `☀️ ${scheduleDayTag}無正課安排`;
+        }
 
-      const line2Parts: string[] = [];
-      if (summary.dismissalInfo.time) {
-        line2Parts.push(`${summary.dismissalInfo.time}放學`);
+        const line2Parts: string[] = [];
+        if (summary.dismissalInfo.time) {
+          line2Parts.push(`${summary.dismissalInfo.time}放學`);
+        }
+        if (summary.events.length > 0) {
+          const ev = summary.events[0];
+          const pickupClean = ev.pickupDisplayText
+            ? ev.pickupDisplayText.replace(/^[\u{1F300}-\u{1FAFF}\s]+/u, '').trim()
+            : '';
+          const evText = `${ev.startTime ? `${ev.startTime} ` : ''}${ev.title}${pickupClean ? `｜${pickupClean}` : ''}`;
+          line2Parts.push(evText);
+        }
+        line2 = line2Parts.length > 0 ? `⏰ ${line2Parts.join(' · ')}` : '🏡 無課後與接送排程';
       }
-      if (summary.events.length > 0) {
-        const ev = summary.events[0];
-        const pickupClean = ev.pickupDisplayText
-          ? ev.pickupDisplayText.replace(/^[\u{1F300}-\u{1FAFF}\s]+/u, '').trim()
-          : '';
-        const evText = `${ev.startTime ? `${ev.startTime} ` : ''}${ev.title}${pickupClean ? `｜${pickupClean}` : ''}`;
-        line2Parts.push(evText);
-      }
-      line2 = line2Parts.length > 0 ? `⏰ ${line2Parts.join(' · ')}` : '🏡 無課後與接送排程';
     }
 
     // 第 3 列優先：點名給該學生（或全體家人）之未簽收家庭留言 > 個人待辦 > 考試倒數
@@ -494,6 +537,9 @@ export function extractWidgetSnapshot(
       memberId,
       memberName: rawName,
       timetableId: tt?.id,
+      timetableMode,
+      headerTitle,
+      posterBtnLabel,
       dayLabel: scheduleDayTag,
       line1,
       line2,

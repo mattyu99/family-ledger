@@ -17,6 +17,7 @@ import {
   Animated,
   Easing,
   Image,
+  BackHandler,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Updates from 'expo-updates';
@@ -143,11 +144,40 @@ let earlyBufferedQuickActionUrl: string | null = null;
 let earlyBufferedQuickActionObj: QuickActions.Action | null = null;
 let activeQuickActionUrlHandler: ((url: string) => void) | null = null;
 let activeQuickActionObjHandler: ((action: QuickActions.Action) => void) | null = null;
+let earlyInitialQuickLaunchDetected = false;
+try {
+  if (QuickActions?.initial && parseQuickAction(QuickActions.initial)) {
+    earlyInitialQuickLaunchDetected = true;
+  }
+} catch {}
+const quickLaunchDetectedListeners = new Set<() => void>();
+const notifyEarlyQuickLaunchDetected = () => {
+  if (earlyInitialQuickLaunchDetected) return;
+  earlyInitialQuickLaunchDetected = true;
+  quickLaunchDetectedListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {}
+  });
+};
 
 if (Platform.OS !== 'web') {
   try {
+    Linking.getInitialURL()
+      .then((url) => {
+        if (parseQuickActionUrlDetails(url)) {
+          notifyEarlyQuickLaunchDetected();
+        }
+      })
+      .catch(() => {});
+  } catch {}
+
+  try {
     Linking.addEventListener('url', (event: { url?: string }) => {
       if (!event?.url) return;
+      if (parseQuickActionUrlDetails(event.url)) {
+        notifyEarlyQuickLaunchDetected();
+      }
       if (activeQuickActionUrlHandler) {
         activeQuickActionUrlHandler(event.url);
       } else if (parseQuickActionUrlDetails(event.url)) {
@@ -161,6 +191,9 @@ if (Platform.OS !== 'web') {
   try {
     if (typeof QuickActions?.addListener === 'function') {
       QuickActions.addListener((action: QuickActions.Action) => {
+        if (parseQuickAction(action)) {
+          notifyEarlyQuickLaunchDetected();
+        }
         if (activeQuickActionObjHandler) {
           activeQuickActionObjHandler(action);
         } else if (parseQuickAction(action)) {
@@ -238,7 +271,30 @@ const AppContent: React.FC = () => {
     tick: number;
     memberId?: string;
   } | null>(null);
+  const [lifeAutoSelectCalendarMemberRequest, setLifeAutoSelectCalendarMemberRequest] = useState<{
+    tick: number;
+    memberId?: string;
+  } | null>(null);
   const pendingQuickActionMemberIdRef = useRef<string | undefined>(undefined);
+  const quickLaunchDirectModalRef = useRef<'timetable' | 'transit' | 'tx' | 'barcode' | null>(null);
+  const clearQuickLaunchDirectModal = useCallback(() => {
+    quickLaunchDirectModalRef.current = null;
+  }, []);
+  const triggerQuickLaunchHardwareBackExit = useCallback(
+    (expected: 'timetable' | 'transit' | 'tx' | 'barcode') => {
+      if (Platform.OS === 'android' && quickLaunchDirectModalRef.current === expected) {
+        quickLaunchDirectModalRef.current = null;
+        setTimeout(() => {
+          try {
+            BackHandler.exitApp();
+          } catch {}
+        }, 50);
+      } else {
+        quickLaunchDirectModalRef.current = null;
+      }
+    },
+    []
+  );
   useEffect(() => {
     if (activeTab !== 'life') {
       setLifeFocusMemoId(null);
@@ -807,28 +863,37 @@ const AppContent: React.FC = () => {
     closeAllOverlaysForQuickAction();
 
     if (kind === 'todo') {
+      quickLaunchDirectModalRef.current = null;
       setLifeSubTab('todo');
       setActiveTab('life');
       return;
     }
     if (kind === 'calendar') {
+      quickLaunchDirectModalRef.current = null;
+      if (options?.memberId) {
+        setLifeAutoSelectCalendarMemberRequest({ tick: Date.now(), memberId: options.memberId });
+      }
       setLifeSubTab('calendar');
       setActiveTab('life');
       return;
     }
     if (kind === 'timetable') {
+      quickLaunchDirectModalRef.current = 'timetable';
       setLifeSubTab('weekly');
       setActiveTab('life');
       setLifeAutoOpenPosterRequest({ tick: Date.now(), memberId: options?.memberId });
       return;
     }
     if (kind === 'transit') {
+      quickLaunchDirectModalRef.current = 'transit';
+      const targetMemberId = options?.memberId || undefined;
+      const isOtherMember = Boolean(targetMemberId && currentUser?.id && targetMemberId !== currentUser.id);
       setActiveTab('bills');
       const openTransit = () => {
         setReconcileAccountType('stored_value');
         setReconcileAccountId(undefined);
-        setReconcileModalScope('my');
-        setReconcileModalTargetMemberId(undefined);
+        setReconcileModalScope(isOtherMember ? 'all' : 'my');
+        setReconcileModalTargetMemberId(targetMemberId);
         setReconcileModalVisible(true);
       };
       if (needsDialogRelease) {
@@ -844,14 +909,17 @@ const AppContent: React.FC = () => {
 
     const openTarget = () => {
       if (kind === 'barcode') {
+        quickLaunchDirectModalRef.current = 'barcode';
         setMobileBarcodeInitialCode(undefined);
         setMobileBarcodeModalVisible(true);
         return;
       }
+      quickLaunchDirectModalRef.current = 'tx';
       const targetMode = kind === 'scan' ? 'expense' : kind;
       const shouldScan = kind === 'scan';
       setModalMode(targetMode);
       setModalRecipientId(undefined);
+      setModalDefaultPayerId(options?.memberId || undefined);
       setModalAutoOpenScanner(shouldScan);
       setModalResetKey(prev => prev + 1);
       setModalVisible(true);
@@ -865,7 +933,7 @@ const AppContent: React.FC = () => {
     } else {
       openTarget();
     }
-  }, [closeAllOverlaysForQuickAction]);
+  }, [closeAllOverlaysForQuickAction, currentUser?.id]);
 
   const dispatchQuickAction = useCallback((kind: QuickActionKind, options?: { memberId?: string }) => {
     if (isAppLockedRef.current || isPendingResumeLock()) {
@@ -1701,6 +1769,10 @@ const AppContent: React.FC = () => {
             }}
             autoOpenPosterRequest={lifeAutoOpenPosterRequest}
             onConsumeAutoOpenPoster={() => setLifeAutoOpenPosterRequest(null)}
+            autoSelectCalendarMemberRequest={lifeAutoSelectCalendarMemberRequest}
+            onConsumeAutoSelectCalendarMember={() => setLifeAutoSelectCalendarMemberRequest(null)}
+            onPosterClose={clearQuickLaunchDirectModal}
+            onPosterHardwareBackClose={() => triggerQuickLaunchHardwareBackExit('timetable')}
           />
         )}
 
@@ -1879,6 +1951,7 @@ const AppContent: React.FC = () => {
         <TouchableOpacity
           style={[styles.navItem, activeTab === 'transactions' && { borderTopColor: colors.brand.primary }]}
           onPress={() => {
+            clearQuickLaunchDirectModal();
             if (activeTab === 'transactions') {
               transactionsScrollYRef.current = 0;
               transactionsScrollRef.current?.scrollTo({ y: 0, animated: true });
@@ -1899,7 +1972,10 @@ const AppContent: React.FC = () => {
 
         <TouchableOpacity
           style={[styles.navItem, activeTab === 'life' && { borderTopColor: colors.brand.primary }]}
-          onPress={() => setActiveTab('life')}
+          onPress={() => {
+            clearQuickLaunchDirectModal();
+            setActiveTab('life');
+          }}
         >
           <View style={{ position: 'relative' }}>
             <Text style={styles.navIcon}>🗓️</Text>
@@ -1916,7 +1992,10 @@ const AppContent: React.FC = () => {
 
         <TouchableOpacity
           style={[styles.navItem, activeTab === 'analytics' && { borderTopColor: colors.brand.primary }]}
-          onPress={() => setActiveTab('analytics')}
+          onPress={() => {
+            clearQuickLaunchDirectModal();
+            setActiveTab('analytics');
+          }}
         >
           <Text style={styles.navIcon}>📊</Text>
           <Text
@@ -1930,7 +2009,10 @@ const AppContent: React.FC = () => {
 
         <TouchableOpacity
           style={[styles.navItem, activeTab === 'bills' && { borderTopColor: colors.brand.primary }]}
-          onPress={() => setActiveTab('bills')}
+          onPress={() => {
+            clearQuickLaunchDirectModal();
+            setActiveTab('bills');
+          }}
         >
           <View style={{ position: 'relative' }}>
             <Text style={styles.navIcon}>💳</Text>
@@ -1947,7 +2029,10 @@ const AppContent: React.FC = () => {
 
         <TouchableOpacity
           style={[styles.navItem, activeTab === 'family' && { borderTopColor: colors.brand.primary }]}
-          onPress={() => setActiveTab('family')}
+          onPress={() => {
+            clearQuickLaunchDirectModal();
+            setActiveTab('family');
+          }}
         >
           <Text style={styles.navIcon}>⚙️</Text>
           <Text
@@ -1980,6 +2065,7 @@ const AppContent: React.FC = () => {
         defaultTransferMemberId={modalTransferMemberId}
         defaultTransferCategory={modalTransferCategory}
         onSuccess={() => {
+          clearQuickLaunchDirectModal();
           if (isDemoLedger) {
             handleMarkQuestCompleted('quest_public_memo');
           }
@@ -1996,6 +2082,7 @@ const AppContent: React.FC = () => {
           setModalTransferCategory(undefined);
         }}
         onClose={() => {
+          clearQuickLaunchDirectModal();
           setModalVisible(false);
           setModalRecipientId(undefined);
           setModalDefaultPayerId(undefined);
@@ -2009,6 +2096,22 @@ const AppContent: React.FC = () => {
           setModalDefaultDemoPublicMemo(false);
           setModalTransferMemberId(undefined);
           setModalTransferCategory(undefined);
+        }}
+        onHardwareBackClose={() => {
+          setModalVisible(false);
+          setModalRecipientId(undefined);
+          setModalDefaultPayerId(undefined);
+          setModalDefaultNote(undefined);
+          setModalDefaultReminderDate(undefined);
+          setModalDefaultAmount(undefined);
+          setModalDefaultMerchant(undefined);
+          setModalLinkedMemoId(undefined);
+          setModalLinkedCompletionNote(undefined);
+          setModalAutoOpenScanner(false);
+          setModalDefaultDemoPublicMemo(false);
+          setModalTransferMemberId(undefined);
+          setModalTransferCategory(undefined);
+          triggerQuickLaunchHardwareBackExit('tx');
         }}
       />
 
@@ -2180,6 +2283,7 @@ const AppContent: React.FC = () => {
         visible={mobileBarcodeModalVisible}
         initialBarcode={mobileBarcodeInitialCode}
         onClose={() => {
+          clearQuickLaunchDirectModal();
           setMobileBarcodeModalVisible(false);
           setMobileBarcodeInitialCode(undefined);
           if (returnToAccountsAfterBarcodeRef.current) {
@@ -2189,6 +2293,22 @@ const AppContent: React.FC = () => {
             returnToCloudSyncAfterBarcodeRef.current = false;
             setCloudInvoiceModalVisible(true);
           }
+        }}
+        onHardwareBackClose={() => {
+          setMobileBarcodeModalVisible(false);
+          setMobileBarcodeInitialCode(undefined);
+          if (returnToAccountsAfterBarcodeRef.current) {
+            returnToAccountsAfterBarcodeRef.current = false;
+            setAccountsManageModalVisible(true);
+            clearQuickLaunchDirectModal();
+            return;
+          } else if (returnToCloudSyncAfterBarcodeRef.current) {
+            returnToCloudSyncAfterBarcodeRef.current = false;
+            setCloudInvoiceModalVisible(true);
+            clearQuickLaunchDirectModal();
+            return;
+          }
+          triggerQuickLaunchHardwareBackExit('barcode');
         }}
         onOpenManageBarcodes={() => {
           returnToCloudSyncAfterBarcodeRef.current = false;
@@ -2233,8 +2353,14 @@ const AppContent: React.FC = () => {
       <CreditCardReconciliationModal
         visible={reconcileModalVisible}
         onClose={() => {
+          clearQuickLaunchDirectModal();
           setReconcileModalVisible(false);
           setReconcileModalTargetMemberId(undefined);
+        }}
+        onHardwareBackClose={() => {
+          setReconcileModalVisible(false);
+          setReconcileModalTargetMemberId(undefined);
+          triggerQuickLaunchHardwareBackExit('transit');
         }}
         onEditTransaction={tx => setEditingTransaction(tx)}
         initialAccountType={reconcileAccountType}
@@ -2531,13 +2657,30 @@ const AppBootGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isLocalHydrated } = useLedger();
   const { isLoaded: isPrivacyLoaded } = usePrivacy();
 
-  const isQuickLaunch = useMemo(() => {
-    try {
-      return Boolean(QuickActions?.initial);
-    } catch {
-      return false;
+  const [isQuickLaunch, setIsQuickLaunch] = useState<boolean>(
+    () =>
+      earlyInitialQuickLaunchDetected ||
+      Boolean(earlyBufferedQuickActionUrl) ||
+      Boolean(earlyBufferedQuickActionObj)
+  );
+
+  useEffect(() => {
+    if (isQuickLaunch) return;
+    const onDetected = () => setIsQuickLaunch(true);
+    quickLaunchDetectedListeners.add(onDetected);
+    if (Platform.OS !== 'web') {
+      Linking.getInitialURL()
+        .then((url) => {
+          if (parseQuickActionUrlDetails(url)) {
+            notifyEarlyQuickLaunchDetected();
+          }
+        })
+        .catch(() => {});
     }
-  }, []);
+    return () => {
+      quickLaunchDetectedListeners.delete(onDetected);
+    };
+  }, [isQuickLaunch]);
 
   const nativeSplashActive = useMemo(() => isNativeSplashAvailable(), []);
   const hasHiddenSplashRef = useRef<boolean>(false);
@@ -2595,9 +2738,9 @@ const AppBootGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     return () => clearTimeout(fallbackTimer);
   }, [nativeSplashActive]);
 
-  // 交棒完成後，下方品牌標題與溫馨標語柔順上浮淡入，中央小豬圓圖保持原位不動
+  // 交棒完成後，下方品牌標題與溫馨標語柔順上浮淡入，中央小豬圓圖保持原位不動（快啟模式略過）
   useEffect(() => {
-    if (!handoffDone) return;
+    if (!handoffDone || isQuickLaunch) return;
     Animated.parallel([
       Animated.timing(textOpacity, {
         toValue: 1,
@@ -2612,13 +2755,23 @@ const AppBootGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         useNativeDriver: true,
       }),
     ]).start();
-  }, [handoffDone, textOpacity, textTranslateY]);
+  }, [handoffDone, isQuickLaunch, textOpacity, textTranslateY]);
 
-  // 自交棒完成起算停留時間，確保文字品牌頁清楚展示後再平滑淡出進主畫面
+  // 自交棒完成起算停留時間；桌面小工具／捷徑快啟則 0ms 立即進入目標畫面
   useEffect(() => {
-    if (!isBootReady || !handoffDone || hasStartedFadeRef.current) return;
-    const minHoldMs = isQuickLaunch ? 0 : 650;
-    const fadeMs = isQuickLaunch ? 160 : 240;
+    if (!isBootReady || hasStartedFadeRef.current) return;
+    if (isQuickLaunch) {
+      if (!hasHiddenSplashRef.current) {
+        hasHiddenSplashRef.current = true;
+        hideNativeSplash();
+      }
+      hasStartedFadeRef.current = true;
+      setOverlayVisible(false);
+      return;
+    }
+    if (!handoffDone) return;
+    const minHoldMs = 650;
+    const fadeMs = 240;
     const elapsed = Date.now() - handoffAtRef.current;
     const remainingMs = Math.max(0, minHoldMs - elapsed);
 
@@ -2668,45 +2821,49 @@ const AppBootGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
             backgroundColor={bootBgColor}
             translucent={true}
           />
-          {/* 1:1 還原 Android 12+ 原生開機圖幾何：螢幕正中央 192dp 正圓遮罩 + 200dp 內圖 */}
-          <View style={styles.bootCenterCircleSlot}>
-            <Image
-              source={require('./assets/android-icon-foreground.png')}
-              style={styles.bootIconImage}
-              resizeMode="contain"
-            />
-          </View>
-          <Animated.View
-            style={[
-              styles.bootTextBlock,
-              {
-                opacity: textOpacity,
-                transform: [{ translateY: textTranslateY }],
-              },
-            ]}
-          >
-            <RNText style={[styles.bootTitle, { color: colors.text.primary }]}>
-              甜心小管家
-            </RNText>
-            <View
-              style={[
-                styles.bootSubtitlePill,
-                {
-                  backgroundColor: colors.brand.primarySubtle,
-                  borderColor: colors.brand.primaryBorder,
-                },
-              ]}
-            >
-              <RNText style={[styles.bootSubtitleText, { color: colors.brand.primaryText }]}>
-                💖 一起守護家的日常
-              </RNText>
-            </View>
-          </Animated.View>
-          <Animated.View style={[styles.bootFooterWrap, { opacity: textOpacity }]}>
-            <RNText style={[styles.bootFooterText, { color: colors.text.muted }]}>
-              把生活點滴化作溫暖足跡 · v{APP_BASE_VERSION}
-            </RNText>
-          </Animated.View>
+          {/* 1:1 還原 Android 12+ 原生開機圖幾何：螢幕正中央正圓遮罩（快啟模式不重播品牌開機圖） */}
+          {!isQuickLaunch && (
+            <>
+              <View style={styles.bootCenterCircleSlot}>
+                <Image
+                  source={require('./assets/android-icon-foreground.png')}
+                  style={styles.bootIconImage}
+                  resizeMode="contain"
+                />
+              </View>
+              <Animated.View
+                style={[
+                  styles.bootTextBlock,
+                  {
+                    opacity: textOpacity,
+                    transform: [{ translateY: textTranslateY }],
+                  },
+                ]}
+              >
+                <RNText style={[styles.bootTitle, { color: colors.text.primary }]}>
+                  甜心小管家
+                </RNText>
+                <View
+                  style={[
+                    styles.bootSubtitlePill,
+                    {
+                      backgroundColor: colors.brand.primarySubtle,
+                      borderColor: colors.brand.primaryBorder,
+                    },
+                  ]}
+                >
+                  <RNText style={[styles.bootSubtitleText, { color: colors.brand.primaryText }]}>
+                    💖 一起守護家的日常
+                  </RNText>
+                </View>
+              </Animated.View>
+              <Animated.View style={[styles.bootFooterWrap, { opacity: textOpacity }]}>
+                <RNText style={[styles.bootFooterText, { color: colors.text.muted }]}>
+                  把生活點滴化作溫暖足跡 · v{APP_BASE_VERSION}
+                </RNText>
+              </Animated.View>
+            </>
+          )}
         </Animated.View>
       )}
     </View>

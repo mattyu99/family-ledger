@@ -416,9 +416,79 @@ describe('Android 桌面小工具快照萃取與待辦隱私分流測試 (widget
     expect(snapshot.studentCards && snapshot.studentCards.length).toBe(1);
     const card = snapshot.studentCards![0];
     expect(card.memberName).toBe('小寶');
+    expect(card.timetableMode).toBe('school');
+    expect(card.headerTitle).toContain('🎒 小寶');
+    expect(card.headerTitle).toContain('上學');
+    expect(card.posterBtnLabel).toBe('📅 一頁課表');
     expect(card.line1).toContain('穿體育服');
     expect(card.line3).toContain('放學直接去阿嬤家');
     expect(card.transitCardBalance).toBe(85);
     expect(card.transitCardLow).toBe(true);
+  });
+
+  it('成人純排程模式卡片應顯示「今日排程」與「一頁排程」，不誤用上學文案', () => {
+    const dadProfile = { id: 'user-dad', display_name: '智爸', avatar_url: '👨', role: 'owner' };
+    const dadMembers = [dadProfile, ...mockMembers];
+    const dadSchedule: any[] = [
+      {
+        id: 'tt-dad',
+        ledger_id: 'ledger-main-id',
+        member_id: 'user-dad',
+        title: '智爸日常排程',
+        mode: 'schedule',
+        preset: 'adult',
+        periods: [],
+        school_grid: {},
+        subject_rules: [],
+        daily_dismissal: {},
+        after_school_events: [],
+        day_overrides: [],
+        exam_countdowns: [],
+        is_archived: false,
+      },
+    ];
+    const snapshot = extractWidgetSnapshot(
+      mockLedger,
+      [],
+      dadMembers,
+      'user-dad',
+      [],
+      dadSchedule
+    );
+    expect(snapshot.studentCards && snapshot.studentCards.length).toBe(1);
+    const card = snapshot.studentCards![0];
+    expect(card.timetableMode).toBe('schedule');
+    expect(card.headerTitle).toContain('🗓️ 智爸');
+    expect(card.headerTitle).toContain('排程');
+    expect(card.headerTitle).not.toContain('上學');
+    expect(card.posterBtnLabel).toBe('📅 一頁排程');
+    expect(card.line1).not.toContain('無正課安排');
+    expect(card.line2).not.toContain('無課後與接送排程');
+
+    // 若有排程活動，3×2 行程分頁也應顯示 🗓️ 圖示而非 🎒（填入全週確保不受夜間切明日規則影響）
+    const allDays = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
+    const dadScheduleWithEvent: any[] = [
+      {
+        ...dadSchedule[0],
+        after_school_events: allDays.map((day) => ({
+          id: `ev-rehab-${day}`,
+          day,
+          startTime: '18:30',
+          endTime: '20:00',
+          title: '復健運動',
+          pickupMode: 'none',
+        })),
+      },
+    ];
+    const snapWithEv = extractWidgetSnapshot(
+      mockLedger,
+      [],
+      dadMembers,
+      'user-dad',
+      [],
+      dadScheduleWithEvent
+    );
+    expect(snapWithEv.scheduleItems && snapWithEv.scheduleItems[0].title).toContain('🗓️ 智爸');
+    expect(snapWithEv.studentCards![0].line1).toContain('復健運動');
   });
 });

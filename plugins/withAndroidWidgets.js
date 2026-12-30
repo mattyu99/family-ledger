@@ -2365,6 +2365,7 @@ public class StudentHubWidgetProvider extends AppWidgetProvider {
         int selectedIdx = prefs.getInt(KEY_INDEX_PREFIX + appWidgetId, 0);
 
         String headerText = "🎒 學生上學小管家";
+        String posterBtnLabel = "📅 一頁課表";
         String line1 = "☀️ 尚未建立家庭課表";
         String line2 = "🏡 開啟 App 即可設定週課表與接送";
         String line3 = "✨ 目前無特別交代事項";
@@ -2388,7 +2389,21 @@ public class StudentHubWidgetProvider extends AppWidgetProvider {
                             JSONObject c = cards.getJSONObject(safeIdx);
                             String name = c.optString("memberName", "學生");
                             String dayLabel = c.optString("dayLabel", "今日");
-                            headerText = "🎒 " + name + " · " + dayLabel + "上學";
+                            String ttMode = c.optString("timetableMode", "school");
+                            String customHeader = c.optString("headerTitle", "");
+                            if (!customHeader.isEmpty()) {
+                                headerText = customHeader;
+                            } else if ("schedule".equals(ttMode)) {
+                                headerText = "🗓️ " + name + " · " + dayLabel + "排程";
+                            } else {
+                                headerText = "🎒 " + name + " · " + dayLabel + "上學";
+                            }
+                            String customPosterBtn = c.optString("posterBtnLabel", "");
+                            if (!customPosterBtn.isEmpty()) {
+                                posterBtnLabel = customPosterBtn;
+                            } else if ("schedule".equals(ttMode)) {
+                                posterBtnLabel = "📅 一頁排程";
+                            }
                             line1 = c.optString("line1", line1);
                             line2 = c.optString("line2", line2);
                             line3 = c.optString("line3", line3);
@@ -2412,6 +2427,7 @@ public class StudentHubWidgetProvider extends AppWidgetProvider {
         views.setTextViewText(R.id.student_line_2, line2);
         views.setTextViewText(R.id.student_line_3, line3);
         views.setTextViewText(R.id.btn_student_transit, transitLabel);
+        views.setTextViewText(R.id.btn_student_poster, posterBtnLabel);
         views.setInt(R.id.btn_student_transit, "setBackgroundResource", transitLow ? R.drawable.widget_student_pill_low_bg : R.drawable.widget_btn_bg);
         views.setTextColor(R.id.btn_student_transit, transitLow ? 0xFFFDBA74 : 0xFF7DD3FC);
 
@@ -2437,16 +2453,18 @@ public class StudentHubWidgetProvider extends AppWidgetProvider {
             PendingIntent.getBroadcast(context, 401, refreshIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
         );
 
-        String posterUri = targetMemberId.isEmpty()
-            ? "familyledger://quick-action?mode=timetable"
-            : "familyledger://quick-action?mode=timetable&memberId=" + Uri.encode(targetMemberId);
+        String memberQuery = targetMemberId.isEmpty() ? "" : "&memberId=" + Uri.encode(targetMemberId);
+        String calendarUri = "familyledger://quick-action?mode=calendar" + memberQuery;
+        String transitUri = "familyledger://quick-action?mode=transit" + memberQuery;
+        String expenseUri = "familyledger://quick-action?mode=expense" + memberQuery;
+        String posterUri = "familyledger://quick-action?mode=timetable" + memberQuery;
 
-        setupClick(context, views, R.id.student_body_container, posterUri, appWidgetId * 10 + 1);
-        setupClick(context, views, R.id.student_line_1, posterUri, appWidgetId * 10 + 2);
-        setupClick(context, views, R.id.student_line_2, posterUri, appWidgetId * 10 + 3);
-        setupClick(context, views, R.id.student_line_3, posterUri, appWidgetId * 10 + 4);
-        setupClick(context, views, R.id.btn_student_transit, "familyledger://quick-action?mode=transit", appWidgetId * 10 + 5);
-        setupClick(context, views, R.id.btn_student_expense, "familyledger://quick-action?mode=expense", appWidgetId * 10 + 6);
+        setupClick(context, views, R.id.student_body_container, calendarUri, appWidgetId * 10 + 1);
+        setupClick(context, views, R.id.student_line_1, calendarUri, appWidgetId * 10 + 2);
+        setupClick(context, views, R.id.student_line_2, calendarUri, appWidgetId * 10 + 3);
+        setupClick(context, views, R.id.student_line_3, calendarUri, appWidgetId * 10 + 4);
+        setupClick(context, views, R.id.btn_student_transit, transitUri, appWidgetId * 10 + 5);
+        setupClick(context, views, R.id.btn_student_expense, expenseUri, appWidgetId * 10 + 6);
         setupClick(context, views, R.id.btn_student_poster, posterUri, appWidgetId * 10 + 8);
 
         appWidgetManager.updateAppWidget(appWidgetId, views);
