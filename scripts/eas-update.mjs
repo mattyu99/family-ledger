@@ -3,7 +3,9 @@ import fs from 'fs';
 import path from 'path';
 import { spawnSync, execSync } from 'child_process';
 
-const args = process.argv.slice(2);
+const rawArgs = process.argv.slice(2);
+const skipTypecheck = rawArgs.includes('--skip-typecheck');
+const args = rawArgs.filter((arg) => arg !== '--skip-typecheck');
 
 // 檢查是否已有 --message 或 -m 參數，或只是查詢 --help
 const isHelp = args.some(arg => arg === '--help' || arg === '-h');
@@ -31,8 +33,21 @@ if (!hasMessage) {
 
     defaultMessage = commitMsg ? `v${fullVersion}: ${commitMsg}` : `v${fullVersion} OTA update`;
   } catch (err) {
-    defaultMessage = 'v1.0.20.83 OTA update';
+    defaultMessage = 'v1.0.20.84 OTA update';
   }
+}
+
+if (!isHelp && !skipTypecheck) {
+  console.log('🔍 發布前執行 TypeScript 型別檢查 (tsc --noEmit)...');
+  const typecheckResult = spawnSync('npx', ['tsc', '--noEmit'], {
+    stdio: 'inherit',
+    env: process.env,
+  });
+  if (typecheckResult.status !== 0) {
+    console.error('❌ 型別檢查未通過，已中止 EAS Update 推播，請先修復上述錯誤後再發布！');
+    process.exit(typecheckResult.status ?? 1);
+  }
+  console.log('✅ 型別檢查通過，繼續執行 EAS Update 推播...');
 }
 
 const commandArgs = [
