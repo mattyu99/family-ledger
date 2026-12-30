@@ -179,10 +179,11 @@ export const CloudLedgerManagerModal: React.FC<CloudLedgerManagerModalProps> = (
                   </TouchableOpacity>
 
                   <Text style={styles.quotaSub}>
-                    約 {quota.dbUsedMb} MB / {quota.dbMaxMb} MB (剩餘約 {quota.dbMaxMb - quota.dbUsedMb} MB · {100 - quota.dbUsedPercent}% 可用)
+                    {quota.isEstimated ? '估算 ' : '約 '}
+                    {quota.dbUsedMb} MB / {quota.dbMaxMb} MB (剩餘約 {Math.max(0, Number((quota.dbMaxMb - quota.dbUsedMb).toFixed(1)))} MB · {Math.max(0, 100 - quota.dbUsedPercent)}% 可用)
                   </Text>
                   <View style={styles.quotaBarTrack}>
-                    <View style={[styles.quotaBarFill, { width: `${quota.dbUsedPercent}%` }]} />
+                    <View style={[styles.quotaBarFill, { width: `${Math.max(1.5, Math.min(100, quota.dbUsedPercent))}%` }]} />
                   </View>
 
                   {quotaExpanded && (
@@ -191,13 +192,16 @@ export const CloudLedgerManagerModal: React.FC<CloudLedgerManagerModalProps> = (
                         <View style={{ flex: 1 }}>
                           <Text style={styles.quotaTitle}>📦 雲端電子帳單 Storage</Text>
                           <Text style={styles.quotaSub}>
-                            約 {quota.storageUsedMb} MB / {quota.storageMaxMb} MB (剩餘約 {quota.storageMaxMb - 1} MB)
+                            {quota.isEstimated ? '估算 ' : '約 '}
+                            {quota.storageUsedMb} MB / {quota.storageMaxMb} MB (剩餘約 {Math.max(0, Number((quota.storageMaxMb - quota.storageUsedMb).toFixed(1)))} MB)
                           </Text>
                         </View>
-                        <Text style={styles.quotaPercentText}>&lt; 0.1%</Text>
+                        <Text style={styles.quotaPercentText}>
+                          {quota.storageUsedPercent < 0.1 ? '< 0.1%' : `${quota.storageUsedPercent}%`}
+                        </Text>
                       </View>
                       <View style={styles.quotaBarTrack}>
-                        <View style={[styles.quotaBarFill, { width: '1.5%', backgroundColor: '#10B981' }]} />
+                        <View style={[styles.quotaBarFill, { width: `${Math.max(1.5, Math.min(100, quota.storageUsedPercent))}%`, backgroundColor: '#10B981' }]} />
                       </View>
 
                       {/* 統計膠囊列 */}

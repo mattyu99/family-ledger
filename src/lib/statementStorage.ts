@@ -1,11 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getSupabaseUrl, getSupabaseAnonKey, supabase } from './supabase';
+import { getSupabaseUrl, getSupabaseAnonKey, getScopedStorageKey, supabase } from './supabase';
 import { PaymentAccount } from '../types/database';
 import { detectIssuerBank, getSiblingCardIdsInGroup } from './bankIssuer';
 
 export const STATEMENT_BUCKET = 'statements';
-
-export const getStorageServiceToken = (): string => '';
 
 export interface StatementFile {
   path: string;          // 儲存桶完整路徑：`${ledgerId}/${targetId}/${fileName}`
@@ -29,8 +27,10 @@ export interface StatementFile {
 export type CreditCardStatementFile = StatementFile;
 
 
-const getStatementCacheKey = (ledgerId: string) => `@family_ledger_statements_${ledgerId}`;
-const getRecurringStatementCacheKey = (ledgerId: string) => `@family_ledger_recurring_statements_${ledgerId}`;
+const getStatementCacheKey = (ledgerId: string) =>
+  getScopedStorageKey(`@family_ledger_statements_${ledgerId}`);
+const getRecurringStatementCacheKey = (ledgerId: string) =>
+  getScopedStorageKey(`@family_ledger_recurring_statements_${ledgerId}`);
 
 // 週期扣款規則之 Storage targetId 格式
 export const getRuleTargetId = (ruleId: string): string => `rule_${ruleId}`;

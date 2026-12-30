@@ -7,7 +7,7 @@ import {
   isDemoLedgerId,
   upgradeLegacyDemoTimetables,
 } from '../constants/sweethomeDemo';
-import { getScopedStorageKey, getSupabaseAnonKey, getSupabaseUrl } from '../lib/supabase';
+import { getScopedStorageKey } from '../lib/supabase';
 import {
   cloneTimetableForNewTerm,
   deserializeTimetableFromCloudRow,
@@ -120,27 +120,6 @@ export function useLedgerTimetables({
                 .order('sort_order', { ascending: true });
               if (!tableErr && Array.isArray(tableData)) {
                 cloudRows = tableData;
-              } else {
-                try {
-                  const anonKey = getSupabaseAnonKey();
-                  const res = await fetch(
-                    `${getSupabaseUrl()}/rest/v1/ledger_timetables?ledger_id=eq.${encodeURIComponent(
-                      targetLedgerId
-                    )}&select=*&order=is_archived.asc,sort_order.asc`,
-                    {
-                      headers: {
-                        apikey: anonKey,
-                        Authorization: `Bearer ${anonKey}`,
-                      },
-                    }
-                  );
-                  if (res.ok) {
-                    const restRows = await res.json();
-                    if (Array.isArray(restRows)) {
-                      cloudRows = restRows;
-                    }
-                  }
-                } catch {}
               }
             }
 

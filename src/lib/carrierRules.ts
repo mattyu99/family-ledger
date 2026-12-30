@@ -2,10 +2,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CarrierRule } from '../types/database';
 import { STORAGE_KEYS } from '../constants/ledgerDefaults';
 import { generateUUID } from './uuid';
-import { supabase, isSupabaseConfigured } from './supabase';
+import { supabase, isSupabaseConfigured, getScopedStorageKey } from './supabase';
 
 export const getCarrierRulesStorageKey = (ledgerId: string): string => {
-  return `${STORAGE_KEYS.CARRIER_RULES || '@family_ledger_carrier_rules'}_${ledgerId}`;
+  return getScopedStorageKey(`${STORAGE_KEYS.CARRIER_RULES || '@family_ledger_carrier_rules'}_${ledgerId}`);
 };
 
 /**

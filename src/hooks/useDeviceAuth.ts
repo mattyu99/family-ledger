@@ -10,7 +10,7 @@ import { STORAGE_KEYS } from '../constants/ledgerDefaults';
 import { isDemoLedgerId, SWEETHOME_MEMBERS } from '../constants/sweethomeDemo';
 import { checkBiometricsCapability, authenticateWithBiometrics } from '../lib/biometrics';
 import { hashPinForOffline, verifyOfflinePinHash } from '../lib/pinHash';
-import { getSupabaseUrl, getSupabaseAnonKey, getScopedStorageKey } from '../lib/supabase';
+import { getScopedStorageKey } from '../lib/supabase';
 // supabaseAdmin removed for zero-token architecture
 
 export interface UseDeviceAuthProps {
@@ -307,8 +307,6 @@ export function useDeviceAuth({
   const fetchCloudDevicesWithFallback = useCallback(async (lId: string): Promise<MemberDevice[] | null> => {
     if (!isConfigured || !lId || isDemoLedgerId(lId)) return null;
     let clientRows: MemberDevice[] | null = null;
-    let anonRows: MemberDevice[] | null = null;
-
     try {
       const { data, error } = await supabase
         .from('member_devices')
@@ -322,33 +320,10 @@ export function useDeviceAuth({
       console.warn('客戶端讀取成員裝置清單異常:', e);
     }
 
-    if (!clientRows || clientRows.length <= 1) {
-      try {
-        const anonKey = getSupabaseAnonKey();
-        const res = await fetch(
-          `${getSupabaseUrl()}/rest/v1/member_devices?ledger_id=eq.${encodeURIComponent(lId)}&select=*&order=last_active_at.desc`,
-          {
-            headers: {
-              apikey: anonKey,
-              Authorization: `Bearer ${anonKey}`,
-            },
-          }
-        );
-        if (res.ok) {
-          const d = await res.json();
-          if (Array.isArray(d)) {
-            anonRows = d as MemberDevice[];
-          }
-        }
-      } catch (fallbackErr) {
-        console.warn('穿透拉取成員裝置清單失敗:', fallbackErr);
-      }
-    }
-
-    if (!clientRows && !anonRows) return null;
+    if (!clientRows) return null;
 
     const mergedMap = new Map<string, MemberDevice>();
-    for (const row of [...(anonRows || []), ...(clientRows || [])]) {
+    for (const row of clientRows) {
       if (!row || !row.device_id) continue;
       if (row.ledger_id && row.ledger_id !== lId) continue;
       const existing = mergedMap.get(row.device_id);
@@ -531,7 +506,7 @@ export function useDeviceAuth({
             last_active_at: nowIso,
           };
 
-          let { data: upsertedRows, error: upsertErr } = await supabase
+          let { error: upsertErr } = await supabase
             .from('member_devices')
             .upsert(payloadWithPush, { onConflict: 'ledger_id,device_id' })
             .select('id');
@@ -543,45 +518,10 @@ export function useDeviceAuth({
               .upsert(payloadBase, { onConflict: 'ledger_id,device_id' })
               .select('id');
             upsertErr = fallbackRes.error;
-            upsertedRows = fallbackRes.data;
           }
 
-          // 若因跨裝置 Session RLS 導致客戶端 upsert 失敗或靜默 0 筆，自動透過 anon REST 進行穿透登記
-          if (upsertErr || !upsertedRows || upsertedRows.length === 0) {
-            try {
-              const supabaseUrl = getSupabaseUrl();
-              const anonKey = getSupabaseAnonKey();
-              let anonRes = await fetch(
-                `${supabaseUrl}/rest/v1/member_devices?on_conflict=ledger_id,device_id`,
-                {
-                  method: 'POST',
-                  headers: {
-                    apikey: anonKey,
-                    Authorization: `Bearer ${anonKey}`,
-                    'Content-Type': 'application/json',
-                    Prefer: 'resolution=merge-duplicates,return=minimal',
-                  },
-                  body: JSON.stringify(payloadWithPush),
-                }
-              );
-              if (!anonRes.ok) {
-                await fetch(
-                  `${supabaseUrl}/rest/v1/member_devices?on_conflict=ledger_id,device_id`,
-                  {
-                    method: 'POST',
-                    headers: {
-                      apikey: anonKey,
-                      Authorization: `Bearer ${anonKey}`,
-                      'Content-Type': 'application/json',
-                      Prefer: 'resolution=merge-duplicates,return=minimal',
-                    },
-                    body: JSON.stringify(payloadBase),
-                  }
-                );
-              }
-            } catch (anonUpsertErr) {
-              console.warn('穿透登記裝置心跳失敗:', anonUpsertErr);
-            }
+          if (upsertErr) {
+            console.warn('雲端登記裝置心跳未完成:', upsertErr.message || upsertErr);
           }
 
           const cloudData = await fetchCloudDevicesWithFallback(lId);
@@ -616,22 +556,14 @@ export function useDeviceAuth({
       const lId = currentLedger.id;
       if (isConfigured && !isDemoLedgerId(lId)) {
         try {
-          await supabase
+          const { error: delErr } = await supabase
             .from('member_devices')
             .delete()
             .eq('ledger_id', lId)
             .eq('device_id', targetDeviceId);
-          const anonKey = getSupabaseAnonKey();
-          await fetch(
-            `${getSupabaseUrl()}/rest/v1/member_devices?ledger_id=eq.${encodeURIComponent(lId)}&device_id=eq.${encodeURIComponent(targetDeviceId)}`,
-            {
-              method: 'DELETE',
-              headers: {
-                apikey: anonKey,
-                Authorization: `Bearer ${anonKey}`,
-              },
-            }
-          );
+          if (delErr) {
+            console.warn('雲端刪除成員裝置失敗:', delErr.message || delErr);
+          }
         } catch (e) {
           console.warn('雲端刪除成員裝置失敗:', e);
         }

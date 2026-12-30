@@ -24,6 +24,7 @@ import { loadCarrierRules, persistCarrierRules } from '../lib/carrierRules';
 import { serializeTimetableToCloudRow } from '../lib/timetable';
 import { DEFAULT_PAYMENT_METHODS } from '../lib/payment';
 import { decodeInvoiceTag, encodeInvoiceTag, formatInvoiceNumber, stripInvoiceTag } from '../lib/invoice';
+import { getScopedStorageKey } from '../lib/supabase';
 import {
   StatementFile,
   loadCachedStatements,
@@ -737,7 +738,7 @@ export const executeLedgerRestore = async ({
       }
 
       setMembers(nextMembers);
-      await AsyncStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(nextMembers));
+      await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.MEMBERS), JSON.stringify(nextMembers));
       if (currentLedger?.id) {
         await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${currentLedger.id}`, JSON.stringify(nextMembers));
       }
@@ -794,7 +795,7 @@ export const executeLedgerRestore = async ({
       const updatedAliasMap = buildMemberAliasMap(nextMembers, nextMembers);
       activeAliasMap = updatedAliasMap;
       setMemberAliasMap(updatedAliasMap);
-      await AsyncStorage.setItem(STORAGE_KEYS.ALIAS_MAP, JSON.stringify(updatedAliasMap));
+      await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.ALIAS_MAP), JSON.stringify(updatedAliasMap));
       if (currentLedger?.id) {
         await AsyncStorage.setItem(`${STORAGE_KEYS.ALIAS_MAP}_${currentLedger.id}`, JSON.stringify(updatedAliasMap));
       }
@@ -913,7 +914,7 @@ export const executeLedgerRestore = async ({
       });
 
       setCategories(nextCategories);
-      await AsyncStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(nextCategories));
+      await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(nextCategories));
       if (currentLedger?.id) {
         await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${currentLedger.id}`, JSON.stringify(nextCategories));
       }
@@ -1275,7 +1276,7 @@ export const executeLedgerRestore = async ({
 
     deletedTxIdsRef.current.clear();
     try {
-      await AsyncStorage.removeItem(STORAGE_KEYS.DELETED_TX_IDS);
+      await AsyncStorage.removeItem(getScopedStorageKey(STORAGE_KEYS.DELETED_TX_IDS));
       await AsyncStorage.removeItem(`${STORAGE_KEYS.DELETED_TX_IDS}_${targetLedgerId}`);
       if (isRealCloud) {
         await supabase.from('deleted_transactions').delete().eq('ledger_id', targetLedgerId);
@@ -2111,7 +2112,7 @@ export function useLedgerBackup({
     const nowIso = new Date().toISOString();
     setLastBackupAt(nowIso);
     try {
-      await AsyncStorage.setItem(STORAGE_KEYS.LAST_BACKUP_AT, nowIso);
+      await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.LAST_BACKUP_AT), nowIso);
     } catch {}
   }, []);
 
@@ -2120,7 +2121,7 @@ export function useLedgerBackup({
     setAutoBackupInterval(intervalDays);
     try {
       await AsyncStorage.setItem(
-        STORAGE_KEYS.AUTO_BACKUP_CONFIG,
+        getScopedStorageKey(STORAGE_KEYS.AUTO_BACKUP_CONFIG),
         JSON.stringify({ enabled, intervalDays })
       );
     } catch {}

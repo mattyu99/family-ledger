@@ -3,7 +3,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LedgerBudget, Profile, Transaction, Category } from '../types/database';
 import { STORAGE_KEYS } from '../constants/ledgerDefaults';
 import { isDemoLedgerId } from '../constants/sweethomeDemo';
-import { getSupabaseUrl, getSupabaseAnonKey } from '../lib/supabase';
 import {
   getTransferFeeAmount,
   resolveTransferFeeCategory,
@@ -79,40 +78,16 @@ export function useLedgerBudget({
       const localMap = await multiGetAsMap([visKey, key]);
       hydrateBudgetCacheFromRaw(targetLedgerId, localMap[key] ?? null, localMap[visKey] ?? null);
 
-      // 嘗試同步雲端 (若 Supabase 有 ledger_budgets 表，具備雙軌 anon 穿透備援)
+      // 嘗試同步雲端 (標準 Supabase Client 查詢)
       if (isConfigured && supabase && !isDemoLedgerId(targetLedgerId)) {
         try {
-          let budgetRow: any = null;
-          const { data, error } = await supabase
+          const { data: budgetRow, error } = await supabase
             .from('ledger_budgets')
             .select('*')
             .eq('ledger_id', targetLedgerId)
             .maybeSingle();
 
-          if (!error && data) {
-            budgetRow = data;
-          } else {
-            try {
-              const anonKey = getSupabaseAnonKey();
-              const res = await fetch(
-                `${getSupabaseUrl()}/rest/v1/ledger_budgets?ledger_id=eq.${encodeURIComponent(targetLedgerId)}&select=*&limit=1`,
-                {
-                  headers: {
-                    apikey: anonKey,
-                    Authorization: `Bearer ${anonKey}`,
-                  },
-                }
-              );
-              if (res.ok) {
-                const rows = await res.json();
-                if (Array.isArray(rows) && rows.length > 0) {
-                  budgetRow = rows[0];
-                }
-              }
-            } catch {}
-          }
-
-          if (budgetRow) {
+          if (!error && budgetRow) {
             const cloudBudget: LedgerBudget = {
               id: budgetRow.id,
               ledger_id: budgetRow.ledger_id,
@@ -218,23 +193,13 @@ export function useLedgerBudget({
           member_budgets: merged.member_budgets,
           updated_at: merged.updated_at,
         };
-        const { data: upserted, error: upsertErr } = await supabase
+        const { error: upsertErr } = await supabase
           .from('ledger_budgets')
           .upsert(budgetPayload, { onConflict: 'ledger_id' })
           .select('id');
 
-        if (upsertErr || !upserted || upserted.length === 0) {
-          const anonKey = getSupabaseAnonKey();
-          await fetch(`${getSupabaseUrl()}/rest/v1/ledger_budgets?on_conflict=ledger_id`, {
-            method: 'POST',
-            headers: {
-              apikey: anonKey,
-              Authorization: `Bearer ${anonKey}`,
-              'Content-Type': 'application/json',
-              Prefer: 'resolution=merge-duplicates,return=minimal',
-            },
-            body: JSON.stringify(budgetPayload),
-          });
+        if (upsertErr) {
+          console.warn('雲端更新預算失敗:', upsertErr.message || upsertErr);
         }
       } catch {
         // 若雲端尚未建表則維持本機運作

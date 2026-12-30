@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { supabase, getSupabaseUrl, getSupabaseAnonKey, isCustomSupabaseBackend } from './supabase';
+import { supabase, getSupabaseUrl, getSupabaseAnonKey, isCustomSupabaseBackend, getScopedStorageKey } from './supabase';
 import { getDeviceId, getDeviceName, getDevicePlatform } from './device';
 import { SWEETHOME_LEDGER_ID, SWEETHOME_MEMBERS } from '../constants/sweethomeDemo';
 import { APP_FULL_VERSION } from '../constants/version';
@@ -77,7 +77,17 @@ export async function shouldExcludeFromDemoAnalytics(options?: {
     if (options?.inAdminMode) {
       return true;
     }
-    const savedAdminMode = await AsyncStorage.getItem('@family_ledger_admin_mode');
+    const getItemScopedWithFallback = async (baseKey: string): Promise<string | null> => {
+      const scoped = getScopedStorageKey(baseKey);
+      const val = await AsyncStorage.getItem(scoped);
+      if (val !== null && val !== undefined) return val;
+      if (scoped !== baseKey) {
+        return AsyncStorage.getItem(baseKey);
+      }
+      return null;
+    };
+
+    const savedAdminMode = await getItemScopedWithFallback('@family_ledger_admin_mode');
     if (savedAdminMode === 'true') {
       return true;
     }
@@ -89,7 +99,7 @@ export async function shouldExcludeFromDemoAnalytics(options?: {
     }
 
     // 檢查本機儲存的使用者帳號資訊
-    const savedUserStr = await AsyncStorage.getItem(STORAGE_KEYS.CURRENT_USER);
+    const savedUserStr = await getItemScopedWithFallback(STORAGE_KEYS.CURRENT_USER);
     if (savedUserStr) {
       try {
         const savedUser = JSON.parse(savedUserStr);
@@ -104,7 +114,7 @@ export async function shouldExcludeFromDemoAnalytics(options?: {
       return true;
     }
 
-    const savedLedgerStr = await AsyncStorage.getItem(STORAGE_KEYS.LEDGER);
+    const savedLedgerStr = await getItemScopedWithFallback(STORAGE_KEYS.LEDGER);
     if (savedLedgerStr) {
       try {
         const savedLedger = JSON.parse(savedLedgerStr);
@@ -114,7 +124,7 @@ export async function shouldExcludeFromDemoAnalytics(options?: {
       } catch {}
     }
 
-    const knownLedgersStr = await AsyncStorage.getItem('@family_ledger_known_ledgers');
+    const knownLedgersStr = await getItemScopedWithFallback('@family_ledger_known_ledgers');
     if (knownLedgersStr) {
       try {
         const knowns = JSON.parse(knownLedgersStr);

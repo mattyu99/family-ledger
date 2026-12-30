@@ -1,4 +1,4 @@
-import { supabase, getSupabaseUrl, getSupabaseAnonKey } from './supabase';
+import { supabase } from './supabase';
 import { isRealAuthEmail } from './ledgerUtils';
 
 export interface CloudLedgerMemberInfo {
@@ -36,6 +36,56 @@ export interface CloudDatabaseQuota {
   totalLedgers: number;
   ghostLedgers: number;
   activeLedgers: number;
+  isEstimated?: boolean;
+}
+
+export function buildCloudDatabaseQuota(
+  summaries: CloudLedgerSummary[],
+  rpcQuota?: {
+    dbUsedMb?: number;
+    dbMaxMb?: number;
+    storageUsedMb?: number;
+    storageMaxMb?: number;
+    ghostCount?: number;
+    activeCount?: number;
+  }
+): CloudDatabaseQuota {
+  const dbMaxMb = Number(rpcQuota?.dbMaxMb) > 0 ? Number(rpcQuota?.dbMaxMb) : 500;
+  const storageMaxMb = Number(rpcQuota?.storageMaxMb) > 0 ? Number(rpcQuota?.storageMaxMb) : 1024;
+  const totalTx = summaries.reduce((sum, s) => sum + (Number(s.txCount) || 0), 0);
+  const totalMembers = summaries.reduce((sum, s) => sum + (Number(s.memberCount) || 0), 0);
+
+  const hasRealDb =
+    typeof rpcQuota?.dbUsedMb === 'number' && Number.isFinite(rpcQuota.dbUsedMb) && rpcQuota.dbUsedMb >= 0;
+  const hasRealStorage =
+    typeof rpcQuota?.storageUsedMb === 'number' &&
+    Number.isFinite(rpcQuota.storageUsedMb) &&
+    rpcQuota.storageUsedMb >= 0;
+
+  const dbUsedMb = hasRealDb
+    ? Number(Math.min(dbMaxMb, rpcQuota!.dbUsedMb!).toFixed(2))
+    : Number(
+        Math.min(dbMaxMb, Math.max(0.5, 4 + summaries.length * 0.15 + totalTx * 0.002 + totalMembers * 0.02)).toFixed(2)
+      );
+  const storageUsedMb = hasRealStorage
+    ? Number(Math.min(storageMaxMb, rpcQuota!.storageUsedMb!).toFixed(2))
+    : Number(Math.min(storageMaxMb, Math.max(0.05, summaries.length * 0.05 + totalTx * 0.0005)).toFixed(2));
+
+  const ghostCount = rpcQuota?.ghostCount ?? summaries.filter((s) => s.isGhost).length;
+  const activeCount = rpcQuota?.activeCount ?? summaries.filter((s) => s.txCount > 0).length;
+
+  return {
+    dbMaxMb,
+    dbUsedMb,
+    dbUsedPercent: Math.min(100, Math.max(1, Math.round((dbUsedMb / dbMaxMb) * 100))),
+    storageMaxMb,
+    storageUsedMb,
+    storageUsedPercent: Number(Math.min(100, Math.max(0.01, (storageUsedMb / storageMaxMb) * 100)).toFixed(2)),
+    totalLedgers: summaries.length,
+    ghostLedgers: ghostCount,
+    activeLedgers: activeCount,
+    isEstimated: !(hasRealDb && hasRealStorage),
+  };
 }
 
 /**
@@ -259,23 +309,6 @@ async function fetchWebFallbackSummaries(
 
       if (Array.isArray(clientDevs) && clientDevs.length > 0) {
         devices = clientDevs;
-      } else {
-        try {
-          const anonKey = getSupabaseAnonKey();
-          const res = await fetch(
-            `${getSupabaseUrl()}/rest/v1/member_devices?select=ledger_id,last_active_at&order=last_active_at.desc`,
-            {
-              headers: {
-                apikey: anonKey,
-                Authorization: `Bearer ${anonKey}`,
-              },
-            }
-          );
-          if (res.ok) {
-            const anonDevs = await res.json();
-            if (Array.isArray(anonDevs)) devices = anonDevs;
-          }
-        } catch {}
       }
 
       if (Array.isArray(devices)) {
@@ -296,26 +329,12 @@ async function fetchWebFallbackSummaries(
       }
     } catch {}
 
-    // 4. 嘗試直接查 ledgers 表（具備 anon REST 備援）
+    // 4. 嘗試以標準授權連線查詢 ledgers 表
     try {
       let rawLedgers: any[] | null = null;
       const { data: clientLedgers } = await supabase.from('ledgers').select('*');
       if (Array.isArray(clientLedgers) && clientLedgers.length > 0) {
         rawLedgers = clientLedgers;
-      } else {
-        try {
-          const anonKey = getSupabaseAnonKey();
-          const res = await fetch(`${getSupabaseUrl()}/rest/v1/ledgers?select=*`, {
-            headers: {
-              apikey: anonKey,
-              Authorization: `Bearer ${anonKey}`,
-            },
-          });
-          if (res.ok) {
-            const anonLedgers = await res.json();
-            if (Array.isArray(anonLedgers)) rawLedgers = anonLedgers;
-          }
-        } catch {}
       }
       if (Array.isArray(rawLedgers) && rawLedgers.length > 0) {
         for (const rl of rawLedgers) {
@@ -344,37 +363,14 @@ async function fetchWebFallbackSummaries(
     } catch {}
 
     const summaries = Array.from(ledgerMap.values());
-    const ghostCount = summaries.filter(s => s.isGhost).length;
-    const activeCount = summaries.filter(s => s.txCount > 0).length;
-
-    const quota: CloudDatabaseQuota = {
-      dbMaxMb: 500,
-      dbUsedMb: 35,
-      dbUsedPercent: 7,
-      storageMaxMb: 1024,
-      storageUsedMb: 0.67,
-      storageUsedPercent: 0.07,
-      totalLedgers: summaries.length,
-      ghostLedgers: ghostCount,
-      activeLedgers: activeCount,
-    };
+    const quota = buildCloudDatabaseQuota(summaries);
 
     return { ledgers: summaries, quota };
   } catch (err) {
     console.warn('fetchWebFallbackSummaries error:', err);
     return {
       ledgers: [],
-      quota: {
-        dbMaxMb: 500,
-        dbUsedMb: 35,
-        dbUsedPercent: 7,
-        storageMaxMb: 1024,
-        storageUsedMb: 0.67,
-        storageUsedPercent: 0.07,
-        totalLedgers: 0,
-        ghostLedgers: 0,
-        activeLedgers: 0,
-      },
+      quota: buildCloudDatabaseQuota([]),
     };
   }
 }
@@ -426,20 +422,14 @@ export async function fetchCloudLedgersSummary(knownLedgers: any[] = []): Promis
         };
       });
 
-      const ghostCount = rpcData.ghostCount ?? summaries.filter(s => s.isGhost).length;
-      const activeCount = rpcData.activeCount ?? summaries.filter(s => s.txCount > 0).length;
-
-      const quota: CloudDatabaseQuota = {
-        dbMaxMb: 500,
-        dbUsedMb: 35,
-        dbUsedPercent: 7,
-        storageMaxMb: 1024,
-        storageUsedMb: 0.67,
-        storageUsedPercent: 0.07,
-        totalLedgers: summaries.length,
-        ghostLedgers: ghostCount,
-        activeLedgers: activeCount,
-      };
+      const quota = buildCloudDatabaseQuota(summaries, {
+        dbUsedMb: typeof rpcData.dbUsedMb === 'number' ? rpcData.dbUsedMb : undefined,
+        dbMaxMb: typeof rpcData.dbMaxMb === 'number' ? rpcData.dbMaxMb : undefined,
+        storageUsedMb: typeof rpcData.storageUsedMb === 'number' ? rpcData.storageUsedMb : undefined,
+        storageMaxMb: typeof rpcData.storageMaxMb === 'number' ? rpcData.storageMaxMb : undefined,
+        ghostCount: rpcData.ghostCount,
+        activeCount: rpcData.activeCount,
+      });
 
       return { ledgers: summaries, quota };
     }

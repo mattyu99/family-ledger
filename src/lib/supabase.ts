@@ -644,32 +644,3 @@ export const resetToOfficialSupabaseEndpoint = async (): Promise<void> => {
   hasInitializedEndpoint = true;
   notifyEndpointListeners();
 };
-
-// 解析取得最高管理員服務權杖 (僅限後端 Node.js CLI 工具如 daily-report，嚴禁使用 EXPO_PUBLIC_ 前綴以防打包外洩)
-export const getStorageServiceToken = (): string => {
-  return process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-};
-
-let _supabaseAdmin: SupabaseClient | null = null;
-export const getSupabaseAdmin = (): SupabaseClient => {
-  if (!_supabaseAdmin && isSupabaseConfigured()) {
-    const token = getStorageServiceToken();
-    if (token) {
-      _supabaseAdmin = createClient(activeUrl, token, {
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false,
-        },
-      });
-    }
-  }
-  return _supabaseAdmin || activeClient;
-};
-
-export const supabaseAdmin: SupabaseClient = new Proxy({} as SupabaseClient, {
-  get(_target, prop) {
-    const client = getSupabaseAdmin();
-    const val = (client as any)[prop];
-    return typeof val === 'function' ? val.bind(client) : val;
-  },
-});

@@ -22,6 +22,7 @@ import { STORAGE_KEYS, DEFAULT_CATEGORIES } from '../constants/ledgerDefaults';
 import { isDemoLedgerId } from '../constants/sweethomeDemo';
 import { scheduleBillingReminderNotifications } from '../lib/billingNotifications';
 import { findExistingCarrierAccount } from '../lib/cloudInvoiceSync';
+import { getScopedStorageKey } from '../lib/supabase';
 // supabaseAdmin removed for zero-token security
 
 export interface UsePaymentAccountsProps {
@@ -77,9 +78,9 @@ export function usePaymentAccounts({
       if (currentLedger?.id) {
         const scoped = accounts.filter(a => a.ledger_id === currentLedger.id);
         await AsyncStorage.setItem(`${STORAGE_KEYS.PAYMENT_ACCOUNTS}_${currentLedger.id}`, JSON.stringify(scoped));
-        await AsyncStorage.setItem(STORAGE_KEYS.PAYMENT_ACCOUNTS, JSON.stringify(scoped));
+        await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.PAYMENT_ACCOUNTS), JSON.stringify(scoped));
       } else {
-        await AsyncStorage.setItem(STORAGE_KEYS.PAYMENT_ACCOUNTS, JSON.stringify(accounts));
+        await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.PAYMENT_ACCOUNTS), JSON.stringify(accounts));
       }
     } catch (e) {
       console.warn('儲存付款帳戶快取失敗:', e);
@@ -473,7 +474,7 @@ export function usePaymentAccounts({
 
   const savePaymentMethodsToStorage = useCallback(async (methods: CustomPaymentMethod[]) => {
     try {
-      await AsyncStorage.setItem(STORAGE_KEYS.PAYMENT_METHODS, JSON.stringify(methods));
+      await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.PAYMENT_METHODS), JSON.stringify(methods));
       if (currentLedger?.id) {
         await AsyncStorage.setItem(`${STORAGE_KEYS.PAYMENT_METHODS}_${currentLedger.id}`, JSON.stringify(methods));
       }
