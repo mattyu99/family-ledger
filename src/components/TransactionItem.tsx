@@ -682,7 +682,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
               ]}
               maxFontSizeMultiplier={1.15}
             >
-              {renderContentWithLinks(groupOrderSummary.noticeInfo.bodyText || '（無內容）', false)}
+              {renderContentWithLinks(groupOrderSummary.noticeInfo.bodyText || '（無內容）', isCompleted)}
             </Text>
             {groupOrderSummary.noticeInfo.replies.length > 0 && (
               <View style={styles.itemRepliesRow}>

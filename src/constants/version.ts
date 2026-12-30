@@ -5,7 +5,7 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.1.0';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.1.0 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 1;
+export const APP_BUILD_REVISION = 2;
 
 // 完整版本字串 (例如 "1.1.0.0")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
@@ -27,7 +27,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
       '📋 3×2 桌面看板升級「待辦｜行程」雙分頁：免開 App 一鍵切換待辦與今明行程，未簽收重要家庭留言優先置頂不漏看。',
       '🎓 新增 3×2「學生上學小管家」桌面小工具：一屏看清必帶服裝、放學接送與爸媽留言，直示悠遊卡餘額並秒開記帳與課表。',
       '📚 封存 v1.0 完整歷程並全面更新官方手冊：精簡更新紀錄更清爽好讀，同步升級安裝包、產品型錄與 LINE 日報名稱。',
-      '📝 精簡記事卡片歸屬更直覺：所有協作活動與全家記事統一標示發起人，個人私密記事改以鎖頭搭配本人姓名清楚區分。',
+      '📝 記事卡片與留言體驗升級：精簡卡統一標示發起人並以鎖頭區分個人私密記事，待辦清單中的家庭留言網址也可直接點擊開啟。',
     ],
   },
   {

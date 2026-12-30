@@ -1155,7 +1155,7 @@ export const MemoTodoModal: React.FC<MemoTodoModalProps> = ({
                           ]}
                           maxFontSizeMultiplier={1.15}
                         >
-                          {groupOrderSummary.noticeInfo.bodyText || '（無內容）'}
+                          {renderContentWithLinks(groupOrderSummary.noticeInfo.bodyText || '（無內容）', isCompleted)}
                         </Text>
                         {groupOrderSummary.noticeInfo.replies.length > 0 && (
                           <View style={styles.itemRepliesRow}>
