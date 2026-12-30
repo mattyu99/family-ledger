@@ -3,26 +3,47 @@ import * as Notifications from 'expo-notifications';
 import { supabase, isSupabaseConfigured, getSupabaseUrl, getSupabaseAnonKey } from './supabase';
 import { getDeviceId } from './device';
 
+export const DEFAULT_ANDROID_NOTIFICATION_CHANNEL_ID = 'default';
+
 let cachedPushToken: string | null = null;
 let lastPushError: string | null = null;
+let androidChannelInitialized = false;
+
+/**
+ * 確保 Android 預設高優先通知頻道已建立（沿用 'default' 以 100% 向下相容舊版 App）
+ */
+export async function ensureDefaultAndroidNotificationChannel(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  try {
+    await Notifications.setNotificationChannelAsync(DEFAULT_ANDROID_NOTIFICATION_CHANNEL_ID, {
+      name: '甜心生活待辦與記帳提醒',
+      importance: Notifications.AndroidImportance.MAX,
+      sound: 'default',
+      enableVibrate: true,
+      vibrationPattern: [0, 250, 250, 250],
+      enableLights: true,
+      lightColor: '#F43F5E',
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+    });
+    androidChannelInitialized = true;
+  } catch (err) {
+    console.warn('[PushDispatcher] 建立 Android 預設通知頻道失敗:', err);
+  }
+}
 
 /**
  * 安全獲取當前裝置之 Expo Push Token
  */
 export async function getExpoPushTokenSafely(): Promise<string | null> {
   if (Platform.OS === 'web') return null;
+
+  if (!androidChannelInitialized) {
+    await ensureDefaultAndroidNotificationChannel();
+  }
+
   if (cachedPushToken) return cachedPushToken;
 
   try {
-    if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync('default', {
-        name: '甜心生活待辦與記帳提醒',
-        importance: Notifications.AndroidImportance.MAX,
-        vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#F43F5E',
-      });
-    }
-
     let { status } = await Notifications.getPermissionsAsync();
     if (status !== 'granted') {
       const requested = await Notifications.requestPermissionsAsync();
@@ -91,14 +112,7 @@ export async function getPushDiagnostics(): Promise<{
 export async function testLocalPushNotification(title: string, body: string): Promise<boolean> {
   if (Platform.OS === 'web') return false;
   try {
-    if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync('default', {
-        name: '甜心生活待辦與記帳提醒',
-        importance: Notifications.AndroidImportance.MAX,
-        vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#F43F5E',
-      });
-    }
+    await ensureDefaultAndroidNotificationChannel();
     await Notifications.scheduleNotificationAsync({
       content: {
         title,
@@ -131,6 +145,42 @@ export interface PushNotificationPayload {
   isSilent?: boolean; // 若為 true 則不發出鈴聲，專用於靜默喚醒更新小工具
   targetMemberId?: string; // 🎯 精準推播：僅投遞給特定成員名下之連線裝置 (例如生活待辦辦妥僅通知紀錄者)
   targetMemberIds?: string[]; // 🎯 多人精準推播：僅投遞給指定成員陣列名下之連線裝置（查無裝置時絕不降級廣播給全員）
+}
+
+/**
+ * 組裝送往 Expo Push API 之推播訊息陣列：
+ * - 非靜默推播：明確指定高優先頻道 channelId: 'default'、priority: 'high' 與 sound: 'default'，確保 Android 背景會彈出上方懸浮視窗
+ * - 靜默推播：絕不帶 channelId、sound、title 與 body，避免系統彈出可視通知
+ */
+export function buildExpoPushMessages(
+  pushTokens: string[],
+  payload: PushNotificationPayload
+): Record<string, any>[] {
+  const isSilentPush = Boolean(payload.isSilent) || payload.type === 'widget_sync';
+  const timestamp = new Date().toISOString();
+
+  return pushTokens.map(token => {
+    const msg: Record<string, any> = {
+      to: token,
+      data: {
+        type: payload.type,
+        ledgerId: payload.ledgerId,
+        senderName: payload.senderName,
+        isSilent: isSilentPush,
+        timestamp,
+        ...(payload.data || {}),
+      },
+      priority: isSilentPush ? 'normal' : 'high',
+      _contentAvailable: true, // 核心：喚醒背景以同步桌面小工具快照！
+    };
+    if (!isSilentPush) {
+      msg.channelId = DEFAULT_ANDROID_NOTIFICATION_CHANNEL_ID;
+      msg.sound = 'default';
+      if (payload.title) msg.title = payload.title;
+      if (payload.body) msg.body = payload.body;
+    }
+    return msg;
+  });
 }
 
 /**
@@ -228,29 +278,7 @@ export async function sendFamilyPushNotification(payload: PushNotificationPayloa
     }
 
     // 2. 組裝 Expo Push API 訊息
-    // 若 isSilent 為 true (如背景小工具同步)，絕不傳送 title 與 body，避免 Android/iOS 系統將其當作可視通知彈出於通知列
-    const isSilentPush = Boolean(payload.isSilent) || payload.type === 'widget_sync';
-    const messages = pushTokens.map(token => {
-      const msg: Record<string, any> = {
-        to: token,
-        data: {
-          type: payload.type,
-          ledgerId: payload.ledgerId,
-          senderName: payload.senderName,
-          isSilent: isSilentPush,
-          timestamp: new Date().toISOString(),
-          ...(payload.data || {}),
-        },
-        priority: isSilentPush ? 'normal' : 'high',
-        _contentAvailable: true, // 核心：喚醒背景以同步桌面小工具快照！
-      };
-      if (!isSilentPush) {
-        msg.sound = 'default';
-        if (payload.title) msg.title = payload.title;
-        if (payload.body) msg.body = payload.body;
-      }
-      return msg;
-    });
+    const messages = buildExpoPushMessages(pushTokens, payload);
 
     // 3. 發送至 Expo Push 閘道 (https://exp.host/--/api/v2/push/send)
     const response = await fetch('https://exp.host/--/api/v2/push/send', {

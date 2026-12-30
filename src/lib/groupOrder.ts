@@ -2943,3 +2943,224 @@ export function resolveNoticeAckStatus(params: {
 export function shouldPushFamilyNotice(notice?: NoticeBoardSummary | null): boolean {
   return Boolean(notice?.isImportant);
 }
+
+/**
+ * 依據六大互動看板模式與動作（新增／更新），產生即時通知泡泡（LiveToast）的圖示、標題與內容
+ */
+export function buildCollaborativeMemoToast(params: {
+  action: 'insert' | 'update';
+  mode: CollaborativeOrderMode;
+  actorName: string;
+  memoTitle: string;
+  cleanContent: string;
+  memoIcon?: string;
+  noticeInfo?: NoticeBoardSummary | null;
+  isScholarship?: boolean;
+}): { avatar: string; title: string; message: string } {
+  const {
+    action,
+    mode,
+    actorName,
+    memoTitle,
+    cleanContent,
+    memoIcon,
+    noticeInfo,
+    isScholarship,
+  } = params;
+  const actor = (actorName || '家人').trim();
+  const isInsert = action === 'insert';
+
+  if (mode === 'notice') {
+    const isImportant = Boolean(noticeInfo?.isImportant);
+    const snippet = (noticeInfo?.bodyText || cleanContent || '快來查看家庭留言')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const message = snippet.length > 60 ? `${snippet.slice(0, 60)}…` : snippet;
+    if (isInsert) {
+      return {
+        avatar: isImportant ? '🚨' : '📢',
+        title: isImportant
+          ? `🚨 ${actor} 發佈重要家庭留言！`
+          : `📢 ${actor} 發佈了家庭留言`,
+        message,
+      };
+    }
+    return {
+      avatar: isImportant ? '🚨' : '📢',
+      title: isImportant
+        ? `🚨 ${actor} 更新了重要家庭留言`
+        : `📢 ${actor} 更新了家庭留言`,
+      message,
+    };
+  }
+
+  const baseMessage = `[${memoTitle}] ${cleanContent}`.trim();
+
+  if (mode === 'grocery') {
+    return {
+      avatar: memoIcon || '🛒',
+      title: isInsert
+        ? `🛒 ${actor} 發起了賣場採買！`
+        : `🛒 ${actor} 更新了賣場採買`,
+      message: baseMessage,
+    };
+  }
+
+  if (mode === 'parcel') {
+    return {
+      avatar: memoIcon || '📦',
+      title: isInsert
+        ? `📦 ${actor} 發起了網購包裹清單！`
+        : `📦 ${actor} 更新了網購包裹清單`,
+      message: baseMessage,
+    };
+  }
+
+  if (mode === 'chore') {
+    const choreIcon = isScholarship ? '🏆' : '🧹';
+    const choreLabel = isScholarship ? '獎學金目標' : '任務獎勵';
+    return {
+      avatar: memoIcon || choreIcon,
+      title: isInsert
+        ? `${choreIcon} ${actor} 發起了${choreLabel}！`
+        : `${choreIcon} ${actor} 更新了${choreLabel}`,
+      message: baseMessage,
+    };
+  }
+
+  if (mode === 'vote') {
+    return {
+      avatar: memoIcon || '🗳️',
+      title: isInsert
+        ? `🗳️ ${actor} 發起了家庭投票！`
+        : `🗳️ ${actor} 更新了家庭投票`,
+      message: baseMessage,
+    };
+  }
+
+  // mode === 'food'
+  return {
+    avatar: memoIcon || '🧋',
+    title: isInsert
+      ? `🧋 ${actor} 發起了點餐開團！`
+      : `🧋 ${actor} 更新了點餐開團`,
+    message: baseMessage,
+  };
+}
+
+/**
+ * 依據六大互動看板模式與即時廣播動作（新增／更正／取消），產生精準的互動泡泡通知內容
+ */
+export function buildCollaborativeBroadcastToast(params: {
+  kind: 'append' | 'update' | 'delete';
+  mode: CollaborativeOrderMode;
+  actorName: string;
+  item: {
+    memberName?: string;
+    itemName: string;
+    specs?: string;
+    price?: number;
+  };
+}): {
+  avatar: string;
+  title: string;
+  message: string;
+  toastType: 'insert' | 'update' | 'delete';
+} {
+  const { kind, mode, actorName, item } = params;
+  const actor = (actorName || '家人').trim();
+  const detailSpecs = item.specs && item.specs.trim() ? ` (${item.specs.trim()})` : '';
+  const detailPrice = item.price && item.price > 0 ? ` $${item.price}` : '';
+  const memberPrefix = item.memberName ? `${item.memberName}：` : '';
+
+  if (mode === 'notice') {
+    if (kind === 'append' && item.itemName === '確認已收到') {
+      return {
+        avatar: '👌',
+        title: `👌 ${actor} 已收到家庭留言`,
+        message: `${actor} 已確認收到留言`,
+        toastType: 'update',
+      };
+    }
+    if (kind === 'append') {
+      return {
+        avatar: '💬',
+        title: `💬 ${actor} 回覆了家庭留言`,
+        message: `「${item.itemName}${detailSpecs}」`,
+        toastType: 'insert',
+      };
+    }
+    if (kind === 'delete') {
+      return {
+        avatar: '📢',
+        title: `📢 ${actor} 取消了留言確認`,
+        message: `已取消「${item.itemName}」`,
+        toastType: 'delete',
+      };
+    }
+    return {
+      avatar: '💬',
+      title: `💬 ${actor} 更新了留言回覆`,
+      message: `「${item.itemName}${detailSpecs}」`,
+      toastType: 'update',
+    };
+  }
+
+  const modeMeta: Record<
+    Exclude<CollaborativeOrderMode, 'notice'>,
+    {
+      icon: string;
+      appendTitle: string;
+      updateTitle: string;
+      deleteTitle: string;
+    }
+  > = {
+    grocery: {
+      icon: '🛒',
+      appendTitle: `🛒 ${actor} 追加了採買項目！`,
+      updateTitle: `🛒 ${actor} 更正了採買項目！`,
+      deleteTitle: `🗑️ ${actor} 移除了採買項目`,
+    },
+    parcel: {
+      icon: '📦',
+      appendTitle: `📦 ${actor} 登記了網購包裹！`,
+      updateTitle: `📦 ${actor} 更正了網購包裹！`,
+      deleteTitle: `🗑️ ${actor} 取消了包裹登記`,
+    },
+    chore: {
+      icon: '🧹',
+      appendTitle: `🧹 ${actor} 認領了新任務！`,
+      updateTitle: `🧹 ${actor} 更新了任務項目！`,
+      deleteTitle: `🗑️ ${actor} 取消了任務項目`,
+    },
+    vote: {
+      icon: '🗳️',
+      appendTitle: `🗳️ ${actor} 新增了投票提案！`,
+      updateTitle: `🗳️ ${actor} 更新了投票提案！`,
+      deleteTitle: `🗑️ ${actor} 移除了投票提案`,
+    },
+    food: {
+      icon: '🧋',
+      appendTitle: `🧋 ${actor} 報單加一！`,
+      updateTitle: `🧋 ${actor} 更正了點單！`,
+      deleteTitle: `🗑️ ${actor} 取消了點單`,
+    },
+  };
+
+  const meta = modeMeta[mode];
+  if (kind === 'delete') {
+    return {
+      avatar: '🗑️',
+      title: meta.deleteTitle,
+      message: `已為您取消「${memberPrefix}${item.itemName}」`,
+      toastType: 'delete',
+    };
+  }
+
+  return {
+    avatar: meta.icon,
+    title: kind === 'append' ? meta.appendTitle : meta.updateTitle,
+    message: `「${memberPrefix}${item.itemName}${detailSpecs}${detailPrice}」`,
+    toastType: kind === 'append' ? 'insert' : 'update',
+  };
+}

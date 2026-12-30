@@ -169,9 +169,12 @@ import {
   isGroupOrderMemo,
   computeGroupOrderSummary,
   detectCollaborativeOrderMode,
+  isScholarshipBountyMemo,
   parseNoticeBoardSummary,
   resolveNoticeAckStatus,
   shouldPushFamilyNotice,
+  buildCollaborativeMemoToast,
+  buildCollaborativeBroadcastToast,
 } from '../lib/groupOrder';
 import * as Notifications from 'expo-notifications';
 
@@ -1590,17 +1593,40 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     currentUser: currentUserRef.current,
                   });
                   if (ackStatus.isCurrentUserTarget && shouldPushFamilyNotice(noticeInfo)) {
-                    const snippet = (noticeInfo.bodyText || memoData.cleanContent || '快來查看家庭留言').replace(/\s+/g, ' ').trim();
+                    const toastContent = buildCollaborativeMemoToast({
+                      action: 'insert',
+                      mode: 'notice',
+                      actorName,
+                      memoTitle: memoData.title,
+                      cleanContent: memoData.cleanContent,
+                      memoIcon: memoData.icon,
+                      noticeInfo,
+                    });
                     setLiveToast({
                       id: `insert-notice-${newRow.id}-${Date.now()}`,
                       type: 'insert',
                       actorName,
-                      avatar: '🚨',
-                      title: `🚨 ${actorName} 發佈重要家庭留言！`,
-                      message: snippet.length > 60 ? `${snippet.slice(0, 60)}…` : snippet,
+                      ...toastContent,
                       createdAt: Date.now(),
                     });
                   }
+                } else if (insertOrderMode) {
+                  const toastContent = buildCollaborativeMemoToast({
+                    action: 'insert',
+                    mode: insertOrderMode,
+                    actorName,
+                    memoTitle: memoData.title,
+                    cleanContent: memoData.cleanContent,
+                    memoIcon: memoData.icon,
+                    isScholarship: isScholarshipBountyMemo(memoData.title, parsedNote),
+                  });
+                  setLiveToast({
+                    id: `insert-memo-${newRow.id}-${Date.now()}`,
+                    type: 'insert',
+                    actorName,
+                    ...toastContent,
+                    createdAt: Date.now(),
+                  });
                 } else {
                   setLiveToast({
                     id: `insert-memo-${newRow.id}-${Date.now()}`,
@@ -1835,15 +1861,68 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
               if (isFromOther && isImportantMemo && !isMicroProgress && shouldShowToast(updatedRow.id, 'update-memo')) {
                 const actorName = (isFreshUpdater && recentUpdater.updaterName) || (effectiveUpdaterId ? getMemberById(effectiveUpdaterId)?.display_name : undefined) || '家人';
-                setLiveToast({
-                  id: `update-memo-${updatedRow.id}-${Date.now()}`,
-                  type: 'update',
-                  actorName,
-                  avatar: memoData.icon || (isGroupOrder ? '🧋' : '📝'),
-                  title: isGroupOrder ? `🧋 ${actorName} 更新了點餐開團` : `📝 ${actorName} 更新了生活記事`,
-                  message: `[${memoData.title}] ${memoData.cleanContent}`,
-                  createdAt: Date.now(),
-                });
+                const updateOrderMode = isGroupOrder
+                  ? detectCollaborativeOrderMode(memoData.title, memoNoteText)
+                  : null;
+
+                if (updateOrderMode === 'notice') {
+                  const noticeInfo = parseNoticeBoardSummary(memoNoteText, memoData.title);
+                  const ackStatus = resolveNoticeAckStatus({
+                    tx: {
+                      paid_by: updatedRow.paid_by || prevTx?.paid_by,
+                      creator_id: updatedRow.creator_id || prevTx?.creator_id,
+                      is_settled: Boolean(updatedRow.is_settled),
+                    },
+                    notice: noticeInfo,
+                    members: membersRef.current || members,
+                    currentUser: currentUserRef.current,
+                  });
+                  if (ackStatus.isCurrentUserTarget && shouldPushFamilyNotice(noticeInfo)) {
+                    const toastContent = buildCollaborativeMemoToast({
+                      action: 'update',
+                      mode: 'notice',
+                      actorName,
+                      memoTitle: memoData.title,
+                      cleanContent: memoData.cleanContent,
+                      memoIcon: memoData.icon,
+                      noticeInfo,
+                    });
+                    setLiveToast({
+                      id: `update-memo-${updatedRow.id}-${Date.now()}`,
+                      type: 'update',
+                      actorName,
+                      ...toastContent,
+                      createdAt: Date.now(),
+                    });
+                  }
+                } else if (updateOrderMode) {
+                  const toastContent = buildCollaborativeMemoToast({
+                    action: 'update',
+                    mode: updateOrderMode,
+                    actorName,
+                    memoTitle: memoData.title,
+                    cleanContent: memoData.cleanContent,
+                    memoIcon: memoData.icon,
+                    isScholarship: isScholarshipBountyMemo(memoData.title, memoNoteText),
+                  });
+                  setLiveToast({
+                    id: `update-memo-${updatedRow.id}-${Date.now()}`,
+                    type: 'update',
+                    actorName,
+                    ...toastContent,
+                    createdAt: Date.now(),
+                  });
+                } else {
+                  setLiveToast({
+                    id: `update-memo-${updatedRow.id}-${Date.now()}`,
+                    type: 'update',
+                    actorName,
+                    avatar: memoData.icon || '📝',
+                    title: `📝 ${actorName} 更新了生活記事`,
+                    message: `[${memoData.title}] ${memoData.cleanContent}`,
+                    createdAt: Date.now(),
+                  });
+                }
               }
             }
           } else {
@@ -1950,41 +2029,66 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             });
           }
 
-          // 🎯 若為點餐/開團的異動（修改、更正或取消），精準彈出粉紫色通知泡泡
-          if (data.orderMutationInfo && shouldShowToast(data.id, `mutation-${data.orderMutationInfo.action}`)) {
-            const mut = data.orderMutationInfo;
-            const isDel = mut.action === 'delete';
-            const titleText = isDel
-              ? `🗑️ ${data.updaterName} 取消了點單`
-              : `🧋 ${data.updaterName} 更正了點單！`;
-            const detailSpecs = mut.specs ? ` (${mut.specs})` : '';
-            const detailPrice = mut.price > 0 ? ` $${mut.price}` : '';
-            const messageText = isDel
-              ? `已為您取消「${mut.memberName ? `${mut.memberName}：` : ''}${mut.itemName}」`
-              : `「${mut.memberName ? `${mut.memberName}：` : ''}${mut.itemName}${detailSpecs}${detailPrice}」`;
+          // 🎯 依據六大互動看板類型，精準彈出對應圖示與標題的即時通知泡泡
+          if (data.orderMutationInfo || data.orderAppendInfo) {
+            const targetTx = transactionsRef.current.find((t) => t.id === data.id);
+            const broadcastNote = data.note !== undefined ? data.note : (targetTx?.note || '');
+            const broadcastTitle = data.memoTitle || parseMemoNote(broadcastNote).title || targetTx?.category?.name;
+            const broadcastMode = detectCollaborativeOrderMode(broadcastTitle, broadcastNote);
 
-            setLiveToast({
-              id: `broadcast-mutation-${data.id}-${Date.now()}`,
-              type: isDel ? 'delete' : 'update',
-              actorName: data.updaterName,
-              avatar: isDel ? '🗑️' : '🧋',
-              title: titleText,
-              message: messageText,
-              createdAt: Date.now(),
-            });
-          } else if (data.orderAppendInfo && shouldShowToast(data.id, 'mutation-append')) {
-            const appItem = data.orderAppendInfo;
-            const detailSpecs = appItem.specs ? ` (${appItem.specs})` : '';
-            const detailPrice = appItem.price && appItem.price > 0 ? ` $${appItem.price}` : '';
-            setLiveToast({
-              id: `broadcast-append-${data.id}-${Date.now()}`,
-              type: 'insert',
-              actorName: data.updaterName,
-              avatar: '🧋',
-              title: `🧋 ${data.updaterName} 報單加一！`,
-              message: `「${appItem.memberName ? `${appItem.memberName}：` : ''}${appItem.itemName}${detailSpecs}${detailPrice}」`,
-              createdAt: Date.now(),
-            });
+            const isRelevantToCurrentUser = (() => {
+              if (broadcastMode !== 'notice') return true;
+              const noticeInfo = parseNoticeBoardSummary(broadcastNote, broadcastTitle);
+              const ackStatus = resolveNoticeAckStatus({
+                tx: {
+                  paid_by: targetTx?.paid_by || '',
+                  creator_id: targetTx?.creator_id || '',
+                  is_settled: Boolean(targetTx?.is_settled),
+                },
+                notice: noticeInfo,
+                members: membersRef.current || members,
+                currentUser: currentUserRef.current,
+              });
+              return ackStatus.isCurrentUserSender || ackStatus.isCurrentUserTarget;
+            })();
+
+            if (data.orderMutationInfo && isRelevantToCurrentUser && shouldShowToast(data.id, `mutation-${data.orderMutationInfo.action}`)) {
+              const mut = data.orderMutationInfo;
+              const toastContent = buildCollaborativeBroadcastToast({
+                kind: mut.action === 'delete' ? 'delete' : 'update',
+                mode: broadcastMode,
+                actorName: data.updaterName,
+                item: mut,
+              });
+              recentToastTimestampsRef.current.set(`${data.id}:update-memo`, Date.now());
+              setLiveToast({
+                id: `broadcast-mutation-${data.id}-${Date.now()}`,
+                type: toastContent.toastType,
+                actorName: data.updaterName,
+                avatar: toastContent.avatar,
+                title: toastContent.title,
+                message: toastContent.message,
+                createdAt: Date.now(),
+              });
+            } else if (data.orderAppendInfo && isRelevantToCurrentUser && shouldShowToast(data.id, 'mutation-append')) {
+              const appItem = data.orderAppendInfo;
+              const toastContent = buildCollaborativeBroadcastToast({
+                kind: 'append',
+                mode: broadcastMode,
+                actorName: data.updaterName,
+                item: appItem,
+              });
+              recentToastTimestampsRef.current.set(`${data.id}:update-memo`, Date.now());
+              setLiveToast({
+                id: `broadcast-append-${data.id}-${Date.now()}`,
+                type: toastContent.toastType,
+                actorName: data.updaterName,
+                avatar: toastContent.avatar,
+                title: toastContent.title,
+                message: toastContent.message,
+                createdAt: Date.now(),
+              });
+            }
           }
         }
       )

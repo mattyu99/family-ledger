@@ -15,6 +15,8 @@ import {
   createGroupOrderPushNotification,
   createGroupOrderAppendPushNotification,
   createGroupOrderUpdatePushNotification,
+  buildCollaborativeMemoToast,
+  buildCollaborativeBroadcastToast,
 } from '../groupOrder';
 import { buildHeaderNoticeInfo } from '../headerNotice';
 import { buildCompactMemoDisplayData } from '../compactMemoSummary';
@@ -269,6 +271,179 @@ describe('📢 家庭留言協作模式 (notice)', () => {
       expect(shouldPushFamilyNotice(normalNotice)).toBe(false);
       expect(shouldPushFamilyNotice(importantNotice)).toBe(true);
       expect(shouldPushFamilyNotice(null)).toBe(false);
+    });
+
+    it('buildCollaborativeMemoToast 針對六大看板產生正確標題與圖示（家庭留言絕不誤顯示點餐開團）', () => {
+      const normalNotice = parseNoticeBoardSummary('[📢 家庭留言]\n今晚不開伙');
+      const importantNotice = parseNoticeBoardSummary('[📢 家庭留言]\n🚨 重要留言\n今晚不開伙');
+
+      const noticeInsert = buildCollaborativeMemoToast({
+        action: 'insert',
+        mode: 'notice',
+        actorName: '瑩媽',
+        memoTitle: '家庭留言',
+        cleanContent: '今晚不開伙',
+        noticeInfo: importantNotice,
+      });
+      expect(noticeInsert.avatar).toBe('🚨');
+      expect(noticeInsert.title).toBe('🚨 瑩媽 發佈重要家庭留言！');
+      expect(noticeInsert.title).not.toContain('點餐開團');
+
+      const noticeNormalInsert = buildCollaborativeMemoToast({
+        action: 'insert',
+        mode: 'notice',
+        actorName: '瑩媽',
+        memoTitle: '家庭留言',
+        cleanContent: '今晚不開伙',
+        noticeInfo: normalNotice,
+      });
+      expect(noticeNormalInsert.avatar).toBe('📢');
+      expect(noticeNormalInsert.title).toBe('📢 瑩媽 發佈了家庭留言');
+
+      const noticeUpdate = buildCollaborativeMemoToast({
+        action: 'update',
+        mode: 'notice',
+        actorName: '瑩媽',
+        memoTitle: '家庭留言',
+        cleanContent: '今晚不開伙',
+        noticeInfo: importantNotice,
+      });
+      expect(noticeUpdate.avatar).toBe('🚨');
+      expect(noticeUpdate.title).toBe('🚨 瑩媽 更新了重要家庭留言');
+      expect(noticeUpdate.title).not.toContain('點餐開團');
+
+      const noticeNormalUpdate = buildCollaborativeMemoToast({
+        action: 'update',
+        mode: 'notice',
+        actorName: '瑩媽',
+        memoTitle: '家庭留言',
+        cleanContent: '今晚不開伙',
+        noticeInfo: normalNotice,
+      });
+      expect(noticeNormalUpdate.avatar).toBe('📢');
+      expect(noticeNormalUpdate.title).toBe('📢 瑩媽 更新了家庭留言');
+      expect(noticeNormalUpdate.title).not.toContain('點餐開團');
+
+      const food = buildCollaborativeMemoToast({
+        action: 'update',
+        mode: 'food',
+        actorName: '智爸',
+        memoTitle: '50嵐開團',
+        cleanContent: '珍奶半糖少冰',
+      });
+      expect(food.title).toBe('🧋 智爸 更新了點餐開團');
+
+      const grocery = buildCollaborativeMemoToast({
+        action: 'insert',
+        mode: 'grocery',
+        actorName: '瑩媽',
+        memoTitle: '全聯採買',
+        cleanContent: '鮮奶',
+      });
+      expect(grocery.title).toBe('🛒 瑩媽 發起了賣場採買！');
+
+      const parcel = buildCollaborativeMemoToast({
+        action: 'update',
+        mode: 'parcel',
+        actorName: '洋洋',
+        memoTitle: '蝦皮包裹',
+        cleanContent: '7-11 到貨',
+      });
+      expect(parcel.title).toBe('📦 洋洋 更新了網購包裹清單');
+
+      const chore = buildCollaborativeMemoToast({
+        action: 'insert',
+        mode: 'chore',
+        actorName: '智爸',
+        memoTitle: '家事任務',
+        cleanContent: '倒垃圾',
+      });
+      expect(chore.title).toBe('🧹 智爸 發起了任務獎勵！');
+
+      const scholarship = buildCollaborativeMemoToast({
+        action: 'update',
+        mode: 'chore',
+        actorName: '智爸',
+        memoTitle: '期中考獎學金',
+        cleanContent: '數學 95 分',
+        isScholarship: true,
+      });
+      expect(scholarship.avatar).toBe('🏆');
+      expect(scholarship.title).toBe('🏆 智爸 更新了獎學金目標');
+
+      const vote = buildCollaborativeMemoToast({
+        action: 'update',
+        mode: 'vote',
+        actorName: '豆豆',
+        memoTitle: '週末晚餐',
+        cleanContent: '火鍋 vs 燒肉',
+      });
+      expect(vote.title).toBe('🗳️ 豆豆 更新了家庭投票');
+    });
+
+    it('buildCollaborativeBroadcastToast 針對家庭留言簽收/回覆與各看板異動產生正確文案', () => {
+      const ack = buildCollaborativeBroadcastToast({
+        kind: 'append',
+        mode: 'notice',
+        actorName: '智爸',
+        item: { memberName: '智爸', itemName: '確認已收到' },
+      });
+      expect(ack.avatar).toBe('👌');
+      expect(ack.title).toBe('👌 智爸 已收到家庭留言');
+      expect(ack.toastType).toBe('update');
+
+      const reply = buildCollaborativeBroadcastToast({
+        kind: 'append',
+        mode: 'notice',
+        actorName: '洋洋',
+        item: { memberName: '洋洋', itemName: '我晚點順便買飲料' },
+      });
+      expect(reply.avatar).toBe('💬');
+      expect(reply.title).toBe('💬 洋洋 回覆了家庭留言');
+      expect(reply.message).toBe('「我晚點順便買飲料」');
+      expect(reply.toastType).toBe('insert');
+
+      const groceryAdd = buildCollaborativeBroadcastToast({
+        kind: 'append',
+        mode: 'grocery',
+        actorName: '瑩媽',
+        item: { memberName: '瑩媽', itemName: '雞蛋', specs: '1盒', price: 65 },
+      });
+      expect(groceryAdd.title).toBe('🛒 瑩媽 追加了採買項目！');
+      expect(groceryAdd.message).toBe('「瑩媽：雞蛋 (1盒) $65」');
+
+      const parcelUpdate = buildCollaborativeBroadcastToast({
+        kind: 'update',
+        mode: 'parcel',
+        actorName: '洋洋',
+        item: { itemName: '藍牙耳機', specs: '已取件' },
+      });
+      expect(parcelUpdate.title).toBe('📦 洋洋 更正了網購包裹！');
+
+      const choreDelete = buildCollaborativeBroadcastToast({
+        kind: 'delete',
+        mode: 'chore',
+        actorName: '豆豆',
+        item: { itemName: '擦桌子' },
+      });
+      expect(choreDelete.avatar).toBe('🗑️');
+      expect(choreDelete.title).toBe('🗑️ 豆豆 取消了任務項目');
+
+      const voteAdd = buildCollaborativeBroadcastToast({
+        kind: 'append',
+        mode: 'vote',
+        actorName: '豆豆',
+        item: { itemName: '壽司郎' },
+      });
+      expect(voteAdd.title).toBe('🗳️ 豆豆 新增了投票提案！');
+
+      const foodAdd = buildCollaborativeBroadcastToast({
+        kind: 'append',
+        mode: 'food',
+        actorName: '智爸',
+        item: { memberName: '智爸', itemName: '四季春', specs: '無糖去冰', price: 35 },
+      });
+      expect(foodAdd.title).toBe('🧋 智爸 報單加一！');
     });
   });
 });
