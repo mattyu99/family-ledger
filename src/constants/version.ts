@@ -5,7 +5,7 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.1.0';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.1.0 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 6;
+export const APP_BUILD_REVISION = 7;
 
 // 完整版本字串 (例如 "1.1.0.0")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
@@ -32,6 +32,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
       '🗓️ 行事曆卡片攜帶物品排版優化：各排程專屬的必帶物品改直接顯示在該行程下方並加上背包圖示，不再孤立於卡片頂部，看行程更一目了然。',
       '⚡ 桌面小工具快啟秒開體驗：點選任一桌面小工具捷徑改為直接略過開機動畫秒進功能，按手機返回鍵一次即回桌面、點關閉則留 App 內繼續使用。',
       '🧭 底部導覽列與浮動記帳按鈕排版優化：收緊底部多餘留白讓底色自然延伸到底，並讓浮動「＋」按鈕穩穩懸浮於導覽列上方，不再遮擋設定圖示。',
+      '📋 明細頁「記事」分頁排版優化：一般記事改為清爽的單層獨立卡片並保留日期標題，「進行中協作」超過兩筆時也可一鍵收合與展開，瀏覽記事更俐落。',
     ],
   },
   {

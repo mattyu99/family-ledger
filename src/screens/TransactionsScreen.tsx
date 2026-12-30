@@ -252,6 +252,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const [isReminderDismissed, setIsReminderDismissed] = useState(false);
   const [isAssetSectionExpanded, setIsAssetSectionExpanded] = useState(false);
   const [isNoticeDockExpanded, setIsNoticeDockExpanded] = useState(false);
+  const [isCollabExpanded, setIsCollabExpanded] = useState<boolean>(false);
   const [isPinnedExpanded, setIsPinnedExpanded] = useState<boolean>(false);
   const [isSummaryExpanded, setIsSummaryExpanded] = useState<boolean>(true);
   const [isSearchFocused, setIsSearchFocused] = useState<boolean>(false);
@@ -1137,6 +1138,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     [members]
   );
 
+  const isFlatMemoDayList = transactionTypeFilter === 'memo';
+
   const isCompactAllMemoView =
     transactionTypeFilter === 'all' &&
     cloudSyncViewMode === 'off' &&
@@ -1152,6 +1155,14 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     }
     return combinedTopMemos.slice(0, 3);
   }, [combinedTopMemos, isPinnedExpanded]);
+
+  // 進行中協作防霸屏折疊：預設常駐前 2 筆，超過 2 筆時折疊收合
+  const visibleCollabActivities = useMemo(() => {
+    if (collabActivitiesList.length <= 2 || isCollabExpanded) {
+      return collabActivitiesList;
+    }
+    return collabActivitiesList.slice(0, 2);
+  }, [collabActivitiesList, isCollabExpanded]);
 
   // 首頁置頂防霸屏折疊：預設常駐前 2 筆最新置頂記事，超過 2 筆時折疊收合
   const visiblePinnedMemos = useMemo(() => {
@@ -1169,11 +1180,11 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     if (isCompactAllMemoView) {
       return [...visibleTopBoardMemos, ...displayedNormalTransactions];
     }
-    return [...collabActivitiesList, ...visiblePinnedMemos, ...displayedNormalTransactions];
+    return [...visibleCollabActivities, ...visiblePinnedMemos, ...displayedNormalTransactions];
   }, [
     isCompactAllMemoView,
     visibleTopBoardMemos,
-    collabActivitiesList,
+    visibleCollabActivities,
     visiblePinnedMemos,
     displayedNormalTransactions,
   ]);
@@ -3470,14 +3481,14 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           ) : (
             <>
               {/* ⚡ 進行中之五大協作活動看板 (全家最高優先級，天然常駐首頁最上方，不佔用靜態置頂名額) */}
-              {collabActivitiesList.length > 0 && (
+              {visibleCollabActivities.length > 0 && (
                 <>
                   <View style={styles.listSectionHeader}>
                     <Text style={[styles.listSectionHeaderText, isDark && { color: '#FCD34D' }]} maxFontSizeMultiplier={1.1}>
                       ⚡ 進行中協作 ({collabActivitiesList.length})
                     </Text>
                   </View>
-                  {collabActivitiesList.map(item => (
+                  {visibleCollabActivities.map(item => (
                     <TransactionItem
                       key={item.id}
                       transaction={item}
@@ -3498,6 +3509,24 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                       onViewImage={(url, title) => onViewImage(url, title || '消費收據 / 保固憑證')}
                     />
                   ))}
+
+                  {/* 進行中協作防霸屏折疊按鈕：超過 2 筆時提供展開 / 收合控制 */}
+                  {collabActivitiesList.length > 2 && (
+                    <TouchableOpacity
+                      style={[styles.pinnedCollapseBtn, isDark && styles.pinnedCollapseBtnDark]}
+                      onPress={() => setIsCollabExpanded(prev => !prev)}
+                      activeOpacity={0.7}
+                    >
+                      <Text
+                        style={[styles.pinnedCollapseText, isDark && styles.pinnedCollapseTextDark]}
+                        maxFontSizeMultiplier={1.1}
+                      >
+                        {isCollabExpanded
+                          ? '▴ 收合其餘進行中協作'
+                          : `⚡ 其餘 ${collabActivitiesList.length - 2} 筆進行中協作 (展開 ▾)`}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </>
               )}
 
@@ -3538,7 +3567,10 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                       onPress={() => setIsPinnedExpanded(prev => !prev)}
                       activeOpacity={0.7}
                     >
-                      <Text style={[styles.pinnedCollapseText, isDark && styles.pinnedCollapseTextDark]}>
+                      <Text
+                        style={[styles.pinnedCollapseText, isDark && styles.pinnedCollapseTextDark]}
+                        maxFontSizeMultiplier={1.1}
+                      >
                         {isPinnedExpanded
                           ? '▴ 收合其餘置頂事項'
                           : `📌 其餘 ${pinnedMemosList.length - 2} 筆置頂事項 (展開 ▾)`}
@@ -3550,103 +3582,38 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             </>
           )}
 
-          {/* 按日分組之常規交易與日常生活記事清單（合併成按日帳頁大卡片） */}
-          {groupedNormalTransactions.map((group) => (
-            <View key={group.ymd} style={styles.dayGroupCard}>
-              <View style={[styles.dayGroupHeader, isDark && styles.dayGroupHeaderDark]}>
-                <Text
-                  style={[styles.dayGroupTitle, isDark && styles.dayGroupTitleDark]}
-                  maxFontSizeMultiplier={1.1}
-                  numberOfLines={1}
-                >
-                  {group.label}
-                </Text>
-                {(group.expense > 0 || group.income > 0 || group.memoCount > 0) && (() => {
-                  const hasExpense = group.expense > 0;
-                  const hasIncome = group.income > 0;
-                  const hasMemo = group.memoCount > 0;
-                  const hasFinancialSummary = hasExpense || hasIncome;
-                  const summaryItemCount = (hasExpense ? 1 : 0) + (hasIncome ? 1 : 0) + (hasMemo ? 1 : 0);
-                  const currencyPrefix = summaryItemCount >= 2 ? '$' : 'NT$ ';
-                  return (
-                    <View style={styles.dayGroupSummaryWrap}>
-                      {hasExpense && (
-                        <Text
-                          style={[styles.dayGroupExpenseText, isDark && styles.dayGroupExpenseTextDark]}
-                          maxFontSizeMultiplier={1.08}
-                          numberOfLines={1}
-                        >
-                          支 -{currencyPrefix}{group.expense.toLocaleString()}
-                        </Text>
-                      )}
-                      {hasIncome && (
-                        <Text
-                          style={[styles.dayGroupIncomeText, isDark && styles.dayGroupIncomeTextDark]}
-                          maxFontSizeMultiplier={1.08}
-                          numberOfLines={1}
-                        >
-                          收 +{currencyPrefix}{group.income.toLocaleString()}
-                        </Text>
-                      )}
-                      {hasMemo && (
-                        <Text
-                          style={[styles.dayGroupMemoText, isDark && styles.dayGroupMemoTextDark]}
-                          maxFontSizeMultiplier={1.08}
-                          numberOfLines={1}
-                        >
-                          {hasFinancialSummary ? `📝 ${group.memoCount}則` : `📝 ${group.memoCount} 則記事`}
-                        </Text>
-                      )}
-                    </View>
-                  );
-                })()}
-              </View>
+          {/* 按日分組之常規交易與日常生活記事清單（記事分頁改為扁平日期小標＋獨立卡片；其餘分頁維持按日帳頁大卡片） */}
+          {groupedNormalTransactions.map((group) =>
+            isFlatMemoDayList ? (
+              <View key={group.ymd} style={styles.memoDaySection}>
+                <View style={styles.memoDaySectionHeader}>
+                  <Text
+                    style={[styles.memoDaySectionTitle, isDark && styles.memoDaySectionTitleDark]}
+                    maxFontSizeMultiplier={1.1}
+                    numberOfLines={1}
+                  >
+                    {group.label}
+                  </Text>
+                  {group.memoCount > 0 && (
+                    <Text
+                      style={[styles.dayGroupMemoText, isDark && styles.dayGroupMemoTextDark]}
+                      maxFontSizeMultiplier={1.08}
+                      numberOfLines={1}
+                    >
+                      📝 {group.memoCount} 則記事
+                    </Text>
+                  )}
+                </View>
 
-              {group.items.map((item, idx) => {
-                if (isCompactAllMemoView && item.type === 'memo') {
-                  const payer = getMemberById(item.paid_by) || item.payer_profile;
-                  const completer = item.completed_by ? getMemberById(item.completed_by) : undefined;
-                  const compactData = buildCompactMemoDisplayData({
-                    item,
-                    payer,
-                    completer,
-                    linkedTargetsCount: (linkedTargetsByMemoId.get(item.id) ?? []).length,
-                    knownMemberNames,
-                    todayYmd,
-                    searchQuery,
-                    currentUser,
-                    members,
-                    context: 'daily_list',
-                  });
-                  return (
-                    <CompactMemoRow
-                      key={item.id}
-                      data={compactData}
-                      variant="daily_list"
-                      searchQuery={searchQuery}
-                      isLastInGroup={idx === group.items.length - 1}
-                      isLastViewed={item.id === lastViewedTxId}
-                      onPress={() => {
-                        setLastViewedTxId(item.id);
-                        onOpenEditTransaction(item);
-                      }}
-                      onLongPress={() => handleTogglePinMemo(item)}
-                    />
-                  );
-                }
-                return (
+                {group.items.map((item) => (
                   <TransactionItem
                     key={item.id}
                     transaction={item}
                     viewingMemberId={filterMemberId}
                     isLastViewed={item.id === lastViewedTxId}
-                    hideDateInCard={item.type !== 'memo'}
-                    grouped
-                    isLastInGroup={idx === group.items.length - 1}
-                    prevItemIsMemo={!isCompactAllMemoView && idx > 0 && group.items[idx - 1].type === 'memo'}
-                    nextItemIsMemo={!isCompactAllMemoView && idx < group.items.length - 1 && group.items[idx + 1].type === 'memo'}
+                    hideDateInCard={false}
+                    grouped={false}
                     searchQuery={searchQuery}
-                    precomputedLinkedMemo={item.type !== 'memo' ? (linkedMemoByTxId.get(item.id) ?? null) : undefined}
                     precomputedLinkedTargets={item.type === 'memo' ? (linkedTargetsByMemoId.get(item.id) ?? []) : undefined}
                     onPress={tx => {
                       setLastViewedTxId(tx.id);
@@ -3659,10 +3626,121 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                     onTogglePinMemo={handleTogglePinMemo}
                     onViewImage={(url, title) => onViewImage(url, title || '消費收據 / 保固憑證')}
                   />
-                );
-              })}
-            </View>
-          ))}
+                ))}
+              </View>
+            ) : (
+              <View key={group.ymd} style={styles.dayGroupCard}>
+                <View style={[styles.dayGroupHeader, isDark && styles.dayGroupHeaderDark]}>
+                  <Text
+                    style={[styles.dayGroupTitle, isDark && styles.dayGroupTitleDark]}
+                    maxFontSizeMultiplier={1.1}
+                    numberOfLines={1}
+                  >
+                    {group.label}
+                  </Text>
+                  {(group.expense > 0 || group.income > 0 || group.memoCount > 0) && (() => {
+                    const hasExpense = group.expense > 0;
+                    const hasIncome = group.income > 0;
+                    const hasMemo = group.memoCount > 0;
+                    const hasFinancialSummary = hasExpense || hasIncome;
+                    const summaryItemCount = (hasExpense ? 1 : 0) + (hasIncome ? 1 : 0) + (hasMemo ? 1 : 0);
+                    const currencyPrefix = summaryItemCount >= 2 ? '$' : 'NT$ ';
+                    return (
+                      <View style={styles.dayGroupSummaryWrap}>
+                        {hasExpense && (
+                          <Text
+                            style={[styles.dayGroupExpenseText, isDark && styles.dayGroupExpenseTextDark]}
+                            maxFontSizeMultiplier={1.08}
+                            numberOfLines={1}
+                          >
+                            支 -{currencyPrefix}{group.expense.toLocaleString()}
+                          </Text>
+                        )}
+                        {hasIncome && (
+                          <Text
+                            style={[styles.dayGroupIncomeText, isDark && styles.dayGroupIncomeTextDark]}
+                            maxFontSizeMultiplier={1.08}
+                            numberOfLines={1}
+                          >
+                            收 +{currencyPrefix}{group.income.toLocaleString()}
+                          </Text>
+                        )}
+                        {hasMemo && (
+                          <Text
+                            style={[styles.dayGroupMemoText, isDark && styles.dayGroupMemoTextDark]}
+                            maxFontSizeMultiplier={1.08}
+                            numberOfLines={1}
+                          >
+                            {hasFinancialSummary ? `📝 ${group.memoCount}則` : `📝 ${group.memoCount} 則記事`}
+                          </Text>
+                        )}
+                      </View>
+                    );
+                  })()}
+                </View>
+
+                {group.items.map((item, idx) => {
+                  if (isCompactAllMemoView && item.type === 'memo') {
+                    const payer = getMemberById(item.paid_by) || item.payer_profile;
+                    const completer = item.completed_by ? getMemberById(item.completed_by) : undefined;
+                    const compactData = buildCompactMemoDisplayData({
+                      item,
+                      payer,
+                      completer,
+                      linkedTargetsCount: (linkedTargetsByMemoId.get(item.id) ?? []).length,
+                      knownMemberNames,
+                      todayYmd,
+                      searchQuery,
+                      currentUser,
+                      members,
+                      context: 'daily_list',
+                    });
+                    return (
+                      <CompactMemoRow
+                        key={item.id}
+                        data={compactData}
+                        variant="daily_list"
+                        searchQuery={searchQuery}
+                        isLastInGroup={idx === group.items.length - 1}
+                        isLastViewed={item.id === lastViewedTxId}
+                        onPress={() => {
+                          setLastViewedTxId(item.id);
+                          onOpenEditTransaction(item);
+                        }}
+                        onLongPress={() => handleTogglePinMemo(item)}
+                      />
+                    );
+                  }
+                  return (
+                    <TransactionItem
+                      key={item.id}
+                      transaction={item}
+                      viewingMemberId={filterMemberId}
+                      isLastViewed={item.id === lastViewedTxId}
+                      hideDateInCard={item.type !== 'memo'}
+                      grouped
+                      isLastInGroup={idx === group.items.length - 1}
+                      prevItemIsMemo={!isCompactAllMemoView && idx > 0 && group.items[idx - 1].type === 'memo'}
+                      nextItemIsMemo={!isCompactAllMemoView && idx < group.items.length - 1 && group.items[idx + 1].type === 'memo'}
+                      searchQuery={searchQuery}
+                      precomputedLinkedMemo={item.type !== 'memo' ? (linkedMemoByTxId.get(item.id) ?? null) : undefined}
+                      precomputedLinkedTargets={item.type === 'memo' ? (linkedTargetsByMemoId.get(item.id) ?? []) : undefined}
+                      onPress={tx => {
+                        setLastViewedTxId(tx.id);
+                        onOpenEditTransaction(tx);
+                      }}
+                      onCompleteMemo={tx => {
+                        setLastViewedTxId(tx.id);
+                        onOpenMemoCompletion(tx);
+                      }}
+                      onTogglePinMemo={handleTogglePinMemo}
+                      onViewImage={(url, title) => onViewImage(url, title || '消費收據 / 保固憑證')}
+                    />
+                  );
+                })}
+              </View>
+            )
+          )}
 
           {/* 分批動態載入控制列 */}
           {normalTransactionsList.length > displayCount && (
@@ -4511,6 +4589,27 @@ const getStyles = (isDark: boolean, colors: ThemeColors, fontScale: number) => {
       color: '#B45309',
       letterSpacing: 0.3,
     },
+    memoDaySection: {
+      marginBottom: 4,
+    },
+    memoDaySectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 2,
+      paddingTop: 4,
+      paddingBottom: 6,
+      gap: 8,
+    },
+    memoDaySectionTitle: {
+      fontSize: 12.5,
+      fontWeight: '700',
+      color: colors.text.secondary,
+      flexShrink: 1,
+    },
+    memoDaySectionTitleDark: {
+      color: colors.text.primary,
+    },
     dayGroupCard: {
       backgroundColor: colors.background.card,
       borderRadius: 16,
@@ -4705,7 +4804,8 @@ const getStyles = (isDark: boolean, colors: ThemeColors, fontScale: number) => {
       paddingHorizontal: 16,
       alignItems: 'center',
       justifyContent: 'center',
-      marginVertical: 4,
+      marginTop: 2,
+      marginBottom: 10,
     },
     pinnedCollapseBtnDark: {
       backgroundColor: 'rgba(245, 158, 11, 0.15)',
