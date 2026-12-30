@@ -86,6 +86,7 @@ import {
 import { resolveUpdatedTransactionImageUrl } from '../lib/receiptStorage';
 import { executeCloudRemoveMember } from '../lib/memberRemoval';
 import { isCancelledAuthDeepLink, parseAuthSuccessDeepLink } from '../lib/authDeepLink';
+import { isBusinessRejectionRpcResponse, resolveOfflineMutationOutcome } from '../lib/offlineSyncPolicy';
 import {
   OfflineMutation,
   getOfflineQueue,
@@ -6471,6 +6472,39 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   // 處理並批次上傳離線佇列中的待補變更 (支援跨帳本安全補同步與雙軌服務權杖穿透)
+  // 寫入雲端墓碑表（優先保存完整 30 天回收桶快照與操作稽核，遇舊版自建資料表自動降級寫入 id + ledger_id）
+  const insertDeletedTransactionTombstoneWithFallback = async (params: {
+    id: string;
+    ledgerId: string;
+    snapshot?: any;
+    splitsSnapshot?: any[];
+    deletedBy?: string | null;
+    deletedByName?: string | null;
+    deleteSource?: string | null;
+  }) => {
+    try {
+      const { error: richErr } = await supabase.from('deleted_transactions').upsert(
+        {
+          id: params.id,
+          ledger_id: params.ledgerId,
+          deleted_at: new Date().toISOString(),
+          snapshot: params.snapshot || null,
+          splits_snapshot: Array.isArray(params.splitsSnapshot) ? params.splitsSnapshot : [],
+          deleted_by: params.deletedBy || null,
+          deleted_by_name: params.deletedByName || null,
+          delete_source: params.deleteSource || 'manual',
+        },
+        { onConflict: 'id' }
+      );
+      if (richErr) {
+        await supabase.from('deleted_transactions').insert({
+          id: params.id,
+          ledger_id: params.ledgerId,
+        });
+      }
+    } catch {}
+  };
+
   const processOfflineQueue = async (): Promise<{ success: boolean; syncedCount: number; failedCount: number }> => {
     if (isProcessingQueueRef.current) return { success: false, syncedCount: 0, failedCount: 0 };
     if (!isConfigured) return { success: false, syncedCount: 0, failedCount: 0 };
@@ -6621,6 +6655,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
             let rowsAffected = 0;
             let syncError: any = null;
+            let rpcSucceeded = false;
+            let businessRejected = false;
 
             // 優先透過資料庫安全預存程序 RPC 更新 (完全無需 service_role 金鑰，安全性最高且直接穿透 RLS)
             try {
@@ -6629,9 +6665,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 p_payload: cleanData,
               });
               if (!rpcErr && rpcRes && rpcRes.success !== false) {
+                rpcSucceeded = true;
                 syncError = null;
                 // 若 RPC 執行成功，即使 rows_affected === 0 (可能雲端資料已不存在或已被清理)，亦視為已處置完成
                 rowsAffected = (rpcRes.rows_affected !== undefined && rpcRes.rows_affected > 0) ? rpcRes.rows_affected : 1;
+              } else if (!rpcErr && isBusinessRejectionRpcResponse(rpcRes)) {
+                businessRejected = true;
+                syncError = new Error(rpcRes?.message || rpcRes?.error || '雲端規則拒絕更新此明細');
               } else if (rpcErr || (rpcRes && rpcRes.error)) {
                 syncError = rpcErr || new Error(rpcRes?.error);
               }
@@ -6639,17 +6679,19 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               syncError = rpcEx;
             }
 
-            // 若 RPC 未能完成，嘗試標準客戶端更新通道
-            if (rowsAffected === 0) {
+            // 僅當 RPC 非業務拒絕且未成功時，嘗試標準客戶端更新通道
+            if (!rpcSucceeded && !businessRejected && rowsAffected === 0) {
               const { data: syncRows, error: stdErr } = await supabase.from('transactions').update(cleanData).eq('id', id).select('id');
               if (!stdErr && syncRows && syncRows.length > 0) {
                 syncError = null;
                 rowsAffected = syncRows.length;
+              } else if (stdErr) {
+                syncError = stdErr;
               }
             }
 
-            // REST API 穿透通道備援
-            if (rowsAffected === 0) {
+            // REST API 穿透通道備援（僅非業務拒絕）
+            if (!rpcSucceeded && !businessRejected && rowsAffected === 0) {
               try {
                 const token = getStorageServiceToken();
                 if (token) {
@@ -6673,21 +6715,41 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 }
               } catch {}
             }
-            if (rowsAffected === 0) {
-              if (syncError && !getStorageServiceToken()) {
-                throw syncError;
-              } else {
-                console.warn(`[OfflineOutbox] 交易 ${id} 雲端更新影響 0 筆，安全完成出列避免佇列死鎖`);
-              }
+
+            const outcome = resolveOfflineMutationOutcome({
+              succeeded: rpcSucceeded || (rowsAffected > 0 && !syncError),
+              rowsAffected,
+              error: syncError,
+              businessRejected,
+              retryCount: item.retryCount,
+            });
+
+            if (outcome.action === 'retry') {
+              throw outcome.error;
+            }
+            if (outcome.action === 'drop_obsolete') {
+              console.warn(`[OfflineOutbox] 交易 ${id} ${outcome.reason}`);
+              await dequeueOfflineMutation(item.id);
+              continue;
+            }
+            if (outcome.action === 'drop_permanent') {
+              console.warn(`[OfflineOutbox] 交易 ${id} 永久性放棄補同步 (${outcome.reason})`);
+              await dequeueOfflineMutation(item.id);
+              failed++;
+              continue;
             }
           }
           await dequeueOfflineMutation(item.id);
           synced++;
           syncedLedgerIds.add(targetLedgerId);
         } else if (item.type === 'delete_transaction') {
-          const { id, deletedBy, deletedByName, deleteSource } = item.payload;
+          const { id, deletedBy, deletedByName, deleteSource, snapshot, splitsSnapshot } = item.payload;
           if (id) {
             let deletedOk = false;
+            let businessRejected = false;
+            let deleteError: any = null;
+            let rowsAffected = 0;
+
             // 優先嘗試資料庫安全預存程序 RPC (5 參數含快照與稽核資訊，遇舊版資料庫自動降級 2 參數)
             try {
               let { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_delete_transaction', {
@@ -6712,16 +6774,30 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               }
               if (!rpcErr && rpcRes && rpcRes.success !== false) {
                 deletedOk = true;
+                rowsAffected = 1;
+              } else if (!rpcErr && isBusinessRejectionRpcResponse(rpcRes)) {
+                businessRejected = true;
+                deleteError = new Error(rpcRes?.message || rpcRes?.error || '雲端規則拒絕刪除此明細');
+              } else if (rpcErr || (rpcRes && rpcRes.error)) {
+                deleteError = rpcErr || new Error(rpcRes?.error);
               }
-            } catch {}
+            } catch (rpcEx) {
+              deleteError = rpcEx;
+            }
 
-            if (!deletedOk) {
+            if (!deletedOk && !businessRejected) {
               try {
                 await supabase.from('transaction_splits').delete().eq('transaction_id', id);
               } catch {}
-              let { data: delRows, error } = await supabase.from('transactions').delete().eq('id', id).select('id');
-              let rowsAffected = delRows ? delRows.length : 0;
-              if (error || rowsAffected === 0) {
+              const { data: delRows, error: stdDelErr } = await supabase.from('transactions').delete().eq('id', id).select('id');
+              rowsAffected = delRows ? delRows.length : 0;
+              if (!stdDelErr && rowsAffected > 0) {
+                deleteError = null;
+              } else if (stdDelErr) {
+                deleteError = stdDelErr;
+              }
+
+              if (rowsAffected === 0 || deleteError) {
                 try {
                   const token = getStorageServiceToken();
                   if (token) {
@@ -6733,20 +6809,48 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                       },
                     });
                     if (res.ok) {
-                      error = null;
+                      deleteError = null;
                       rowsAffected = 1;
                     }
                   }
                 } catch {}
               }
-              // 補入墓碑表防復活
-              try {
-                await supabase.from('deleted_transactions').insert({ id, ledger_id: targetLedgerId });
-              } catch {}
-              if (error && !getStorageServiceToken()) throw error;
-              if (rowsAffected === 0) {
-                console.warn(`[OfflineOutbox] 交易 ${id} 於雲端已不存在，順利出列`);
+
+              if (!deleteError) {
+                // 補入墓碑表防復活（優先寫入完整回收桶快照與操作稽核）
+                await insertDeletedTransactionTombstoneWithFallback({
+                  id,
+                  ledgerId: targetLedgerId,
+                  snapshot,
+                  splitsSnapshot,
+                  deletedBy,
+                  deletedByName,
+                  deleteSource,
+                });
               }
+            }
+
+            const outcome = resolveOfflineMutationOutcome({
+              succeeded: deletedOk || (rowsAffected > 0 && !deleteError),
+              rowsAffected: deletedOk ? 1 : rowsAffected,
+              error: deleteError,
+              businessRejected,
+              retryCount: item.retryCount,
+            });
+
+            if (outcome.action === 'retry') {
+              throw outcome.error;
+            }
+            if (outcome.action === 'drop_obsolete') {
+              console.warn(`[OfflineOutbox] 交易 ${id} ${outcome.reason}`);
+              await dequeueOfflineMutation(item.id);
+              continue;
+            }
+            if (outcome.action === 'drop_permanent') {
+              console.warn(`[OfflineOutbox] 交易 ${id} 永久性放棄刪除補同步 (${outcome.reason})`);
+              await dequeueOfflineMutation(item.id);
+              failed++;
+              continue;
             }
           }
           await dequeueOfflineMutation(item.id);
@@ -9627,36 +9731,49 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
     touchLedgerLastVisited(currentLedger.id).catch(() => {});
 
+    const makeAllowancePayload = (tx: Transaction) => {
+      const payload: any = {
+        id: tx.id,
+        ledger_id: tx.ledger_id,
+        creator_id: tx.creator_id,
+        category_id: tx.category_id,
+        amount: tx.amount,
+        type: tx.type,
+        paid_by: tx.paid_by,
+        transacted_at: tx.transacted_at,
+        is_settled: tx.is_settled,
+      };
+      if (tx.completed_by) {
+        payload.completed_by = tx.completed_by;
+      }
+      payload.merchant = tx.merchant || null;
+      payload.note = tx.type === 'memo' ? stripMemoInternalTag(tx.note) : tx.note;
+      if (tx.payment_method) payload.payment_method = tx.payment_method;
+      if (tx.account_id && !tx.account_id.startsWith('50000000')) payload.account_id = tx.account_id;
+      if (tx.is_reconciled !== undefined) payload.is_reconciled = tx.is_reconciled;
+      if (tx.linked_transaction_id && isValidUUID(tx.linked_transaction_id)) {
+        payload.linked_transaction_id = tx.linked_transaction_id;
+      }
+      return payload;
+    };
+
+    const allowancePayloads = createdTxs.map(makeAllowancePayload);
+    const enqueueAllowanceTxsOffline = async () => {
+      for (let i = 0; i < createdTxs.length; i++) {
+        const tx = createdTxs[i];
+        const insertPayload = allowancePayloads[i];
+        await enqueueOfflineMutation({
+          type: 'insert_transaction',
+          ledgerId: validLedgerId,
+          payload: { tx, insertPayload },
+        }).catch(() => {});
+      }
+    };
+
     // 若正式雲端帳本，同步寫入 Supabase
     if (isOnlinePublishing) {
       try {
-        const makePayload = (tx: Transaction) => {
-          const payload: any = {
-            id: tx.id,
-            ledger_id: tx.ledger_id,
-            creator_id: tx.creator_id,
-            category_id: tx.category_id,
-            amount: tx.amount,
-            type: tx.type,
-            paid_by: tx.paid_by,
-            transacted_at: tx.transacted_at,
-            is_settled: tx.is_settled,
-          };
-          if (tx.completed_by) {
-            payload.completed_by = tx.completed_by;
-          }
-          payload.merchant = tx.merchant || null;
-          payload.note = tx.type === 'memo' ? stripMemoInternalTag(tx.note) : tx.note;
-          if (tx.payment_method) payload.payment_method = tx.payment_method;
-          if (tx.account_id && !tx.account_id.startsWith('50000000')) payload.account_id = tx.account_id;
-          if (tx.is_reconciled !== undefined) payload.is_reconciled = tx.is_reconciled;
-          if (tx.linked_transaction_id && isValidUUID(tx.linked_transaction_id)) {
-            payload.linked_transaction_id = tx.linked_transaction_id;
-          }
-          return payload;
-        };
-
-        const payloads = createdTxs.map(makePayload);
+        const payloads = allowancePayloads;
         let txError: any = null;
 
         // 零金鑰免登入架構優化：若無 Supabase Auth session，直接調用 secure_batch_add_transactions
@@ -9703,15 +9820,22 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
 
         if (txError) {
-          console.warn('雲端寫入零用錢交易失敗 (保留本地待補同步):', txError.message);
+          console.warn('雲端寫入零用錢交易失敗，排入離線隊列待補傳:', txError.message);
+          await enqueueAllowanceTxsOffline();
         } else {
-          createdTxs.forEach(t => {
-            delete (t as any)._isPendingSync;
+          const syncedIds = new Set(createdTxs.map(t => t.id));
+          setTransactions((prev) => {
+            const nextTx = prev.map(t => (syncedIds.has(t.id) ? { ...t, _isPendingSync: false } : t));
+            saveTransactionsToStorage(nextTx).catch(() => {});
+            return nextTx;
           });
         }
       } catch (err: any) {
-        console.warn('雲端推送零用錢交易異常:', err?.message || err);
+        console.warn('雲端推送零用錢交易異常，排入離線隊列待補傳:', err?.message || err);
+        await enqueueAllowanceTxsOffline();
       }
+    } else if (!isDemoLedgerId(validLedgerId)) {
+      await enqueueAllowanceTxsOffline();
     }
 
     return {
@@ -9733,9 +9857,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const deletedByName = effectiveCurrentUser?.display_name || currentUser?.display_name || '家人';
     deletedTxIdsRef.current.add(id);
     const targetTx = (transactionsRef.current && transactionsRef.current.length > 0 ? transactionsRef.current : transactions).find(t => t.id === id);
+    const deleteSnapshot = targetTx
+      ? cleanTransactionForSync(targetTx, currentLedger?.created_by || currentUser?.id, currentLedger.id)
+      : null;
+    const deleteSplitsSnapshot = Array.isArray(targetTx?.splits) ? targetTx.splits : [];
 
     // 0. 本機暫存刪除快照（支援離線、示範帳本與回收桶即時檢視）
-    if (targetTx) {
+    if (targetTx && deleteSnapshot) {
       try {
         const snapKey = `${STORAGE_KEYS.DELETED_TX_SNAPSHOTS}_${currentLedger.id}`;
         const savedSnapStr = await AsyncStorage.getItem(snapKey);
@@ -9744,8 +9872,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           id: targetTx.id,
           ledger_id: currentLedger.id,
           deleted_at: new Date().toISOString(),
-          snapshot: cleanTransactionForSync(targetTx, currentLedger?.created_by || currentUser?.id, currentLedger.id),
-          splits_snapshot: Array.isArray(targetTx.splits) ? targetTx.splits : [],
+          snapshot: deleteSnapshot,
+          splits_snapshot: deleteSplitsSnapshot,
           deleted_by: deletedById,
           deleted_by_name: deletedByName,
           delete_source: deleteSource,
@@ -9947,10 +10075,16 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             await supabase.from('transaction_splits').delete().eq('transaction_id', id);
           } catch {}
 
-          // 先寫入墓碑表以防舊裝置復活
-          try {
-            await supabase.from('deleted_transactions').insert({ id, ledger_id: currentLedger.id });
-          } catch {}
+          // 先寫入墓碑表以防舊裝置復活（優先寫入完整回收桶快照與操作稽核）
+          await insertDeletedTransactionTombstoneWithFallback({
+            id,
+            ledgerId: currentLedger.id,
+            snapshot: deleteSnapshot,
+            splitsSnapshot: deleteSplitsSnapshot,
+            deletedBy: deletedById,
+            deletedByName,
+            deleteSource,
+          });
 
           let { data: delRows, error } = await supabase.from('transactions').delete().eq('id', id).select('id');
           let rowsAffected = delRows ? delRows.length : 0;
@@ -9979,7 +10113,14 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             enqueueOfflineMutation({
               type: 'delete_transaction',
               ledgerId: currentLedger.id,
-              payload: { id, deletedBy: deletedById, deletedByName, deleteSource },
+              payload: {
+                id,
+                deletedBy: deletedById,
+                deletedByName,
+                deleteSource,
+                snapshot: deleteSnapshot,
+                splitsSnapshot: deleteSplitsSnapshot,
+              },
             }).catch(() => {});
           }
         }
@@ -9988,14 +10129,28 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         enqueueOfflineMutation({
           type: 'delete_transaction',
           ledgerId: currentLedger.id,
-          payload: { id, deletedBy: deletedById, deletedByName, deleteSource },
+          payload: {
+            id,
+            deletedBy: deletedById,
+            deletedByName,
+            deleteSource,
+            snapshot: deleteSnapshot,
+            splitsSnapshot: deleteSplitsSnapshot,
+          },
         }).catch(() => {});
       }
     } else if (!isDemoLedgerId(currentLedger.id)) {
       enqueueOfflineMutation({
         type: 'delete_transaction',
         ledgerId: currentLedger.id,
-        payload: { id, deletedBy: deletedById, deletedByName, deleteSource },
+        payload: {
+          id,
+          deletedBy: deletedById,
+          deletedByName,
+          deleteSource,
+          snapshot: deleteSnapshot,
+          splitsSnapshot: deleteSplitsSnapshot,
+        },
       }).catch(() => {});
     }
 
