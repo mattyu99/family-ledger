@@ -28,7 +28,13 @@ export const ThemedAlertHost: React.FC = () => {
 
   useEffect(() => {
     return registerAlertHandler((req) => {
-      setQueue((prev) => [...prev, req]);
+      setQueue((prev) => {
+        const isDuplicate = prev.some(
+          (item) => item.title === req.title && item.message === req.message
+        );
+        if (isDuplicate) return prev;
+        return [...prev, req];
+      });
     });
   }, []);
 

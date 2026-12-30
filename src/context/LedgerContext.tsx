@@ -85,6 +85,7 @@ import {
 } from '../lib/storageCache';
 import { resolveUpdatedTransactionImageUrl } from '../lib/receiptStorage';
 import { executeCloudRemoveMember } from '../lib/memberRemoval';
+import { isCancelledAuthDeepLink, parseAuthSuccessDeepLink } from '../lib/authDeepLink';
 import {
   OfflineMutation,
   getOfflineQueue,
@@ -1185,6 +1186,13 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     googleUserEmailRef.current = googleUserEmail;
   }, [googleUserEmail]);
+
+  const handledDeepLinkKeysRef = useRef<Set<string>>(new Set());
+  const unclaimedAlertedLedgerIdRef = useRef<string | null>(null);
+  const claimGoogleIdentityRef = useRef(claimGoogleIdentity);
+  useEffect(() => {
+    claimGoogleIdentityRef.current = claimGoogleIdentity;
+  }, [claimGoogleIdentity]);
 
   const getLatestCreatedAtForLedger = (txList: Transaction[], ledgerId: string): string | undefined => {
     let latestIso: string | undefined;
@@ -4119,11 +4127,18 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         } : l));
       }
 
+      if (!isUnclaimedMember && unclaimedAlertedLedgerIdRef.current === targetLedger.id) {
+        unclaimedAlertedLedgerIdRef.current = null;
+      }
+
       if (isUnclaimedMember) {
-        safeAlert(
-          '未認領公帳身分提示',
-          `您已進入「${targetLedger.name}」。\n\n您在此帳本尚未建立或認領專屬成員身分，目前以「${canonicalMe?.display_name || '訪客'}（訪客）」身分瀏覽。\n\n如需代表特定成員記帳或恢復管理員權限，請至「家庭設定」選擇身分認領或輸入安全 PIN 碼。`
-        );
+        if (unclaimedAlertedLedgerIdRef.current !== targetLedger.id) {
+          unclaimedAlertedLedgerIdRef.current = targetLedger.id;
+          safeAlert(
+            '未認領公帳身分提示',
+            `您已進入「${targetLedger.name}」。\n\n您在此帳本尚未建立或認領專屬成員身分，目前以「${canonicalMe?.display_name || '訪客'}（訪客）」身分瀏覽。\n\n如需代表特定成員記帳或恢復管理員權限，請至「家庭設定」選擇身分認領或輸入安全 PIN 碼。`
+          );
+        }
       }
 
       // 若身為建立者但雲端成員身分被誤設為 member，自動在雲端校正回 owner
@@ -7040,7 +7055,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => {
       subscription.remove();
     };
-  }, [currentLedger, isConfigured, activeEndpoint.url]);
+  }, [isConfigured, activeEndpoint.url]);
 
   // 4. 監聽行動端 Deep Link 與 Supabase Auth 事件 (Phase 2 Google 綁定與授權回傳)
   useEffect(() => {
@@ -7066,54 +7081,101 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         console.log('收到 Deep Link 呼叫:', linkUrl);
 
         // 若使用者在 Google 畫面點擊取消或出錯，靜默忽略，絕不彈出成功通知
-        if (
-          linkUrl.includes('error') ||
-          linkUrl.includes('access_denied') ||
-          linkUrl.includes('auth-cancelled')
-        ) {
+        if (isCancelledAuthDeepLink(linkUrl)) {
           console.log('Deep Link 包含取消或錯誤，忽略處理');
           return;
         }
 
-        // 僅當明確來自原生 Deep Link 授權成功回呼時處理
-        if (linkUrl.startsWith('familyledger://auth-success') || linkUrl.includes('//auth-success')) {
-          let action: string | null = null;
-          let code: string | null = null;
-          let email: string | null = null;
-          const queryIdx = linkUrl.indexOf('?');
-          if (queryIdx !== -1) {
-            const query = linkUrl.substring(queryIdx + 1);
-            const searchParams = new URLSearchParams(query);
-            action = searchParams.get('action');
-            code = searchParams.get('code');
-            email = searchParams.get('email');
+        const parsed = parseAuthSuccessDeepLink(linkUrl);
+        if (!parsed) return;
+
+        // 嚴格去重：防止 Android getInitialURL() 與狀態更新造成無限迴圈
+        if (handledDeepLinkKeysRef.current.has(parsed.dedupKey)) {
+          return;
+        }
+        handledDeepLinkKeysRef.current.add(parsed.dedupKey);
+
+        // 若回呼帶有真實 Google OAuth tokens，先建立 App 端正式 Session
+        let verifiedSessionEmail: string | null = null;
+        if (parsed.accessToken && parsed.refreshToken && isConfigured) {
+          try {
+            const { data: setSessData, error: setSessErr } = await supabase.auth.setSession({
+              access_token: parsed.accessToken,
+              refresh_token: parsed.refreshToken,
+            });
+            const sessUser = setSessData?.session?.user;
+            if (!setSessErr && sessUser?.email && !sessUser.is_anonymous && isRealAuthEmail(sessUser.email)) {
+              verifiedSessionEmail = sessUser.email.trim().toLowerCase();
+              setIsGoogleAuthenticated(true);
+              setGoogleUserEmail(verifiedSessionEmail);
+              googleUserEmailRef.current = verifiedSessionEmail;
+              await AsyncStorage.setItem(scopedKey('@family_ledger_google_email'), verifiedSessionEmail).catch(() => {});
+              await AsyncStorage.removeItem(scopedKey('@family_ledger_pending_sync_code')).catch(() => {});
+              if (sessUser.id) {
+                try {
+                  await supabase.rpc('link_session_to_email', {
+                    p_email: verifiedSessionEmail,
+                    p_session_uid: sessUser.id,
+                  });
+                } catch {}
+              }
+            }
+          } catch (sessErr) {
+            console.warn('建立 Google OAuth Session 失敗:', sessErr);
+          }
+        }
+
+        if (parsed.action === 'claim' && (verifiedSessionEmail || parsed.code || parsed.email)) {
+          await claimGoogleIdentityRef.current(verifiedSessionEmail || parsed.email || parsed.code!);
+        } else if (parsed.action === 'login') {
+          let activeRealEmail = verifiedSessionEmail;
+          if (!activeRealEmail && isConfigured) {
+            try {
+              const { data: { session: liveSession } } = await supabase.auth.getSession();
+              const liveUser = liveSession?.user;
+              if (liveUser && !liveUser.is_anonymous && isRealAuthEmail(liveUser.email)) {
+                activeRealEmail = liveUser.email!.trim().toLowerCase();
+              }
+            } catch {}
           }
 
-          if (action === 'claim' && (code || email)) {
-            await claimGoogleIdentity(code || email!);
-          } else if (action === 'login') {
-            await initLedger();
+          if (activeRealEmail) {
+            unclaimedAlertedLedgerIdRef.current = null;
+            await initLedgerRef.current();
             triggerLiveToast({
               id: `auth-login-${Date.now()}`,
               type: 'complete',
               actorName: '帳號同步',
               avatar: '🎉',
               title: 'Google 帳號登入成功',
-              message: email ? `已成功登入【${email}】！已同步解鎖名下的家庭公帳。` : '已成功登入 Google 帳號！已同步解鎖名下的家庭公帳。',
+              message: `已成功登入【${activeRealEmail}】！已同步解鎖名下的家庭公帳。`,
               createdAt: Date.now(),
             });
           } else {
-            await refreshLedger();
+            await initLedgerRef.current();
             triggerLiveToast({
-              id: `auth-link-${Date.now()}`,
-              type: 'complete',
-              actorName: '帳號安全',
-              avatar: '🛡️',
-              title: 'Google 帳號綁定成功',
-              message: email ? `已成功綁定【${email}】！身分稱謂已受安全保護。` : '您的身分稱謂已受 Google 帳號安全保護！',
+              id: `auth-login-incomplete-${Date.now()}`,
+              type: 'info',
+              actorName: '帳號同步',
+              avatar: '⚠️',
+              title: '尚未取得完整授權憑證',
+              message: '請確認網頁版登入回呼已更新後，再重試「使用 Google 帳號一鍵登入」。',
               createdAt: Date.now(),
             });
           }
+        } else {
+          await refreshLedgerRef.current();
+          triggerLiveToast({
+            id: `auth-link-${Date.now()}`,
+            type: 'complete',
+            actorName: '帳號安全',
+            avatar: '🛡️',
+            title: 'Google 帳號綁定成功',
+            message: (verifiedSessionEmail || parsed.email)
+              ? `已成功綁定【${verifiedSessionEmail || parsed.email}】！身分稱謂已受安全保護。`
+              : '您的身分稱謂已受 Google 帳號安全保護！',
+            createdAt: Date.now(),
+          });
         }
       } catch (err) {
         console.warn('解析 Deep Link 異常:', err);
@@ -7137,6 +7199,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           if (isRealGoogle) {
             setIsGoogleAuthenticated(true);
             setGoogleUserEmail(userEmail);
+            googleUserEmailRef.current = userEmail;
           }
           console.log('Supabase 使用者已登入:', userEmail);
 
@@ -7162,6 +7225,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     p_session_uid: currentSession.user.id,
                   }).then(() => {}, () => {});
                 }
+                const activeLedger = currentLedgerRef.current;
                 // 本地同步更新 currentUser
                 setCurrentUser(prev => {
                   const updated: Profile = {
@@ -7171,12 +7235,12 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     is_locked: true,
                   };
                   AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CURRENT_USER), JSON.stringify(updated)).catch(() => {});
-                  if (currentLedger?.id) {
-                    AsyncStorage.setItem(`${STORAGE_KEYS.CURRENT_USER}_${currentLedger.id}`, JSON.stringify(updated)).catch(() => {});
+                  if (activeLedger?.id) {
+                    AsyncStorage.setItem(`${STORAGE_KEYS.CURRENT_USER}_${activeLedger.id}`, JSON.stringify(updated)).catch(() => {});
                   }
                   return updated;
                 });
-                await refreshLedger();
+                await refreshLedgerRef.current();
                 triggerLiveToast({
                   id: `auth-link-${Date.now()}`,
                   type: 'complete',
@@ -7199,6 +7263,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               window.history.replaceState({}, document.title, window.location.pathname);
 
               if (!claimErr && matchedProfiles && matchedProfiles.length > 0) {
+                const activeLedger = currentLedgerRef.current;
                 const inCurrentLedger = (matchedProfiles as any[]).find((p: any) => members.some(m => m.id === p.id));
                 const realProfile = (matchedProfiles as any[]).find(
                   (p: any) =>
@@ -7214,18 +7279,21 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     });
                   } catch {}
                 }
-                await registerDevice(matched.id, currentLedger.id);
+                if (activeLedger?.id) {
+                  await registerDevice(matched.id, activeLedger.id);
+                }
                 setCurrentUser(matched);
                 await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CURRENT_USER), JSON.stringify(matched));
-                if (currentLedger?.id) {
-                  await AsyncStorage.setItem(`${STORAGE_KEYS.CURRENT_USER}_${currentLedger.id}`, JSON.stringify(matched));
+                if (activeLedger?.id) {
+                  await AsyncStorage.setItem(`${STORAGE_KEYS.CURRENT_USER}_${activeLedger.id}`, JSON.stringify(matched));
                 }
-                if (matched.role === 'owner' || matched.role === 'admin' || currentLedger.created_by === matched.id) {
+                if (matched.role === 'owner' || matched.role === 'admin' || activeLedger?.created_by === matched.id) {
                   const targetRole = matched.role === 'owner' || matched.role === 'admin' ? matched.role : 'owner';
                   setUserRole(targetRole);
                   await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.USER_ROLE), targetRole);
                 }
-                await refreshLedger();
+                unclaimedAlertedLedgerIdRef.current = null;
+                await refreshLedgerRef.current();
                 triggerLiveToast({
                   id: `auth-claim-${Date.now()}`,
                   type: 'complete',
@@ -7248,7 +7316,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               }
             } else if (action === 'login' || (!action && isRealGoogle)) {
               window.history.replaceState({}, document.title, window.location.pathname);
-              await initLedger();
+              unclaimedAlertedLedgerIdRef.current = null;
+              await initLedgerRef.current();
               triggerLiveToast({
                 id: `auth-login-${Date.now()}`,
                 type: 'complete',
@@ -7263,6 +7332,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         } else if (event === 'SIGNED_OUT') {
           setIsGoogleAuthenticated(false);
           setGoogleUserEmail(null);
+          googleUserEmailRef.current = null;
         }
       });
       authListener = res?.data?.subscription;
@@ -7272,7 +7342,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       linkSub.remove();
       authListener?.unsubscribe?.();
     };
-  }, [currentLedger, isConfigured, activeEndpoint.url]);
+  }, [isConfigured, activeEndpoint.url]);
 
   // 檢查使用者所屬之其他帳本是否有未讀新動態
   const checkUnreadLedgers = async (
@@ -8621,6 +8691,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     await AsyncStorage.removeItem(scopedKey(STORAGE_KEYS.INVITE_CODE));
     setUserRole('member');
     setIsAdminMode(false);
+    unclaimedAlertedLedgerIdRef.current = null;
     setHasJoinedLedger(false);
   };
 
