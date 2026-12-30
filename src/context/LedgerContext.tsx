@@ -39,7 +39,6 @@ import {
   parseMemoNote,
   encodeMemoMerchantTag,
   decodeMemoMerchantTag,
-  DEFAULT_MEMO_QUICK_TAGS,
   extractMemoTag,
   toggleChecklistItem,
   stripMemoInternalTag,
@@ -58,13 +57,7 @@ import {
 } from '../lib/memo';
 import { CalendarSystem, MemoRepeatFrequency, resolveRecurringMemoSchedule, formatMemoReminderBadge } from '../lib/lunar';
 import { formatInvoiceNumber, getInvoicePeriodKey, encodeInvoiceTag, decodeInvoiceTag, stripInvoiceTag, resolveUpdatedTransactionInvoiceState } from '../lib/invoice';
-import {
-  buildDuplicatePairKey,
-  canModifyTransactionInCurrentMode,
-  extractCloudDismissedDuplicatePairKeys,
-  mergeDismissedDuplicatePairKeys,
-  shouldRecordMerchantToHistory,
-} from '../lib/cloudInvoiceSync';
+import { shouldRecordMerchantToHistory } from '../lib/cloudInvoiceSync';
 import { checkInvoiceWinning, syncLotteryDrawsAsync } from '../lib/lottery';
 import { APP_FULL_VERSION } from '../constants/version';
 import { getDeviceId, getDeviceName, getDevicePlatform } from '../lib/device';
@@ -84,7 +77,6 @@ import {
   multiGetAsMap,
 } from '../lib/storageCache';
 import { resolveUpdatedTransactionImageUrl } from '../lib/receiptStorage';
-import { executeCloudRemoveMember } from '../lib/memberRemoval';
 import { isCancelledAuthDeepLink, parseAuthSuccessDeepLink } from '../lib/authDeepLink';
 import { isBusinessRejectionRpcResponse, resolveOfflineMutationOutcome } from '../lib/offlineSyncPolicy';
 import { executeCloudWrite, shouldPreserveCloudMembershipOnLeave } from '../lib/cloudWritePolicy';
@@ -138,16 +130,13 @@ import {
 
 const DEMO_RECYCLE_BIN_SEEDED_KEY = '@sweethome_recycle_bin_seeded_v1';
 
-export interface InviteMeta {
-  expiresAt: string | null;
-  maxUses: number | null;
-  usedCount: number;
-}
-
-export interface InviteCodeOptions {
-  expiresInDays?: number | null;
-  maxUses?: number | null;
-}
+import {
+  InviteMeta,
+  InviteCodeOptions,
+  LiveToastNotification,
+  LedgerContextType,
+} from './ledgerContextTypes';
+export type { InviteMeta, InviteCodeOptions, LiveToastNotification, LedgerContextType };
 
 // 判斷是否為示範體驗帳本 (包含舊 DEMO 與新 SWEETHOME)
 export { isDemoLedgerId };
@@ -176,7 +165,6 @@ import {
 } from '../lib/ledgerUtils';
 import {
   deduplicateCategories,
-  normalizeCategoryKey,
   resolveCategoryById,
 } from '../lib/categoryUtils';
 import { recordDemoTryoutSafely } from '../lib/demoAnalytics';
@@ -194,6 +182,8 @@ import { useRecurringRules } from '../hooks/useRecurringRules';
 import { useDeviceAuth } from '../hooks/useDeviceAuth';
 import { useLedgerBackup } from '../hooks/useLedgerBackup';
 import { useLedgerTimetables } from '../hooks/useLedgerTimetables';
+import { useLedgerPreferences } from '../hooks/useLedgerPreferences';
+import { useLedgerMembersAndCategories } from '../hooks/useLedgerMembersAndCategories';
 import { syncWidgetData } from '../lib/widgetSync';
 import { sendFamilyPushNotification } from '../lib/pushDispatcher';
 import {
@@ -331,440 +321,6 @@ const removeGhostOrLeakedMemberFromCloud = async (
     .eq('user_id', targetUserId);
 };
 
-export interface LiveToastNotification {
-  id: string;
-  type: 'insert' | 'update' | 'delete' | 'info' | 'complete';
-  actorName: string;
-  avatar: string;
-  title: string;
-  message: string;
-  amount?: number;
-  createdAt: number;
-}
-
-interface LedgerContextType {
-  currentLedger: Ledger;
-  ledgers: Ledger[];
-  members: Profile[];
-  categories: Category[];
-  transactions: Transaction[];
-  currentUser: Profile;
-  setCurrentUser: (user: Profile) => void;
-  addTransaction: (data: {
-    id?: string;
-    amount: number;
-    type: TransactionType;
-    category_id: string;
-    paid_by: string;
-    merchant?: string;
-    note?: string;
-    reminder_date?: string;
-    reminder_calendar?: CalendarSystem;
-    reminder_repeat?: MemoRepeatFrequency;
-    reminder_target?: 'family' | 'personal';
-    reminder_relay?: boolean;
-    reminder_relay_offset?: number;
-    is_pinned?: boolean;
-    completed_by?: string;
-    transacted_at?: string;
-    payment_method?: PaymentMethod;
-    account_id?: string;
-    is_reconciled?: boolean;
-    completion_note?: string;
-    linked_transaction_id?: string;
-    invoice_number?: string;
-    invoice_random_code?: string;
-    invoice_period?: string;
-    invoice_status?: 'pending' | 'won' | 'missed' | 'claimed';
-    invoice_prize_amount?: number;
-    invoice_prize_name?: string;
-    image_url?: string;
-    invoice_sync_status?: 'manual' | 'matched_cloud' | 'cloud_imported';
-    cloud_synced_at?: string;
-    invoice_items?: { name: string; quantity: number; unit_price: number; amount: number }[];
-    cloud_carrier_name?: string;
-    splitWithIds?: string[];
-    skipRecordMerchant?: boolean;
-  }) => Promise<string>;
-  updateTransaction: (
-    id: string,
-    data: {
-      amount?: number;
-      type?: TransactionType;
-      category_id?: string;
-      paid_by?: string;
-      merchant?: string;
-      note?: string;
-      reminder_date?: string | null;
-      reminder_calendar?: CalendarSystem | null;
-      reminder_repeat?: MemoRepeatFrequency | null;
-      reminder_target?: 'family' | 'personal' | null;
-      reminder_relay?: boolean | null;
-      reminder_relay_offset?: number | null;
-      is_pinned?: boolean | null;
-      completed_by?: string;
-      completed_at?: string;
-      completion_note?: string;
-      linked_transaction_id?: string;
-      invoice_number?: string;
-      invoice_random_code?: string;
-      invoice_period?: string;
-      invoice_status?: 'pending' | 'won' | 'missed' | 'claimed';
-      invoice_prize_amount?: number;
-      invoice_prize_name?: string;
-      invoice_sync_status?: 'manual' | 'matched_cloud' | 'cloud_imported';
-      cloud_synced_at?: string;
-      cloud_reviewed_at?: string;
-      invoice_dismissed_dup_ids?: string[];
-      invoice_items?: { name: string; quantity: number; unit_price: number; amount: number }[];
-      cloud_carrier_name?: string;
-      image_url?: string | null;
-      transacted_at?: string;
-      payment_method?: PaymentMethod;
-      account_id?: string;
-      is_reconciled?: boolean;
-      is_settled?: boolean;
-      orderAppendInfo?: {
-        memberName: string;
-        itemName: string;
-        specs?: string;
-        price?: number;
-        voters?: string[];
-      };
-      orderMutationInfo?: {
-        action: 'update' | 'delete';
-        memberName: string;
-        itemName: string;
-        specs?: string;
-        price?: number;
-      };
-      isChecklistToggle?: boolean;
-      silentSync?: boolean;
-      skipRecordMerchant?: boolean;
-      recurringAction?: 'complete_period' | 'skip_period' | 'stop_and_settle' | 'undo_latest_checkin';
-    }
-  ) => Promise<boolean>;
-  claimInvoicePrize: (transactionId: string) => Promise<boolean>;
-  toggleMemoSettled: (id: string, completedByUserId?: string) => Promise<boolean>;
-  mergeLegacyRecurringMemos: (activeMemoId: string) => Promise<{ mergedCount: number }>;
-  deleteTransaction: (id: string, options?: { source?: DeleteTransactionSource }) => Promise<void>;
-  fetchDeletedTransactions: () => Promise<{ items: DeletedTransactionRecord[]; schemaUpgraded: boolean; error?: string }>;
-  restoreDeletedTransaction: (record: DeletedTransactionRecord) => Promise<{ success: boolean; error?: string }>;
-  purgeDeletedSnapshot: (txId?: string) => Promise<{ success: boolean; purgedCount?: number; error?: string }>;
-  transferAllowance: (data: {
-    amount: number;
-    fromMemberId: string;
-    toMemberId: string;
-    mode?: 'transfer' | 'expense_income';
-    expenseCategoryId?: string;
-    incomeCategoryId?: string;
-    paymentMethod?: PaymentMethod;
-    accountId?: string;
-    transacted_at?: string;
-    note?: string;
-    linked_transaction_id?: string;
-  }) => Promise<{ success: boolean; error?: string; parentTxId?: string; kidTxId?: string; transferTxId?: string }>;
-  paymentAccounts: PaymentAccount[];
-  addPaymentAccount: (account: Omit<PaymentAccount, 'id' | 'ledger_id' | 'created_at'>) => Promise<PaymentAccount>;
-  updatePaymentAccount: (id: string, data: Partial<PaymentAccount>) => Promise<boolean>;
-  syncPaymentAccountsBillingDates: (targetIds: string[], billingCycleDate: number, paymentDueDay: number | null) => Promise<boolean>;
-  deletePaymentAccount: (id: string) => Promise<boolean>;
-  restoreDefaultAccounts: () => Promise<void>;
-  paymentMethods: CustomPaymentMethod[];
-  addPaymentMethod: (data: Omit<CustomPaymentMethod, 'id' | 'sort_order'>) => Promise<CustomPaymentMethod>;
-  updatePaymentMethod: (id: string, data: Partial<CustomPaymentMethod>) => Promise<boolean>;
-  deletePaymentMethod: (id: string) => Promise<boolean>;
-  togglePaymentMethodEnabled: (id: string) => Promise<boolean>;
-  reorderPaymentMethods: (methods: CustomPaymentMethod[]) => Promise<void>;
-  restoreDefaultPaymentMethods: () => Promise<void>;
-  getPaymentMethodById: (id?: string) => CustomPaymentMethod | undefined;
-  recurringRules: RecurringRule[];
-  addRecurringRule: (
-    rule: Omit<RecurringRule, 'id' | 'ledger_id' | 'created_at' | 'updated_at'>
-  ) => Promise<RecurringRule>;
-  updateRecurringRule: (
-    id: string,
-    data: Partial<Omit<RecurringRule, 'id' | 'ledger_id'>>
-  ) => Promise<boolean>;
-  deleteRecurringRule: (id: string) => Promise<boolean>;
-  recordRecurringBill: (
-    ruleId: string,
-    customAmount?: number,
-    transactedAt?: string,
-    note?: string,
-    targetPeriodDate?: Date
-  ) => Promise<boolean>;
-  skipRecurringBill: (ruleId: string, periodKey?: string) => Promise<boolean>;
-  restoreDefaultRecurringRules: () => Promise<void>;
-  topUpAccountBalance: (
-    id: string,
-    amount: number,
-    options?: {
-      sourceType?: PaymentMethod | 'cash' | 'credit_card' | 'transfer' | string;
-      sourceAccountId?: string;
-      payerId?: string;
-      recordExpense?: boolean;
-      note?: string;
-    } | string
-  ) => Promise<boolean>;
-  adjustAccountBalance: (id: string, newBalance: number) => Promise<boolean>;
-  toggleReconcileTransaction: (transactionId: string) => Promise<boolean>;
-  getAccountById: (id?: string) => PaymentAccount | undefined;
-  recentMerchants: string[];
-  recordMerchant: (merchant: string) => Promise<void>;
-  taxIdMerchantMap: Record<string, string>;
-  recordTaxIdMerchant: (taxId: string, merchantName: string) => Promise<void>;
-  recentMemoTags: string[];
-  dismissedMemoTags: string[];
-  recordMemoTag: (tag: string, isManual?: boolean) => Promise<void>;
-  removeRecentMemoTag: (tag: string) => Promise<void>;
-  dismissedRelayPromptIds: string[];
-  dismissRelayPrompt: (transactionId: string) => void;
-  dismissedDuplicatePairs: string[];
-  dismissDuplicatePair: (txIdA: string, txIdB: string) => void;
-  restoreDismissedDuplicatePair: (pairKey: string) => void;
-  restoreAllDismissedDuplicatePairs: () => void;
-  toggleMemoChecklistItem: (transactionId: string, itemIndex: number) => Promise<boolean>;
-  exportToCSV: () => string;
-  exportToJSON: () => string;
-  refreshBackupSnapshots: () => Promise<void>;
-  restoreFromJSON: (
-    jsonStr: string,
-    options?: { mode?: 'merge' | 'overwrite' }
-  ) => Promise<{ success: boolean; message: string; restoredCount?: number }>;
-  lastBackupAt: string | null;
-  autoBackupEnabled: boolean;
-  autoBackupInterval: 7 | 14 | 30;
-  recordBackupComplete: () => Promise<void>;
-  updateAutoBackupConfig: (enabled: boolean, intervalDays: 7 | 14 | 30) => Promise<void>;
-  liveToast: LiveToastNotification | null;
-  dismissLiveToast: () => void;
-  triggerLiveToast: (toast: LiveToastNotification) => void;
-  addMember: (name: string, avatar?: string) => Promise<void>;
-  updateMember: (id: string, name: string, avatar: string) => Promise<boolean>;
-  deleteMember: (id: string, transferToId?: string) => Promise<boolean | void>;
-  isDeviceBound: boolean;
-  bindDeviceToMember: (member: Profile) => Promise<void>;
-  unbindDevice: () => Promise<void>;
-  switchCurrentUser: (member: Profile, pin?: string) => Promise<{ success: boolean; message?: string }>;
-  isCloudSynced: boolean;
-  historySyncProgress: { loaded: number; total: number } | null;
-  settlementInfo: {
-    totalExpense: number;
-    totalIncome: number;
-    netBalance: number;
-    paidByMembers: Record<string, number>;
-  };
-  hasJoinedLedger: boolean;
-  isOwner: boolean;
-  isReadOnly: boolean;
-  toggleLedgerReadOnly: (ledgerId: string, readOnly?: boolean) => Promise<boolean>;
-  allowNewMembers: boolean;
-  updateAllowNewMembers: (allowed: boolean, targetLedgerId?: string) => Promise<{ success: boolean; message?: string }>;
-  inviteCode: string;
-  createLedger: (
-    name?: string,
-    creatorName?: string,
-    avatar?: string,
-    isReadOnly?: boolean,
-    initialAdminPin?: string
-  ) => Promise<string | void>;
-  updateLedgerName: (newName: string) => Promise<boolean>;
-  joinLedgerByCode: (
-    codeOrUrl: string,
-    memberName?: string,
-    avatar?: string,
-    claimedMember?: Profile,
-    adminPin?: string
-  ) => Promise<{ success: boolean; message?: string }>;
-  pinStatus: { isDefaultPin: boolean; pinLength: number };
-  refreshPinStatus: (ledgerId?: string) => Promise<void>;
-  updateAdminPin: (newPin: string) => Promise<boolean>;
-  previewInvite: (codeOrUrl: string) => Promise<{
-    success: boolean;
-    ledgerId?: string;
-    ledgerName?: string;
-    members?: Profile[];
-    message?: string;
-    isGateLocked?: boolean;
-  }>;
-  inviteMeta: InviteMeta;
-  regenerateInviteCode: (options?: InviteCodeOptions) => Promise<string>;
-  updateInviteCode: (customCode: string, options?: InviteCodeOptions) => Promise<boolean>;
-  getInviteLink: () => string;
-  pendingInviteCode: string | null;
-  confirmPendingInvite: (name?: string, avatar?: string, claimedMember?: Profile) => Promise<void>;
-  cancelPendingInvite: () => void;
-  leaveCurrentLedger: () => Promise<void>;
-  switchLedgerById: (ledgerId: string) => Promise<void>;
-  leaveLedgerById: (ledgerId: string) => Promise<void>;
-  unreadLedgerMap: Record<string, number>;
-  hasOtherUnread: boolean;
-  checkUnreadLedgers: () => Promise<void>;
-  updateMemberRole: (memberId: string, newRole: 'owner' | 'member') => Promise<boolean>;
-  claimAdminRoleWithPin: (pin: string) => Promise<{ success: boolean; message?: string }>;
-  getMemberById: (id?: string) => Profile | undefined;
-  memberAliasMap: Record<string, Profile>;
-  getCategoryById: (categoryId?: string, txCategory?: Category) => Category;
-  addCategory: (data: {
-    name: string;
-    icon: string;
-    color: string;
-    type: CategoryType;
-  }) => Promise<boolean>;
-  updateCategory: (
-    id: string,
-    data: {
-      name?: string;
-      icon?: string;
-      color?: string;
-      type?: CategoryType;
-    }
-  ) => Promise<boolean>;
-  deleteCategory: (id: string) => Promise<{ success: boolean; error?: string }>;
-  refreshLedger: () => Promise<void>;
-  previewMember: Profile | null;
-  isPreviewMode: boolean;
-  startMemberPreview: (member: Profile) => void;
-  exitMemberPreview: () => void;
-  realCurrentUser: Profile;
-  realIsOwner: boolean;
-  realUserRole: 'owner' | 'admin' | 'member';
-  isAdminMode: boolean;
-  setIsAdminMode: (enabled: boolean) => void;
-  verifyAdminPin: (pin: string, targetLedgerId?: string) => Promise<boolean>;
-  enableAdminMode: (pin: string) => Promise<{ success: boolean; message?: string }>;
-  enableAdminModeWithBiometrics: () => Promise<{ success: boolean; fallbackToPin?: boolean; message?: string }>;
-  disableAdminMode: () => void;
-  requireAdminAuth: (actionDesc?: string, onFallbackToPin?: () => void) => Promise<boolean>;
-  isAdminUnlocked: boolean;
-  setIsAdminUnlocked: (unlocked: boolean) => void;
-  unlockAdmin: (pin: string) => Promise<{ success: boolean; message?: string }>;
-  lockAdmin: () => void;
-  memberDevices: MemberDevice[];
-  currentDeviceId: string;
-  fetchMemberDevices: (ledgerId?: string, memberId?: string) => Promise<void>;
-  registerDevice: (memberId?: string, ledgerId?: string) => Promise<void>;
-  removeDevice: (deviceId: string) => Promise<boolean>;
-  linkGoogleAccount: (targetProfileId?: string, actionType?: 'bind_google' | 'claim') => Promise<{ success: boolean; message?: string }>;
-  unlinkGoogleAccount: (targetProfileId?: string) => Promise<{ success: boolean; message?: string }>;
-  claimGoogleIdentity: (codeOrEmail: string) => Promise<{ success: boolean; message?: string; profile?: Profile }>;
-  resetLocalCacheAndResync: () => Promise<{
-    success: boolean;
-    txCount: number;
-    memberCount: number;
-    accountCount: number;
-    freedBytes?: number;
-    removedCacheCount?: number;
-    remainingCacheBytes?: number;
-    skippedProtectedCount?: number;
-    message?: string;
-  }>;
-  isCurrentUserLocked: boolean;
-  signInWithGoogle: () => Promise<{ success: boolean; message?: string }>;
-  signOutGoogle: () => Promise<void>;
-  isGoogleAuthenticated: boolean;
-    googleUserEmail: string | null;
-  currentBudget: LedgerBudget | null;
-  isBudgetWidgetVisibleOnDevice: boolean;
-  setBudgetWidgetVisibleOnDevice: (visible: boolean) => Promise<void>;
-  updateBudget: (newBudget: Partial<LedgerBudget>) => Promise<void>;
-  getBudgetProgress: (targetMonthYm?: string, targetMemberId?: string) => {
-    isEnabled: boolean;
-    isMemberPerspective: boolean;
-    targetMemberName?: string;
-    hasMemberBudgetConfigured?: boolean;
-    totalBudget: number;
-    spentAmount: number;
-    remainingAmount: number;
-    spentRatio: number;
-    isWarning: boolean;
-    isOverBudget: boolean;
-    daysRemaining: number;
-    dailyAvailable: number;
-  };
-  getMoMComparison: (targetMonthYm?: string) => {
-    currentYm: string;
-    prevYm: string;
-    currentExpense: number;
-    prevExpense: number;
-    expenseDiff: number;
-    expenseDiffRate: number;
-    currentIncome: number;
-    prevIncome: number;
-    incomeDiff: number;
-    incomeDiffRate: number;
-    topIncreasedCategory?: { name: string; icon: string; diff: number };
-    topDecreasedCategory?: { name: string; icon: string; diff: number };
-  };
-  getSixMonthTrend: () => Array<{
-    ym: string;
-    label: string;
-    income: number;
-    expense: number;
-    balance: number;
-  }>;
-  executeTransfer: (params: {
-    fromAccountId: string;
-    toAccountId: string;
-    amount: number;
-    fee?: number;
-    payerId?: string;
-    transactedAt?: string;
-    note?: string;
-  }) => Promise<{ success: boolean; error?: string; transactionId?: string }>;
-  getNetWorthSummary: (targetMemberId?: string) => {
-    totalAssets: number;
-    totalLiabilities: number;
-    netWorth: number;
-    bankTotal: number;
-    cashTotal: number;
-    storedValueTotal: number;
-    creditCardTotal: number;
-    accounts: {
-      banks: PaymentAccount[];
-      cash: PaymentAccount[];
-      storedValues: PaymentAccount[];
-      creditCards: Array<PaymentAccount & { outstandingDebt: number }>;
-    };
-  };
-  offlineQueue: OfflineMutation[];
-  pendingOfflineCount: number; // 當前帳本待補傳筆數
-  totalPendingOfflineCount: number; // 全帳本待補傳總筆數
-  offlineCountByLedgerMap: Record<string, number>; // 各帳本待補傳筆數字典
-  isProcessingQueue: boolean;
-  processOfflineQueue: () => Promise<{ success: boolean; syncedCount: number; failedCount: number }>;
-  refreshLedgerList: () => Promise<{ success: boolean; count: number; message?: string; requiresReauth?: boolean }>;
-  isDemoLedger: boolean;
-  isLocalHydrated: boolean;
-  resetDemoLedger: () => Promise<void>;
-  activeEndpoint: ActiveEndpointInfo;
-  isCustomBackend: boolean;
-  switchCloudBackend: (
-    mode: 'official' | 'custom',
-    url?: string,
-    anonKey?: string,
-  ) => Promise<{ success: boolean; message?: string }>;
-  timetables: LedgerTimetable[];
-  upsertTimetable: (item: LedgerTimetable) => Promise<LedgerTimetable>;
-  deleteTimetable: (timetableId: string) => Promise<boolean>;
-  toggleArchiveTimetable: (timetableId: string, archived: boolean) => Promise<boolean>;
-  duplicateTimetableToNewTerm: (
-    sourceId: string,
-    options: {
-      newTitle: string;
-      keepAfterSchoolEvents?: boolean;
-      clearSchoolGrid?: boolean;
-      keepSubjectRules?: boolean;
-    }
-  ) => Promise<LedgerTimetable | null>;
-  upsertDayOverride: (
-    timetableId: string,
-    override: Omit<TimetableDayOverride, 'id'> & { id?: string }
-  ) => Promise<boolean>;
-  removeDayOverride: (timetableId: string, overrideId: string) => Promise<boolean>;
-}
-
 const LedgerContext = createContext<LedgerContextType | null>(null);
 
 export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -882,13 +438,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return Object.entries(unreadLedgerMap).some(([lid, cnt]) => lid !== currentLedger.id && cnt > 0);
   }, [unreadLedgerMap, currentLedger.id]);
 
-  // 智慧店家 / 對象自學習名單與雲端欄位探測
-  const [recentMerchants, setRecentMerchants] = useState<string[]>(DEFAULT_POPULAR_MERCHANTS);
-  const [recentMemoTags, setRecentMemoTags] = useState<string[]>(DEFAULT_MEMO_QUICK_TAGS);
-  const [dismissedMemoTags, setDismissedMemoTags] = useState<string[]>([]);
-  const [dismissedRelayPromptIds, setDismissedRelayPromptIds] = useState<string[]>([]);
-  const [localDismissedDuplicatePairs, setLocalDismissedDuplicatePairs] = useState<string[]>([]);
-  const dismissedMemoTagsRef = useRef<Set<string>>(new Set());
+  // 智慧店家 / 對象自學習名單與雲端欄位探測（常用店家／標籤／重複配對偏好已抽離至 useLedgerPreferences）
   const deletedTxIdsRef = useRef<Set<string>>(new Set());
   const recentToastTimestampsRef = useRef<Map<string, number>>(new Map());
   const recentUpdatersRef = useRef<Map<string, { updaterId: string; updaterName: string; updaterAvatar: string; timestamp: number }>>(new Map());
@@ -916,171 +466,6 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     recentToastTimestampsRef.current.set(key, now);
     return true;
   }, []);
-
-  const recordMerchant = React.useCallback(async (m: string) => {
-    const clean = (m || '').trim();
-    if (!clean || !isValidMerchantName(clean)) return;
-    setRecentMerchants(prev => {
-      const filtered = prev.filter(item => item.toLowerCase() !== clean.toLowerCase() && isValidMerchantName(item));
-      const updated = [clean, ...filtered].slice(0, 50);
-      AsyncStorage.setItem(scopedKey(STORAGE_KEYS.RECENT_MERCHANTS), JSON.stringify(updated)).catch(() => {});
-      return updated;
-    });
-  }, []);
-
-  const [taxIdMerchantMap, setTaxIdMerchantMap] = useState<Record<string, string>>({});
-
-  const recordTaxIdMerchant = React.useCallback(async (taxId: string, merchantName: string) => {
-    const cleanId = (taxId || '').trim();
-    const cleanName = (merchantName || '').trim();
-    if (!cleanId || !cleanName) return;
-
-    setTaxIdMerchantMap(prev => {
-      const updated = { ...prev, [cleanId]: cleanName };
-      AsyncStorage.setItem(scopedKey(STORAGE_KEYS.TAX_ID_MERCHANTS), JSON.stringify(updated)).catch(() => {});
-      return updated;
-    });
-  }, []);
-
-  const recordMemoTag = React.useCallback(async (tag: string, isManual = false) => {
-    const clean = (tag || '').trim();
-    if (!clean) return;
-    if (isMemoActionTag(clean)) return;
-    const lower = clean.toLowerCase();
-
-    // 若非使用者手動點擊/輸入，且已被使用者主動移除過，嚴格阻絕歷史交易載入時自動加回
-    if (!isManual && dismissedMemoTagsRef.current.has(lower)) {
-      return;
-    }
-
-    // 若為使用者手動套用，視為使用者解除移除狀態
-    if (isManual && dismissedMemoTagsRef.current.has(lower)) {
-      dismissedMemoTagsRef.current.delete(lower);
-      setDismissedMemoTags(prev => {
-        const next = prev.filter(t => t.toLowerCase() !== lower);
-        AsyncStorage.setItem(scopedKey(STORAGE_KEYS.DISMISSED_MEMO_TAGS), JSON.stringify(next)).catch(() => {});
-        return next;
-      });
-    }
-
-    setRecentMemoTags(prev => {
-      const filtered = prev.filter(item => item.toLowerCase() !== lower);
-      const updated = [clean, ...filtered].slice(0, 30);
-      AsyncStorage.setItem(scopedKey(STORAGE_KEYS.RECENT_MEMO_TAGS), JSON.stringify(updated)).catch(() => {});
-      return updated;
-    });
-  }, []);
-
-  const removeRecentMemoTag = React.useCallback(async (tag: string) => {
-    const clean = (tag || '').trim();
-    if (!clean) return;
-    const lower = clean.toLowerCase();
-
-    // 1. 登記到被主動移除的黑名單中並持久化，確保跨同步與重載時絕不再自動跑出
-    dismissedMemoTagsRef.current.add(lower);
-    setDismissedMemoTags(prev => {
-      if (prev.some(t => t.toLowerCase() === lower)) return prev;
-      const updated = [...prev, clean];
-      AsyncStorage.setItem(scopedKey(STORAGE_KEYS.DISMISSED_MEMO_TAGS), JSON.stringify(updated)).catch(() => {});
-      return updated;
-    });
-
-    // 2. 從常用標籤清單中移除
-    setRecentMemoTags(prev => {
-      const updated = prev.filter(item => item.toLowerCase() !== lower);
-      AsyncStorage.setItem(scopedKey(STORAGE_KEYS.RECENT_MEMO_TAGS), JSON.stringify(updated)).catch(() => {});
-      return updated;
-    });
-  }, []);
-
-  // 依當前帳本讀取單則記事已略過的「智慧接力提示」ID 清單
-  useEffect(() => {
-    const ledgerId = currentLedger?.id;
-    if (!ledgerId) {
-      setDismissedRelayPromptIds([]);
-      return;
-    }
-    let cancelled = false;
-    AsyncStorage.getItem(`${STORAGE_KEYS.DISMISSED_RELAY_PROMPTS}_${ledgerId}`)
-      .then((raw) => {
-        if (cancelled) return;
-        if (!raw) {
-          setDismissedRelayPromptIds([]);
-          return;
-        }
-        try {
-          const parsed = JSON.parse(raw);
-          setDismissedRelayPromptIds(
-            Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string' && id.length > 0) : []
-          );
-        } catch {
-          setDismissedRelayPromptIds([]);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setDismissedRelayPromptIds([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentLedger?.id]);
-
-  // 永久略過特定記事卡片上的「智慧接力提示條」（寫入本機帳本隔離快取，最多保留 200 筆）
-  const dismissRelayPrompt = React.useCallback((transactionId: string) => {
-    const cleanId = (transactionId || '').trim();
-    const ledgerId = currentLedger?.id;
-    if (!cleanId || !ledgerId) return;
-    setDismissedRelayPromptIds((prev) => {
-      if (prev.includes(cleanId)) return prev;
-      const next = [...prev, cleanId].slice(-200);
-      AsyncStorage.setItem(`${STORAGE_KEYS.DISMISSED_RELAY_PROMPTS}_${ledgerId}`, JSON.stringify(next)).catch(() => {});
-      return next;
-    });
-  }, [currentLedger?.id]);
-
-  // 依當前帳本讀取本機暫存之已忽略重複消費配對清單（並與雲端發票標籤中之跨裝置清單整合）
-  useEffect(() => {
-    const ledgerId = currentLedger?.id;
-    if (!ledgerId) {
-      setLocalDismissedDuplicatePairs([]);
-      return;
-    }
-    let cancelled = false;
-    AsyncStorage.getItem(`${STORAGE_KEYS.DISMISSED_DUPLICATE_PAIRS}_${ledgerId}`)
-      .then((raw) => {
-        if (cancelled) return;
-        if (!raw) {
-          setLocalDismissedDuplicatePairs([]);
-          return;
-        }
-        try {
-          const parsed = JSON.parse(raw);
-          setLocalDismissedDuplicatePairs(
-            Array.isArray(parsed)
-              ? parsed.filter((k): k is string => typeof k === 'string' && k.includes('|'))
-              : []
-          );
-        } catch {
-          setLocalDismissedDuplicatePairs([]);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setLocalDismissedDuplicatePairs([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentLedger?.id]);
-
-  const cloudDismissedDuplicatePairs = React.useMemo(
-    () => extractCloudDismissedDuplicatePairKeys(transactions),
-    [transactions]
-  );
-
-  const dismissedDuplicatePairs = React.useMemo(
-    () => mergeDismissedDuplicatePairKeys(cloudDismissedDuplicatePairs, localDismissedDuplicatePairs),
-    [cloudDismissedDuplicatePairs, localDismissedDuplicatePairs]
-  );
 
   const getMemberById = React.useCallback(
     (id?: string): Profile | undefined => {
@@ -1119,6 +504,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
   const triggerLiveToastRef = useRef<(toast: any) => void>(() => {});
   const addTransactionRef = useRef<(data: any) => Promise<string>>(() => Promise.resolve(''));
+  const updateTransactionRef = useRef<(id: string, data: any) => Promise<boolean>>(async () => false);
   const saveTransactionsToStorageRef = useRef<(txs: Transaction[]) => Promise<void>>(async () => {});
 
   // 1. 裝置、認證、成員身分與管理員 PIN 碼模組
@@ -1183,6 +569,37 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     triggerLiveToast: (t) => triggerLiveToastRef.current(t),
     initLedger: async () => initLedgerRef.current(),
     refreshLedger: async () => refreshLedgerRef.current(),
+  });
+
+  const {
+    recentMerchants,
+    setRecentMerchants,
+    recordMerchant,
+    taxIdMerchantMap,
+    setTaxIdMerchantMap,
+    recordTaxIdMerchant,
+    recentMemoTags,
+    setRecentMemoTags,
+    recordMemoTag,
+    removeRecentMemoTag,
+    dismissedMemoTags,
+    setDismissedMemoTags,
+    dismissedMemoTagsRef,
+    dismissedRelayPromptIds,
+    dismissRelayPrompt,
+    dismissedDuplicatePairs,
+    dismissDuplicatePair,
+    restoreDismissedDuplicatePair,
+    restoreAllDismissedDuplicatePairs,
+  } = useLedgerPreferences({
+    currentLedger,
+    transactions,
+    transactionsRef,
+    effectiveCurrentUser,
+    effectiveIsAdminMode,
+    effectiveIsOwner,
+    getMemberById,
+    updateTransaction: async (id, data) => updateTransactionRef.current(id, data),
   });
 
   const googleUserEmailRef = useRef<string | null>(googleUserEmail);
@@ -11373,134 +10790,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return true;
     }
   };
-
-  // 永久記住特定兩筆交易「不是同一筆」：
-  // 具編輯權限時優先透過發票隱藏標籤靜默同步至雲端（全家裝置即時互通）；否則寫入本機暫存
-  const dismissDuplicatePair = React.useCallback((txIdA: string, txIdB: string) => {
-    const ledgerId = currentLedger?.id;
-    if (!ledgerId || !txIdA || !txIdB) return;
-
-    const pool = transactionsRef.current && transactionsRef.current.length > 0 ? transactionsRef.current : transactions;
-    const txA = pool.find((t) => t.id === txIdA);
-    const txB = pool.find((t) => t.id === txIdB);
-    const invoiceTx = txA?.invoice_number ? txA : (txB?.invoice_number ? txB : undefined);
-    const partnerTx = invoiceTx ? (invoiceTx.id === txA?.id ? txB : txA) : undefined;
-    const inAdmin = Boolean(effectiveIsAdminMode || effectiveIsOwner);
-    const ledgerReadOnly = Boolean(currentLedger?.is_read_only);
-
-    if (
-      !ledgerReadOnly &&
-      invoiceTx &&
-      partnerTx &&
-      canModifyTransactionInCurrentMode(
-        invoiceTx,
-        effectiveCurrentUser,
-        inAdmin,
-        getMemberById(invoiceTx.paid_by)
-      )
-    ) {
-      const existingIds =
-        invoiceTx.invoice_dismissed_dup_ids ||
-        decodeInvoiceTag(invoiceTx.note)?.dismissedDupIds ||
-        [];
-      if (!existingIds.includes(partnerTx.id)) {
-        const nextIds = [...existingIds, partnerTx.id].slice(-20);
-        updateTransaction(invoiceTx.id, {
-          invoice_dismissed_dup_ids: nextIds,
-          silentSync: true,
-        }).catch(() => {});
-      }
-      return;
-    }
-
-    const key = buildDuplicatePairKey(txIdA, txIdB);
-    setLocalDismissedDuplicatePairs((prev) => {
-      if (prev.includes(key)) return prev;
-      const next = [...prev, key].slice(-300);
-      AsyncStorage.setItem(`${STORAGE_KEYS.DISMISSED_DUPLICATE_PAIRS}_${ledgerId}`, JSON.stringify(next)).catch(() => {});
-      return next;
-    });
-  }, [currentLedger?.id, currentLedger?.is_read_only, transactions, effectiveIsAdminMode, effectiveIsOwner, effectiveCurrentUser, getMemberById]);
-
-  // 還原單筆已略過之疑似重複配對（同時清理本機與雲端發票隱藏標籤）
-  const restoreDismissedDuplicatePair = React.useCallback((pairKey: string) => {
-    const ledgerId = currentLedger?.id;
-    if (!ledgerId || !pairKey) return;
-
-    setLocalDismissedDuplicatePairs((prev) => {
-      if (!prev.includes(pairKey)) return prev;
-      const next = prev.filter((k) => k !== pairKey);
-      AsyncStorage.setItem(`${STORAGE_KEYS.DISMISSED_DUPLICATE_PAIRS}_${ledgerId}`, JSON.stringify(next)).catch(() => {});
-      return next;
-    });
-
-    const parts = pairKey.split('|');
-    if (parts.length !== 2 || currentLedger?.is_read_only) return;
-    const [id1, id2] = parts;
-    const pool = transactionsRef.current && transactionsRef.current.length > 0 ? transactionsRef.current : transactions;
-    const tx1 = pool.find((t) => t.id === id1);
-    const tx2 = pool.find((t) => t.id === id2);
-    const inAdmin = Boolean(effectiveIsAdminMode || effectiveIsOwner);
-
-    for (const [candidate, otherId] of [[tx1, id2], [tx2, id1]] as const) {
-      if (!candidate || !candidate.invoice_number) continue;
-      const existingIds =
-        candidate.invoice_dismissed_dup_ids ||
-        decodeInvoiceTag(candidate.note)?.dismissedDupIds ||
-        [];
-      if (!existingIds.includes(otherId)) continue;
-      if (
-        !canModifyTransactionInCurrentMode(
-          candidate,
-          effectiveCurrentUser,
-          inAdmin,
-          getMemberById(candidate.paid_by)
-        )
-      ) {
-        continue;
-      }
-      const nextIds = existingIds.filter((id) => id !== otherId);
-      updateTransaction(candidate.id, {
-        invoice_dismissed_dup_ids: nextIds,
-        silentSync: true,
-      }).catch(() => {});
-    }
-  }, [currentLedger?.id, currentLedger?.is_read_only, transactions, effectiveIsAdminMode, effectiveIsOwner, effectiveCurrentUser, getMemberById]);
-
-  // 一次還原當前帳本全部已略過之疑似重複配對（清空本機與可編輯之雲端發票標籤）
-  const restoreAllDismissedDuplicatePairs = React.useCallback(() => {
-    const ledgerId = currentLedger?.id;
-    if (!ledgerId) return;
-    setLocalDismissedDuplicatePairs([]);
-    AsyncStorage.removeItem(`${STORAGE_KEYS.DISMISSED_DUPLICATE_PAIRS}_${ledgerId}`).catch(() => {});
-
-    if (currentLedger?.is_read_only) return;
-    const pool = transactionsRef.current && transactionsRef.current.length > 0 ? transactionsRef.current : transactions;
-    const inAdmin = Boolean(effectiveIsAdminMode || effectiveIsOwner);
-
-    for (const tx of pool) {
-      if (!tx || !tx.invoice_number) continue;
-      const existingIds =
-        tx.invoice_dismissed_dup_ids ||
-        decodeInvoiceTag(tx.note)?.dismissedDupIds ||
-        [];
-      if (existingIds.length === 0) continue;
-      if (
-        !canModifyTransactionInCurrentMode(
-          tx,
-          effectiveCurrentUser,
-          inAdmin,
-          getMemberById(tx.paid_by)
-        )
-      ) {
-        continue;
-      }
-      updateTransaction(tx.id, {
-        invoice_dismissed_dup_ids: [],
-        silentSync: true,
-      }).catch(() => {});
-    }
-  }, [currentLedger?.id, currentLedger?.is_read_only, transactions, effectiveIsAdminMode, effectiveIsOwner, effectiveCurrentUser, getMemberById]);
+  updateTransactionRef.current = updateTransaction;
 
   // 統一發票中獎一鍵兌領入帳：更新該發票為 claimed，並自動新增一筆收入明細
   const claimInvoicePrize = async (transactionId: string): Promise<boolean> => {
@@ -11795,483 +11085,34 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [transactions, members, getMemberById]);
 
-  // 新增家庭成員 (僅在管理員模式下可操作)
-  const addMember = async (name: string, avatar: string = '😊') => {
-    if (!effectiveIsOwner) {
-      safeAlert('權限不足', '只有在管理員模式下才能新增家庭成員');
-      return;
-    }
-
-    let newMemberId = generateUUID();
-    let newMember: Profile = {
-      id: newMemberId,
-      display_name: name,
-      avatar_url: avatar,
-    };
-
-    if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
-      const cloudRes = await executeCloudWrite({
-        callRpc: () =>
-          supabase.rpc('add_family_member', {
-            target_ledger_id: currentLedger.id,
-            member_name: name,
-            member_avatar: avatar,
-          }),
-        runFallback: async () => {
-          const { error: profErr } = await supabase.from('profiles').upsert(newMember);
-          if (profErr) return { ok: false, error: profErr.message };
-          const { error: memErr } = await supabase.from('ledger_members').insert({
-            ledger_id: currentLedger.id,
-            user_id: newMember.id,
-            role: 'member',
-            custom_name: name,
-            custom_avatar: avatar,
-          });
-          if (memErr) return { ok: false, error: memErr.message };
-          return { ok: true, data: { member: newMember } };
-        },
-        defaultErrorMessage: '雲端新增成員失敗，請稍後再試',
-      });
-
-      if (!cloudRes.ok) {
-        safeAlert('新增成員失敗', cloudRes.message || '雲端新增成員失敗');
-        return;
-      }
-
-      if (cloudRes.data?.member) {
-        newMember = {
-          id: cloudRes.data.member.id,
-          display_name: cloudRes.data.member.display_name,
-          avatar_url: cloudRes.data.member.avatar_url,
-          custom_name: cloudRes.data.member.display_name,
-          custom_avatar: cloudRes.data.member.avatar_url,
-        };
-      }
-    }
-
-    const updated = [...members.filter(m => m.id !== newMember.id), newMember];
-    setMembers(updated);
-    await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.MEMBERS), JSON.stringify(updated));
-    if (currentLedger?.id) {
-      await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${currentLedger.id}`, JSON.stringify(updated));
-    }
-  };
-
-  // 編輯成員資料 (名稱與頭像)
-  const updateMember = async (id: string, name: string, avatar: string): Promise<boolean> => {
-    const cleanName = name.trim();
-    if (!cleanName) return false;
-
-    const oldMember = members.find(m => m.id === id);
-    const oldName = oldMember?.display_name;
-
-    // 只有本機上的成員才允許編輯稱謂，其他非本機成員不允許，但以管理員身分登入的成員例外
-    const isCurrent = currentUser.id === id || (!!oldName && !!currentUser.display_name && currentUser.display_name === oldName);
-    if (!isCurrent && !isOwner) {
-      safeAlert('提示', '只有本機成員或帳本管理員可以修改此成員稱謂');
-      return false;
-    }
-
-    // Google 電子鎖保護：若成員已鎖定且非本人修改，全面阻斷竄改
-    if (oldMember?.is_locked && !isCurrent) {
-      safeAlert('身分受保護', `「${oldName}」已受 Google 帳號電子鎖保護（${oldMember.auth_email || '已加密保護'}），無法由其他裝置直接修改其稱謂。`);
-      return false;
-    }
-
-    // 1. 本地更新
-    const updated = members.map(m => (m.id === id ? { ...m, display_name: cleanName, avatar_url: avatar, custom_name: cleanName, custom_avatar: avatar } : m));
-    setMembers(updated);
-
-    // 若修改的是目前使用中的成員身分，同步更新 currentUser
-    if (currentUser.id === id || (oldName && currentUser.display_name === oldName)) {
-      const updatedMe: Profile = {
-        ...currentUser,
-        display_name: cleanName,
-        avatar_url: avatar,
-        custom_name: cleanName,
-        custom_avatar: avatar,
-      };
-      setCurrentUser(updatedMe);
-      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CURRENT_USER), JSON.stringify(updatedMe));
-      if (currentLedger?.id) {
-        await AsyncStorage.setItem(`${STORAGE_KEYS.CURRENT_USER}_${currentLedger.id}`, JSON.stringify(updatedMe));
-      }
-    }
-
-    await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.MEMBERS), JSON.stringify(updated));
-    await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${currentLedger.id}`, JSON.stringify(updated));
-
-    // 2. 雲端同步更新 (優先更新此帳本專屬的 custom_name，避免污染其他帳本稱謂)
-    if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
-      try {
-        const { error: lmErr } = await supabase
-          .from('ledger_members')
-          .update({ custom_name: cleanName, custom_avatar: avatar })
-          .eq('ledger_id', currentLedger.id)
-          .eq('user_id', id);
-
-        if (lmErr && lmErr.message?.includes('custom_name')) {
-          await supabase
-            .from('profiles')
-            .update({ display_name: cleanName, avatar_url: avatar, updated_at: new Date().toISOString() })
-            .eq('id', id);
-        }
-      } catch (err) {
-        console.warn('雲端更新成員資料失敗:', err);
-      }
-    }
-
-    return true;
-  };
-
-  // 刪除家庭成員 (僅在管理員模式下可操作，支援一鍵移轉帳目)
-  const deleteMember = async (id: string, transferToId?: string): Promise<boolean> => {
-    if (members.length <= 1) {
-      safeAlert('無法刪除', '家庭至少需保留一位成員');
-      return false;
-    }
-
-    if (!effectiveIsOwner) {
-      safeAlert('權限不足', '只有在管理員模式下才能移除家庭成員');
-      return false;
-    }
-
-    const targetMember = members.find(m => m.id === id);
-    const isDeletingSelf = currentUser.id === id || (targetMember && currentUser.display_name === targetMember.display_name);
-    if (isDeletingSelf) {
-      safeAlert('無法刪除', '無法移除自己正在使用的身分，若要離開此帳本請使用「退出帳本」功能');
-      return false;
-    }
-
-    // 管理員可自本公帳名冊中移除成員關係 (僅解除此帳本之 ledger_members 關聯，絕不抹除其全域 Profile 或 Google 帳號)
-
-    // 檢查是否有「該成員實際付款」且金額大於 0 的紀錄
-    const paidTxs = transactions.filter(t => t.paid_by === id);
-    const paidTotal = paidTxs.reduce((sum, t) => sum + Number(t.amount || 0), 0);
-    if (paidTotal > 0 && !transferToId) {
-      safeAlert('無法刪除成員', `該成員尚有 ${paidTxs.length} 筆付款紀錄（合計 NT$ ${paidTotal.toLocaleString()}）。為確保帳目歷史準確，無法直接刪除。若要清理，請先將這些紀錄的付款人變更為其他成員。`);
-      return false;
-    }
-
-    const finalTransferToId = transferToId || currentUser.id;
-
-    // 先執行雲端移除（確認成功才更新本機狀態與快取，避免業務拒絕或斷網失敗時本機資料提前受損）
-    if (isConfigured && currentLedger?.id && !isDemoLedgerId(currentLedger.id)) {
-      const ledgerId = currentLedger.id;
-      const cloudRes = await executeCloudRemoveMember({
-        callRpc: async () =>
-          supabase.rpc('secure_remove_member', {
-            p_ledger_id: ledgerId,
-            p_user_id: id,
-            p_transfer_to_id: finalTransferToId,
-            p_operator_id: currentUser?.id,
-            p_admin_pin: undefined,
-          }),
-        runFallback: async () => {
-          try {
-            const { error: txCreatorErr } = await supabase
-              .from('transactions')
-              .update({ creator_id: finalTransferToId })
-              .eq('ledger_id', ledgerId)
-              .eq('creator_id', id);
-            if (txCreatorErr) return { ok: false, error: txCreatorErr.message };
-
-            const { error: txPaidByErr } = await supabase
-              .from('transactions')
-              .update({ paid_by: finalTransferToId })
-              .eq('ledger_id', ledgerId)
-              .eq('paid_by', id);
-            if (txPaidByErr) return { ok: false, error: txPaidByErr.message };
-
-            const { error: accountErr } = await supabase
-              .from('payment_accounts')
-              .update({ user_id: finalTransferToId })
-              .eq('ledger_id', ledgerId)
-              .eq('user_id', id);
-            if (accountErr) return { ok: false, error: accountErr.message };
-
-            const { error: recurringErr } = await supabase
-              .from('recurring_rules')
-              .update({ paid_by: finalTransferToId })
-              .eq('ledger_id', ledgerId)
-              .eq('paid_by', id);
-            if (recurringErr) return { ok: false, error: recurringErr.message };
-
-            const { error: memberErr } = await supabase
-              .from('ledger_members')
-              .delete()
-              .eq('ledger_id', ledgerId)
-              .eq('user_id', id);
-            if (memberErr) return { ok: false, error: memberErr.message };
-
-            const { error: deviceErr } = await supabase
-              .from('member_devices')
-              .delete()
-              .eq('ledger_id', ledgerId)
-              .eq('member_id', id);
-            if (deviceErr) {
-              console.warn('雲端清理成員裝置失敗:', deviceErr);
-            }
-
-            return { ok: true };
-          } catch (err: any) {
-            return { ok: false, error: err?.message || '雲端移除成員失敗，請稍後再試' };
-          }
-        },
-      });
-
-      if (!cloudRes.ok) {
-        safeAlert('無法刪除成員', cloudRes.message || '雲端移除成員失敗，請稍後再試');
-        return false;
-      }
-    }
-
-    // 雲端確認成功（或離線／示範帳本）後，同步更新本機交易、卡片帳戶、週期帳單與成員名冊
-    const cleanTxs = transactions.map(t => {
-      let updated = { ...t };
-      if (t.creator_id === id) updated.creator_id = finalTransferToId;
-      if (t.paid_by === id) updated.paid_by = finalTransferToId;
-      return updated;
-    });
-    setTransactions(cleanTxs);
-    await saveTransactionsToStorage(cleanTxs);
-
-    const cleanAccounts = (paymentAccounts || []).map(a =>
-      a.ledger_id === currentLedger?.id && a.user_id === id
-        ? { ...a, user_id: finalTransferToId }
-        : a
-    );
-    setPaymentAccounts(cleanAccounts);
-    await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.PAYMENT_ACCOUNTS), JSON.stringify(cleanAccounts));
-    if (currentLedger?.id) {
-      await AsyncStorage.setItem(`${STORAGE_KEYS.PAYMENT_ACCOUNTS}_${currentLedger.id}`, JSON.stringify(cleanAccounts));
-    }
-
-    const cleanRules = (recurringRules || []).map(r =>
-      r.ledger_id === currentLedger?.id && r.paid_by === id
-        ? { ...r, paid_by: finalTransferToId }
-        : r
-    );
-    setRecurringRules(cleanRules);
-    if (currentLedger?.id) {
-      await AsyncStorage.setItem(`${STORAGE_KEYS.RECURRING_RULES}_${currentLedger.id}`, JSON.stringify(cleanRules));
-    }
-
-    const updated = members.filter(m => m.id !== id);
-    setMembers(updated);
-    if (currentUser.id === id) {
-      setCurrentUser(updated[0]);
-    }
-    await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.MEMBERS), JSON.stringify(updated));
-    if (currentLedger?.id) {
-      await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${currentLedger.id}`, JSON.stringify(updated));
-    }
-
-    return true;
-  };
-
-  // 新增記帳分類 (僅管理員權限呼叫)
-  const addCategory = async (data: {
-    name: string;
-    icon: string;
-    color: string;
-    type: CategoryType;
-  }): Promise<boolean> => {
-    try {
-      const trimmedName = data.name.trim();
-      if (!trimmedName) return false;
-
-      const targetKey = normalizeCategoryKey(data.type, trimmedName);
-      if (categories.some(c => normalizeCategoryKey(c.type, c.name) === targetKey)) {
-        return false;
-      }
-
-      const newCatId = generateUUID();
-      const newCat: Category = {
-        id: newCatId,
-        ledger_id: currentLedger.id,
-        name: trimmedName,
-        icon: data.icon.trim() || '📝',
-        color: data.color || '#4F46E5',
-        type: data.type,
-        sort_order: categories.length + 1,
-      };
-
-      const prevCategories = categories;
-      const updated = applyCategoriesList([...categories, newCat], currentLedger.id);
-      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(updated));
-      await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${currentLedger.id}`, JSON.stringify(updated));
-
-      if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
-        const catPayload = {
-          id: newCat.id,
-          ledger_id: currentLedger.id,
-          name: newCat.name,
-          icon: newCat.icon,
-          color: newCat.color,
-          type: newCat.type,
-          sort_order: newCat.sort_order,
-        };
-        const cloudRes = await executeCloudWrite({
-          callRpc: () => supabase.rpc('secure_add_category', { p_category: catPayload }),
-          runFallback: async () => {
-            const { error } = await supabase.from('categories').insert(catPayload);
-            if (error) return { ok: false, error: error.message };
-            return { ok: true };
-          },
-          defaultErrorMessage: '雲端新增分類失敗',
-        });
-        if (!cloudRes.ok) {
-          console.warn('雲端新增分類失敗:', cloudRes.message);
-          applyCategoriesList(prevCategories, currentLedger.id);
-          await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(prevCategories));
-          await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${currentLedger.id}`, JSON.stringify(prevCategories));
-          return false;
-        }
-      }
-      return true;
-    } catch (err) {
-      console.error('新增分類發生異常:', err);
-      return false;
-    }
-  };
-
-  // 修改編輯記帳分類 (僅管理員權限呼叫)
-  const updateCategory = async (
-    id: string,
-    data: {
-      name?: string;
-      icon?: string;
-      color?: string;
-      type?: CategoryType;
-    }
-  ): Promise<boolean> => {
-    try {
-      const prevCategories = categories;
-      const prevTransactions = transactions;
-      const updated = categories.map((c) =>
-        c.id === id
-          ? {
-              ...c,
-              ...data,
-              name: data.name !== undefined ? data.name.trim() : c.name,
-              icon: data.icon !== undefined ? data.icon.trim() : c.icon,
-            }
-          : c
-      );
-      setCategories(updated);
-      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(updated));
-      await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${currentLedger.id}`, JSON.stringify(updated));
-
-      // 同步更新當前交易中的 category 引用
-      const targetCat = updated.find((c) => c.id === id);
-      if (targetCat) {
-        setTransactions((prev) =>
-          prev.map((t) => (t.category_id === id ? { ...t, category: targetCat } : t))
-        );
-      }
-
-      if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
-        const updatePayload: any = {};
-        if (data.name !== undefined) updatePayload.name = data.name.trim();
-        if (data.icon !== undefined) updatePayload.icon = data.icon.trim();
-        if (data.color !== undefined) updatePayload.color = data.color;
-        if (data.type !== undefined) updatePayload.type = data.type;
-
-        const cloudRes = await executeCloudWrite({
-          callRpc: () =>
-            supabase.rpc('secure_update_category', {
-              p_cat_id: id,
-              p_payload: updatePayload,
-            }),
-          runFallback: async () => {
-            const { data: updRows, error } = await supabase
-              .from('categories')
-              .update(updatePayload)
-              .eq('id', id)
-              .select('id');
-            if (error) return { ok: false, error: error.message };
-            if (!updRows || updRows.length === 0) return { ok: false, error: '找不到可更新的分類' };
-            return { ok: true };
-          },
-          defaultErrorMessage: '雲端更新分類失敗',
-        });
-        if (!cloudRes.ok) {
-          console.warn('雲端更新分類失敗:', cloudRes.message);
-          setCategories(prevCategories);
-          setTransactions(prevTransactions);
-          await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(prevCategories));
-          await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${currentLedger.id}`, JSON.stringify(prevCategories));
-          return false;
-        }
-      }
-      return true;
-    } catch (err) {
-      console.error('更新分類發生異常:', err);
-      return false;
-    }
-  };
-
-  // 刪除記帳分類 (僅管理員權限呼叫)
-  const deleteCategory = async (id: string): Promise<{ success: boolean; error?: string }> => {
-    try {
-      const prevCategories = categories;
-      const prevTransactions = transactions;
-      const updated = categories.filter((c) => c.id !== id);
-      setCategories(updated);
-      await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(updated));
-      await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${currentLedger.id}`, JSON.stringify(updated));
-
-      // 更新現有交易中指向此分類的項目為 fallback 分類
-      setTransactions((prev) =>
-        prev.map((t) =>
-          t.category_id === id
-            ? {
-                ...t,
-                category: {
-                  id,
-                  name: '其他',
-                  icon: '📝',
-                  color: '#6B7280',
-                  type: t.type === 'income' ? 'income' : 'expense',
-                  sort_order: 99,
-                },
-              }
-            : t
-        )
-      );
-
-      if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
-        const cloudRes = await executeCloudWrite({
-          callRpc: () => supabase.rpc('secure_delete_category', { p_cat_id: id }),
-          runFallback: async () => {
-            const { data: delRows, error } = await supabase
-              .from('categories')
-              .delete()
-              .eq('id', id)
-              .select('id');
-            if (error) return { ok: false, error: error.message };
-            if (!delRows || delRows.length === 0) return { ok: false, error: '找不到可刪除的分類' };
-            return { ok: true };
-          },
-          defaultErrorMessage: '刪除分類失敗',
-        });
-        if (!cloudRes.ok) {
-          const errMsg = cloudRes.message || '刪除分類失敗';
-          console.warn('雲端刪除分類失敗:', errMsg);
-          setCategories(prevCategories);
-          setTransactions(prevTransactions);
-          await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(prevCategories));
-          await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${currentLedger.id}`, JSON.stringify(prevCategories));
-          return { success: false, error: errMsg };
-        }
-      }
-      return { success: true };
-    } catch (err: any) {
-      console.error('刪除分類發生異常:', err);
-      return { success: false, error: err.message || '刪除分類失敗' };
-    }
-  };
+  // 家庭成員與記帳分類管理（已抽離至 useLedgerMembersAndCategories）
+  const {
+    addMember,
+    updateMember,
+    deleteMember,
+    addCategory,
+    updateCategory,
+    deleteCategory,
+  } = useLedgerMembersAndCategories({
+    currentLedger,
+    currentUser,
+    members,
+    setMembers,
+    setCurrentUser,
+    categories,
+    setCategories,
+    applyCategoriesList,
+    transactions,
+    setTransactions,
+    saveTransactionsToStorage,
+    paymentAccounts,
+    setPaymentAccounts,
+    recurringRules,
+    setRecurringRules,
+    isConfigured,
+    isOwner,
+    effectiveIsOwner,
+  });
 
   // 關鍵防線：確保支付卡片與帳戶嚴格隔離於當前帳本 (杜絕切換或建立新帳本時跨帳本卡片殘留)
   const scopedPaymentAccounts = useMemo(() => {
