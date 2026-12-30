@@ -116,7 +116,7 @@ export const AppLockOverlay: React.FC = () => {
                 autoFocus
                 value={pinCode}
                 onChangeText={setPinCode}
-                placeholder="預設 8888"
+                placeholder="請輸入 4～8 位數安全 PIN 碼"
                 placeholderTextColor={colors.text.muted}
               />
 

@@ -1,34 +1,35 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   shouldExcludeFromDemoAnalytics,
-  INTERNAL_EXCLUDE_EMAILS,
-  PRODUCTION_FAMILY_LEDGER_ID,
+  INTERNAL_EXCLUDE_EMAIL_HASHES,
+  INTERNAL_EXCLUDE_LEDGER_HASHES,
+  isExcludedInternalEmail,
+  isExcludedInternalLedgerId,
 } from '../demoAnalytics';
 
-describe('demoAnalytics 試玩過濾與統計模組測試', () => {
+describe('demoAnalytics 試玩過濾與統計模組測試（去識別化雜湊版）', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  test('智爸信箱應被自動排除', async () => {
+  test('排除白名單皆採 64 碼 SHA-256 hex 雜湊且非空', () => {
+    expect(INTERNAL_EXCLUDE_EMAIL_HASHES.length).toBeGreaterThanOrEqual(2);
+    expect(INTERNAL_EXCLUDE_LEDGER_HASHES.length).toBeGreaterThanOrEqual(1);
+    INTERNAL_EXCLUDE_EMAIL_HASHES.forEach((h) => expect(h).toMatch(/^[0-9a-f]{64}$/));
+    INTERNAL_EXCLUDE_LEDGER_HASHES.forEach((h) => expect(h).toMatch(/^[0-9a-f]{64}$/));
+  });
+
+  test('示範虛擬信箱應被自動排除', async () => {
+    expect(isExcludedInternalEmail('智爸@family.local')).toBe(true);
     const isExcluded = await shouldExcludeFromDemoAnalytics({
-      authEmail: 'mattyu09@gmail.com',
+      authEmail: '智爸@family.local',
     });
     expect(isExcluded).toBe(true);
   });
 
-  test('瑩媽信箱應被自動排除', async () => {
-    const isExcluded = await shouldExcludeFromDemoAnalytics({
-      userEmail: 'poonechin3683@gmail.com',
-    });
-    expect(isExcluded).toBe(true);
-  });
-
-  test('當前帳本為全家主力帳本（測試記帳本🍟）時應被自動排除', async () => {
-    const isExcluded = await shouldExcludeFromDemoAnalytics({
-      currentLedgerId: PRODUCTION_FAMILY_LEDGER_ID,
-    });
-    expect(isExcluded).toBe(true);
+  test('外部陌生信箱與隨機帳本 ID 不被雜湊白名單誤排', () => {
+    expect(isExcludedInternalEmail('visitor123@example.com')).toBe(false);
+    expect(isExcludedInternalLedgerId('some-random-ledger-id')).toBe(false);
   });
 
   test('參數傳入 inAdminMode: true 應被自動排除', async () => {

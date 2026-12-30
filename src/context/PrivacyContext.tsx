@@ -9,6 +9,7 @@ import {
   setAppLockEnabled,
   BiometricsCapability,
 } from '../lib/biometrics';
+import { showAlert } from '../lib/alert';
 
 interface PrivacyContextType {
   // 財務金額遮罩 (Net Worth & Balances)
@@ -29,7 +30,7 @@ interface PrivacyContextType {
   // 硬體與生物辨識狀態
   capability: BiometricsCapability;
   refreshCapability: () => Promise<void>;
-  authenticate: (prompt?: string) => Promise<boolean>;
+  authenticate: (prompt?: string, options?: { strict?: boolean }) => Promise<boolean>;
 }
 
 const PrivacyContext = createContext<PrivacyContextType | undefined>(undefined);
@@ -134,9 +135,9 @@ export const PrivacyProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, []);
 
   // 3. 通用生物驗證封裝
-  const authenticate = useCallback(async (prompt?: string): Promise<boolean> => {
+  const authenticate = useCallback(async (prompt?: string, options?: { strict?: boolean }): Promise<boolean> => {
     const msg = prompt || `請驗證 ${capability.biometryType} 以確認身分`;
-    const res = await authenticateWithBiometrics(msg);
+    const res = await authenticateWithBiometrics(msg, undefined, options);
     return res.success;
   }, [capability.biometryType]);
 
@@ -164,33 +165,48 @@ export const PrivacyProvider: React.FC<{ children: React.ReactNode }> = ({ child
     await setPrivacyMaskEnabled(enabled);
   }, []);
 
-  // 6. 解鎖全域 App 鎖
+  // 6. 解鎖全域 App 鎖（嚴格模式：無硬體或未錄入時不靜默放行，停留在鎖屏引導改用 PIN 碼備援解鎖）
   const unlockApp = useCallback(async (): Promise<boolean> => {
-    const success = await authenticate(`請解鎖甜心記帳本 (${capability.biometryType})`);
-    if (success) {
+    const res = await authenticateWithBiometrics(
+      `請解鎖甜心記帳本 (${capability.biometryType})`,
+      undefined,
+      { strict: true }
+    );
+    if (res.success) {
       setIsAppLocked(false);
       return true;
     }
     return false;
-  }, [authenticate, capability.biometryType]);
+  }, [capability.biometryType]);
 
   const forceUnlockApp = useCallback(() => {
     setIsAppLocked(false);
   }, []);
 
-  // 7. 更新全域 App 鎖偏好
+  // 7. 更新全域 App 鎖偏好（啟用時採嚴格模式避免開啟無效假鎖）
   const updateAppLockEnabled = useCallback(async (enabled: boolean) => {
     if (enabled) {
-      // 開啟前先驗證一次，確認本人擁有該裝置權限
-      const verified = await authenticate(`啟用前請先驗證 ${capability.biometryType}`);
-      if (!verified) return;
+      const res = await authenticateWithBiometrics(
+        `啟用前請先驗證 ${capability.biometryType}`,
+        undefined,
+        { strict: true }
+      );
+      if (!res.success) {
+        if (res.hardwareUnavailable) {
+          showAlert(
+            '無法啟用 App 啟動鎖',
+            '目前環境或裝置尚未設定生物辨識或螢幕鎖定，請先於手機系統設定開啟後再啟用。'
+          );
+        }
+        return;
+      }
     }
     setAppLockEnabledState(enabled);
     if (!enabled) {
       setIsAppLocked(false);
     }
     await setAppLockEnabled(enabled);
-  }, [authenticate, capability.biometryType]);
+  }, [capability.biometryType]);
 
   return (
     <PrivacyContext.Provider

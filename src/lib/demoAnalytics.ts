@@ -5,19 +5,43 @@ import { getDeviceId, getDeviceName, getDevicePlatform } from './device';
 import { SWEETHOME_LEDGER_ID, SWEETHOME_MEMBERS } from '../constants/sweethomeDemo';
 import { APP_FULL_VERSION } from '../constants/version';
 import { STORAGE_KEYS } from '../constants/ledgerDefaults';
+import { sha256Hex } from './pinHash';
 
-// 智爸與全家人的日常主力真實帳本 ID（測試記帳本🍟）
-export const PRODUCTION_FAMILY_LEDGER_ID = 'ab10fe7e-d0d8-4bc9-b338-24620d26d924';
+// 主力家庭真實帳本 ID 之 SHA-256 雜湊（去識別化保護，避免於公開程式碼明文暴露）
+export const INTERNAL_EXCLUDE_LEDGER_HASHES = [
+  '9fc5c6dd721d2c1ff4e919efe7cae67dde3fcb58ebc851696b51c575295c10d5',
+];
 
-// 智爸與家人信箱白名單（嚴格排除打點，絕不灌水）
-export const INTERNAL_EXCLUDE_EMAILS = [
-  'mattyu09@gmail.com',
-  'poonechin3683@gmail.com',
+// 內部成員信箱之 SHA-256 雜湊（嚴格排除打點，絕不灌水，亦不於前端明文暴露真實 Gmail）
+export const INTERNAL_EXCLUDE_EMAIL_HASHES = [
+  '7654e511722c40415030b7bdd3c53f55fb4d5994af87535e29225b8d75e53faa',
+  '4d571decc76fa972926c59a42a8a5ae1ff5fdb28f3bb32d1aa7fe94b7fb206df',
+];
+
+// 示範體驗虛擬信箱
+export const INTERNAL_DEMO_LOCAL_EMAILS = [
   '智爸@family.local',
   '瑩媽@family.local',
   '洋洋@family.local',
   '豆豆@family.local',
 ];
+
+export function isExcludedInternalEmail(email?: string | null): boolean {
+  const clean = (email || '').trim().toLowerCase();
+  if (!clean) return false;
+  if (INTERNAL_DEMO_LOCAL_EMAILS.some(ie => ie.toLowerCase() === clean)) {
+    return true;
+  }
+  const digest = sha256Hex(clean);
+  return INTERNAL_EXCLUDE_EMAIL_HASHES.includes(digest);
+}
+
+export function isExcludedInternalLedgerId(ledgerId?: string | null): boolean {
+  const clean = (ledgerId || '').trim().toLowerCase();
+  if (!clean) return false;
+  const digest = sha256Hex(clean);
+  return INTERNAL_EXCLUDE_LEDGER_HASHES.includes(digest);
+}
 
 export interface DemoTryoutsStats {
   totalVisitors: number;
@@ -58,9 +82,9 @@ export async function shouldExcludeFromDemoAnalytics(options?: {
       return true;
     }
 
-    // 3. 信箱白名單過濾（智爸與家人信箱）
-    const emailToCheck = (options?.authEmail || options?.userEmail || '').trim().toLowerCase();
-    if (emailToCheck && INTERNAL_EXCLUDE_EMAILS.some(ie => ie.toLowerCase() === emailToCheck)) {
+    // 3. 信箱雜湊白名單過濾（內部成員信箱）
+    const emailToCheck = options?.authEmail || options?.userEmail;
+    if (isExcludedInternalEmail(emailToCheck)) {
       return true;
     }
 
@@ -69,15 +93,14 @@ export async function shouldExcludeFromDemoAnalytics(options?: {
     if (savedUserStr) {
       try {
         const savedUser = JSON.parse(savedUserStr);
-        const savedEmail = (savedUser.auth_email || savedUser.email || '').trim().toLowerCase();
-        if (savedEmail && INTERNAL_EXCLUDE_EMAILS.some(ie => ie.toLowerCase() === savedEmail)) {
+        if (isExcludedInternalEmail(savedUser.auth_email || savedUser.email)) {
           return true;
         }
       } catch {}
     }
 
-    // 4. 當前帳本為全家主力帳本（測試記帳本🍟）過濾
-    if (options?.currentLedgerId === PRODUCTION_FAMILY_LEDGER_ID) {
+    // 4. 當前帳本為主力家庭帳本過濾（雜湊比對）
+    if (isExcludedInternalLedgerId(options?.currentLedgerId)) {
       return true;
     }
 
@@ -85,7 +108,7 @@ export async function shouldExcludeFromDemoAnalytics(options?: {
     if (savedLedgerStr) {
       try {
         const savedLedger = JSON.parse(savedLedgerStr);
-        if (savedLedger.id === PRODUCTION_FAMILY_LEDGER_ID) {
+        if (isExcludedInternalLedgerId(savedLedger.id)) {
           return true;
         }
       } catch {}
@@ -95,7 +118,7 @@ export async function shouldExcludeFromDemoAnalytics(options?: {
     if (knownLedgersStr) {
       try {
         const knowns = JSON.parse(knownLedgersStr);
-        if (Array.isArray(knowns) && knowns.some((k: any) => k?.id === PRODUCTION_FAMILY_LEDGER_ID)) {
+        if (Array.isArray(knowns) && knowns.some((k: any) => isExcludedInternalLedgerId(k?.id))) {
           return true;
         }
       } catch {}

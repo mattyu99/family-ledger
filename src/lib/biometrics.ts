@@ -88,17 +88,27 @@ export const checkBiometricsCapability = async (): Promise<BiometricsCapability>
  */
 export const authenticateWithBiometrics = async (
   promptMessage = '請驗證身分以檢視家庭財務隱私',
-  fallbackLabel = '使用手機密碼驗證'
+  fallbackLabel = '使用手機密碼驗證',
+  options?: { strict?: boolean }
 ): Promise<{ success: boolean; hardwareUnavailable?: boolean; error?: string }> => {
+  const strict = Boolean(options?.strict);
   if (Platform.OS === 'web') {
+    if (strict) {
+      return {
+        success: false,
+        hardwareUnavailable: true,
+        error: '此裝置尚未設定生物辨識或螢幕鎖定，請改用安全 PIN 碼或先於系統設定開啟',
+      };
+    }
     return { success: true };
   }
 
   const nativeAuth = getNativeLocalAuth();
   if (!nativeAuth || typeof nativeAuth.authenticateAsync !== 'function') {
     return {
-      success: true,
+      success: !strict,
       hardwareUnavailable: true,
+      error: strict ? '此裝置尚未設定生物辨識或螢幕鎖定，請改用安全 PIN 碼或先於系統設定開啟' : undefined,
     };
   }
 
@@ -108,8 +118,9 @@ export const authenticateWithBiometrics = async (
 
     if (!hasHardware || !isEnrolled) {
       return {
-        success: true,
+        success: !strict,
         hardwareUnavailable: true,
+        error: strict ? '此裝置尚未設定生物辨識或螢幕鎖定，請改用安全 PIN 碼或先於系統設定開啟' : undefined,
       };
     }
 

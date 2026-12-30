@@ -1408,7 +1408,7 @@ export const PaymentAccountsManageModal: React.FC<PaymentAccountsManageModalProp
                       style={styles.textInput}
                       value={formCardNumber}
                       onChangeText={setFormCardNumber}
-                      placeholder="例如：蝦皮 16729177、PSN mattyu09@...、MOMO 201103507225"
+                      placeholder="例如：蝦皮 12345678、PSN name@example.com、MOMO 200012345678"
                       autoCapitalize="none"
                       onFocus={() => handleInputFocus('cardNumber')}
                       returnKeyType="done"

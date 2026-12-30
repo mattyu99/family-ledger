@@ -51,13 +51,7 @@ export function deduplicateCloudMembers(
   creatorId?: string
 ): CloudLedgerMemberInfo[] {
   const cleanList = rawMembers
-    .filter(m => {
-      if (!m) return false;
-      if (m.userId === 'e6a2d1ec-3b2a-495f-b24e-71c2647d9a86') return false;
-      const name = (m.displayName || '').trim();
-      if (name === '寶可夢') return false;
-      return true;
-    })
+    .filter(m => Boolean(m))
     .map(m => {
       const prof = profileMap?.get(m.userId);
       return {

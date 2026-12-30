@@ -414,6 +414,14 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
         mimeType,
       });
 
+      if (!res.success) {
+        setStatusBanner({
+          type: 'error',
+          message: res.message,
+        });
+        return;
+      }
+
       await recordBackupComplete();
 
       if (res.downloadUrl) {
