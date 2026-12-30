@@ -70,6 +70,14 @@ const MEMBER_ACCENT_DARK = [
   '#818CF8',
 ];
 
+const LEADING_EMOJI_REGEX = /^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
+
+function formatBringPillLabel(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  return LEADING_EMOJI_REGEX.test(trimmed) ? trimmed : `🎒 ${trimmed}`;
+}
+
 function stripMemberParen(rawName?: string | null): string {
   const safe = (rawName || '家人').trim() || '家人';
   return safe.replace(/\s*\(.*?\)\s*/g, '').trim() || safe;
@@ -668,7 +676,7 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                       <View key={br.key} style={styles.bringPill}>
                         <Text style={styles.bringPillText} maxFontSizeMultiplier={1.05}>
                           {isViewingAllMembers ? `${br.memberAvatar} ` : ''}
-                          {br.label}
+                          {formatBringPillLabel(br.label)}
                         </Text>
                       </View>
                     ))}
@@ -876,11 +884,16 @@ export const LifeScreen: React.FC<LifeScreenProps> = ({
                           {item.title}
                         </Text>
 
-                        {(item.location || item.pickupDisplayText || item.subtitle) ? (
+                        {(item.location || (item.bringItems && item.bringItems.length > 0) || item.pickupDisplayText || item.subtitle) ? (
                           <View style={styles.eventMetaWrap}>
                             {item.location ? (
                               <Text style={styles.eventLocText} maxFontSizeMultiplier={1.06}>
                                 📍 {item.location}
+                              </Text>
+                            ) : null}
+                            {item.bringItems && item.bringItems.length > 0 ? (
+                              <Text style={styles.eventBringText} maxFontSizeMultiplier={1.06}>
+                                🎒 {item.bringItems.join('、')}
                               </Text>
                             ) : null}
                             {item.subtitle ? (
@@ -2822,6 +2835,13 @@ const getStyles = (isDark: boolean, colors: ThemeColors) => {
     eventLocText: {
       fontSize: 11.5,
       color: colors.text.secondary,
+      flexShrink: 1,
+    },
+    eventBringText: {
+      fontSize: 11.5,
+      fontWeight: '600',
+      color: colors.brand.primaryText,
+      flexShrink: 1,
     },
     pickupBadge: {
       paddingHorizontal: 7,

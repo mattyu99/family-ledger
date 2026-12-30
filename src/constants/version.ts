@@ -5,7 +5,7 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.1.0';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.1.0 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 3;
+export const APP_BUILD_REVISION = 4;
 
 // 完整版本字串 (例如 "1.1.0.0")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
@@ -29,6 +29,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
       '📚 封存 v1.0 完整歷程並全面更新官方手冊：精簡更新紀錄更清爽好讀，同步升級安裝包、產品型錄與 LINE 日報名稱。',
       '📝 記事卡片與留言體驗升級：精簡卡統一標示發起人並以鎖頭區分個人私密記事，待辦清單中的家庭留言網址也可直接點擊開啟。',
       '🔔 即時泡泡與背景推播修復：修正家庭留言等六大互動看板泡泡標題顯示，並補齊手機背景推播的高優先懸浮彈窗設定，重要通知不漏接。',
+      '🗓️ 行事曆卡片攜帶物品排版優化：各排程專屬的必帶物品改直接顯示在該行程下方並加上背包圖示，不再孤立於卡片頂部，看行程更一目了然。',
     ],
   },
   {

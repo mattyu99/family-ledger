@@ -66,6 +66,7 @@ export interface CalendarTimelineItem {
   title: string;
   subtitle?: string;
   location?: string;
+  bringItems?: string[];
   pickupDisplayText?: string;
   isPickupByCurrentUser: boolean;
   isOverriddenPickup: boolean;
@@ -238,6 +239,12 @@ function normalizeTimeKey(rawTime?: string): string {
   return `${match[1].padStart(2, '0')}:${match[2]}`;
 }
 
+function normalizeBringItems(items?: string[]): string[] | undefined {
+  if (!Array.isArray(items) || items.length === 0) return undefined;
+  const cleaned = items.map((s) => (s || '').trim()).filter(Boolean);
+  return cleaned.length > 0 ? Array.from(new Set(cleaned)) : undefined;
+}
+
 /**
  * 將單日行事曆區塊轉換為路線 B「上全天提醒帶 ＋ 下統一時間軸」顯示模型
  */
@@ -279,6 +286,7 @@ export function buildDayTimelineModel(
               endTime: ev.endTime,
               title: ev.title,
               location: ev.location,
+              bringItems: normalizeBringItems(ev.bringItems),
               pickupDisplayText: ev.pickupDisplayText,
               isPickupByCurrentUser: ev.isPickupByCurrentUser,
               isOverriddenPickup: ev.isOverriddenPickup,
@@ -323,7 +331,10 @@ export function buildDayTimelineModel(
       });
     }
 
-    sum.bringReminders.forEach((rawLabel) => {
+    const allDayBringSource = Array.isArray(sum.generalBringReminders)
+      ? sum.generalBringReminders
+      : sum.bringReminders;
+    allDayBringSource.forEach((rawLabel) => {
       const label = rawLabel.trim();
       if (!label) return;
       const dedupeKey = `${sum.timetable.member_id}::${label}`;
@@ -380,6 +391,7 @@ export function buildDayTimelineModel(
         endTime: ev.endTime,
         title: ev.title,
         location: ev.location,
+        bringItems: normalizeBringItems(ev.bringItems),
         pickupDisplayText: ev.pickupDisplayText,
         isPickupByCurrentUser: ev.isPickupByCurrentUser,
         isOverriddenPickup: ev.isOverriddenPickup,

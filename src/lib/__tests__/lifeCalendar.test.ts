@@ -592,4 +592,114 @@ describe('lifeCalendar', () => {
       '22:00 仰臥起坐',
     ]);
   });
+
+  it('純排程活動的攜帶物品歸位到時間軸項目，不再孤立於上方全天提醒帶', () => {
+    const scheduleTt: LedgerTimetable = {
+      ...makeTimetable(),
+      id: '40000000-0000-4000-8000-000000000031',
+      member_id: members[0].id,
+      title: '爸爸復健排程',
+      mode: 'schedule',
+      subject_rules: [],
+      school_grid: {},
+      exam_countdowns: [],
+      day_overrides: [],
+      after_school_events: [
+        {
+          id: 'ev-rehab',
+          day: 'mon',
+          startTime: '18:30',
+          endTime: '21:00',
+          title: '腰頸復健',
+          location: '長榮復健',
+          bringItems: ['毛巾', ' 毛巾 '],
+          pickupMode: 'none',
+        },
+      ],
+    };
+
+    const data = buildLifeCalendarData({
+      transactions: [],
+      timetables: [scheduleTt],
+      members,
+      currentUser: members[0],
+      memberFilter: members[0].id,
+      now,
+    });
+
+    const todaySection = data.nearDaySections[0];
+    const model = buildDayTimelineModel(todaySection, { targetMemberId: members[0].id });
+
+    expect(model.bringItems).toEqual([]);
+    expect(model.timelineItems).toHaveLength(1);
+    expect(model.timelineItems[0].title).toBe('腰頸復健');
+    expect(model.timelineItems[0].bringItems).toEqual(['毛巾']);
+    expect(todaySection.timetableSummaries[0].bringReminders).toEqual(['毛巾']);
+    expect(todaySection.timetableSummaries[0].generalBringReminders).toEqual([]);
+  });
+
+  it('學校課表分流：科目規則與單日異動留全天提醒帶，課後活動攜帶物品歸位至該活動', () => {
+    const schoolTt: LedgerTimetable = {
+      ...makeTimetable(),
+      id: '40000000-0000-4000-8000-000000000032',
+      member_id: members[1].id,
+      title: '小孩課表',
+      mode: 'school',
+      subject_rules: [
+        { id: 'rule-pe', keyword: '體育', badge: '👕 穿運動服' },
+      ],
+      school_grid: {
+        mon: {
+          '1': { subject: '體育' },
+        },
+      },
+      exam_countdowns: [],
+      day_overrides: [
+        {
+          id: 'ov-1',
+          date: '2026-12-21',
+          note: '美勞課加帶',
+          extraBringItems: ['水彩筆'],
+        },
+      ],
+      after_school_events: [
+        {
+          id: 'ev-pingpong',
+          day: 'mon',
+          startTime: '16:30',
+          endTime: '18:00',
+          title: '桌球社',
+          location: '活動中心',
+          bringItems: ['桌球拍', '水壺'],
+          pickupMode: 'none',
+        },
+      ],
+    };
+
+    const data = buildLifeCalendarData({
+      transactions: [],
+      timetables: [schoolTt],
+      members,
+      currentUser: members[0],
+      memberFilter: 'all',
+      now,
+    });
+
+    const todaySection = data.nearDaySections[0];
+    const model = buildDayTimelineModel(todaySection, { targetMemberId: null });
+
+    expect(model.bringItems.map((b) => b.label)).toEqual(['👕 穿運動服', '水彩筆']);
+    const clubItem = model.timelineItems.find((i) => i.title === '桌球社');
+    expect(clubItem?.bringItems).toEqual(['桌球拍', '水壺']);
+    expect(todaySection.timetableSummaries[0].bringReminders).toEqual([
+      '👕 穿運動服',
+      '水彩筆',
+      '桌球拍',
+      '水壺',
+    ]);
+    expect(todaySection.timetableSummaries[0].generalBringReminders).toEqual([
+      '👕 穿運動服',
+      '水彩筆',
+    ]);
+  });
 });

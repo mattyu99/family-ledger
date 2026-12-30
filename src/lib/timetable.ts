@@ -559,6 +559,7 @@ export interface ResolvedDayScheduleSummary {
     source: 'override' | 'daily' | 'auto' | 'none';
   };
   bringReminders: string[];
+  generalBringReminders: string[];
   events: ResolvedAfterSchoolEvent[];
   dayOverrides: TimetableDayOverride[];
   nearestExam: ResolvedExamCountdown | null;
@@ -690,16 +691,18 @@ export function resolveDayScheduleSummary(
     };
   }
 
-  // 3. 服裝與必帶提醒（科目規則 ＋ 課後活動 ＋ 單日異動）
+  // 3. 服裝與必帶提醒（全天規則＝科目規則 ＋ 單日異動；總彙整額外含各課後活動專屬攜帶物）
   const subjects = schoolClasses.map((c) => c.cell.subject);
-  const bringSet = new Set<string>(matchSubjectRules(subjects, timetable.subject_rules || []));
+  const generalBringSet = new Set<string>(matchSubjectRules(subjects, timetable.subject_rules || []));
 
   const overridePickup = dayOverrides.find((ov) => ov.pickupMemberIdOverride)?.pickupMemberIdOverride;
   dayOverrides.forEach((ov) => {
     (ov.extraBringItems || []).forEach((item) => {
-      if (item.trim()) bringSet.add(item.trim());
+      if (item.trim()) generalBringSet.add(item.trim());
     });
   });
+
+  const bringSet = new Set<string>(generalBringSet);
 
   // 4. 當日課後行程 / 純時段排程
   const rawEvents = (timetable.after_school_events || [])
@@ -758,6 +761,7 @@ export function resolveDayScheduleSummary(
     schoolClasses,
     dismissalInfo,
     bringReminders: Array.from(bringSet),
+    generalBringReminders: Array.from(generalBringSet),
     events,
     dayOverrides,
     nearestExam: resolveNearestExam(timetable.exam_countdowns, date),
