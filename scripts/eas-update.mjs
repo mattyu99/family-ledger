@@ -34,7 +34,7 @@ if (!hasMessage) {
 
     defaultMessage = commitMsg ? `v${fullVersion}: ${commitMsg}` : `v${fullVersion} OTA update`;
   } catch (err) {
-    defaultMessage = 'v1.0.20.89 OTA update';
+    defaultMessage = 'v1.0.20.90 OTA update';
   }
 }
 

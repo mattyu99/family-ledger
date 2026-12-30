@@ -2855,7 +2855,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'android' ? Math.max(StatusBar.currentHeight || 0, 28) + 8 : 10,
+    paddingTop: Platform.OS === 'android' ? Math.min(Math.max((StatusBar.currentHeight || 46) - 10, 32), 40) : 10,
     paddingBottom: 10,
     borderBottomWidth: 1,
   },
