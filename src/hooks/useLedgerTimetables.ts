@@ -8,6 +8,7 @@ import {
   upgradeLegacyDemoTimetables,
 } from '../constants/sweethomeDemo';
 import { getScopedStorageKey } from '../lib/supabase';
+import { executeCloudWrite } from '../lib/cloudWritePolicy';
 import {
   cloneTimetableForNewTerm,
   deserializeTimetableFromCloudRow,
@@ -150,48 +151,61 @@ export function useLedgerTimetables({
   }, [ledgerId, isLocalHydrated, loadTimetables]);
 
   const syncUpsertToCloud = useCallback(
-    async (item: LedgerTimetable) => {
-      if (!isConfigured || !supabase || isDemoLedgerId(item.ledger_id)) return;
-      try {
-        const cloudRow = serializeTimetableToCloudRow(item);
-        const { data: rpcRes, error: rpcErr } = await supabase.rpc(
-          'secure_upsert_ledger_timetable',
-          { p_payload: cloudRow }
-        );
-        if (rpcErr || rpcRes?.success === false) {
-          if (rpcRes?.error === 'unauthorized' || rpcRes?.error === 'demo_ledger_read_only') {
-            console.warn('課表雲端儲存遭拒絕:', rpcRes?.message || rpcRes?.error);
-            return;
-          }
-          await supabase
+    async (item: LedgerTimetable): Promise<{ ok: boolean; rejected?: boolean; message?: string }> => {
+      if (!isConfigured || !supabase || isDemoLedgerId(item.ledger_id)) {
+        return { ok: true };
+      }
+      const cloudRow = serializeTimetableToCloudRow(item);
+      const res = await executeCloudWrite({
+        callRpc: () =>
+          supabase.rpc('secure_upsert_ledger_timetable', { p_payload: cloudRow }),
+        runFallback: async () => {
+          const { error } = await supabase
             .from('ledger_timetables')
             .upsert(cloudRow, { onConflict: 'id' });
+          if (error) return { ok: false, error: error.message };
+          return { ok: true };
+        },
+        defaultErrorMessage: '課表雲端儲存失敗',
+      });
+      if (!res.ok) {
+        if (res.reason === 'business_rejected') {
+          console.warn('課表雲端儲存遭拒絕:', res.message);
+          return { ok: false, rejected: true, message: res.message };
         }
-      } catch {
-        // 若雲端尚未建立資料表，維持本機快取不報錯
+        return { ok: false, message: res.message };
       }
+      return { ok: true };
     },
     [isConfigured, supabase]
   );
 
   const syncDeleteToCloud = useCallback(
-    async (timetableId: string, targetLedgerId: string) => {
-      if (!isConfigured || !supabase || isDemoLedgerId(targetLedgerId)) return;
-      try {
-        const { data: rpcRes, error: rpcErr } = await supabase.rpc(
-          'secure_delete_ledger_timetable',
-          { p_timetable_id: timetableId }
-        );
-        if (rpcErr || rpcRes?.success === false) {
-          if (rpcRes?.error === 'unauthorized' || rpcRes?.error === 'demo_ledger_read_only') {
-            console.warn('課表雲端刪除遭拒絕:', rpcRes?.message || rpcRes?.error);
-            return;
-          }
-          await supabase.from('ledger_timetables').delete().eq('id', timetableId);
-        }
-      } catch {
-        // 靜默降級
+    async (timetableId: string, targetLedgerId: string): Promise<{ ok: boolean; rejected?: boolean; message?: string }> => {
+      if (!isConfigured || !supabase || isDemoLedgerId(targetLedgerId)) {
+        return { ok: true };
       }
+      const res = await executeCloudWrite({
+        callRpc: () =>
+          supabase.rpc('secure_delete_ledger_timetable', { p_timetable_id: timetableId }),
+        runFallback: async () => {
+          const { error } = await supabase
+            .from('ledger_timetables')
+            .delete()
+            .eq('id', timetableId);
+          if (error) return { ok: false, error: error.message };
+          return { ok: true };
+        },
+        defaultErrorMessage: '課表雲端刪除失敗',
+      });
+      if (!res.ok) {
+        if (res.reason === 'business_rejected') {
+          console.warn('課表雲端刪除遭拒絕:', res.message);
+          return { ok: false, rejected: true, message: res.message };
+        }
+        return { ok: false, message: res.message };
+      }
+      return { ok: true };
     },
     [isConfigured, supabase]
   );
@@ -199,6 +213,7 @@ export function useLedgerTimetables({
   const upsertTimetable = useCallback(
     async (item: LedgerTimetable): Promise<LedgerTimetable> => {
       const targetLedgerId = ledgerId || item.ledger_id;
+      const prevTimetables = timetables;
       const nowIso = new Date().toISOString();
       const normalized: LedgerTimetable = {
         ...item,
@@ -224,24 +239,34 @@ export function useLedgerTimetables({
         return sorted;
       });
 
-      await syncUpsertToCloud(normalized);
+      const syncRes = await syncUpsertToCloud(normalized);
+      if (syncRes.rejected) {
+        setTimetables(prevTimetables);
+        await persistTimetablesLocally(targetLedgerId, prevTimetables);
+      }
       return normalized;
     },
-    [ledgerId, persistTimetablesLocally, syncUpsertToCloud]
+    [ledgerId, timetables, persistTimetablesLocally, syncUpsertToCloud]
   );
 
   const deleteTimetable = useCallback(
     async (timetableId: string): Promise<boolean> => {
       if (!ledgerId) return false;
+      const prevTimetables = timetables;
       setTimetables((prev) => {
         const next = prev.filter((t) => t.id !== timetableId);
         persistTimetablesLocally(ledgerId, next);
         return next;
       });
-      await syncDeleteToCloud(timetableId, ledgerId);
+      const syncRes = await syncDeleteToCloud(timetableId, ledgerId);
+      if (syncRes.rejected) {
+        setTimetables(prevTimetables);
+        await persistTimetablesLocally(ledgerId, prevTimetables);
+        return false;
+      }
       return true;
     },
-    [ledgerId, persistTimetablesLocally, syncDeleteToCloud]
+    [ledgerId, timetables, persistTimetablesLocally, syncDeleteToCloud]
   );
 
   const toggleArchiveTimetable = useCallback(

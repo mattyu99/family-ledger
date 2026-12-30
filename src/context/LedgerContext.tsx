@@ -87,6 +87,7 @@ import { resolveUpdatedTransactionImageUrl } from '../lib/receiptStorage';
 import { executeCloudRemoveMember } from '../lib/memberRemoval';
 import { isCancelledAuthDeepLink, parseAuthSuccessDeepLink } from '../lib/authDeepLink';
 import { isBusinessRejectionRpcResponse, resolveOfflineMutationOutcome } from '../lib/offlineSyncPolicy';
+import { executeCloudWrite, shouldPreserveCloudMembershipOnLeave } from '../lib/cloudWritePolicy';
 import {
   OfflineMutation,
   getOfflineQueue,
@@ -7861,6 +7862,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     try {
       const target = ledgers.find(l => l.id === ledgerId) || (currentLedger.id === ledgerId ? currentLedger : null);
       if (!target) return false;
+      const prevLedgers = ledgers;
+      const prevCurrentLedger = currentLedger;
+      const prevReadOnly = Boolean(target.is_read_only);
       const nextVal = readOnly !== undefined ? readOnly : !target.is_read_only;
 
       const updatedLedgers = ledgers.map(l => l.id === ledgerId ? { ...l, is_read_only: nextVal } : l);
@@ -7875,39 +7879,48 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       if (isConfigured && !isDemoLedgerId(ledgerId)) {
-        try {
-          const currentDesc = target.description || '';
-          let newDesc = currentDesc;
-          if (nextVal) {
-            if (!newDesc.includes('[READ_ONLY]')) {
-              newDesc = `[READ_ONLY] ${newDesc}`.trim();
-            }
-          } else {
-            newDesc = newDesc.replace(/\[READ_ONLY\]\s*/g, '').trim();
+        const currentDesc = target.description || '';
+        let newDesc = currentDesc;
+        if (nextVal) {
+          if (!newDesc.includes('[READ_ONLY]')) {
+            newDesc = `[READ_ONLY] ${newDesc}`.trim();
           }
-          // 零金鑰架構：優先調用 secure_update_ledger 預存程序
-          let rpcOk = false;
-          try {
-            const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_update_ledger', {
+        } else {
+          newDesc = newDesc.replace(/\[READ_ONLY\]\s*/g, '').trim();
+        }
+        const cloudRes = await executeCloudWrite({
+          callRpc: () =>
+            supabase.rpc('secure_update_ledger', {
               p_ledger_id: ledgerId,
               p_payload: { is_read_only: nextVal, description: newDesc },
               p_operator_id: currentUser?.id,
               p_admin_pin: undefined,
-            });
-            if (!rpcErr && rpcRes && rpcRes.success !== false) {
-              rpcOk = true;
-            }
-          } catch {}
+            }),
+          runFallback: async () => {
+            const { error } = await supabase
+              .from('ledgers')
+              .update({
+                description: newDesc,
+                is_read_only: nextVal,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', ledgerId);
+            if (error) return { ok: false, error: error.message };
+            return { ok: true };
+          },
+          defaultErrorMessage: '切換唯讀鎖定失敗，請稍後再試',
+        });
 
-          if (!rpcOk) {
-            await supabase.from('ledgers').update({
-              description: newDesc,
-              is_read_only: nextVal,
-              updated_at: new Date().toISOString(),
-            }).eq('id', ledgerId);
+        if (!cloudRes.ok) {
+          setLedgers(prevLedgers);
+          await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGERS), JSON.stringify(prevLedgers));
+          await AsyncStorage.setItem(`${STORAGE_KEYS.LEDGER_READ_ONLY}_${ledgerId}`, String(prevReadOnly));
+          if (prevCurrentLedger.id === ledgerId) {
+            setCurrentLedger(prevCurrentLedger);
+            await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGER), JSON.stringify(prevCurrentLedger));
           }
-        } catch (e) {
-          console.warn('雲端更新 is_read_only 失敗:', e);
+          safeAlert('設定失敗', cloudRes.message || '切換唯讀鎖定失敗');
+          return false;
         }
       }
       return true;
@@ -7932,30 +7945,27 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       if (isConfigured) {
-        // 1. 優先嘗試零金鑰安全預存程序 secure_update_ledger
-        let rpcOk = false;
-        try {
-          const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_update_ledger', {
-            p_ledger_id: targetId,
-            p_payload: { allow_new_members: allowed },
-            p_operator_id: currentUser?.id,
-            p_admin_pin: undefined,
-          });
-          if (!rpcErr && rpcRes && rpcRes.success !== false) {
-            rpcOk = true;
-          }
-        } catch {}
-
-        // 2. 標準連線更新保底
-        if (!rpcOk) {
-          try {
-            await supabase
+        const cloudRes = await executeCloudWrite({
+          callRpc: () =>
+            supabase.rpc('secure_update_ledger', {
+              p_ledger_id: targetId,
+              p_payload: { allow_new_members: allowed },
+              p_operator_id: currentUser?.id,
+              p_admin_pin: undefined,
+            }),
+          runFallback: async () => {
+            const { error } = await supabase
               .from('ledgers')
               .update({ allow_new_members: allowed, updated_at: new Date().toISOString() })
               .eq('id', targetId);
-          } catch (adminErr) {
-            console.warn('雲端門禁開關更新異常:', adminErr);
-          }
+            if (error) return { ok: false, error: error.message };
+            return { ok: true };
+          },
+          defaultErrorMessage: '切換家庭門禁失敗，請稍後再試',
+        });
+
+        if (!cloudRes.ok) {
+          return { success: false, message: cloudRes.message || '切換家庭門禁失敗' };
         }
       }
 
@@ -7980,38 +7990,39 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       safeAlert('提示', '帳本名稱不能為空');
       return false;
     }
+    const prevCurrentLedger = currentLedger;
+    const prevLedgers = ledgers;
     const updatedLedger = { ...currentLedger, name: clean };
     setCurrentLedger(updatedLedger);
     setLedgers(prev => prev.map(l => (l.id === currentLedger.id ? { ...l, name: clean } : l)));
     await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGER), JSON.stringify(updatedLedger));
 
     if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
-      try {
-        // 1. 優先嘗試零金鑰安全預存程序 secure_update_ledger (徹底杜絕未登入管理員更新 0 筆之靜默失敗)
-        let rpcOk = false;
-        try {
-          const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_update_ledger', {
+      const cloudRes = await executeCloudWrite({
+        callRpc: () =>
+          supabase.rpc('secure_update_ledger', {
             p_ledger_id: currentLedger.id,
             p_payload: { name: clean },
             p_operator_id: currentUser?.id,
             p_admin_pin: undefined,
-          });
-          if (!rpcErr && rpcRes && rpcRes.success !== false) {
-            rpcOk = true;
-          }
-        } catch {}
-
-        if (!rpcOk) {
+          }),
+        runFallback: async () => {
           const { error } = await supabase
             .from('ledgers')
             .update({ name: clean, updated_at: new Date().toISOString() })
             .eq('id', currentLedger.id);
-          if (error) {
-            console.warn('雲端更新帳本名稱失敗:', error);
-          }
-        }
-      } catch (e) {
-        console.warn('雲端更新帳本名稱失敗:', e);
+          if (error) return { ok: false, error: error.message };
+          return { ok: true };
+        },
+        defaultErrorMessage: '修改帳本名稱失敗，請稍後再試',
+      });
+
+      if (!cloudRes.ok) {
+        setCurrentLedger(prevCurrentLedger);
+        setLedgers(prevLedgers);
+        await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.LEDGER), JSON.stringify(prevCurrentLedger));
+        safeAlert('修改失敗', cloudRes.message || '修改帳本名稱失敗');
+        return false;
       }
     }
     return true;
@@ -8574,33 +8585,27 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         : new Date(Date.now() + expiresInDays * 24 * 3600 * 1000).toISOString();
 
     if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
-      try {
-        const { data: { session } } = await supabase.auth.getSession();
-        const uid = session?.user?.id || currentUser.id;
+      const { data: { session } } = await supabase.auth.getSession();
+      const uid = session?.user?.id || currentUser.id;
 
-        // 1. 優先嘗試零金鑰安全預存程序 secure_set_invite_code (原子化舊碼作廢與新碼寫入)
-        let rpcOk = false;
-        try {
-          const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_set_invite_code', {
+      const cloudRes = await executeCloudWrite({
+        callRpc: () =>
+          supabase.rpc('secure_set_invite_code', {
             p_ledger_id: currentLedger.id,
             p_invite_code: newCode,
             p_operator_id: uid,
             p_admin_pin: undefined,
             p_expires_in_days: expiresInDays,
             p_max_uses: maxUses,
-          });
-          if (!rpcErr && rpcRes && rpcRes.success !== false) {
-            rpcOk = true;
-            if ('expires_at' in rpcRes) {
-              resolvedExpiresAt = rpcRes.expires_at ?? null;
-            }
-          }
-        } catch {}
+          }),
+        runFallback: async () => {
+          const { error: delErr } = await supabase
+            .from('ledger_invites')
+            .delete()
+            .eq('ledger_id', currentLedger.id);
+          if (delErr) return { ok: false, error: delErr.message };
 
-        if (!rpcOk) {
-          // 清理此帳本舊的邀請紀錄，確保舊碼作廢
-          await supabase.from('ledger_invites').delete().eq('ledger_id', currentLedger.id);
-          await supabase.from('ledger_invites').insert({
+          const { error: insErr } = await supabase.from('ledger_invites').insert({
             ledger_id: currentLedger.id,
             invite_code: newCode,
             created_by: uid,
@@ -8608,9 +8613,19 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             max_uses: maxUses,
             used_count: 0,
           });
-        }
-      } catch (e) {
-        console.warn('雲端更新邀請碼失敗:', e);
+          if (insErr) return { ok: false, error: insErr.message };
+          return { ok: true };
+        },
+        defaultErrorMessage: '雲端更新邀請碼失敗，請稍後再試',
+      });
+
+      if (!cloudRes.ok) {
+        safeAlert('產生邀請碼失敗', cloudRes.message || '雲端更新邀請碼失敗');
+        return inviteCode;
+      }
+
+      if (cloudRes.data && 'expires_at' in cloudRes.data) {
+        resolvedExpiresAt = cloudRes.data.expires_at ?? null;
       }
     }
 
@@ -8745,7 +8760,12 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const { data: { session } } = await supabase.auth.getSession();
         const myAuthId = session?.user?.id;
         const userIdsToRemove = Array.from(new Set([myAuthId, currentUser?.id].filter(Boolean) as string[]));
-        if (userIdsToRemove.length > 0) {
+        const leaveGuard = shouldPreserveCloudMembershipOnLeave({
+          ledgerCreatedBy: currentLedger.created_by,
+          userIdsToRemove,
+          members,
+        });
+        if (!leaveGuard.preserveCloudMembership && userIdsToRemove.length > 0) {
           await supabase
             .from('ledger_members')
             .delete()
@@ -8937,7 +8957,15 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const { data: { session } } = await supabase.auth.getSession();
         authUserId = session?.user?.id;
         const userIdsToRemove = Array.from(new Set([authUserId, currentUser?.id].filter(Boolean) as string[]));
-        if (userIdsToRemove.length > 0) {
+        const targetLedgerMeta =
+          ledgers.find(l => l.id === targetLedgerId) ||
+          (currentLedger.id === targetLedgerId ? currentLedger : undefined);
+        const leaveGuard = shouldPreserveCloudMembershipOnLeave({
+          ledgerCreatedBy: targetLedgerMeta?.created_by,
+          userIdsToRemove,
+          members: targetLedgerId === currentLedger.id ? members : [],
+        });
+        if (!leaveGuard.preserveCloudMembership && userIdsToRemove.length > 0) {
           await supabase
             .from('ledger_members')
             .delete()
@@ -11766,36 +11794,51 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
 
     if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
-      try {
-        const { data: rpcRes } = await supabase.rpc('add_family_member', {
-          target_ledger_id: currentLedger.id,
-          member_name: name,
-          member_avatar: avatar,
-        });
-
-        if (rpcRes && rpcRes.success && rpcRes.member) {
-          newMember = {
-            id: rpcRes.member.id,
-            display_name: rpcRes.member.display_name,
-            avatar_url: rpcRes.member.avatar_url,
-          };
-        } else {
-          // 備用直寫
-          await supabase.from('profiles').upsert(newMember);
-          await supabase.from('ledger_members').insert({
+      const cloudRes = await executeCloudWrite({
+        callRpc: () =>
+          supabase.rpc('add_family_member', {
+            target_ledger_id: currentLedger.id,
+            member_name: name,
+            member_avatar: avatar,
+          }),
+        runFallback: async () => {
+          const { error: profErr } = await supabase.from('profiles').upsert(newMember);
+          if (profErr) return { ok: false, error: profErr.message };
+          const { error: memErr } = await supabase.from('ledger_members').insert({
             ledger_id: currentLedger.id,
             user_id: newMember.id,
             role: 'member',
+            custom_name: name,
+            custom_avatar: avatar,
           });
-        }
-      } catch (err: any) {
-        console.warn('雲端新增成員失敗:', err);
+          if (memErr) return { ok: false, error: memErr.message };
+          return { ok: true, data: { member: newMember } };
+        },
+        defaultErrorMessage: '雲端新增成員失敗，請稍後再試',
+      });
+
+      if (!cloudRes.ok) {
+        safeAlert('新增成員失敗', cloudRes.message || '雲端新增成員失敗');
+        return;
+      }
+
+      if (cloudRes.data?.member) {
+        newMember = {
+          id: cloudRes.data.member.id,
+          display_name: cloudRes.data.member.display_name,
+          avatar_url: cloudRes.data.member.avatar_url,
+          custom_name: cloudRes.data.member.display_name,
+          custom_avatar: cloudRes.data.member.avatar_url,
+        };
       }
     }
 
     const updated = [...members.filter(m => m.id !== newMember.id), newMember];
     setMembers(updated);
     await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.MEMBERS), JSON.stringify(updated));
+    if (currentLedger?.id) {
+      await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${currentLedger.id}`, JSON.stringify(updated));
+    }
   };
 
   // 編輯成員資料 (名稱與頭像)
@@ -12038,6 +12081,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         sort_order: categories.length + 1,
       };
 
+      const prevCategories = categories;
       const updated = applyCategoriesList([...categories, newCat], currentLedger.id);
       await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(updated));
       await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${currentLedger.id}`, JSON.stringify(updated));
@@ -12052,15 +12096,21 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           type: newCat.type,
           sort_order: newCat.sort_order,
         };
-        let { error } = await supabase.from('categories').insert(catPayload);
-        if (error) {
-          const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_add_category', {
-            p_category: catPayload,
-          });
-          if (rpcErr || !rpcRes || rpcRes.success === false) {
-            console.warn('雲端新增分類失敗 (RPC 未通過):', rpcErr?.message || rpcRes?.message);
-            return false;
-          }
+        const cloudRes = await executeCloudWrite({
+          callRpc: () => supabase.rpc('secure_add_category', { p_category: catPayload }),
+          runFallback: async () => {
+            const { error } = await supabase.from('categories').insert(catPayload);
+            if (error) return { ok: false, error: error.message };
+            return { ok: true };
+          },
+          defaultErrorMessage: '雲端新增分類失敗',
+        });
+        if (!cloudRes.ok) {
+          console.warn('雲端新增分類失敗:', cloudRes.message);
+          applyCategoriesList(prevCategories, currentLedger.id);
+          await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(prevCategories));
+          await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${currentLedger.id}`, JSON.stringify(prevCategories));
+          return false;
         }
       }
       return true;
@@ -12081,6 +12131,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   ): Promise<boolean> => {
     try {
+      const prevCategories = categories;
+      const prevTransactions = transactions;
       const updated = categories.map((c) =>
         c.id === id
           ? {
@@ -12110,21 +12162,31 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (data.color !== undefined) updatePayload.color = data.color;
         if (data.type !== undefined) updatePayload.type = data.type;
 
-        let { data: updRows, error } = await supabase
-          .from('categories')
-          .update(updatePayload)
-          .eq('id', id)
-          .select('id');
-        const rowsAffected = updRows ? updRows.length : 0;
-        if (error || rowsAffected === 0) {
-          const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_update_category', {
-            p_cat_id: id,
-            p_payload: updatePayload,
-          });
-          if (rpcErr || !rpcRes || rpcRes.success === false) {
-            console.warn('雲端更新分類失敗:', rpcErr?.message || rpcRes?.message);
-            return false;
-          }
+        const cloudRes = await executeCloudWrite({
+          callRpc: () =>
+            supabase.rpc('secure_update_category', {
+              p_cat_id: id,
+              p_payload: updatePayload,
+            }),
+          runFallback: async () => {
+            const { data: updRows, error } = await supabase
+              .from('categories')
+              .update(updatePayload)
+              .eq('id', id)
+              .select('id');
+            if (error) return { ok: false, error: error.message };
+            if (!updRows || updRows.length === 0) return { ok: false, error: '找不到可更新的分類' };
+            return { ok: true };
+          },
+          defaultErrorMessage: '雲端更新分類失敗',
+        });
+        if (!cloudRes.ok) {
+          console.warn('雲端更新分類失敗:', cloudRes.message);
+          setCategories(prevCategories);
+          setTransactions(prevTransactions);
+          await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(prevCategories));
+          await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${currentLedger.id}`, JSON.stringify(prevCategories));
+          return false;
         }
       }
       return true;
@@ -12137,6 +12199,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // 刪除記帳分類 (僅管理員權限呼叫)
   const deleteCategory = async (id: string): Promise<{ success: boolean; error?: string }> => {
     try {
+      const prevCategories = categories;
+      const prevTransactions = transactions;
       const updated = categories.filter((c) => c.id !== id);
       setCategories(updated);
       await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(updated));
@@ -12162,17 +12226,28 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
 
       if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
-        let { data: delRows, error } = await supabase.from('categories').delete().eq('id', id).select('id');
-        const rowsAffected = delRows ? delRows.length : 0;
-        if (error || rowsAffected === 0) {
-          const { data: rpcRes, error: rpcErr } = await supabase.rpc('secure_delete_category', {
-            p_cat_id: id,
-          });
-          if (rpcErr || !rpcRes || rpcRes.success === false) {
-            const errMsg = rpcErr?.message || rpcRes?.message || '刪除分類失敗';
-            console.warn('雲端刪除分類失敗:', errMsg);
-            return { success: false, error: errMsg };
-          }
+        const cloudRes = await executeCloudWrite({
+          callRpc: () => supabase.rpc('secure_delete_category', { p_cat_id: id }),
+          runFallback: async () => {
+            const { data: delRows, error } = await supabase
+              .from('categories')
+              .delete()
+              .eq('id', id)
+              .select('id');
+            if (error) return { ok: false, error: error.message };
+            if (!delRows || delRows.length === 0) return { ok: false, error: '找不到可刪除的分類' };
+            return { ok: true };
+          },
+          defaultErrorMessage: '刪除分類失敗',
+        });
+        if (!cloudRes.ok) {
+          const errMsg = cloudRes.message || '刪除分類失敗';
+          console.warn('雲端刪除分類失敗:', errMsg);
+          setCategories(prevCategories);
+          setTransactions(prevTransactions);
+          await AsyncStorage.setItem(scopedKey(STORAGE_KEYS.CATEGORIES), JSON.stringify(prevCategories));
+          await AsyncStorage.setItem(`${STORAGE_KEYS.CATEGORIES}_${currentLedger.id}`, JSON.stringify(prevCategories));
+          return { success: false, error: errMsg };
         }
       }
       return { success: true };

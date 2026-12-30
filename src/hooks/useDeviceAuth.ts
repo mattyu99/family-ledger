@@ -11,6 +11,7 @@ import { isDemoLedgerId, SWEETHOME_MEMBERS } from '../constants/sweethomeDemo';
 import { checkBiometricsCapability, authenticateWithBiometrics } from '../lib/biometrics';
 import { hashPinForOffline, verifyOfflinePinHash } from '../lib/pinHash';
 import { getScopedStorageKey } from '../lib/supabase';
+import { executeCloudWrite } from '../lib/cloudWritePolicy';
 // supabaseAdmin removed for zero-token architecture
 
 export interface UseDeviceAuthProps {
@@ -636,19 +637,32 @@ export function useDeviceAuth({
       const targetMember = members.find(m => m.id === targetId) || currentUser;
 
       if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
-        try {
-          const payload = {
-            auth_email: null,
-            auth_provider: null,
-            is_locked: false,
-            updated_at: new Date().toISOString(),
+        const payload = {
+          auth_email: null,
+          auth_provider: null,
+          is_locked: false,
+          updated_at: new Date().toISOString(),
+        };
+        const cloudRes = await executeCloudWrite({
+          callRpc: () => supabase.rpc('secure_unlink_profile', { p_profile_id: targetId }),
+          runFallback: async () => {
+            const { data, error } = await supabase
+              .from('profiles')
+              .update(payload)
+              .eq('id', targetId)
+              .select('id');
+            if (error) return { ok: false, error: error.message };
+            if (!data || data.length === 0) return { ok: false, error: '找不到可解除綁定的身分紀錄' };
+            return { ok: true };
+          },
+          defaultErrorMessage: '雲端解除綁定失敗，請稍後再試',
+        });
+
+        if (!cloudRes.ok) {
+          return {
+            success: false,
+            message: cloudRes.message || '雲端解除綁定失敗，請稍後再試',
           };
-          const { data, error } = await supabase.from('profiles').update(payload).eq('id', targetId).select('id');
-          if (error || !data || data.length === 0) {
-            await supabase.rpc('secure_unlink_profile', { p_profile_id: targetId });
-          }
-        } catch (e) {
-          console.warn('雲端解除綁定更新失敗:', e);
         }
       }
 
@@ -964,6 +978,8 @@ export function useDeviceAuth({
       }
     }
 
+    const prevMembers = members;
+    const prevUserRole = userRole;
     const updated = members.map(m => m.id === memberId ? { ...m, role: newRole } : m);
     setMembers(updated);
     await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.MEMBERS), JSON.stringify(updated));
@@ -971,46 +987,58 @@ export function useDeviceAuth({
 
     const { data: { session } } = await supabase.auth.getSession();
     const myAuthId = session?.user?.id;
-    if (myAuthId === memberId) {
+    const changedOwnRole = myAuthId === memberId;
+    if (changedOwnRole) {
       setUserRole(newRole);
       await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.USER_ROLE), newRole);
     }
 
+    const rollbackRoleChange = async () => {
+      setMembers(prevMembers);
+      await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.MEMBERS), JSON.stringify(prevMembers));
+      await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${currentLedger.id}`, JSON.stringify(prevMembers));
+      if (changedOwnRole) {
+        setUserRole(prevUserRole);
+        await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.USER_ROLE), prevUserRole);
+      }
+    };
+
     if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
       try {
-        let rpcSuccess = false;
-        try {
-          const { data: rpcRes } = await supabase.rpc('set_member_role', {
-            target_ledger_id: currentLedger.id,
-            target_user_id: memberId,
-            new_role: newRole,
-          });
-          if (rpcRes && rpcRes.success) {
-            rpcSuccess = true;
-          }
-        } catch {}
+        const cloudRes = await executeCloudWrite({
+          callRpc: () =>
+            supabase.rpc('set_member_role', {
+              target_ledger_id: currentLedger.id,
+              target_user_id: memberId,
+              new_role: newRole,
+            }),
+          runFallback: async () => {
+            const { error } = await supabase
+              .from('ledger_members')
+              .update({ role: newRole })
+              .eq('ledger_id', currentLedger.id)
+              .eq('user_id', memberId);
+            if (error) return { ok: false, error: error.message };
+            return { ok: true };
+          },
+          defaultErrorMessage: '變更成員權限失敗，請稍後再試',
+        });
 
-        if (!rpcSuccess) {
-          const { error } = await supabase
-            .from('ledger_members')
-            .update({ role: newRole })
-            .eq('ledger_id', currentLedger.id)
-            .eq('user_id', memberId);
-
-          if (error) {
-            console.warn('雲端更新成員角色失敗:', error);
-            safeAlert('變更失敗', '變更成員權限失敗: ' + error.message);
-            return false;
-          }
+        if (!cloudRes.ok) {
+          await rollbackRoleChange();
+          safeAlert('變更失敗', cloudRes.message || '變更成員權限失敗');
+          return false;
         }
       } catch (err: any) {
+        await rollbackRoleChange();
         console.warn('雲端更新成員角色異常:', err);
+        safeAlert('變更失敗', err?.message || '變更成員權限失敗');
         return false;
       }
     }
 
     return true;
-  }, [effectiveIsOwner, currentLedger.created_by, currentLedger.id, members, setMembers, supabase, isConfigured]);
+  }, [effectiveIsOwner, currentLedger.created_by, currentLedger.id, members, userRole, setMembers, supabase, isConfigured]);
 
   const claimAdminRoleWithPin = useCallback(async (inputPin: string): Promise<{ success: boolean; message?: string }> => {
     const clean = inputPin.trim();
@@ -1019,48 +1047,56 @@ export function useDeviceAuth({
       return { success: false, message: '管理員安全 PIN 碼錯誤，無法取得管理員權限！' };
     }
 
+    const prevMembers = members;
+    const prevUserRole = userRole;
     const { data: { session } } = await supabase.auth.getSession();
     const authUserId = session?.user?.id || currentUser.id;
 
-    setPreviewMember(null);
-    setUserRole('owner');
-    await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.USER_ROLE), 'owner');
-
-    const updatedMembers = members.map(m => (m.id === currentUser.id ? { ...m, role: 'owner' as const } : m));
-    setMembers(updatedMembers);
-    await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.MEMBERS), JSON.stringify(updatedMembers));
-    await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${currentLedger.id}`, JSON.stringify(updatedMembers));
-
     if (isConfigured && !isDemoLedgerId(currentLedger.id)) {
-      try {
-        const isCurrentInMembers = members.some(m => m.id === currentUser.id);
-        if (isCurrentInMembers && currentUser.id) {
-          let roleRpcOk = false;
-          try {
-            const { data: rpcRes } = await supabase.rpc('set_member_role', {
+      const isCurrentInMembers = members.some(m => m.id === currentUser.id);
+      if (isCurrentInMembers && currentUser.id) {
+        const cloudRes = await executeCloudWrite({
+          callRpc: () =>
+            supabase.rpc('set_member_role', {
               target_ledger_id: currentLedger.id,
               target_user_id: currentUser.id,
               new_role: 'owner',
-            });
-            if (rpcRes && rpcRes.success) {
-              roleRpcOk = true;
-            }
-          } catch {}
-
-          if (!roleRpcOk) {
-            await supabase
+            }),
+          runFallback: async () => {
+            const { error } = await supabase
               .from('ledger_members')
               .update({ role: 'owner' })
               .eq('ledger_id', currentLedger.id)
               .eq('user_id', currentUser.id);
-          }
-        }
+            if (error) return { ok: false, error: error.message };
+            return { ok: true };
+          },
+          defaultErrorMessage: '雲端恢復管理員權限失敗，請稍後再試',
+        });
 
+        if (!cloudRes.ok) {
+          setMembers(prevMembers);
+          setUserRole(prevUserRole);
+          return {
+            success: false,
+            message: cloudRes.message || '雲端恢復管理員權限失敗，請稍後再試',
+          };
+        }
+      }
+
+      try {
         // 僅在帳本目前無建立者或本使用者即為創立者時，才設定 created_by；絕不為匿名 authUserId 憑空建立新成員分身
         const effectiveOwnerId = isCurrentInMembers ? currentUser.id : authUserId;
         if (!currentLedger.created_by || currentLedger.created_by === effectiveOwnerId) {
-          await supabase.from('ledgers').update({ created_by: effectiveOwnerId, updated_at: new Date().toISOString() }).eq('id', currentLedger.id);
-          setCurrentLedger(prev => ({ ...prev, created_by: effectiveOwnerId }));
+          const { error: ownerErr } = await supabase
+            .from('ledgers')
+            .update({ created_by: effectiveOwnerId, updated_at: new Date().toISOString() })
+            .eq('id', currentLedger.id);
+          if (ownerErr) {
+            console.warn('雲端更新帳本建立者警告:', ownerErr);
+          } else {
+            setCurrentLedger(prev => ({ ...prev, created_by: effectiveOwnerId }));
+          }
         }
 
         // 跨裝置同步：若名冊中有其他同名紀錄 (例如同成員的手機 APP 或其他瀏覽器裝置)，一併升級為 owner
@@ -1075,21 +1111,34 @@ export function useDeviceAuth({
             for (const m of allMembersInLedger) {
               const mName = ((m.profiles as any)?.display_name || '').trim().toLowerCase();
               if (mName === myName && m.user_id !== currentUser.id) {
-                await supabase
+                const { error: peerErr } = await supabase
                   .from('ledger_members')
                   .update({ role: 'owner' })
                   .eq('ledger_id', currentLedger.id)
                   .eq('user_id', m.user_id);
+                if (peerErr) {
+                  console.warn('同步升級同名裝置管理員角色警告:', peerErr);
+                }
               }
             }
           }
         }
       } catch (e) {
-        console.warn('雲端更新角色失敗:', e);
+        console.warn('雲端更新附屬管理員資訊失敗:', e);
       }
     }
+
+    setPreviewMember(null);
+    setUserRole('owner');
+    await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.USER_ROLE), 'owner');
+
+    const updatedMembers = members.map(m => (m.id === currentUser.id ? { ...m, role: 'owner' as const } : m));
+    setMembers(updatedMembers);
+    await AsyncStorage.setItem(getScopedStorageKey(STORAGE_KEYS.MEMBERS), JSON.stringify(updatedMembers));
+    await AsyncStorage.setItem(`${STORAGE_KEYS.MEMBERS}_${currentLedger.id}`, JSON.stringify(updatedMembers));
+
     return { success: true };
-  }, [verifyAdminPin, currentLedger, currentUser, isConfigured, members, setMembers, supabase]);
+  }, [verifyAdminPin, currentLedger, currentUser, isConfigured, members, userRole, setMembers, supabase]);
 
   return {
     memberDevices,
