@@ -12,9 +12,9 @@ import {
   ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
-  Clipboard,
   useWindowDimensions,
 } from 'react-native';
+import { setClipboardText } from '../lib/clipboard';
 import { Text, TextInput } from './common/Text';
 import { showAlert, showConfirm as showConfirmBase } from '../lib/alert';
 
@@ -942,27 +942,17 @@ export const CreditCardReconciliationModal: React.FC<CreditCardReconciliationMod
   };
 
   const handleCopyEasyCardNumber = async (num: string) => {
-    try {
-      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-        await navigator.clipboard.writeText(num);
-      } else if (Clipboard && typeof Clipboard.setString === 'function') {
-        Clipboard.setString(num);
-      }
+    const ok = await setClipboardText(num);
+    if (ok) {
       showAlert('已複製卡號 📋', `悠遊卡號「${num}」已複製至剪貼簿！可直接至官網貼上查詢。`);
-    } catch {
+    } else {
       showAlert('悠遊卡號', num);
     }
   };
 
   const handleOpenOfficialEasyCardQuery = async (cardNum?: string) => {
     if (cardNum) {
-      try {
-        if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-          await navigator.clipboard.writeText(cardNum);
-        } else if (Clipboard && typeof Clipboard.setString === 'function') {
-          Clipboard.setString(cardNum);
-        }
-      } catch {}
+      await setClipboardText(cardNum);
       showAlert(
         '已複製卡號並前往官網 🔗',
         `卡號「${cardNum}」已自動複製至剪貼簿！\n\n即將開啟悠遊卡官方歷史交易查詢系統，請於網頁中長按貼上卡號即可查詢。`

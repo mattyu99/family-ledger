@@ -9,8 +9,8 @@ import {
   Platform,
   Linking,
   ActivityIndicator,
-  Clipboard,
 } from 'react-native';
+import { getClipboardText } from '../lib/clipboard';
 import { Text, TextInput } from './common/Text';
 import { showAlert, showConfirm } from '../lib/alert';
 import { useTheme } from '../theme/ThemeContext';
@@ -566,12 +566,7 @@ export const CloudInvoiceSyncModal: React.FC<CloudInvoiceSyncModalProps> = ({
   // 從系統剪貼簿讀取
   const handlePasteClipboard = async () => {
     try {
-      let text = '';
-      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
-        text = await navigator.clipboard.readText();
-      } else if (Clipboard && typeof Clipboard.getString === 'function') {
-        text = await Clipboard.getString();
-      }
+      const text = await getClipboardText();
 
       if (text && text.trim()) {
         handleProcessCsvText(text.trim(), '剪貼簿');

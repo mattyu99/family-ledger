@@ -34,3 +34,9 @@ jest.mock('expo-quick-actions', () => ({
   isSupported: jest.fn(() => Promise.resolve(true)),
   maxCount: 4,
 }));
+
+// Mock expo-clipboard
+jest.mock('expo-clipboard', () => ({
+  setStringAsync: jest.fn(() => Promise.resolve(true)),
+  getStringAsync: jest.fn(() => Promise.resolve('')),
+}));

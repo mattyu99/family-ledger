@@ -8,10 +8,10 @@ import {
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
-  Clipboard,
   Dimensions,
   ActivityIndicator,
 } from 'react-native';
+import { getClipboardText, setClipboardText } from '../../lib/clipboard';
 import { Text, TextInput } from '../common/Text';
 
 import { useLedger } from '../../context/LedgerContext';
@@ -245,7 +245,7 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
     }
   };
 
-  const handleCopyAttachmentLinks = () => {
+  const handleCopyAttachmentLinks = async () => {
     if (!attachmentStats || attachmentStats.totalCount === 0) {
       setStatusBanner({
         type: 'info',
@@ -256,15 +256,13 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
     const lines = attachmentStats.allItems.map(
       it => `${it.originalName}\t${it.url}`
     );
-    try {
-      if (Clipboard && typeof Clipboard.setString === 'function') {
-        Clipboard.setString(lines.join('\n'));
-      }
+    const ok = await setClipboardText(lines.join('\n'));
+    if (ok) {
       setStatusBanner({
         type: 'success',
         message: `✅ 已複製全部 ${attachmentStats.totalCount} 個附件的檔名與下載連結！可直接貼至下載管理器。`,
       });
-    } catch {
+    } else {
       setStatusBanner({
         type: 'info',
         message: '無法自動複製至剪貼簿，請於瀏覽器開啟操作。',
@@ -336,12 +334,7 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
 
   const handlePasteClipboard = async () => {
     try {
-      let text = '';
-      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
-        text = await navigator.clipboard.readText();
-      } else if (Clipboard && typeof Clipboard.getString === 'function') {
-        text = await Clipboard.getString();
-      }
+      const text = await getClipboardText();
 
       if (text && text.trim()) {
         setRestoreJsonInput(text.trim());
@@ -377,17 +370,15 @@ export const ExportBackupModal: React.FC<ExportBackupModalProps> = ({
     const isCsv = exportTab === 'csv';
     const text = isCsv ? csvContent : jsonContent;
     await recordBackupComplete();
-    try {
-      if (Clipboard && typeof Clipboard.setString === 'function') {
-        Clipboard.setString(text);
-      }
+    const ok = await setClipboardText(text);
+    if (ok) {
       setStatusBanner({
         type: 'success',
         message: isCsv
           ? '✅ CSV 報表內容已複製到剪貼簿！可直接貼上至 Excel 或 Google 試算表。'
           : '✅ JSON 完整結構備份已複製到剪貼簿！可直接貼至備忘錄或 LINE。',
       });
-    } catch {
+    } else {
       setStatusBanner({
         type: 'info',
         message: '已嘗試複製，若未成功請長按文字預覽手動複製。',

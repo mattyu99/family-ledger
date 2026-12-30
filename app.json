@@ -4,7 +4,7 @@
     "slug": "family-ledger",
     "scheme": "familyledger",
     "version": "1.0.20",
-    "runtimeVersion": "1.0.0",
+    "runtimeVersion": "1.0.1",
     "updates": {
       "url": "https://u.expo.dev/c85782b1-d64f-4182-a947-5d8363892f4c"
     },
@@ -26,7 +26,7 @@
     "android": {
       "package": "com.mattyu.familyledger",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 18,
+      "versionCode": 19,
       "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#FFF0F5",

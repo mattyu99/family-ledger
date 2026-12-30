@@ -8,8 +8,8 @@ import {
   Platform,
   Keyboard,
   KeyboardAvoidingView,
-  Clipboard,
 } from 'react-native';
+import { setClipboardText } from '../lib/clipboard';
 import { Text, TextInput } from './common/Text';
 import { showAlert } from '../lib/alert';
 
@@ -368,15 +368,11 @@ export const StoredValueWidget: React.FC<StoredValueWidgetProps> = ({
   const handleCopyCardNumber = async (card: PaymentAccount) => {
     const fullNum = card.card_number || card.last_four_digits;
     if (!fullNum) return;
-    try {
-      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-        await navigator.clipboard.writeText(fullNum);
-      } else if (Clipboard && typeof Clipboard.setString === 'function') {
-        Clipboard.setString(fullNum);
-      }
+    const ok = await setClipboardText(fullNum);
+    if (ok) {
       const msg = `悠遊卡「${card.name}」完整卡號「${fullNum}」已複製至剪貼簿！可直接貼至官網查詢餘額與搭乘明細。`;
       showAlert('已複製完整卡號 📋', msg);
-    } catch {
+    } else {
       showAlert('卡號', fullNum);
     }
   };

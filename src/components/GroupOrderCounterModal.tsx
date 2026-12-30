@@ -5,11 +5,10 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  SafeAreaView,
   Platform,
-  StatusBar,
   KeyboardAvoidingView,
 } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from './common/Text';
 import { showAlert, showConfirm, showDialog } from '../lib/alert';
 import { useTheme } from '../theme/ThemeContext';
@@ -343,7 +342,8 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
         onClose();
       }}
     >
-      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background.canvas }]}>
+      <SafeAreaProvider>
+        <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background.canvas }]} edges={['top', 'bottom', 'left', 'right']}>
         <LiveToastBanner toast={liveToast} onDismiss={dismissLiveToast} />
         <View style={[styles.container, { backgroundColor: colors.background.canvas }]}>
           {/* 頂部標題與關閉列 */}
@@ -1116,7 +1116,8 @@ export const GroupOrderCounterModal: React.FC<GroupOrderCounterModalProps> = ({
             )}
           </View>
         </View>
-      </SafeAreaView>
+        </SafeAreaView>
+      </SafeAreaProvider>
 
       {/* 指派與換人彈窗選單 */}
       <Modal
@@ -1783,7 +1784,6 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#FFFFFF',
-    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 0,
   },
   container: {
     flex: 1,

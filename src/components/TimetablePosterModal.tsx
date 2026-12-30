@@ -5,7 +5,6 @@ import {
   Modal,
   Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -13,6 +12,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from './common/Text';
 import { useTheme } from '../theme/ThemeContext';
 import { useFontSize } from '../theme/FontSizeContext';
@@ -46,9 +46,6 @@ interface TimetablePosterModalProps {
   members: Profile[];
   onClose: () => void;
 }
-
-const getAndroidTopInset = () =>
-  Platform.OS === 'android' ? Math.max(StatusBar.currentHeight || 0, 28) + 6 : 0;
 
 export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
   visible,
@@ -1578,7 +1575,8 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
       statusBarTranslucent
       onRequestClose={() => (pureMode ? exitPureMode() : onClose())}
     >
-      <SafeAreaView style={styles.safeRoot}>
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.safeRoot} edges={['top', 'bottom', 'left', 'right']}>
         <StatusBar
           barStyle={effectiveIsDark ? 'light-content' : 'dark-content'}
           backgroundColor={styles.safeRoot.backgroundColor}
@@ -1744,7 +1742,8 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
             </View>
           )}
         </Pressable>
-      </SafeAreaView>
+        </SafeAreaView>
+      </SafeAreaProvider>
     </Modal>
   );
 };
@@ -1759,7 +1758,6 @@ const getStyles = (
     safeRoot: {
       flex: 1,
       backgroundColor: colors.background.canvas,
-      paddingTop: getAndroidTopInset(),
     },
     mainContainer: {
       flex: 1,

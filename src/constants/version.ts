@@ -5,9 +5,9 @@ export const APP_BASE_VERSION = appConfig.expo.version || '1.0.20';
 
 // 小版號 / 建置修訂版號 (Build Revision)
 // 代表自 v1.0.20 正式發布以來，歷次功能更新與修訂的累計版次
-export const APP_BUILD_REVISION = 90;
+export const APP_BUILD_REVISION = 91;
 
-// 完整版本字串 (例如 "1.0.20.90")
+// 完整版本字串 (例如 "1.0.20.91")
 export const APP_FULL_VERSION = `${APP_BASE_VERSION}.${APP_BUILD_REVISION}`;
 
 export interface ChangelogItem {
@@ -23,6 +23,7 @@ export const CHANGELOG_HISTORY: ChangelogItem[] = [
     date: '2026-12-16 ~ 2026-12-30',
     title: '家庭學校與課後課表管家、分角色推播提醒、拍照雲端防護與 LINE 明日上學快報',
     highlights: [
+      '📱 原生剪貼簿與全機型安全區升級：升級系統剪貼簿並同步強化各款手機底部三鍵與手勢條避讓，完整保留主頁頂部緊湊閱讀視野（需更新新版安裝包）。',
       '🎨 切換帳本深色文字與備份提醒瘦身：修復切換公帳視窗在深色模式下的已登入同步卡片與按鈕對比度，精簡示範帳本名稱不再截斷，並將定期備份提醒改為緊湊兩行排版釋放更多明細視野。',
       '🛡️ 帳本建立者退出防護與管理操作回滾強化：帳本建立者或最後一位管理員退出本機時自動保留雲端名冊不遺失身分；角色、分類、課表與帳本設定若雲端寫入失敗將自動還原原狀並清楚提示。',
       '☁️ 自建雲端快取隔離與空間估算優化：補齊卡片、分類、載具與備份紀錄在官方與自建雲端切換時的本機快取隔離，移除過時冗餘連線並讓帳本總管依實際筆數動態估算空間用量。',

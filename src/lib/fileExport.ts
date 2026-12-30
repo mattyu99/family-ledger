@@ -1,4 +1,5 @@
-import { Platform, Linking, Share, Clipboard } from 'react-native';
+import { Platform, Linking, Share } from 'react-native';
+import { setClipboardText } from './clipboard';
 import { getSupabaseUrl } from './supabase';
 import { generateUUID } from './uuid';
 import {
@@ -179,13 +180,7 @@ export const exportAndDownloadFile = async (params: {
   }
 
   // 3. 安全降級：複製至剪貼簿（僅在確實成功寫入時才回報 success: true）
-  let copied = false;
-  try {
-    if (Clipboard && typeof Clipboard.setString === 'function') {
-      Clipboard.setString(content);
-      copied = true;
-    }
-  } catch {}
+  const copied = await setClipboardText(content);
 
   if (copied) {
     return {
@@ -235,11 +230,7 @@ export const shareExportDownloadLink = async (params: {
     return true;
   } catch (err) {
     console.warn('原生分享失敗:', err);
-    try {
-      if (Clipboard && typeof Clipboard.setString === 'function') {
-        Clipboard.setString(downloadUrl || message);
-      }
-    } catch {}
+    await setClipboardText(downloadUrl || message);
     return false;
   }
 };

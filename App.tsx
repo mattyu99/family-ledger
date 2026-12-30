@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
-  SafeAreaView,
   View,
   Text as RNText,
   StyleSheet,
@@ -19,6 +18,7 @@ import {
   Easing,
   Image,
 } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Updates from 'expo-updates';
 import * as QuickActions from 'expo-quick-actions';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -1114,7 +1114,7 @@ const AppContent: React.FC = () => {
   // 1. 若尚未加入或建立帳本，呈現歡迎與引導卡片
   if (!hasJoinedLedger) {
     return (
-      <SafeAreaView style={[styles.container, { backgroundColor: colors.background.canvas }]}>
+      <SafeAreaView style={[styles.container, { backgroundColor: colors.background.canvas }]} edges={['top', 'bottom', 'left', 'right']}>
         <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={colors.background.card} translucent={true} />
         <ScrollView contentContainerStyle={styles.welcomeScroll}>
           <View style={styles.welcomeContainer}>
@@ -1249,7 +1249,7 @@ const AppContent: React.FC = () => {
   // 2. 主介面視圖
   return (
     <View style={[styles.container, { backgroundColor: colors.background.canvas }]}>
-      <SafeAreaView style={[styles.container, { backgroundColor: colors.background.canvas }]}>
+      <SafeAreaView style={[styles.container, { backgroundColor: colors.background.canvas }]} edges={['bottom', 'left', 'right']}>
         <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={colors.background.card} translucent={true} />
 
       {/* 頂部導航列 (溫馨雙行品牌架構) */}
@@ -2446,7 +2446,7 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, E
   render() {
     if (this.state.hasError) {
       return (
-        <SafeAreaView
+        <View
           style={{
             flex: 1,
             backgroundColor: '#0F172A',
@@ -2476,7 +2476,7 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, E
               <RNText style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '600' }}>點擊重新載入</RNText>
             </TouchableOpacity>
           </View>
-        </SafeAreaView>
+        </View>
       );
     }
     return this.props.children;
@@ -2674,18 +2674,20 @@ const AppBootGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 export default function App() {
   return (
     <RootErrorBoundary>
-      <ThemeProvider>
-        <FontSizeProvider>
-          <LedgerProvider>
-            <PrivacyProvider>
-              <AppBootGate>
-                <AppContent />
-              </AppBootGate>
-            </PrivacyProvider>
-          </LedgerProvider>
-          <ThemedAlertHost />
-        </FontSizeProvider>
-      </ThemeProvider>
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <FontSizeProvider>
+            <LedgerProvider>
+              <PrivacyProvider>
+                <AppBootGate>
+                  <AppContent />
+                </AppBootGate>
+              </PrivacyProvider>
+            </LedgerProvider>
+            <ThemedAlertHost />
+          </FontSizeProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>
     </RootErrorBoundary>
   );
 }
@@ -2696,7 +2698,6 @@ const styles = StyleSheet.create({
   },
   welcomeScroll: {
     padding: 24,
-    paddingTop: Platform.OS === 'android' ? Math.max(StatusBar.currentHeight || 0, 28) + 24 : 24,
     justifyContent: 'center',
     minHeight: '100%',
   },
@@ -3090,7 +3091,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#E2E8F0',
     paddingVertical: 6,
-    paddingBottom: Platform.OS === 'ios' ? 24 : 8,
+    paddingBottom: 8,
   },
   navItem: {
     flex: 1,

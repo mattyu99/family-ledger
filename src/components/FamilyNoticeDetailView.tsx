@@ -3,13 +3,13 @@ import {
   KeyboardAvoidingView,
   Linking,
   Platform,
-  SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, TextInput } from './common/Text';
 import { LiveToastBanner } from './LiveToastBanner';
 import { useTheme } from '../theme/ThemeContext';
@@ -176,15 +176,21 @@ export const FamilyNoticeDetailView: React.FC<FamilyNoticeDetailViewProps> = ({
     return ackStatus.allAckedMembers.filter((n) => !reqKeys.has(getVoterCanonicalKey(n)));
   }, [ackStatus]);
 
+  const insets = useSafeAreaInsets();
+  const headerPaddingTop =
+    Platform.OS === 'web'
+      ? 14
+      : Math.max(insets.top, Platform.OS === 'android' ? Math.max(StatusBar.currentHeight || 0, 28) : 0) + 14;
+
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background.canvas }]}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background.canvas }]} edges={['bottom', 'left', 'right']}>
       <LiveToastBanner toast={liveToast} onDismiss={dismissLiveToast} />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         {/* 頂部標頭 */}
-        <View style={[styles.header, isImportant && styles.headerImportant]}>
+        <View style={[styles.header, isImportant && styles.headerImportant, { paddingTop: headerPaddingTop }]}>
           <View style={styles.headerTitleWrap}>
             <Text style={styles.headerIcon} maxFontSizeMultiplier={1.15}>
               {isImportant ? '🚨' : '📢'}
@@ -436,7 +442,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       alignItems: 'center',
       justifyContent: 'space-between',
       paddingHorizontal: 16,
-      paddingTop: Platform.OS === 'android' ? Math.max(StatusBar.currentHeight || 0, 28) + 14 : 14,
+      paddingTop: 14,
       paddingBottom: 14,
       borderBottomWidth: 1,
       borderBottomColor: colors.border.default,

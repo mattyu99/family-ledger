@@ -1,4 +1,5 @@
-import { Platform, Alert, Clipboard } from 'react-native';
+import { Platform, Alert } from 'react-native';
+import { setClipboardText } from './clipboard';
 
 export type AlertButtonStyle = 'default' | 'cancel' | 'destructive';
 
@@ -148,19 +149,10 @@ export const showConfirm = (
 };
 
 export const copyToClipboard = async (text: string, successMsg: string) => {
-  try {
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-      await navigator.clipboard.writeText(text);
-      showAlert('已複製', successMsg);
-      return;
-    }
-    if (Clipboard && typeof Clipboard.setString === 'function') {
-      Clipboard.setString(text);
-      showAlert('已複製', successMsg);
-      return;
-    }
-    showAlert('已複製', `${successMsg}\n\n${text}`);
-  } catch {
-    showAlert('已複製', text);
+  const ok = await setClipboardText(text);
+  if (ok) {
+    showAlert('已複製', successMsg);
+    return;
   }
+  showAlert('已複製', `${successMsg}\n\n${text}`);
 };

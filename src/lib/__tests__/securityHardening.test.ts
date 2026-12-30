@@ -14,9 +14,11 @@ jest.mock('react-native', () => ({
   Share: {
     share: jest.fn(() => Promise.resolve({ action: 'sharedAction' })),
   },
-  Clipboard: {
-    setString: jest.fn(),
-  },
+}));
+
+jest.mock('expo-clipboard', () => ({
+  setStringAsync: jest.fn(() => Promise.resolve(true)),
+  getStringAsync: jest.fn(() => Promise.resolve('')),
 }));
 
 jest.mock('../statementStorage', () => ({
@@ -24,7 +26,8 @@ jest.mock('../statementStorage', () => ({
   fetchStorageWithAuth: jest.fn(),
 }));
 
-import { Clipboard, Linking, Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
+import * as ExpoClipboard from 'expo-clipboard';
 import { authenticateWithBiometrics } from '../biometrics';
 import { exportAndDownloadFile, EXPORT_SELF_CLEANUP_DELAY_MS } from '../fileExport';
 import { deduplicateCloudMembers } from '../cloudLedgerService';
@@ -54,9 +57,7 @@ describe('securityHardening 第 2 批安全加固測試', () => {
     it('上傳失敗且剪貼簿拋錯時誠實回傳 success: false', async () => {
       (Platform as any).OS = 'android';
       (fetchStorageWithAuth as jest.Mock).mockResolvedValue({ ok: false });
-      (Clipboard.setString as jest.Mock).mockImplementationOnce(() => {
-        throw new Error('Clipboard unavailable');
-      });
+      (ExpoClipboard.setStringAsync as jest.Mock).mockRejectedValueOnce(new Error('Clipboard unavailable'));
 
       const res = await exportAndDownloadFile({
         ledgerId: '11111111-1111-4111-8111-111111111111',
