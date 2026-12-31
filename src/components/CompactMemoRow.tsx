@@ -15,6 +15,7 @@ export interface CompactMemoRowProps {
   searchQuery?: string;
   isLastInGroup?: boolean;
   isLastViewed?: boolean;
+  expandable?: boolean;
   onPress: () => void;
   onLongPress?: () => void;
 }
@@ -30,6 +31,7 @@ export const CompactMemoRow: React.FC<CompactMemoRowProps> = ({
   searchQuery,
   isLastInGroup = false,
   isLastViewed = false,
+  expandable = false,
   onPress,
   onLongPress,
 }) => {
@@ -56,6 +58,8 @@ export const CompactMemoRow: React.FC<CompactMemoRowProps> = ({
       activeOpacity={0.7}
       onPress={onPress}
       onLongPress={onLongPress}
+      accessibilityRole={expandable ? 'button' : undefined}
+      accessibilityHint={expandable ? '點擊展開查看與處理記事' : undefined}
       style={[
         styles.row,
         isDaily && styles.rowDaily,
@@ -124,8 +128,11 @@ export const CompactMemoRow: React.FC<CompactMemoRowProps> = ({
             </View>
           )}
 
-          <Text style={styles.chevronText} maxFontSizeMultiplier={1.05}>
-            ›
+          <Text
+            style={[styles.chevronText, expandable && styles.chevronExpandText]}
+            maxFontSizeMultiplier={1.05}
+          >
+            {expandable ? '▾' : '›'}
           </Text>
         </View>
 
@@ -302,6 +309,11 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       color: colors.text.muted,
       marginLeft: -2,
       lineHeight: 18,
+    },
+    chevronExpandText: {
+      fontSize: 14,
+      marginLeft: 0,
+      lineHeight: 16,
     },
     bottomLine: {
       flexDirection: 'row',

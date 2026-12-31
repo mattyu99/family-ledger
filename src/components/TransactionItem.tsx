@@ -69,6 +69,9 @@ interface TransactionItemProps {
   onCompleteMemo?: (transaction: Transaction) => void;
   onTogglePinMemo?: (transaction: Transaction) => void;
   onViewImage?: (imageUrl: string, title?: string) => void;
+  inlineExpandedVariant?: 'pinned_board' | 'daily_list';
+  onCollapseExpandedMemo?: () => void;
+  onEditExpandedMemo?: (transaction: Transaction) => void;
 }
 
 export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
@@ -87,6 +90,9 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
   onCompleteMemo,
   onTogglePinMemo,
   onViewImage,
+  inlineExpandedVariant,
+  onCollapseExpandedMemo,
+  onEditExpandedMemo,
 }) => {
   const {
     getMemberById,
@@ -310,166 +316,236 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
       });
     };
 
-    return (
+    const isInlineExpanded = Boolean(inlineExpandedVariant);
+    const inlineExpandedAccentColor = isCompleted
+      ? (isDark ? '#34D399' : '#10B981')
+      : (isDark ? '#FBBF24' : '#F59E0B');
+    const inlineExpandedBg =
+      inlineExpandedVariant === 'pinned_board'
+        ? (isCompleted
+            ? (isDark ? colors.background.cardSubtle : '#F8FAFC')
+            : (isDark ? 'rgba(245, 158, 11, 0.14)' : '#FFFFFF'))
+        : (isCompleted
+            ? (isDark ? colors.background.cardSubtle : '#F8FAFC')
+            : (isDark ? 'rgba(245, 158, 11, 0.11)' : '#FFFDF4'));
+    const inlineExpandedDividerColor =
+      inlineExpandedVariant === 'pinned_board'
+        ? (isDark ? colors.border.strong : '#E2E8F0')
+        : (isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(148, 163, 184, 0.24)');
+
+    const handleToggleMemoComplete = () => {
+      if (isCompleted) {
+        const hasLinkedFinancialTx = linkedTargets.some(t => t.type !== 'memo');
+        const prompt = buildReopenMemoConfirmPrompt(hasLinkedFinancialTx);
+        showConfirm(
+          prompt.title,
+          prompt.message,
+          () => {
+            toggleMemoSettled?.(transaction.id);
+          },
+          undefined,
+          {
+            confirmText: prompt.confirmText,
+            cancelText: prompt.cancelText,
+          }
+        );
+      } else if (onCompleteMemo) {
+        onCompleteMemo(transaction);
+      } else {
+        toggleMemoSettled?.(transaction.id);
+      }
+    };
+
+    const memoContainerStyle = [
+      styles.memoCard,
+      !isCompleted && !isPinned && !isDark && !isInlineExpanded && {
+        borderColor: '#FCD34D',
+      },
+      isCompleted && !isInlineExpanded && {
+        backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+        borderColor: isDark ? colors.border.strong : '#CBD5E1',
+        borderLeftColor: colors.status.income,
+      },
+      isPinned && !isCompleted && !isInlineExpanded && styles.memoCardPinned,
+      isDark && !isCompleted && !isInlineExpanded && {
+        backgroundColor: isPinned ? 'rgba(245, 158, 11, 0.14)' : '#2B2316',
+        borderColor: isPinned ? '#F59E0B' : 'rgba(245, 158, 11, 0.45)',
+        borderLeftColor: '#F59E0B',
+      },
+      !grouped && !isInlineExpanded && isLastViewed && [
+        styles.memoCardLastViewed,
+        {
+          backgroundColor: colors.brand.primarySubtle,
+          borderColor: colors.brand.primary,
+          shadowColor: colors.brand.primary,
+        },
+      ],
+      grouped && !isInlineExpanded && {
+        borderRadius: 12,
+        marginHorizontal: 8,
+        marginTop: prevItemIsMemo ? 0 : 8,
+        marginBottom: 8,
+        borderWidth: 1,
+        borderLeftWidth: 4,
+        shadowOpacity: 0,
+        elevation: 0,
+      },
+      grouped && !isInlineExpanded && isLastViewed && {
+        backgroundColor: colors.brand.primarySubtle,
+        borderColor: colors.brand.primary,
+        borderWidth: 1.5,
+        borderLeftWidth: 4,
+        borderLeftColor: colors.brand.primary,
+      },
+      isInlineExpanded && {
+        backgroundColor: inlineExpandedBg,
+        borderRadius: 0,
+        marginHorizontal: 0,
+        marginTop: 0,
+        marginBottom: 0,
+        paddingHorizontal: 12,
+        paddingVertical: 11,
+        borderTopWidth: 0,
+        borderRightWidth: 0,
+        borderLeftWidth: 3,
+        borderLeftColor: inlineExpandedAccentColor,
+        borderBottomWidth: isLastInGroup
+          ? 0
+          : inlineExpandedVariant === 'pinned_board'
+          ? StyleSheet.hairlineWidth
+          : 1,
+        borderBottomColor: inlineExpandedDividerColor,
+        shadowOpacity: 0,
+        elevation: 0,
+      },
+    ];
+
+    const memoHeaderMainContent = (
       <>
-        <TouchableOpacity
-          activeOpacity={0.7}
-          style={[
-          styles.memoCard,
-          !isCompleted && !isPinned && !isDark && {
-            borderColor: '#FCD34D',
-          },
-          isCompleted && {
-            backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
-            borderColor: isDark ? colors.border.strong : '#CBD5E1',
-            borderLeftColor: colors.status.income,
-          },
-          isPinned && !isCompleted && styles.memoCardPinned,
-          isDark && !isCompleted && {
-            backgroundColor: isPinned ? 'rgba(245, 158, 11, 0.14)' : '#2B2316',
-            borderColor: isPinned ? '#F59E0B' : 'rgba(245, 158, 11, 0.45)',
-            borderLeftColor: '#F59E0B',
-          },
-          !grouped && isLastViewed && [
-            styles.memoCardLastViewed,
-            {
-              backgroundColor: colors.brand.primarySubtle,
-              borderColor: colors.brand.primary,
-              shadowColor: colors.brand.primary,
-            },
-          ],
-          grouped && {
-            borderRadius: 12,
-            marginHorizontal: 8,
-            marginTop: prevItemIsMemo ? 0 : 8,
-            marginBottom: 8,
-            borderWidth: 1,
-            borderLeftWidth: 4,
-            shadowOpacity: 0,
-            elevation: 0,
-          },
-          grouped && isLastViewed && {
-            backgroundColor: colors.brand.primarySubtle,
-            borderColor: colors.brand.primary,
-            borderWidth: 1.5,
-            borderLeftWidth: 4,
-            borderLeftColor: colors.brand.primary,
-          },
-        ]}
-        onPress={() => onPress?.(transaction)}
-        onLongPress={() => onTogglePinMemo?.(transaction)}
-      >
-        <View style={styles.memoHeaderRow}>
-          <View style={styles.memoHeaderLeft}>
-            {/* 一鍵待辦完成 / 取消核取按鈕 */}
-            <TouchableOpacity
-              style={[
-                styles.memoCheckbox,
-                isDark && { backgroundColor: colors.background.input, borderColor: '#B45309' },
-                isCompleted && styles.memoCheckboxChecked,
-              ]}
-              onPress={(e) => {
-                e.stopPropagation?.();
-                if (isCompleted) {
-                  const hasLinkedFinancialTx = linkedTargets.some(t => t.type !== 'memo');
-                  const prompt = buildReopenMemoConfirmPrompt(hasLinkedFinancialTx);
-                  showConfirm(
-                    prompt.title,
-                    prompt.message,
-                    () => {
-                      toggleMemoSettled?.(transaction.id);
-                    },
-                    undefined,
-                    {
-                      confirmText: prompt.confirmText,
-                      cancelText: prompt.cancelText,
-                    }
-                  );
-                } else if (onCompleteMemo) {
-                  onCompleteMemo(transaction);
-                } else {
-                  toggleMemoSettled?.(transaction.id);
-                }
-              }}
-              activeOpacity={0.6}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Text style={[styles.memoCheckboxIcon, isCompleted && styles.memoCheckboxIconChecked]}>
-                {isCompleted ? '✓' : ''}
-              </Text>
-            </TouchableOpacity>
-
-            <View style={[styles.memoIconBadge, isCompleted && styles.memoIconBadgeCompleted, isDark && { backgroundColor: isCompleted ? colors.background.cardSubtle : 'rgba(245, 158, 11, 0.2)' }]}>
-              <Text style={styles.memoIconText}>{memoData.icon}</Text>
-            </View>
-            <Text
-              style={[
-                styles.memoTitleText,
-                { color: isCompleted ? colors.text.muted : colors.text.primary },
-                isCompleted && styles.memoTitleTextCompleted,
-              ]}
-              numberOfLines={2}
-              ellipsizeMode="tail"
-              allowFontScaling={false}
-              maxFontSizeMultiplier={1.08}
-            >
-              {renderHighlightedNodes(memoData.title, normalizedSearchQuery, highlightStyle, 'memo-title')}
-            </Text>
+        <View style={styles.memoHeaderTitleWrap}>
+          <View style={[styles.memoIconBadge, isCompleted && styles.memoIconBadgeCompleted, isDark && { backgroundColor: isCompleted ? colors.background.cardSubtle : 'rgba(245, 158, 11, 0.2)' }]}>
+            <Text style={styles.memoIconText}>{memoData.icon}</Text>
           </View>
+          <Text
+            style={[
+              styles.memoTitleText,
+              { color: isCompleted ? colors.text.muted : colors.text.primary },
+              isCompleted && styles.memoTitleTextCompleted,
+            ]}
+            numberOfLines={2}
+            ellipsizeMode="tail"
+            allowFontScaling={false}
+            maxFontSizeMultiplier={1.08}
+          >
+            {renderHighlightedNodes(memoData.title, normalizedSearchQuery, highlightStyle, 'memo-title')}
+          </Text>
+        </View>
 
-          {/* 右側：辦妥徽章 或 全家/個人標籤 */}
-          <View style={styles.memoHeaderRight}>
-            {isCompleted ? (
-              <View
+        {/* 右側：辦妥徽章 或 全家/個人標籤 */}
+        <View style={styles.memoHeaderRight}>
+          {isCompleted ? (
+            <View
+              style={[
+                styles.memoCompletedBadge,
+                isDark && {
+                  backgroundColor: 'rgba(16, 185, 129, 0.2)',
+                  borderColor: 'rgba(16, 185, 129, 0.4)',
+                },
+              ]}
+            >
+              <Text
+                style={[styles.memoCompletedBadgeText, isDark && { color: '#34D399' }]}
+                allowFontScaling={false}
+                maxFontSizeMultiplier={1.08}
+              >
+                ✓ {completer?.display_name ? `${completer.display_name} 辦妥` : '已辦妥'}
+              </Text>
+            </View>
+          ) : (
+            <View
+              style={[
+                styles.memoScopeBadge,
+                transaction.reminder_target === 'personal'
+                  ? {
+                      backgroundColor: isDark ? 'rgba(168, 85, 247, 0.2)' : '#FAF5FF',
+                      borderColor: isDark ? '#A855F7' : '#E9D5FF',
+                    }
+                  : {
+                      backgroundColor: colors.brand.primarySubtle,
+                      borderColor: colors.brand.primaryBorder,
+                    },
+              ]}
+            >
+              <Text
                 style={[
-                  styles.memoCompletedBadge,
-                  isDark && {
-                    backgroundColor: 'rgba(16, 185, 129, 0.2)',
-                    borderColor: 'rgba(16, 185, 129, 0.4)',
+                  styles.memoScopeBadgeText,
+                  {
+                    color:
+                      transaction.reminder_target === 'personal'
+                        ? (isDark ? '#D8B4FE' : '#9333EA')
+                        : colors.brand.primaryText,
                   },
                 ]}
+                allowFontScaling={false}
+                maxFontSizeMultiplier={1.08}
               >
-                <Text
-                  style={[styles.memoCompletedBadgeText, isDark && { color: '#34D399' }]}
-                  allowFontScaling={false}
-                  maxFontSizeMultiplier={1.08}
-                >
-                  ✓ {completer?.display_name ? `${completer.display_name} 辦妥` : '已辦妥'}
-                </Text>
-              </View>
-            ) : (
-              <View
-                style={[
-                  styles.memoScopeBadge,
-                  transaction.reminder_target === 'personal'
-                    ? {
-                        backgroundColor: isDark ? 'rgba(168, 85, 247, 0.2)' : '#FAF5FF',
-                        borderColor: isDark ? '#A855F7' : '#E9D5FF',
-                      }
-                    : {
-                        backgroundColor: colors.brand.primarySubtle,
-                        borderColor: colors.brand.primaryBorder,
-                      },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.memoScopeBadgeText,
-                    {
-                      color:
-                        transaction.reminder_target === 'personal'
-                          ? (isDark ? '#D8B4FE' : '#9333EA')
-                          : colors.brand.primaryText,
-                    },
-                  ]}
-                  allowFontScaling={false}
-                  maxFontSizeMultiplier={1.08}
-                >
-                  {transaction.reminder_target === 'personal' ? `👤 個人${payer?.display_name ? `·${payer.display_name}` : ''}` : '🌐 全家'}
-                </Text>
-              </View>
-            )}
-          </View>
+                {transaction.reminder_target === 'personal' ? `👤 個人${payer?.display_name ? `·${payer.display_name}` : ''}` : '🌐 全家'}
+              </Text>
+            </View>
+          )}
+        </View>
+      </>
+    );
+
+    const MemoOuterWrapper: React.ComponentType<any> = isInlineExpanded ? View : TouchableOpacity;
+    const memoOuterProps = isInlineExpanded
+      ? { style: memoContainerStyle }
+      : {
+          activeOpacity: 0.7,
+          style: memoContainerStyle,
+          onPress: () => onPress?.(transaction),
+          onLongPress: () => onTogglePinMemo?.(transaction),
+        };
+
+    return (
+      <>
+        <MemoOuterWrapper {...memoOuterProps}>
+        <View style={styles.memoHeaderRow}>
+          {/* 一鍵待辦完成 / 取消核取按鈕 */}
+          <TouchableOpacity
+            style={[
+              styles.memoCheckbox,
+              isDark && { backgroundColor: colors.background.input, borderColor: '#B45309' },
+              isCompleted && styles.memoCheckboxChecked,
+              { marginRight: 6 },
+            ]}
+            onPress={(e) => {
+              e.stopPropagation?.();
+              handleToggleMemoComplete();
+            }}
+            activeOpacity={0.6}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text style={[styles.memoCheckboxIcon, isCompleted && styles.memoCheckboxIconChecked]}>
+              {isCompleted ? '✓' : ''}
+            </Text>
+          </TouchableOpacity>
+
+          {isInlineExpanded ? (
+            <TouchableOpacity
+              style={styles.memoInlineHeaderTap}
+              activeOpacity={0.7}
+              onPress={() => onCollapseExpandedMemo?.()}
+              accessibilityRole="button"
+              accessibilityHint="點擊收合記事"
+            >
+              {memoHeaderMainContent}
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.memoInlineHeaderTap}>
+              {memoHeaderMainContent}
+            </View>
+          )}
         </View>
 
         {hasSubBadges && (
@@ -1365,11 +1441,151 @@ export const TransactionItem: React.FC<TransactionItemProps> = React.memo(({
               </View>
             )}
           </View>
-          <Text style={[styles.memoActionHint, isCompleted && styles.memoActionHintCompleted, isDark && { color: isCompleted ? colors.text.muted : '#FBBF24' }]} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
-            ›
-          </Text>
+          {!isInlineExpanded && (
+            <Text style={[styles.memoActionHint, isCompleted && styles.memoActionHintCompleted, isDark && { color: isCompleted ? colors.text.muted : '#FBBF24' }]} allowFontScaling={false} maxFontSizeMultiplier={1.08}>
+              ›
+            </Text>
+          )}
         </View>
-      </TouchableOpacity>
+
+        {isInlineExpanded && (
+          <View style={styles.inlineExpandedActionBar}>
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={handleToggleMemoComplete}
+              style={[
+                styles.inlineActionBtn,
+                isCompleted
+                  ? {
+                      backgroundColor: isDark ? colors.background.cardSubtle : '#F1F5F9',
+                      borderColor: isDark ? colors.border.strong : '#CBD5E1',
+                    }
+                  : {
+                      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.22)' : '#ECFDF5',
+                      borderColor: isDark ? 'rgba(52, 211, 153, 0.45)' : '#6EE7B7',
+                    },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.inlineActionBtnText,
+                  {
+                    color: isCompleted
+                      ? colors.text.secondary
+                      : (isDark ? '#6EE7B7' : '#047857'),
+                  },
+                ]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.08}
+              >
+                {isCompleted ? '↩️ 重開' : '✓ 辦妥'}
+              </Text>
+            </TouchableOpacity>
+
+            {!isCompleted && !groupOrderSummary.isGroupOrder && onTogglePinMemo && (
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={() => onTogglePinMemo(transaction)}
+                style={[
+                  styles.inlineActionBtn,
+                  isPinned
+                    ? {
+                        backgroundColor: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7',
+                        borderColor: isDark ? 'rgba(251, 191, 36, 0.48)' : '#FCD34D',
+                      }
+                    : {
+                        backgroundColor: isDark ? colors.background.cardSubtle : '#F8FAFC',
+                        borderColor: isDark ? colors.border.default : '#E2E8F0',
+                      },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.inlineActionBtnText,
+                    {
+                      color: isPinned
+                        ? (isDark ? '#FCD34D' : '#B45309')
+                        : colors.text.secondary,
+                    },
+                  ]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.08}
+                >
+                  {isPinned ? '📌 取消置頂' : '📌 置頂'}
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            {Boolean(transaction.image_url && onViewImage) && (
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={() =>
+                  onViewImage?.(
+                    transaction.image_url!,
+                    memoData.title || '生活記事附件憑證'
+                  )
+                }
+                style={[
+                  styles.inlineActionBtn,
+                  {
+                    backgroundColor: colors.brand.primarySubtle,
+                    borderColor: colors.brand.primaryBorder,
+                  },
+                ]}
+              >
+                <Text
+                  style={[styles.inlineActionBtnText, { color: colors.brand.primaryText }]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.08}
+                >
+                  {isPdfReceipt(transaction.image_url) ? '📄 看PDF' : '📷 看憑證'}
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => (onEditExpandedMemo || onPress)?.(transaction)}
+              style={[
+                styles.inlineActionBtn,
+                {
+                  backgroundColor: isDark ? colors.background.cardSubtle : '#FFFFFF',
+                  borderColor: isDark ? colors.border.strong : '#CBD5E1',
+                },
+              ]}
+            >
+              <Text
+                style={[styles.inlineActionBtnText, { color: colors.text.primary }]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.08}
+              >
+                ✏️ 編輯
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => onCollapseExpandedMemo?.()}
+              style={[
+                styles.inlineActionBtn,
+                styles.inlineActionCollapseBtn,
+                {
+                  backgroundColor: isDark ? 'rgba(148, 163, 184, 0.14)' : '#F1F5F9',
+                  borderColor: isDark ? 'rgba(148, 163, 184, 0.28)' : '#CBD5E1',
+                },
+              ]}
+            >
+              <Text
+                style={[styles.inlineActionBtnText, { color: colors.text.secondary }]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.08}
+              >
+                ▴ 收合
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </MemoOuterWrapper>
 
       <GroupOrderCounterModal
         visible={isGroupOrderCounterOpen}
@@ -2484,6 +2700,21 @@ const styles = StyleSheet.create({
     minWidth: 0,
     marginRight: 6,
   },
+  memoInlineHeaderTap: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  memoHeaderTitleWrap: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   memoHeaderRight: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3112,5 +3343,31 @@ const styles = StyleSheet.create({
   groupOrderDeadlineTextExpired: {
     color: '#6B7280',
     fontWeight: '700',
+  },
+  inlineExpandedActionBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 8,
+  },
+  inlineActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    minHeight: 32,
+    flexShrink: 0,
+  },
+  inlineActionCollapseBtn: {
+    marginLeft: 'auto',
+  },
+  inlineActionBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    includeFontPadding: false,
   },
 });

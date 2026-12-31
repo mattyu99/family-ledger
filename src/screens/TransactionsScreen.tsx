@@ -254,6 +254,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const [isNoticeDockExpanded, setIsNoticeDockExpanded] = useState(false);
   const [isCollabExpanded, setIsCollabExpanded] = useState<boolean>(false);
   const [isPinnedExpanded, setIsPinnedExpanded] = useState<boolean>(false);
+  const [expandedCompactMemoState, setExpandedCompactMemoState] = useState<{ scope: string; id: string } | null>(null);
   const [isSummaryExpanded, setIsSummaryExpanded] = useState<boolean>(true);
   const [isSearchFocused, setIsSearchFocused] = useState<boolean>(false);
   const searchBarYRef = useRef<number>(260);
@@ -1145,6 +1146,23 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     cloudSyncViewMode === 'off' &&
     !effectiveDuplicateFilterActive;
 
+  const compactMemoExpandScope = `${isCompactAllMemoView ? '1' : '0'}|${filterMonth}|${filterMemberId}`;
+  const expandedCompactMemoId =
+    expandedCompactMemoState?.scope === compactMemoExpandScope ? expandedCompactMemoState.id : null;
+  const handleToggleExpandCompactMemo = useCallback(
+    (memoId: string) => {
+      setExpandedCompactMemoState((prev) =>
+        prev && prev.scope === compactMemoExpandScope && prev.id === memoId
+          ? null
+          : { scope: compactMemoExpandScope, id: memoId }
+      );
+    },
+    [compactMemoExpandScope]
+  );
+  const clearExpandedCompactMemo = useCallback(() => {
+    setExpandedCompactMemoState(null);
+  }, []);
+
   const combinedTopMemos = useMemo(() => {
     return [...collabActivitiesList, ...pinnedMemosList];
   }, [collabActivitiesList, pinnedMemosList]);
@@ -1891,6 +1909,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     setCloudSyncTypeFilter('all');
     setIsDuplicateFilterActive(false);
     setDuplicateSubFilter('all');
+    clearExpandedCompactMemo();
   };
 
   const invoiceLotteryStats = useMemo(() => {
@@ -3432,6 +3451,36 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 </View>
 
                 {visibleTopBoardMemos.map((item, idx) => {
+                  if (expandedCompactMemoId === item.id) {
+                    return (
+                      <TransactionItem
+                        key={item.id}
+                        transaction={item}
+                        viewingMemberId={filterMemberId}
+                        isLastViewed={item.id === lastViewedTxId}
+                        isLastInGroup={idx === visibleTopBoardMemos.length - 1}
+                        hideDateInCard={false}
+                        inlineExpandedVariant="pinned_board"
+                        searchQuery={searchQuery}
+                        precomputedLinkedTargets={linkedTargetsByMemoId.get(item.id) ?? []}
+                        onCollapseExpandedMemo={() => clearExpandedCompactMemo()}
+                        onEditExpandedMemo={(tx) => {
+                          setLastViewedTxId(tx.id);
+                          onOpenEditTransaction(tx);
+                        }}
+                        onPress={(tx) => {
+                          setLastViewedTxId(tx.id);
+                          onOpenEditTransaction(tx);
+                        }}
+                        onCompleteMemo={(tx) => {
+                          setLastViewedTxId(tx.id);
+                          onOpenMemoCompletion(tx);
+                        }}
+                        onTogglePinMemo={handleTogglePinMemo}
+                        onViewImage={(url, title) => onViewImage(url, title || '生活記事附件憑證')}
+                      />
+                    );
+                  }
                   const payer = getMemberById(item.paid_by) || item.payer_profile;
                   const completer = item.completed_by ? getMemberById(item.completed_by) : undefined;
                   const compactData = buildCompactMemoDisplayData({
@@ -3454,9 +3503,10 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                       searchQuery={searchQuery}
                       isLastInGroup={idx === visibleTopBoardMemos.length - 1}
                       isLastViewed={item.id === lastViewedTxId}
+                      expandable
                       onPress={() => {
                         setLastViewedTxId(item.id);
-                        onOpenEditTransaction(item);
+                        handleToggleExpandCompactMemo(item.id);
                       }}
                       onLongPress={() => handleTogglePinMemo(item)}
                     />
@@ -3466,7 +3516,15 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 {combinedTopMemos.length > 3 && (
                   <TouchableOpacity
                     style={styles.topBoardFooterBtn}
-                    onPress={() => setIsPinnedExpanded(prev => !prev)}
+                    onPress={() => {
+                      if (isPinnedExpanded && expandedCompactMemoId) {
+                        const hiddenItems = combinedTopMemos.slice(3);
+                        if (hiddenItems.some(m => m.id === expandedCompactMemoId)) {
+                          clearExpandedCompactMemo();
+                        }
+                      }
+                      setIsPinnedExpanded(prev => !prev);
+                    }}
                     activeOpacity={0.7}
                   >
                     <Text style={styles.topBoardFooterText} maxFontSizeMultiplier={1.08}>
@@ -3681,6 +3739,36 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
                 {group.items.map((item, idx) => {
                   if (isCompactAllMemoView && item.type === 'memo') {
+                    if (expandedCompactMemoId === item.id) {
+                      return (
+                        <TransactionItem
+                          key={item.id}
+                          transaction={item}
+                          viewingMemberId={filterMemberId}
+                          isLastViewed={item.id === lastViewedTxId}
+                          isLastInGroup={idx === group.items.length - 1}
+                          hideDateInCard
+                          inlineExpandedVariant="daily_list"
+                          searchQuery={searchQuery}
+                          precomputedLinkedTargets={linkedTargetsByMemoId.get(item.id) ?? []}
+                          onCollapseExpandedMemo={() => clearExpandedCompactMemo()}
+                          onEditExpandedMemo={(tx) => {
+                            setLastViewedTxId(tx.id);
+                            onOpenEditTransaction(tx);
+                          }}
+                          onPress={(tx) => {
+                            setLastViewedTxId(tx.id);
+                            onOpenEditTransaction(tx);
+                          }}
+                          onCompleteMemo={(tx) => {
+                            setLastViewedTxId(tx.id);
+                            onOpenMemoCompletion(tx);
+                          }}
+                          onTogglePinMemo={handleTogglePinMemo}
+                          onViewImage={(url, title) => onViewImage(url, title || '生活記事附件憑證')}
+                        />
+                      );
+                    }
                     const payer = getMemberById(item.paid_by) || item.payer_profile;
                     const completer = item.completed_by ? getMemberById(item.completed_by) : undefined;
                     const compactData = buildCompactMemoDisplayData({
@@ -3703,9 +3791,10 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                         searchQuery={searchQuery}
                         isLastInGroup={idx === group.items.length - 1}
                         isLastViewed={item.id === lastViewedTxId}
+                        expandable
                         onPress={() => {
                           setLastViewedTxId(item.id);
-                          onOpenEditTransaction(item);
+                          handleToggleExpandCompactMemo(item.id);
                         }}
                         onLongPress={() => handleTogglePinMemo(item)}
                       />
