@@ -266,13 +266,34 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const headerOuterMeasuredRef = useRef(false);
   const tabsOffsetInHeaderRef = useRef(0);
   const tabsOffsetMeasuredRef = useRef(false);
+  const tabsHeightRef = useRef(0);
+  const stickyOverlayHeightRef = useRef(0);
   const scrollYRef = useRef(0);
   const scrollViewHeightRef = useRef(0);
+  const contentHeightRef = useRef(0);
+  const ledgerSheetBodyRef = useRef<View | null>(null);
+  const ledgerSheetBodyYRef = useRef(0);
+  const topBoardCardYRef = useRef(0);
+  const dayGroupCardYMapRef = useRef<Map<string, number>>(new Map());
+  const compactMemoRowViewRefs = useRef<Map<string, View | null>>(new Map());
+  const compactMemoRowLayoutMapRef = useRef<Map<string, { sectionKey: string; y: number; height: number }>>(new Map());
+  const pendingCompactMemoScrollRef = useRef<{
+    memoId: string;
+    mode: 'expand' | 'collapse';
+    prevExpandedAbove: boolean;
+    createdAt: number;
+  } | null>(null);
+  const compactMemoScrollRafRef = useRef<number | null>(null);
   const lastScrollPillUpdateRef = useRef(0);
   const lastScrollPillTextRef = useRef('');
 
   const getStickyThresholdY = useCallback(
     () => Math.max(0, headerOuterYRef.current + tabsOffsetInHeaderRef.current - 8),
+    []
+  );
+
+  const getStickyOverlayHeight = useCallback(
+    () => stickyOverlayHeightRef.current || (tabsHeightRef.current > 0 ? tabsHeightRef.current + 17 : 58),
     []
   );
 
@@ -343,6 +364,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
   const handleSelectTransactionType = useCallback(
     (nextType: 'all' | 'financial' | 'memo') => {
+      pendingCompactMemoScrollRef.current = null;
       clearScrollPill();
       setTransactionTypeFilter(nextType);
       if (
@@ -360,6 +382,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
   const handleSelectCloudSyncType = useCallback(
     (nextType: CloudSyncChangeFilter) => {
+      pendingCompactMemoScrollRef.current = null;
       clearScrollPill();
       setCloudSyncTypeFilter(nextType);
       if (
@@ -377,6 +400,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
   const handleSelectDuplicateSubFilter = useCallback(
     (nextSub: 'all' | 'invoice' | 'manual') => {
+      pendingCompactMemoScrollRef.current = null;
       clearScrollPill();
       setDuplicateSubFilter(nextSub);
       if (
@@ -1149,19 +1173,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const compactMemoExpandScope = `${isCompactAllMemoView ? '1' : '0'}|${filterMonth}|${filterMemberId}`;
   const expandedCompactMemoId =
     expandedCompactMemoState?.scope === compactMemoExpandScope ? expandedCompactMemoState.id : null;
-  const handleToggleExpandCompactMemo = useCallback(
-    (memoId: string) => {
-      setExpandedCompactMemoState((prev) =>
-        prev && prev.scope === compactMemoExpandScope && prev.id === memoId
-          ? null
-          : { scope: compactMemoExpandScope, id: memoId }
-      );
-    },
-    [compactMemoExpandScope]
-  );
-  const clearExpandedCompactMemo = useCallback(() => {
-    setExpandedCompactMemoState(null);
-  }, []);
 
   const combinedTopMemos = useMemo(() => {
     return [...collabActivitiesList, ...pinnedMemosList];
@@ -1173,6 +1184,240 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     }
     return combinedTopMemos.slice(0, 3);
   }, [combinedTopMemos, isPinnedExpanded]);
+
+  const getCachedCompactMemoTopY = useCallback((memoId: string): number | null => {
+    const rowLayout = compactMemoRowLayoutMapRef.current.get(memoId);
+    if (!rowLayout) return null;
+    const sectionY =
+      rowLayout.sectionKey === 'pinned_board'
+        ? topBoardCardYRef.current
+        : dayGroupCardYMapRef.current.get(rowLayout.sectionKey);
+    if (typeof sectionY !== 'number') return null;
+    return ledgerSheetBodyYRef.current + sectionY + rowLayout.y;
+  }, []);
+
+  const isMemoOrderBefore = useCallback(
+    (prevId: string, nextId: string): boolean => {
+      const prevTopY = getCachedCompactMemoTopY(prevId);
+      const nextTopY = getCachedCompactMemoTopY(nextId);
+      if (prevTopY !== null && nextTopY !== null && Math.abs(prevTopY - nextTopY) > 1) {
+        return prevTopY < nextTopY;
+      }
+      const prevBoardIdx = visibleTopBoardMemos.findIndex((m) => m.id === prevId);
+      const nextBoardIdx = visibleTopBoardMemos.findIndex((m) => m.id === nextId);
+      if (prevBoardIdx !== -1 && nextBoardIdx !== -1) {
+        return prevBoardIdx < nextBoardIdx;
+      }
+      if (prevBoardIdx !== -1 && nextBoardIdx === -1) {
+        return true;
+      }
+      if (prevBoardIdx === -1 && nextBoardIdx !== -1) {
+        return false;
+      }
+      const prevNormalIdx = normalTransactionsList.findIndex((m) => m.id === prevId);
+      const nextNormalIdx = normalTransactionsList.findIndex((m) => m.id === nextId);
+      if (prevNormalIdx !== -1 && nextNormalIdx !== -1) {
+        return prevNormalIdx < nextNormalIdx;
+      }
+      return false;
+    },
+    [getCachedCompactMemoTopY, visibleTopBoardMemos, normalTransactionsList]
+  );
+
+  const measureCompactMemoInScroll = useCallback(
+    (memoId: string, onMeasured: (topY: number, height: number) => void) => {
+      const fallbackToCache = () => {
+        const cached = compactMemoRowLayoutMapRef.current.get(memoId);
+        const topY = getCachedCompactMemoTopY(memoId);
+        if (cached && topY !== null && cached.height > 0) {
+          onMeasured(topY, cached.height);
+        }
+      };
+
+      const rowNode = compactMemoRowViewRefs.current.get(memoId);
+      const bodyNode = ledgerSheetBodyRef.current;
+      if (rowNode && bodyNode && typeof (rowNode as any).measureLayout === 'function') {
+        try {
+          (rowNode as any).measureLayout(
+            bodyNode,
+            (_x: number, y: number, _w: number, height: number) => {
+              if (Number.isFinite(y) && Number.isFinite(height) && height > 0) {
+                onMeasured(ledgerSheetBodyYRef.current + y, height);
+              } else {
+                fallbackToCache();
+              }
+            },
+            () => {
+              fallbackToCache();
+            }
+          );
+          return;
+        } catch {
+          fallbackToCache();
+          return;
+        }
+      }
+      fallbackToCache();
+    },
+    [getCachedCompactMemoTopY]
+  );
+
+  const flushPendingCompactMemoScroll = useCallback(() => {
+    const pending = pendingCompactMemoScrollRef.current;
+    if (!pending) return;
+    if (Date.now() - pending.createdAt > 600) {
+      pendingCompactMemoScrollRef.current = null;
+      return;
+    }
+
+    measureCompactMemoInScroll(pending.memoId, (itemTopY, itemHeight) => {
+      const latestPending = pendingCompactMemoScrollRef.current;
+      if (!latestPending || latestPending.memoId !== pending.memoId || itemHeight <= 0) return;
+
+      const overlayH = getStickyOverlayHeight();
+      const topGap = 10;
+      const topClearance = overlayH + topGap;
+      const currentScrollY = scrollYRef.current;
+      const viewportH = scrollViewHeightRef.current;
+      const visibleTopY = currentScrollY + (isHeaderPinnedRef.current ? topClearance : topGap);
+      const bottomSafeGap = 96;
+      const visibleBottomY = currentScrollY + Math.max(140, viewportH - bottomSafeGap);
+      const itemBottomY = itemTopY + itemHeight;
+      const maxScrollY =
+        contentHeightRef.current > 0 && viewportH > 0
+          ? Math.max(0, contentHeightRef.current - viewportH)
+          : Number.POSITIVE_INFINITY;
+      const topAlignedTargetY = Math.min(maxScrollY, Math.max(0, itemTopY - topClearance));
+
+      let nextY: number | null = null;
+      let animated = false;
+
+      if (latestPending.mode === 'expand') {
+        if (latestPending.prevExpandedAbove || itemTopY < visibleTopY - 2) {
+          nextY = topAlignedTargetY;
+          animated = !latestPending.prevExpandedAbove;
+        } else if (viewportH > 0 && itemBottomY > visibleBottomY) {
+          if (itemHeight <= viewportH - topClearance - bottomSafeGap) {
+            nextY = Math.min(
+              topAlignedTargetY,
+              Math.min(maxScrollY, Math.max(0, itemBottomY - (viewportH - bottomSafeGap)))
+            );
+          } else {
+            nextY = topAlignedTargetY;
+          }
+          animated = true;
+        }
+      } else if (itemTopY < visibleTopY - 2) {
+        nextY = topAlignedTargetY;
+        animated = false;
+      }
+
+      if (nextY !== null && Math.abs(nextY - currentScrollY) > 2) {
+        activeScrollRef.current?.scrollTo({ y: nextY, animated });
+        if (!animated) {
+          scrollYRef.current = nextY;
+          onScrollYChange?.(nextY);
+          recomputeHeaderPinned();
+        }
+      }
+
+      pendingCompactMemoScrollRef.current = null;
+    });
+  }, [
+    activeScrollRef,
+    getStickyOverlayHeight,
+    measureCompactMemoInScroll,
+    onScrollYChange,
+    recomputeHeaderPinned,
+  ]);
+
+  const scheduleCompactMemoScrollSync = useCallback(() => {
+    if (compactMemoScrollRafRef.current !== null) {
+      cancelAnimationFrame(compactMemoScrollRafRef.current);
+      compactMemoScrollRafRef.current = null;
+    }
+    const raf1 = requestAnimationFrame(() => {
+      const raf2 = requestAnimationFrame(() => {
+        compactMemoScrollRafRef.current = null;
+        flushPendingCompactMemoScroll();
+      });
+      compactMemoScrollRafRef.current = raf2;
+    });
+    compactMemoScrollRafRef.current = raf1;
+  }, [flushPendingCompactMemoScroll]);
+
+  useEffect(() => {
+    return () => {
+      if (compactMemoScrollRafRef.current !== null) {
+        cancelAnimationFrame(compactMemoScrollRafRef.current);
+        compactMemoScrollRafRef.current = null;
+      }
+      pendingCompactMemoScrollRef.current = null;
+    };
+  }, []);
+
+  const handleToggleExpandCompactMemo = useCallback(
+    (memoId: string) => {
+      const prevId = expandedCompactMemoId;
+      if (prevId === memoId) {
+        pendingCompactMemoScrollRef.current = {
+          memoId,
+          mode: 'collapse',
+          prevExpandedAbove: false,
+          createdAt: Date.now(),
+        };
+        setExpandedCompactMemoState(null);
+      } else {
+        const prevExpandedAbove = Boolean(prevId && prevId !== memoId && isMemoOrderBefore(prevId, memoId));
+        pendingCompactMemoScrollRef.current = {
+          memoId,
+          mode: 'expand',
+          prevExpandedAbove,
+          createdAt: Date.now(),
+        };
+        setExpandedCompactMemoState({ scope: compactMemoExpandScope, id: memoId });
+      }
+      scheduleCompactMemoScrollSync();
+    },
+    [compactMemoExpandScope, expandedCompactMemoId, isMemoOrderBefore, scheduleCompactMemoScrollSync]
+  );
+
+  const clearExpandedCompactMemo = useCallback(
+    (collapsedMemoId?: string) => {
+      if (collapsedMemoId) {
+        pendingCompactMemoScrollRef.current = {
+          memoId: collapsedMemoId,
+          mode: 'collapse',
+          prevExpandedAbove: false,
+          createdAt: Date.now(),
+        };
+        setExpandedCompactMemoState(null);
+        scheduleCompactMemoScrollSync();
+      } else {
+        pendingCompactMemoScrollRef.current = null;
+        setExpandedCompactMemoState(null);
+      }
+    },
+    [scheduleCompactMemoScrollSync]
+  );
+
+  const setCompactMemoRowRef = useCallback((memoId: string, node: View | null) => {
+    if (node) {
+      compactMemoRowViewRefs.current.set(memoId, node);
+    } else {
+      compactMemoRowViewRefs.current.delete(memoId);
+    }
+  }, []);
+
+  const handleCompactMemoRowLayout = useCallback(
+    (memoId: string, sectionKey: string, y: number, height: number) => {
+      compactMemoRowLayoutMapRef.current.set(memoId, { sectionKey, y, height });
+      if (pendingCompactMemoScrollRef.current?.memoId === memoId) {
+        scheduleCompactMemoScrollSync();
+      }
+    },
+    [scheduleCompactMemoScrollSync]
+  );
 
   // 進行中協作防霸屏折疊：預設常駐前 2 筆，超過 2 筆時折疊收合
   const visibleCollabActivities = useMemo(() => {
@@ -2204,7 +2449,11 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         onLayout={(e) => {
           scrollViewHeightRef.current = e.nativeEvent.layout.height;
         }}
+        onScrollBeginDrag={() => {
+          pendingCompactMemoScrollRef.current = null;
+        }}
         onContentSizeChange={(_, contentHeight) => {
+          contentHeightRef.current = contentHeight;
           if (!hasRestoredScrollRef.current && initialScrollY > 0) {
             tryRestoreScrollPosition(contentHeight);
           }
@@ -3265,6 +3514,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       <View
         onLayout={(e) => {
           tabsOffsetInHeaderRef.current = e.nativeEvent.layout.y;
+          tabsHeightRef.current = e.nativeEvent.layout.height;
           tabsOffsetMeasuredRef.current = true;
           recomputeHeaderPinned();
         }}
@@ -3277,7 +3527,13 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       </View>
 
       {/* 子節點 [2]：獨立明細帳本面板內容區 */}
-      <View style={[styles.ledgerSheetBody, keyboardOffset > 0 && { paddingBottom: keyboardOffset + 90 }]}>
+      <View
+        ref={ledgerSheetBodyRef}
+        onLayout={(e) => {
+          ledgerSheetBodyYRef.current = e.nativeEvent.layout.y;
+        }}
+        style={[styles.ledgerSheetBody, keyboardOffset > 0 && { paddingBottom: keyboardOffset + 90 }]}
+      >
       {/* 交易清單 */}
       {transactions.length === 0 ? (
         <View style={styles.emptyBox}>
@@ -3433,7 +3689,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           {/* 全部視圖：頂部整合精簡「置頂與進行中」看板，點任一筆直達生活頁待辦高光執行 */}
           {isCompactAllMemoView ? (
             combinedTopMemos.length > 0 && (
-              <View style={styles.topBoardCard}>
+              <View
+                style={styles.topBoardCard}
+                onLayout={(e) => {
+                  topBoardCardYRef.current = e.nativeEvent.layout.y;
+                }}
+              >
                 <View style={styles.topBoardHeader}>
                   <Text style={styles.topBoardTitle} maxFontSizeMultiplier={1.1} numberOfLines={1}>
                     📌 置頂與進行中 ({combinedTopMemos.length})
@@ -3453,32 +3714,44 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 {visibleTopBoardMemos.map((item, idx) => {
                   if (expandedCompactMemoId === item.id) {
                     return (
-                      <TransactionItem
+                      <View
                         key={item.id}
-                        transaction={item}
-                        viewingMemberId={filterMemberId}
-                        isLastViewed={item.id === lastViewedTxId}
-                        isLastInGroup={idx === visibleTopBoardMemos.length - 1}
-                        hideDateInCard={false}
-                        inlineExpandedVariant="pinned_board"
-                        searchQuery={searchQuery}
-                        precomputedLinkedTargets={linkedTargetsByMemoId.get(item.id) ?? []}
-                        onCollapseExpandedMemo={() => clearExpandedCompactMemo()}
-                        onEditExpandedMemo={(tx) => {
-                          setLastViewedTxId(tx.id);
-                          onOpenEditTransaction(tx);
-                        }}
-                        onPress={(tx) => {
-                          setLastViewedTxId(tx.id);
-                          onOpenEditTransaction(tx);
-                        }}
-                        onCompleteMemo={(tx) => {
-                          setLastViewedTxId(tx.id);
-                          onOpenMemoCompletion(tx);
-                        }}
-                        onTogglePinMemo={handleTogglePinMemo}
-                        onViewImage={(url, title) => onViewImage(url, title || '生活記事附件憑證')}
-                      />
+                        ref={(node) => setCompactMemoRowRef(item.id, node)}
+                        onLayout={(e) =>
+                          handleCompactMemoRowLayout(
+                            item.id,
+                            'pinned_board',
+                            e.nativeEvent.layout.y,
+                            e.nativeEvent.layout.height
+                          )
+                        }
+                      >
+                        <TransactionItem
+                          transaction={item}
+                          viewingMemberId={filterMemberId}
+                          isLastViewed={item.id === lastViewedTxId}
+                          isLastInGroup={idx === visibleTopBoardMemos.length - 1}
+                          hideDateInCard={false}
+                          inlineExpandedVariant="pinned_board"
+                          searchQuery={searchQuery}
+                          precomputedLinkedTargets={linkedTargetsByMemoId.get(item.id) ?? []}
+                          onCollapseExpandedMemo={() => clearExpandedCompactMemo(item.id)}
+                          onEditExpandedMemo={(tx) => {
+                            setLastViewedTxId(tx.id);
+                            onOpenEditTransaction(tx);
+                          }}
+                          onPress={(tx) => {
+                            setLastViewedTxId(tx.id);
+                            onOpenEditTransaction(tx);
+                          }}
+                          onCompleteMemo={(tx) => {
+                            setLastViewedTxId(tx.id);
+                            onOpenMemoCompletion(tx);
+                          }}
+                          onTogglePinMemo={handleTogglePinMemo}
+                          onViewImage={(url, title) => onViewImage(url, title || '生活記事附件憑證')}
+                        />
+                      </View>
                     );
                   }
                   const payer = getMemberById(item.paid_by) || item.payer_profile;
@@ -3496,20 +3769,32 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                     context: 'pinned_board',
                   });
                   return (
-                    <CompactMemoRow
+                    <View
                       key={item.id}
-                      data={compactData}
-                      variant="pinned_board"
-                      searchQuery={searchQuery}
-                      isLastInGroup={idx === visibleTopBoardMemos.length - 1}
-                      isLastViewed={item.id === lastViewedTxId}
-                      expandable
-                      onPress={() => {
-                        setLastViewedTxId(item.id);
-                        handleToggleExpandCompactMemo(item.id);
-                      }}
-                      onLongPress={() => handleTogglePinMemo(item)}
-                    />
+                      ref={(node) => setCompactMemoRowRef(item.id, node)}
+                      onLayout={(e) =>
+                        handleCompactMemoRowLayout(
+                          item.id,
+                          'pinned_board',
+                          e.nativeEvent.layout.y,
+                          e.nativeEvent.layout.height
+                        )
+                      }
+                    >
+                      <CompactMemoRow
+                        data={compactData}
+                        variant="pinned_board"
+                        searchQuery={searchQuery}
+                        isLastInGroup={idx === visibleTopBoardMemos.length - 1}
+                        isLastViewed={item.id === lastViewedTxId}
+                        expandable
+                        onPress={() => {
+                          setLastViewedTxId(item.id);
+                          handleToggleExpandCompactMemo(item.id);
+                        }}
+                        onLongPress={() => handleTogglePinMemo(item)}
+                      />
+                    </View>
                   );
                 })}
 
@@ -3687,7 +3972,13 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 ))}
               </View>
             ) : (
-              <View key={group.ymd} style={styles.dayGroupCard}>
+              <View
+                key={group.ymd}
+                style={styles.dayGroupCard}
+                onLayout={(e) => {
+                  dayGroupCardYMapRef.current.set(group.ymd, e.nativeEvent.layout.y);
+                }}
+              >
                 <View style={[styles.dayGroupHeader, isDark && styles.dayGroupHeaderDark]}>
                   <Text
                     style={[styles.dayGroupTitle, isDark && styles.dayGroupTitleDark]}
@@ -3741,32 +4032,44 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                   if (isCompactAllMemoView && item.type === 'memo') {
                     if (expandedCompactMemoId === item.id) {
                       return (
-                        <TransactionItem
+                        <View
                           key={item.id}
-                          transaction={item}
-                          viewingMemberId={filterMemberId}
-                          isLastViewed={item.id === lastViewedTxId}
-                          isLastInGroup={idx === group.items.length - 1}
-                          hideDateInCard
-                          inlineExpandedVariant="daily_list"
-                          searchQuery={searchQuery}
-                          precomputedLinkedTargets={linkedTargetsByMemoId.get(item.id) ?? []}
-                          onCollapseExpandedMemo={() => clearExpandedCompactMemo()}
-                          onEditExpandedMemo={(tx) => {
-                            setLastViewedTxId(tx.id);
-                            onOpenEditTransaction(tx);
-                          }}
-                          onPress={(tx) => {
-                            setLastViewedTxId(tx.id);
-                            onOpenEditTransaction(tx);
-                          }}
-                          onCompleteMemo={(tx) => {
-                            setLastViewedTxId(tx.id);
-                            onOpenMemoCompletion(tx);
-                          }}
-                          onTogglePinMemo={handleTogglePinMemo}
-                          onViewImage={(url, title) => onViewImage(url, title || '生活記事附件憑證')}
-                        />
+                          ref={(node) => setCompactMemoRowRef(item.id, node)}
+                          onLayout={(e) =>
+                            handleCompactMemoRowLayout(
+                              item.id,
+                              group.ymd,
+                              e.nativeEvent.layout.y,
+                              e.nativeEvent.layout.height
+                            )
+                          }
+                        >
+                          <TransactionItem
+                            transaction={item}
+                            viewingMemberId={filterMemberId}
+                            isLastViewed={item.id === lastViewedTxId}
+                            isLastInGroup={idx === group.items.length - 1}
+                            hideDateInCard
+                            inlineExpandedVariant="daily_list"
+                            searchQuery={searchQuery}
+                            precomputedLinkedTargets={linkedTargetsByMemoId.get(item.id) ?? []}
+                            onCollapseExpandedMemo={() => clearExpandedCompactMemo(item.id)}
+                            onEditExpandedMemo={(tx) => {
+                              setLastViewedTxId(tx.id);
+                              onOpenEditTransaction(tx);
+                            }}
+                            onPress={(tx) => {
+                              setLastViewedTxId(tx.id);
+                              onOpenEditTransaction(tx);
+                            }}
+                            onCompleteMemo={(tx) => {
+                              setLastViewedTxId(tx.id);
+                              onOpenMemoCompletion(tx);
+                            }}
+                            onTogglePinMemo={handleTogglePinMemo}
+                            onViewImage={(url, title) => onViewImage(url, title || '生活記事附件憑證')}
+                          />
+                        </View>
                       );
                     }
                     const payer = getMemberById(item.paid_by) || item.payer_profile;
@@ -3784,20 +4087,32 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                       context: 'daily_list',
                     });
                     return (
-                      <CompactMemoRow
+                      <View
                         key={item.id}
-                        data={compactData}
-                        variant="daily_list"
-                        searchQuery={searchQuery}
-                        isLastInGroup={idx === group.items.length - 1}
-                        isLastViewed={item.id === lastViewedTxId}
-                        expandable
-                        onPress={() => {
-                          setLastViewedTxId(item.id);
-                          handleToggleExpandCompactMemo(item.id);
-                        }}
-                        onLongPress={() => handleTogglePinMemo(item)}
-                      />
+                        ref={(node) => setCompactMemoRowRef(item.id, node)}
+                        onLayout={(e) =>
+                          handleCompactMemoRowLayout(
+                            item.id,
+                            group.ymd,
+                            e.nativeEvent.layout.y,
+                            e.nativeEvent.layout.height
+                          )
+                        }
+                      >
+                        <CompactMemoRow
+                          data={compactData}
+                          variant="daily_list"
+                          searchQuery={searchQuery}
+                          isLastInGroup={idx === group.items.length - 1}
+                          isLastViewed={item.id === lastViewedTxId}
+                          expandable
+                          onPress={() => {
+                            setLastViewedTxId(item.id);
+                            handleToggleExpandCompactMemo(item.id);
+                          }}
+                          onLongPress={() => handleTogglePinMemo(item)}
+                        />
+                      </View>
                     );
                   }
                   return (
@@ -3871,7 +4186,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
     {/* 外部固定置頂三態切換浮層（獨立於 ScrollView 外層，確保 Android/iOS/Web 觸控 100% 精準命中） */}
     {isHeaderPinned && (
-      <View style={styles.stickyPinnedOverlay}>
+      <View
+        style={styles.stickyPinnedOverlay}
+        onLayout={(e) => {
+          stickyOverlayHeightRef.current = e.nativeEvent.layout.height;
+        }}
+      >
         {renderTypeFilterTabs()}
       </View>
     )}
