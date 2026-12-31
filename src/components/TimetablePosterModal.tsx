@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  AppState,
   BackHandler,
   Modal,
   Platform,
@@ -25,13 +26,16 @@ import {
   buildPosterTimeBandGrid,
   computePosterSubjectFontLayout,
   estimatePosterTextWidthUnits,
+  formatLocalYmd,
   getSubjectPosterTone,
   getTimetableDayKeyForDate,
   hasSchoolGridWeekend,
   PosterGridEventItem,
   PosterSharedTime,
+  PosterTimeBandKey,
   PosterTimeBandRow,
   resolveNearestExam,
+  resolvePosterNowHighlight,
   TIMETABLE_DAY_KEYS,
   TIMETABLE_DAY_LABELS,
   TIMETABLE_DAY_SHORT_LABELS,
@@ -64,6 +68,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
   const metaScale = Math.max(0.9, Math.min(1.15, fontScale));
 
   const [invertAppearance, setInvertAppearance] = useState(false);
+  const [highlightNow, setHighlightNow] = useState(true);
   const [showTimes, setShowTimes] = useState(true);
   const [showMeta, setShowMeta] = useState(true);
   const [includeWeekend, setIncludeWeekend] = useState(false);
@@ -71,6 +76,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
   const [pureMode, setPureMode] = useState(false);
   const [hintVisible, setHintVisible] = useState(false);
   const [hintOpacity] = useState(() => new Animated.Value(0));
+  const [nowDate, setNowDate] = useState<Date>(() => new Date());
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [lastOpenedKey, setLastOpenedKey] = useState<string>('');
@@ -80,6 +86,8 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
     setPureMode(false);
     setHintVisible(false);
     setInvertAppearance(false);
+    setHighlightNow(true);
+    setNowDate(new Date());
     setShowTimes(true);
     setScheduleLayout('grid');
     const hasSchoolMeta = Object.values(timetable.school_grid || {}).some((dayCol) =>
@@ -135,6 +143,23 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
     return () => sub.remove();
   }, [visible, pureMode, onClose, onHardwareBackClose]);
 
+  // 開啟期間每 30 秒自動同步目前時間，並於切回前景時立即更新
+  useEffect(() => {
+    if (!visible) return;
+    const timer = setInterval(() => {
+      setNowDate(new Date());
+    }, 30000);
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        setNowDate(new Date());
+      }
+    });
+    return () => {
+      clearInterval(timer);
+      appStateSub.remove();
+    };
+  }, [visible]);
+
   const enterPureMode = () => {
     setPureMode(true);
     setHintVisible(true);
@@ -181,7 +206,38 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
       .trim() || '家庭成員';
   const memberAvatar = (member?.custom_avatar || member?.avatar_url || '👤').trim() || '👤';
 
-  const todayDayKey = useMemo(() => getTimetableDayKeyForDate(new Date()), []);
+  const todayDayKey = useMemo(() => getTimetableDayKeyForDate(nowDate), [nowDate]);
+  const todayYmd = useMemo(() => formatLocalYmd(nowDate), [nowDate]);
+  const nowHmLabel = useMemo(
+    () =>
+      `${String(nowDate.getHours()).padStart(2, '0')}:${String(nowDate.getMinutes()).padStart(
+        2,
+        '0'
+      )}`,
+    [nowDate]
+  );
+
+  const effectiveHighlightNow = highlightNow && !pureMode;
+  const nowHighlight = useMemo(
+    () => (timetable && effectiveHighlightNow ? resolvePosterNowHighlight(timetable, nowDate) : null),
+    [timetable, effectiveHighlightNow, nowDate]
+  );
+  const activeEventIdSet = useMemo(
+    () => new Set<string>(nowHighlight?.activeEventIds || []),
+    [nowHighlight]
+  );
+  const nextEventIdSet = useMemo(
+    () => new Set<string>(nowHighlight?.nextEventIds || []),
+    [nowHighlight]
+  );
+  const activeBandSet = useMemo(
+    () => new Set<PosterTimeBandKey>(nowHighlight?.activeTimeBandKeys || []),
+    [nowHighlight]
+  );
+  const nextBandSet = useMemo(
+    () => new Set<PosterTimeBandKey>(nowHighlight?.nextTimeBandKeys || []),
+    [nowHighlight]
+  );
 
   const isScheduleGrid = Boolean(timetable && timetable.mode === 'schedule' && scheduleLayout === 'grid');
   const isGridView = Boolean(timetable && (timetable.mode === 'school' || isScheduleGrid));
@@ -263,10 +319,25 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
     [timetable]
   );
 
-  const nearestExam = useMemo(
-    () => (timetable ? resolveNearestExam(timetable.exam_countdowns, new Date()) : null),
-    [timetable]
-  );
+  const hasActiveAfterRow = useMemo(() => {
+    if (!nowHighlight || activeEventIdSet.size === 0) return false;
+    return Object.values(afterSchoolRowData.eventsByDay).some((list) =>
+      (list || []).some((ev) => activeEventIdSet.has(ev.id))
+    );
+  }, [nowHighlight, activeEventIdSet, afterSchoolRowData.eventsByDay]);
+
+  const hasNextAfterRow = useMemo(() => {
+    if (!nowHighlight || nextEventIdSet.size === 0) return false;
+    return Object.values(afterSchoolRowData.eventsByDay).some((list) =>
+      (list || []).some((ev) => nextEventIdSet.has(ev.id))
+    );
+  }, [nowHighlight, nextEventIdSet, afterSchoolRowData.eventsByDay]);
+
+  const nearestExam = useMemo(() => {
+    if (!timetable) return null;
+    const [y, m, d] = todayYmd.split('-').map(Number);
+    return resolveNearestExam(timetable.exam_countdowns, new Date(y, m - 1, d, 0, 0, 0, 0));
+  }, [timetable, todayYmd]);
 
   const totalClassCount = useMemo(() => {
     if (!timetable || timetable.mode !== 'school') return 0;
@@ -628,6 +699,9 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
             ) * 10
           ) / 10;
 
+          const isActiveEv = Boolean(nowHighlight && activeEventIdSet.has(ev.id));
+          const isNextEv = Boolean(!isActiveEv && nowHighlight && nextEventIdSet.has(ev.id));
+
           return (
             <View
               key={ev.id}
@@ -639,8 +713,17 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                   borderColor: tone.border,
                 },
                 !isStacked && styles.eventCardSingle,
+                isActiveEv && styles.cellActive,
+                isActiveEv && isBandMode && styles.eventCardBandActive,
+                isNextEv && styles.cellNext,
               ]}
             >
+              {isActiveEv && (
+                <>
+                  <View pointerEvents="none" style={styles.cellActiveTopBar} />
+                  <View pointerEvents="none" style={styles.cellActiveDot} />
+                </>
+              )}
               {baseLayout.splitLines ? (
                 baseLayout.splitLines.map((seg, sIdx) => (
                   <Text
@@ -906,6 +989,56 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
         )}
       </View>
 
+      {/* ==================== 頂部精簡即時狀態條（純淨截圖模式或關閉時自動隱藏） ==================== */}
+      {nowHighlight &&
+        nowHighlight.mode !== 'none' &&
+        nowHighlight.bannerBadgeText &&
+        nowHighlight.bannerMainText && (
+          <View
+            style={[
+              styles.nowStatusBanner,
+              nowHighlight.mode === 'next' && styles.nowStatusBannerNext,
+            ]}
+          >
+            <View
+              style={[
+                styles.nowStatusBadge,
+                nowHighlight.mode === 'next' && styles.nowStatusBadgeNext,
+              ]}
+            >
+              {nowHighlight.mode !== 'next' && <View style={styles.nowStatusLiveDot} />}
+              <Text
+                style={[
+                  styles.nowStatusBadgeText,
+                  nowHighlight.mode === 'next' && styles.nowStatusBadgeTextNext,
+                ]}
+                disableScaling
+                allowFontScaling={false}
+                numberOfLines={1}
+              >
+                {nowHighlight.bannerBadgeText}
+              </Text>
+            </View>
+            <Text
+              style={styles.nowStatusMainText}
+              disableScaling
+              allowFontScaling={false}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
+              {nowHighlight.bannerMainText}
+            </Text>
+            <Text
+              style={styles.nowStatusTimeText}
+              disableScaling
+              allowFontScaling={false}
+              numberOfLines={1}
+            >
+              {nowHmLabel}
+            </Text>
+          </View>
+        )}
+
       {/* ==================== 主體：學校課表一頁式等寬網格（含表底課後列） ==================== */}
       {timetable.mode === 'school' ? (
         <View style={styles.gridWrap}>
@@ -930,16 +1063,46 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                 periods[idx - 1]?.key !== 'early' &&
                 parseInt(periods[idx - 1]?.startTime || '0', 10) < 12 &&
                 parseInt(period.startTime || '0', 10) >= 12;
+              const isNoonActive = Boolean(isAfternoonStart && nowHighlight?.isNoonBreakActive);
+              const isActivePeriodRow = Boolean(
+                nowHighlight && nowHighlight.activePeriodKey === period.key
+              );
+              const isNextPeriodRow = Boolean(
+                !isActivePeriodRow && nowHighlight && nowHighlight.nextPeriodKey === period.key
+              );
 
               return (
                 <React.Fragment key={period.key}>
                   {isAfternoonStart && (
                     <View style={styles.noonDividerRow}>
-                      <View style={styles.noonDividerLine} />
-                      <Text style={styles.noonDividerText} disableScaling allowFontScaling={false}>
-                        午休
-                      </Text>
-                      <View style={styles.noonDividerLine} />
+                      <View
+                        style={[
+                          styles.noonDividerLine,
+                          isNoonActive && styles.noonDividerLineActive,
+                        ]}
+                      />
+                      {isNoonActive ? (
+                        <View style={styles.noonActivePill}>
+                          <View style={styles.noonActiveDot} />
+                          <Text
+                            style={styles.noonActivePillText}
+                            disableScaling
+                            allowFontScaling={false}
+                          >
+                            午休中
+                          </Text>
+                        </View>
+                      ) : (
+                        <Text style={styles.noonDividerText} disableScaling allowFontScaling={false}>
+                          午休
+                        </Text>
+                      )}
+                      <View
+                        style={[
+                          styles.noonDividerLine,
+                          isNoonActive && styles.noonDividerLineActive,
+                        ]}
+                      />
                     </View>
                   )}
                   <View style={styles.gridDataRow}>
@@ -947,6 +1110,8 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                       style={[
                         styles.periodCell,
                         { width: periodColWidth, minHeight: cellMinHeight },
+                        isActivePeriodRow && styles.periodCellActive,
+                        isNextPeriodRow && styles.periodCellNext,
                       ]}
                     >
                       {(() => {
@@ -980,6 +1145,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                             style={[
                               styles.periodNumText,
                               period.key === 'early' && styles.periodEarlyText,
+                              (isActivePeriodRow || isNextPeriodRow) && styles.periodNumTextHighlight,
                               {
                                 fontSize: periodLabelFontSize,
                                 lineHeight: periodLabelLineHeight,
@@ -999,6 +1165,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                         <Text
                           style={[
                             styles.periodTimeText,
+                            (isActivePeriodRow || isNextPeriodRow) && styles.periodTimeTextHighlight,
                             {
                               fontSize: periodTimeFontSize,
                               lineHeight: periodTimeLineHeight,
@@ -1043,6 +1210,17 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                         isSevenDays,
                         compactDensity,
                       });
+                      const isActiveCell = Boolean(
+                        subject &&
+                          dayKey === todayDayKey &&
+                          nowHighlight?.activePeriodKey === period.key
+                      );
+                      const isNextCell = Boolean(
+                        !isActiveCell &&
+                          subject &&
+                          dayKey === todayDayKey &&
+                          nowHighlight?.nextPeriodKey === period.key
+                      );
 
                       return (
                         <View
@@ -1056,8 +1234,16 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                                   borderColor: tone.border,
                                 }
                               : undefined,
+                            isActiveCell && styles.cellActive,
+                            isNextCell && styles.cellNext,
                           ]}
                         >
+                          {isActiveCell && (
+                            <>
+                              <View pointerEvents="none" style={styles.cellActiveTopBar} />
+                              <View pointerEvents="none" style={styles.cellActiveDot} />
+                            </>
+                          )}
                           {subject && tone ? (
                             <>
                               {subjectLayout.splitLines ? (
@@ -1225,6 +1411,8 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                   styles.periodCell,
                   styles.afterSchoolPeriodCell,
                   { width: periodColWidth, minHeight: afterSchoolRowMinHeight },
+                  hasActiveAfterRow && styles.periodCellActive,
+                  !hasActiveAfterRow && hasNextAfterRow && styles.periodCellNext,
                 ]}
               >
                 {!showTimes ? (
@@ -1235,6 +1423,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                       style={[
                         styles.periodNumText,
                         styles.periodEarlyText,
+                        (hasActiveAfterRow || hasNextAfterRow) && styles.periodNumTextHighlight,
                         {
                           fontSize: Math.round((isSevenDays ? 10.2 : 11.2) * headerScale * 10) / 10,
                           lineHeight: Math.round(((isSevenDays ? 10.2 : 11.2) * headerScale + 1.5) * 10) / 10,
@@ -1378,6 +1567,10 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
           ) : (
             timeBandRows.map((band) => {
               const rowMinHeight = getTimeBandRowMinHeight(band);
+              const isActiveBandRow = Boolean(nowHighlight && activeBandSet.has(band.key));
+              const isNextBandRow = Boolean(
+                !isActiveBandRow && nowHighlight && nextBandSet.has(band.key)
+              );
               return (
               <View key={band.key} style={styles.gridDataRow}>
                 <View
@@ -1385,6 +1578,8 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                     styles.periodCell,
                     styles.afterSchoolPeriodCell,
                     { width: periodColWidth, minHeight: rowMinHeight },
+                    isActiveBandRow && styles.periodCellActive,
+                    isNextBandRow && styles.periodCellNext,
                   ]}
                 >
                   {!showTimes ? (
@@ -1394,6 +1589,7 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                       <Text
                         style={[
                           styles.periodNumText,
+                          (isActiveBandRow || isNextBandRow) && styles.periodNumTextHighlight,
                           {
                             fontSize: Math.round((isSevenDays ? 10.2 : 11.4) * headerScale * 10) / 10,
                             lineHeight: Math.round(((isSevenDays ? 10.2 : 11.4) * headerScale + 1.5) * 10) / 10,
@@ -1474,6 +1670,10 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                     dayGroup.events.map((ev) => {
                       const tone = getSubjectPosterTone(ev.title, effectiveIsDark);
                       const bring = ev.bringItems || [];
+                      const isActiveEv = Boolean(nowHighlight && activeEventIdSet.has(ev.id));
+                      const isNextEv = Boolean(
+                        !isActiveEv && nowHighlight && nextEventIdSet.has(ev.id)
+                      );
                       return (
                         <View
                           key={ev.id}
@@ -1483,6 +1683,8 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                               backgroundColor: tone.bg,
                               borderColor: tone.border,
                             },
+                            isActiveEv && styles.scheduleEventPillActive,
+                            isNextEv && styles.scheduleEventPillNext,
                           ]}
                         >
                           <Text
@@ -1501,6 +1703,31 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                             {ev.location ? ` · ${ev.location}` : ''}
                             {bring.length > 0 ? ` · 🎒 ${bring.join('、')}` : ''}
                           </Text>
+                          {isActiveEv && (
+                            <View style={styles.inlineActivePill}>
+                              <View style={styles.inlineActiveDot} />
+                              <Text
+                                style={styles.inlineActivePillText}
+                                disableScaling
+                                allowFontScaling={false}
+                                numberOfLines={1}
+                              >
+                                現在
+                              </Text>
+                            </View>
+                          )}
+                          {isNextEv && (
+                            <View style={styles.inlineNextPill}>
+                              <Text
+                                style={styles.inlineNextPillText}
+                                disableScaling
+                                allowFontScaling={false}
+                                numberOfLines={1}
+                              >
+                                下一項
+                              </Text>
+                            </View>
+                          )}
                         </View>
                       );
                     })
@@ -1528,30 +1755,72 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                     </Text>
                   </View>
                   <View style={styles.afterSchoolEventsWrap}>
-                    {grp.events.map((ev) => (
-                      <Text
-                        key={ev.id}
-                        style={styles.afterSchoolEventLine}
-                        disableScaling
-                        allowFontScaling={false}
-                      >
-                        <Text style={styles.afterSchoolTimeStrong} disableScaling allowFontScaling={false}>
-                          {ev.timeLabel}
-                        </Text>{' '}
-                        {ev.title}
-                        {showMeta && ev.location ? ` (${ev.location})` : ''}
-                        {showMeta && ev.bringItems && ev.bringItems.length > 0 ? (
-                          <Text style={styles.afterSchoolBringTag} disableScaling allowFontScaling={false}>
-                            {` · 🎒 ${ev.bringItems.join('、')}`}
-                          </Text>
-                        ) : null}
-                        {ev.pickupShort ? (
-                          <Text style={styles.afterSchoolPickupTag} disableScaling allowFontScaling={false}>
-                            {` · ${ev.pickupShort}`}
-                          </Text>
-                        ) : null}
-                      </Text>
-                    ))}
+                    {grp.events.map((ev) => {
+                      const isActiveEv = Boolean(nowHighlight && activeEventIdSet.has(ev.id));
+                      const isNextEv = Boolean(
+                        !isActiveEv && nowHighlight && nextEventIdSet.has(ev.id)
+                      );
+                      const lineContent = (
+                        <Text
+                          key={isActiveEv || isNextEv ? undefined : ev.id}
+                          style={styles.afterSchoolEventLine}
+                          disableScaling
+                          allowFontScaling={false}
+                        >
+                          {isActiveEv && (
+                            <Text
+                              style={styles.footerInlineActiveTag}
+                              disableScaling
+                              allowFontScaling={false}
+                            >
+                              {'● 現在  '}
+                            </Text>
+                          )}
+                          {isNextEv && (
+                            <Text
+                              style={styles.footerInlineNextTag}
+                              disableScaling
+                              allowFontScaling={false}
+                            >
+                              {'下一項  '}
+                            </Text>
+                          )}
+                          <Text style={styles.afterSchoolTimeStrong} disableScaling allowFontScaling={false}>
+                            {ev.timeLabel}
+                          </Text>{' '}
+                          {ev.title}
+                          {showMeta && ev.location ? ` (${ev.location})` : ''}
+                          {showMeta && ev.bringItems && ev.bringItems.length > 0 ? (
+                            <Text style={styles.afterSchoolBringTag} disableScaling allowFontScaling={false}>
+                              {` · 🎒 ${ev.bringItems.join('、')}`}
+                            </Text>
+                          ) : null}
+                          {ev.pickupShort ? (
+                            <Text style={styles.afterSchoolPickupTag} disableScaling allowFontScaling={false}>
+                              {` · ${ev.pickupShort}`}
+                            </Text>
+                          ) : null}
+                        </Text>
+                      );
+
+                      if (isActiveEv || isNextEv) {
+                        return (
+                          <View
+                            key={ev.id}
+                            style={[
+                              styles.footerEventHighlightRow,
+                              isActiveEv
+                                ? styles.footerEventHighlightActive
+                                : styles.footerEventHighlightNext,
+                            ]}
+                          >
+                            {lineContent}
+                          </View>
+                        );
+                      }
+
+                      return lineContent;
+                    })}
                   </View>
                 </View>
               ))}
@@ -1633,6 +1902,23 @@ export const TimetablePosterModal: React.FC<TimetablePosterModalProps> = ({
                     numberOfLines={1}
                   >
                     {effectiveIsDark ? '🌙 深色' : '☀️ 淺色'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.ctrlChip, highlightNow && styles.ctrlChipActive]}
+                  onPress={() => setHighlightNow((prev) => !prev)}
+                  activeOpacity={0.75}
+                >
+                  <Text
+                    style={[
+                      styles.ctrlChipText,
+                      highlightNow && styles.ctrlChipTextActive,
+                    ]}
+                    disableScaling
+                    numberOfLines={1}
+                  >
+                    ⏱️ 現在
                   </Text>
                 </TouchableOpacity>
 
@@ -1756,6 +2042,9 @@ const getStyles = (
   posterUiScale: number = 1
 ) => {
   const sf = (base: number) => Math.round(base * posterUiScale * 10) / 10;
+  const activeAccent = isDark ? colors.brand.primaryText : colors.brand.primary;
+  const activeBadgeBg = isDark ? colors.brand.heroBg : colors.brand.primary;
+  const liveDotColor = colors.status.income;
   return StyleSheet.create({
     safeRoot: {
       flex: 1,
@@ -2352,6 +2641,224 @@ const getStyles = (
       fontSize: 14,
       fontWeight: '800',
       color: colors.text.secondary,
+    },
+    nowStatusBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      backgroundColor: colors.brand.primarySubtle,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.brand.primaryBorder,
+    },
+    nowStatusBannerNext: {
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : colors.background.cardSubtle,
+      borderBottomColor: colors.border.default,
+    },
+    nowStatusBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 999,
+      backgroundColor: activeBadgeBg,
+      flexShrink: 0,
+    },
+    nowStatusBadgeNext: {
+      backgroundColor: 'transparent',
+      borderWidth: 1,
+      borderStyle: 'dashed',
+      borderColor: activeAccent,
+      paddingVertical: 1.5,
+    },
+    nowStatusLiveDot: {
+      width: 5.5,
+      height: 5.5,
+      borderRadius: 2.75,
+      backgroundColor: liveDotColor,
+    },
+    nowStatusBadgeText: {
+      fontSize: sf(9.8),
+      fontWeight: '800',
+      color: '#FFFFFF',
+    },
+    nowStatusBadgeTextNext: {
+      color: activeAccent,
+    },
+    nowStatusMainText: {
+      flex: 1,
+      minWidth: 0,
+      fontSize: sf(11.2),
+      fontWeight: '800',
+      color: colors.text.primary,
+    },
+    nowStatusTimeText: {
+      fontSize: sf(10.5),
+      fontWeight: '700',
+      color: colors.text.secondary,
+      flexShrink: 0,
+    },
+    noonDividerLineActive: {
+      height: 1.5,
+      backgroundColor: activeAccent,
+    },
+    noonActivePill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 7,
+      paddingVertical: 1.5,
+      borderRadius: 999,
+      backgroundColor: activeBadgeBg,
+    },
+    noonActiveDot: {
+      width: 5,
+      height: 5,
+      borderRadius: 2.5,
+      backgroundColor: liveDotColor,
+    },
+    noonActivePillText: {
+      fontSize: sf(9.2),
+      fontWeight: '800',
+      color: '#FFFFFF',
+      letterSpacing: 0.6,
+    },
+    periodCellActive: {
+      backgroundColor: colors.brand.primarySubtle,
+      borderWidth: 1.5,
+      borderColor: activeAccent,
+      paddingHorizontal: 1.25,
+      paddingVertical: 1.25,
+    },
+    periodCellNext: {
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : colors.brand.primarySubtle,
+      borderWidth: 1.25,
+      borderStyle: 'dashed',
+      borderColor: activeAccent,
+      paddingHorizontal: 1.5,
+      paddingVertical: 1.5,
+    },
+    periodNumTextHighlight: {
+      color: activeAccent,
+    },
+    periodTimeTextHighlight: {
+      color: activeAccent,
+      opacity: 1,
+    },
+    cellActive: {
+      position: 'relative',
+      overflow: 'hidden',
+      borderWidth: 2,
+      borderColor: activeAccent,
+      paddingHorizontal: 0.25,
+      paddingVertical: 0.75,
+    },
+    eventCardBandActive: {
+      paddingHorizontal: 0.25,
+      paddingTop: 7,
+      paddingBottom: 2,
+    },
+    cellNext: {
+      borderWidth: 1.5,
+      borderStyle: 'dashed',
+      borderColor: activeAccent,
+      paddingHorizontal: 0.75,
+      paddingVertical: 1.25,
+    },
+    cellActiveTopBar: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      height: 2.5,
+      backgroundColor: activeAccent,
+    },
+    cellActiveDot: {
+      position: 'absolute',
+      top: 3.5,
+      right: 2,
+      width: 5,
+      height: 5,
+      borderRadius: 2.5,
+      backgroundColor: liveDotColor,
+      borderWidth: 0.75,
+      borderColor: colors.background.card,
+    },
+    scheduleEventPillActive: {
+      borderWidth: 2,
+      borderColor: activeAccent,
+      paddingHorizontal: 6.75,
+      paddingVertical: 2.75,
+    },
+    scheduleEventPillNext: {
+      borderWidth: 1.5,
+      borderStyle: 'dashed',
+      borderColor: activeAccent,
+      paddingHorizontal: 7.25,
+      paddingVertical: 3.25,
+    },
+    inlineActivePill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 3,
+      paddingHorizontal: 5.5,
+      paddingVertical: 1.5,
+      borderRadius: 999,
+      backgroundColor: activeBadgeBg,
+      flexShrink: 0,
+    },
+    inlineActiveDot: {
+      width: 4.5,
+      height: 4.5,
+      borderRadius: 2.25,
+      backgroundColor: liveDotColor,
+    },
+    inlineActivePillText: {
+      fontSize: sf(9),
+      fontWeight: '800',
+      color: '#FFFFFF',
+    },
+    inlineNextPill: {
+      paddingHorizontal: 5,
+      paddingVertical: 1.5,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderStyle: 'dashed',
+      borderColor: activeAccent,
+      flexShrink: 0,
+    },
+    inlineNextPillText: {
+      fontSize: sf(8.8),
+      fontWeight: '800',
+      color: activeAccent,
+    },
+    footerEventHighlightRow: {
+      borderRadius: 7,
+      paddingHorizontal: 5,
+      paddingVertical: 2,
+    },
+    footerEventHighlightActive: {
+      backgroundColor: colors.brand.primarySubtle,
+      borderWidth: 1.5,
+      borderColor: activeAccent,
+    },
+    footerEventHighlightNext: {
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : colors.background.cardSubtle,
+      borderWidth: 1.25,
+      borderStyle: 'dashed',
+      borderColor: activeAccent,
+    },
+    footerInlineActiveTag: {
+      fontSize: sf(9.2),
+      fontWeight: '800',
+      color: activeAccent,
+    },
+    footerInlineNextTag: {
+      fontSize: sf(9.2),
+      fontWeight: '800',
+      color: activeAccent,
     },
   });
 };

@@ -38,6 +38,7 @@ import {
   normalizeAiRecognizedTimetable,
   normalizeAiRecognizedTimetables,
   resolveDayScheduleSummary,
+  resolvePosterNowHighlight,
   sanitizePeriodSlots,
   serializeTimetableToCloudRow,
   shouldShowTomorrowTimetable,
@@ -1348,5 +1349,153 @@ describe('一頁式課表海報純邏輯工具', () => {
     expect(wrapped.numberOfLines).toBe(2);
     expect(wrapped.splitLines).toEqual(['腰頸', '復健']);
     expect(wrapped.fontSize).toBeGreaterThan(singleLine.fontSize);
+  });
+
+  test('resolvePosterNowHighlight 能正確判斷上課中、下課空檔與邊界含括規則', () => {
+    const tt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_3_ID,
+      title: '國中課表',
+      preset: 'junior_high',
+    });
+    // 2026-12-30 為週三 (wed)
+    tt.school_grid = {
+      wed: {
+        '1': { subject: '理化' }, // 08:20 ~ 09:05
+        '2': { subject: '數學' }, // 09:15 ~ 10:00
+        '4': { subject: '國文' }, // 11:10 ~ 11:55
+        '5': { subject: '生物複習' }, // 13:20 ~ 14:05
+      },
+    };
+    tt.after_school_events = [
+      {
+        id: 'ev-wed-1',
+        day: 'wed',
+        title: '理化加強班',
+        startTime: '18:00',
+        endTime: '20:00',
+        pickupMode: 'none',
+      },
+    ];
+
+    // startTime 含界：09:15 應命中第 2 節數學
+    const atStart = resolvePosterNowHighlight(tt, new Date(2026, 11, 30, 9, 15));
+    expect(atStart.todayDayKey).toBe('wed');
+    expect(atStart.mode).toBe('active');
+    expect(atStart.activePeriodKey).toBe('2');
+    expect(atStart.nextPeriodKey).toBeNull();
+    expect(atStart.bannerBadgeText).toBe('進行中');
+    expect(atStart.bannerMainText).toContain('第2節 數學');
+
+    // endTime 排除邊界：10:00 應視為下課空檔，跳過空堂第 3 節指向第 4 節國文
+    const atEnd = resolvePosterNowHighlight(tt, new Date(2026, 11, 30, 10, 0));
+    expect(atEnd.mode).toBe('next');
+    expect(atEnd.activePeriodKey).toBeNull();
+    expect(atEnd.nextPeriodKey).toBe('4');
+    expect(atEnd.bannerBadgeText).toBe('下一節');
+    expect(atEnd.bannerMainText).toBe('11:10 第4節 國文');
+
+    // 下課 10 分鐘：09:10 指向第 2 節數學
+    const recess = resolvePosterNowHighlight(tt, new Date(2026, 11, 30, 9, 10));
+    expect(recess.mode).toBe('next');
+    expect(recess.nextPeriodKey).toBe('2');
+
+    // 午休時段（全天有上午＋下午課）：12:30 命中 noon 並預告第 5 節
+    const noon = resolvePosterNowHighlight(tt, new Date(2026, 11, 30, 12, 30));
+    expect(noon.mode).toBe('noon');
+    expect(noon.isNoonBreakActive).toBe(true);
+    expect(noon.nextPeriodKey).toBe('5');
+    expect(noon.bannerBadgeText).toBe('午休中');
+    expect(noon.bannerMainText).toBe('下節 13:20 生物複習');
+
+    // 放學後、補習前：17:00 預告課後行程
+    const beforeAfter = resolvePosterNowHighlight(tt, new Date(2026, 11, 30, 17, 0));
+    expect(beforeAfter.mode).toBe('next');
+    expect(beforeAfter.nextPeriodKey).toBeNull();
+    expect(beforeAfter.nextEventIds).toEqual(['ev-wed-1']);
+    expect(beforeAfter.bannerBadgeText).toBe('下一項');
+
+    // 課後進行中：18:30
+    const duringAfter = resolvePosterNowHighlight(tt, new Date(2026, 11, 30, 18, 30));
+    expect(duringAfter.mode).toBe('active');
+    expect(duringAfter.activeEventIds).toEqual(['ev-wed-1']);
+    expect(duringAfter.bannerMainText).toBe('理化加強班 · 18:00-20:00');
+
+    // 晚間全部行程結束後：21:00 回傳 none
+    const done = resolvePosterNowHighlight(tt, new Date(2026, 11, 30, 21, 0));
+    expect(done.mode).toBe('none');
+    expect(done.activePeriodKey).toBeNull();
+    expect(done.activeEventIds).toEqual([]);
+    expect(done.nextPeriodKey).toBeNull();
+    expect(done.nextEventIds).toEqual([]);
+    expect(done.bannerBadgeText).toBeNull();
+  });
+
+  test('resolvePosterNowHighlight 半天課表不誤判午休且支援無結束時間行程預設推算與截斷', () => {
+    const halfDayTt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: KID_3_ID,
+      title: '國小半天課表',
+      preset: 'elementary',
+    });
+    halfDayTt.school_grid = {
+      wed: {
+        '1': { subject: '國語' },
+        '4': { subject: '數學' }, // 11:20 ~ 12:00，無下午課程
+      },
+    };
+    const noonHalf = resolvePosterNowHighlight(halfDayTt, new Date(2026, 11, 30, 12, 30));
+    expect(noonHalf.isNoonBreakActive).toBe(false);
+    expect(noonHalf.mode).toBe('none');
+
+    const schedTt = createEmptyTimetable({
+      ledgerId: LEDGER_ID,
+      memberId: DAD_ID,
+      title: '爸爸運動排程',
+      preset: 'adult_schedule',
+    });
+    schedTt.after_school_events = [
+      {
+        id: 'ev-a',
+        day: 'tue',
+        title: '暖身伸展',
+        startTime: '18:00',
+        // 未填 endTime，且下一筆 18:40 開始，應於 18:40 截斷
+        pickupMode: 'none',
+      },
+      {
+        id: 'ev-b',
+        day: 'tue',
+        title: '重量訓練',
+        startTime: '18:40',
+        // 未填 endTime，且無下一筆，應預設 60 分鐘至 19:40
+        pickupMode: 'none',
+      },
+    ];
+
+    // 2026-12-29 為週二 (tue)
+    const beforeA = resolvePosterNowHighlight(schedTt, new Date(2026, 11, 29, 17, 15));
+    expect(beforeA.mode).toBe('next');
+    expect(beforeA.nextEventIds).toEqual(['ev-a']);
+    expect(beforeA.nextTimeBandKeys).toEqual(['evening']);
+
+    const duringA = resolvePosterNowHighlight(schedTt, new Date(2026, 11, 29, 18, 30));
+    expect(duringA.mode).toBe('active');
+    expect(duringA.activeEventIds).toEqual(['ev-a']);
+    expect(duringA.activeTimeBandKeys).toEqual(['evening']);
+
+    // 18:40 應切換至 ev-b（ev-a 被下一筆截斷）
+    const atB = resolvePosterNowHighlight(schedTt, new Date(2026, 11, 29, 18, 40));
+    expect(atB.mode).toBe('active');
+    expect(atB.activeEventIds).toEqual(['ev-b']);
+
+    // 19:39 仍在預設 60 分鐘內
+    const endBMinus = resolvePosterNowHighlight(schedTt, new Date(2026, 11, 29, 19, 39));
+    expect(endBMinus.mode).toBe('active');
+    expect(endBMinus.activeEventIds).toEqual(['ev-b']);
+
+    // 19:40 已超過預設 60 分鐘
+    const endB = resolvePosterNowHighlight(schedTt, new Date(2026, 11, 29, 19, 40));
+    expect(endB.mode).toBe('none');
   });
 });

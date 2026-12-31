@@ -2262,3 +2262,201 @@ export function computePosterSubjectFontLayout(
     ...(splitLines ? { splitLines } : {}),
   };
 }
+
+export const POSTER_DEFAULT_EVENT_DURATION_MINUTES = 60;
+
+export type PosterNowFocusMode = 'active' | 'noon' | 'next' | 'none';
+
+export interface PosterNowHighlight {
+  todayDayKey: TimetableDayKey;
+  mode: PosterNowFocusMode;
+  activePeriodKey: string | null;
+  isNoonBreakActive: boolean;
+  activeEventIds: string[];
+  nextPeriodKey: string | null;
+  nextEventIds: string[];
+  activeTimeBandKeys: PosterTimeBandKey[];
+  nextTimeBandKeys: PosterTimeBandKey[];
+  bannerBadgeText: string | null;
+  bannerMainText: string | null;
+}
+
+export function resolvePosterNowHighlight(
+  timetable: LedgerTimetable,
+  now: Date = new Date()
+): PosterNowHighlight {
+  const todayDayKey = getTimetableDayKeyForDate(now);
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  const periods = timetable.periods || [];
+  const todayClasses: {
+    period: TimetablePeriodSlot;
+    subject: string;
+    startMin: number;
+    endMin: number;
+    index: number;
+  }[] = [];
+
+  if (timetable.mode === 'school') {
+    const dayCells = timetable.school_grid?.[todayDayKey] || {};
+    periods.forEach((period, index) => {
+      const subject = dayCells[period.key]?.subject?.trim() || '';
+      if (!subject) return;
+      const startMin = parseTimeHmToMinutes(period.startTime);
+      const endMin = parseTimeHmToMinutes(period.endTime);
+      if (startMin === null || endMin === null || endMin <= startMin) return;
+      todayClasses.push({ period, subject, startMin, endMin, index });
+    });
+  }
+
+  const activeClass =
+    todayClasses.find((cls) => nowMinutes >= cls.startMin && nowMinutes < cls.endMin) || null;
+
+  const sortedTodayRawEvents = (timetable.after_school_events || [])
+    .filter((ev) => ev.day === todayDayKey)
+    .sort(compareEventTimes);
+
+  const eventStartList = sortedTodayRawEvents.map((ev) => parseTimeHmToMinutes(ev.startTime));
+  const todayEvents: {
+    ev: TimetableAfterSchoolEvent;
+    startMin: number;
+    effectiveEndMin: number;
+  }[] = [];
+
+  sortedTodayRawEvents.forEach((ev, idx) => {
+    const startMin = eventStartList[idx];
+    if (startMin === null) return;
+    const parsedEnd = parseTimeHmToMinutes(ev.endTime);
+    let effectiveEndMin: number;
+    if (parsedEnd !== null && parsedEnd > startMin) {
+      effectiveEndMin = parsedEnd;
+    } else {
+      let nextStart: number | null = null;
+      for (let j = idx + 1; j < eventStartList.length; j += 1) {
+        const candidate = eventStartList[j];
+        if (candidate !== null && candidate > startMin) {
+          nextStart = candidate;
+          break;
+        }
+      }
+      const rawEnd =
+        nextStart !== null
+          ? Math.min(startMin + POSTER_DEFAULT_EVENT_DURATION_MINUTES, nextStart)
+          : startMin + POSTER_DEFAULT_EVENT_DURATION_MINUTES;
+      effectiveEndMin = Math.min(24 * 60, rawEnd);
+    }
+    todayEvents.push({ ev, startMin, effectiveEndMin });
+  });
+
+  const activeEvents = todayEvents.filter(
+    (item) => nowMinutes >= item.startMin && nowMinutes < item.effectiveEndMin
+  );
+
+  let isNoonBreakActive = false;
+  if (timetable.mode === 'school' && !activeClass && activeEvents.length === 0) {
+    const noonIdx = periods.findIndex(
+      (period, idx) =>
+        idx > 0 &&
+        period.key === '5' &&
+        periods[idx - 1]?.key !== 'early' &&
+        parseInt(periods[idx - 1]?.startTime || '0', 10) < 12 &&
+        parseInt(period.startTime || '0', 10) >= 12
+    );
+    if (noonIdx > 0) {
+      const hasMorningClass = todayClasses.some((cls) => cls.index < noonIdx);
+      const hasAfternoonClass = todayClasses.some((cls) => cls.index >= noonIdx);
+      if (hasMorningClass && hasAfternoonClass) {
+        const noonStart = parseTimeHmToMinutes(periods[noonIdx - 1]?.endTime);
+        const noonEnd = parseTimeHmToMinutes(periods[noonIdx]?.startTime);
+        if (
+          noonStart !== null &&
+          noonEnd !== null &&
+          nowMinutes >= noonStart &&
+          nowMinutes < noonEnd
+        ) {
+          isNoonBreakActive = true;
+        }
+      }
+    }
+  }
+
+  let nextClass: (typeof todayClasses)[number] | null = null;
+  let nextEvents: typeof todayEvents = [];
+
+  if (!activeClass && activeEvents.length === 0) {
+    const futureClasses = todayClasses.filter((cls) => cls.startMin > nowMinutes);
+    const futureEvents = todayEvents.filter((item) => item.startMin > nowMinutes);
+    let minStart = Infinity;
+    futureClasses.forEach((cls) => {
+      if (cls.startMin < minStart) minStart = cls.startMin;
+    });
+    futureEvents.forEach((item) => {
+      if (item.startMin < minStart) minStart = item.startMin;
+    });
+    if (Number.isFinite(minStart)) {
+      nextClass = futureClasses.find((cls) => cls.startMin === minStart) || null;
+      nextEvents = futureEvents.filter((item) => item.startMin === minStart);
+    }
+  }
+
+  const activeTimeBandSet = new Set<PosterTimeBandKey>();
+  activeEvents.forEach((item) => {
+    activeTimeBandSet.add(classifyPosterTimeBand(item.ev.startTime));
+  });
+
+  const nextTimeBandSet = new Set<PosterTimeBandKey>();
+  nextEvents.forEach((item) => {
+    nextTimeBandSet.add(classifyPosterTimeBand(item.ev.startTime));
+  });
+
+  let mode: PosterNowFocusMode = 'none';
+  let bannerBadgeText: string | null = null;
+  let bannerMainText: string | null = null;
+
+  if (activeClass || activeEvents.length > 0) {
+    mode = 'active';
+    bannerBadgeText = '進行中';
+    if (activeClass) {
+      bannerMainText = `${activeClass.period.label} ${activeClass.subject} · ${activeClass.period.startTime}-${activeClass.period.endTime}${
+        activeEvents.length > 0 ? ` ＋ ${activeEvents[0].ev.title}` : ''
+      }`;
+    } else {
+      const firstEv = activeEvents[0].ev;
+      const timeRange = firstEv.endTime ? `${firstEv.startTime}-${firstEv.endTime}` : firstEv.startTime;
+      bannerMainText = `${firstEv.title} · ${timeRange}${
+        activeEvents.length > 1 ? ` 等${activeEvents.length}項` : ''
+      }`;
+    }
+  } else if (isNoonBreakActive) {
+    mode = 'noon';
+    bannerBadgeText = '午休中';
+    bannerMainText = nextClass
+      ? `下節 ${nextClass.period.startTime} ${nextClass.subject}`
+      : '午休時間';
+  } else if (nextClass) {
+    mode = 'next';
+    bannerBadgeText = '下一節';
+    bannerMainText = `${nextClass.period.startTime} ${nextClass.period.label} ${nextClass.subject}`;
+  } else if (nextEvents.length > 0) {
+    mode = 'next';
+    bannerBadgeText = '下一項';
+    bannerMainText = `${nextEvents[0].ev.startTime} ${nextEvents[0].ev.title}${
+      nextEvents.length > 1 ? ` 等${nextEvents.length}項` : ''
+    }`;
+  }
+
+  return {
+    todayDayKey,
+    mode,
+    activePeriodKey: activeClass ? activeClass.period.key : null,
+    isNoonBreakActive,
+    activeEventIds: activeEvents.map((item) => item.ev.id),
+    nextPeriodKey: nextClass ? nextClass.period.key : null,
+    nextEventIds: nextEvents.map((item) => item.ev.id),
+    activeTimeBandKeys: Array.from(activeTimeBandSet),
+    nextTimeBandKeys: Array.from(nextTimeBandSet),
+    bannerBadgeText,
+    bannerMainText,
+  };
+}
+
