@@ -674,6 +674,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   const [selectedBackfillTxId, setSelectedBackfillTxId] = useState<string>('');
   const [isBackfillingOldTx, setIsBackfillingOldTx] = useState<boolean>(false);
   const [scannerModalVisible, setScannerModalVisible] = useState<boolean>(false);
+  const scannerOpenedFromQuickLaunchRef = React.useRef<boolean>(false);
   const lastScannedItemsNoteRef = useRef<string>('');
 
   const applyParsedInvoice = React.useCallback((parsed: ParsedInvoiceData) => {
@@ -956,6 +957,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   };
 
   const handleScanSuccess = async (data: ParsedInvoiceData) => {
+    scannerOpenedFromQuickLaunchRef.current = false;
     let resolvedData = data;
     // 若靜態庫未能比對出店家，且發票具備賣方統編，立即觸發即時線上稅籍登記查詢 (限時 1.8 秒快速超時，絕不卡頓)
     if (!resolvedData.merchantName && resolvedData.sellerTaxId) {
@@ -1540,6 +1542,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     clearReceiptAttachment();
     setReceiptSourceModalVisible(false);
     setViewingPhotoModal(false);
+    scannerOpenedFromQuickLaunchRef.current = false;
     setScannerModalVisible(false);
 
     const preferredAccounts = preferredTransferMemberId
@@ -1677,6 +1680,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       }
     } else if (!visible) {
       // 當彈窗關閉時，確保所有子彈窗 (相機掃描器、照片檢視、日期選擇) 無條件關閉釋放資源
+      scannerOpenedFromQuickLaunchRef.current = false;
       setScannerModalVisible(false);
       setViewingPhotoModal(false);
       setDatePickerVisible(false);
@@ -1700,6 +1704,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   React.useEffect(() => {
     if (visible && autoOpenScanner) {
       const timer = setTimeout(() => {
+        scannerOpenedFromQuickLaunchRef.current = true;
         setScannerModalVisible(true);
         onClearAutoOpenScanner?.();
       }, 50);
@@ -5215,7 +5220,10 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
                       <TouchableOpacity
                         style={[styles.invoiceToolbarBtn, styles.invoiceToolbarBtnRight]}
-                        onPress={() => setScannerModalVisible(true)}
+                        onPress={() => {
+                          scannerOpenedFromQuickLaunchRef.current = false;
+                          setScannerModalVisible(true);
+                        }}
                         activeOpacity={0.7}
                       >
                         <Text style={styles.invoiceToolbarBtnIcon}>📷</Text>
@@ -6053,7 +6061,19 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
   <InvoiceScannerModal
     visible={scannerModalVisible}
-    onClose={() => setScannerModalVisible(false)}
+    onClose={() => {
+      scannerOpenedFromQuickLaunchRef.current = false;
+      setScannerModalVisible(false);
+    }}
+    onHardwareBackClose={() => {
+      const shouldExitFromQuickLaunch =
+        scannerOpenedFromQuickLaunchRef.current && Boolean(onHardwareBackClose);
+      scannerOpenedFromQuickLaunchRef.current = false;
+      setScannerModalVisible(false);
+      if (shouldExitFromQuickLaunch) {
+        handleHardwareBackClose();
+      }
+    }}
     onScanSuccess={handleScanSuccess}
   />
 

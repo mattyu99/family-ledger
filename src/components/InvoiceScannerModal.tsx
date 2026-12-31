@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Modal,
   View,
@@ -8,6 +8,7 @@ import {
   Platform,
   Dimensions,
   StatusBar,
+  BackHandler,
 } from 'react-native';
 import { Text } from './common/Text';
 
@@ -66,15 +67,44 @@ const DUAL_FRAME_HEIGHT = SINGLE_BOX_SIZE;
 interface InvoiceScannerModalProps {
   visible: boolean;
   onClose: () => void;
+  onHardwareBackClose?: () => void;
   onScanSuccess: (data: ParsedInvoiceData) => void;
 }
 
 // 降級說明彈窗：當原生相機模組尚未存在於當前 APK 時展示，引導更新 APK 並提供替代操作
-const FallbackScannerModal: React.FC<{ visible: boolean; onClose: () => void }> = ({
+const FallbackScannerModal: React.FC<{
+  visible: boolean;
+  onClose: () => void;
+  onHardwareBackClose?: () => void;
+}> = ({
   visible,
   onClose,
+  onHardwareBackClose,
 }) => {
   const { isDark, colors } = useTheme();
+  const closingByBackRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (visible) {
+      closingByBackRef.current = false;
+    }
+  }, [visible]);
+
+  const handleHardwareBackClose = useCallback(() => {
+    if (closingByBackRef.current) return;
+    closingByBackRef.current = true;
+    (onHardwareBackClose ?? onClose)();
+  }, [onHardwareBackClose, onClose]);
+
+  useEffect(() => {
+    if (!visible || Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      handleHardwareBackClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, handleHardwareBackClose]);
+
   if (!visible) return null;
 
   return (
@@ -82,7 +112,7 @@ const FallbackScannerModal: React.FC<{ visible: boolean; onClose: () => void }> 
       visible={visible}
       animationType="slide"
       transparent={false}
-      onRequestClose={onClose}
+      onRequestClose={handleHardwareBackClose}
       statusBarTranslucent={true}
     >
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} translucent backgroundColor="transparent" />
@@ -171,6 +201,7 @@ const FallbackScannerModal: React.FC<{ visible: boolean; onClose: () => void }> 
 const NativeCameraModalContent: React.FC<InvoiceScannerModalProps> = ({
   visible,
   onClose,
+  onHardwareBackClose,
   onScanSuccess,
 }) => {
   const { colors } = useTheme();
@@ -188,6 +219,7 @@ const NativeCameraModalContent: React.FC<InvoiceScannerModalProps> = ({
   const pendingRightRef = useRef<ParsedInvoiceData | null>(null);
   const autoFinishTimerRef = useRef<any>(null);
   const countdownIntervalRef = useRef<any>(null);
+  const closingByBackRef = useRef<boolean>(false);
   const [waitingForRightCode, setWaitingForRightCode] = useState<boolean>(false);
   const [countdown, setCountdown] = useState<number>(5);
   const [capturedStatus, setCapturedStatus] = useState<{ left: boolean; right: boolean }>({
@@ -196,7 +228,7 @@ const NativeCameraModalContent: React.FC<InvoiceScannerModalProps> = ({
   });
   const [statusMessage, setStatusMessage] = useState<string>('請將鏡頭對準電子發票 QR Code 或長條發票條碼');
 
-  const finishWithResult = (finalData: ParsedInvoiceData) => {
+  const clearTimers = useCallback(() => {
     if (autoFinishTimerRef.current) {
       clearTimeout(autoFinishTimerRef.current);
       autoFinishTimerRef.current = null;
@@ -205,14 +237,26 @@ const NativeCameraModalContent: React.FC<InvoiceScannerModalProps> = ({
       clearInterval(countdownIntervalRef.current);
       countdownIntervalRef.current = null;
     }
+  }, []);
+
+  const handleHardwareBackClose = useCallback(() => {
+    if (closingByBackRef.current) return;
+    closingByBackRef.current = true;
+    clearTimers();
+    (onHardwareBackClose ?? onClose)();
+  }, [clearTimers, onHardwareBackClose, onClose]);
+
+  const finishWithResult = (finalData: ParsedInvoiceData) => {
+    clearTimers();
     setScanned(true);
     onScanSuccess(finalData);
     onClose();
   };
 
-  // 當彈窗開啟時重設掃描狀態
+  // 當彈窗開啟時重設掃描狀態；卸載或關閉時清除等待右碼計時器
   useEffect(() => {
     if (visible) {
+      closingByBackRef.current = false;
       setScanned(false);
       setErrorMessage(null);
       setProcessingImage(false);
@@ -223,25 +267,24 @@ const NativeCameraModalContent: React.FC<InvoiceScannerModalProps> = ({
       setCountdown(5);
       setCapturedStatus({ left: false, right: false });
       setStatusMessage('對準電子發票 QR Code 或長條發票一維條碼');
-      if (autoFinishTimerRef.current) {
-        clearTimeout(autoFinishTimerRef.current);
-        autoFinishTimerRef.current = null;
-      }
-      if (countdownIntervalRef.current) {
-        clearInterval(countdownIntervalRef.current);
-        countdownIntervalRef.current = null;
-      }
+      clearTimers();
     } else {
-      if (autoFinishTimerRef.current) {
-        clearTimeout(autoFinishTimerRef.current);
-        autoFinishTimerRef.current = null;
-      }
-      if (countdownIntervalRef.current) {
-        clearInterval(countdownIntervalRef.current);
-        countdownIntervalRef.current = null;
-      }
+      clearTimers();
     }
-  }, [visible]);
+    return () => {
+      clearTimers();
+    };
+  }, [visible, clearTimers]);
+
+  // Android 返回鍵雙重保險：確保全螢幕相機彈窗能正確派發硬體返回關閉回呼
+  useEffect(() => {
+    if (!visible || Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      handleHardwareBackClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, handleHardwareBackClose]);
 
   // 即時掃描處理 (支援單畫面雙碼無縫融合與傳統長條發票一維條碼)
   const handleBarcodeScanned = ({ data }: { data: string }) => {
@@ -500,7 +543,7 @@ const NativeCameraModalContent: React.FC<InvoiceScannerModalProps> = ({
       visible={visible}
       animationType="slide"
       transparent={false}
-      onRequestClose={onClose}
+      onRequestClose={handleHardwareBackClose}
       statusBarTranslucent={true}
     >
       <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
@@ -741,18 +784,38 @@ class SafeCameraBoundary extends React.Component<SafeCameraBoundaryProps, SafeCa
 export const InvoiceScannerModal: React.FC<InvoiceScannerModalProps> = ({
   visible,
   onClose,
+  onHardwareBackClose,
   onScanSuccess,
 }) => {
   if (!visible) return null;
 
   // 若原生相機模組不可用（舊版 APK 未編譯相機驅動），直接顯示降級說明彈窗
   if (!isNativeCameraAvailable || !CameraViewComponent) {
-    return <FallbackScannerModal visible={visible} onClose={onClose} />;
+    return (
+      <FallbackScannerModal
+        visible={visible}
+        onClose={onClose}
+        onHardwareBackClose={onHardwareBackClose}
+      />
+    );
   }
 
   return (
-    <SafeCameraBoundary fallback={<FallbackScannerModal visible={visible} onClose={onClose} />}>
-      <NativeCameraModalContent visible={visible} onClose={onClose} onScanSuccess={onScanSuccess} />
+    <SafeCameraBoundary
+      fallback={
+        <FallbackScannerModal
+          visible={visible}
+          onClose={onClose}
+          onHardwareBackClose={onHardwareBackClose}
+        />
+      }
+    >
+      <NativeCameraModalContent
+        visible={visible}
+        onClose={onClose}
+        onHardwareBackClose={onHardwareBackClose}
+        onScanSuccess={onScanSuccess}
+      />
     </SafeCameraBoundary>
   );
 };
