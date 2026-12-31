@@ -273,7 +273,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const contentHeightRef = useRef(0);
   const ledgerSheetBodyRef = useRef<View | null>(null);
   const ledgerSheetBodyYRef = useRef(0);
+  const topBoardCardRef = useRef<View | null>(null);
   const topBoardCardYRef = useRef(0);
+  const collabSectionHeaderRef = useRef<View | null>(null);
+  const collabSectionHeaderYRef = useRef(0);
+  const pinnedSectionHeaderRef = useRef<View | null>(null);
+  const pinnedSectionHeaderYRef = useRef(0);
   const dayGroupCardYMapRef = useRef<Map<string, number>>(new Map());
   const compactMemoRowViewRefs = useRef<Map<string, View | null>>(new Map());
   const compactMemoRowLayoutMapRef = useRef<Map<string, { sectionKey: string; y: number; height: number }>>(new Map());
@@ -1224,8 +1229,60 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     [getCachedCompactMemoTopY, visibleTopBoardMemos, normalTransactionsList]
   );
 
+  const TOP_BOARD_SECTION_ANCHOR_ID = '__section_top_board__';
+  const COLLAB_SECTION_ANCHOR_ID = '__section_collab__';
+  const PINNED_SECTION_ANCHOR_ID = '__section_pinned__';
+
   const measureCompactMemoInScroll = useCallback(
     (memoId: string, onMeasured: (topY: number, height: number) => void) => {
+      const bodyNode = ledgerSheetBodyRef.current;
+
+      if (
+        memoId === TOP_BOARD_SECTION_ANCHOR_ID ||
+        memoId === COLLAB_SECTION_ANCHOR_ID ||
+        memoId === PINNED_SECTION_ANCHOR_ID
+      ) {
+        const targetNode =
+          memoId === TOP_BOARD_SECTION_ANCHOR_ID
+            ? topBoardCardRef.current
+            : memoId === COLLAB_SECTION_ANCHOR_ID
+            ? collabSectionHeaderRef.current
+            : pinnedSectionHeaderRef.current;
+        const fallbackLocalY =
+          memoId === TOP_BOARD_SECTION_ANCHOR_ID
+            ? topBoardCardYRef.current
+            : memoId === COLLAB_SECTION_ANCHOR_ID
+            ? collabSectionHeaderYRef.current
+            : pinnedSectionHeaderYRef.current;
+        const fallbackHeight = memoId === TOP_BOARD_SECTION_ANCHOR_ID ? 48 : 28;
+        const fallbackSection = () => {
+          onMeasured(ledgerSheetBodyYRef.current + fallbackLocalY, fallbackHeight);
+        };
+        if (targetNode && bodyNode && typeof (targetNode as any).measureLayout === 'function') {
+          try {
+            (targetNode as any).measureLayout(
+              bodyNode,
+              (_x: number, y: number, _w: number, height: number) => {
+                if (Number.isFinite(y) && Number.isFinite(height)) {
+                  onMeasured(ledgerSheetBodyYRef.current + y, Math.max(height, 1));
+                } else {
+                  fallbackSection();
+                }
+              },
+              () => {
+                fallbackSection();
+              }
+            );
+            return;
+          } catch {
+            fallbackSection();
+            return;
+          }
+        }
+        fallbackSection();
+        return;
+      }
+
       const fallbackToCache = () => {
         const cached = compactMemoRowLayoutMapRef.current.get(memoId);
         const topY = getCachedCompactMemoTopY(memoId);
@@ -1235,7 +1292,6 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       };
 
       const rowNode = compactMemoRowViewRefs.current.get(memoId);
-      const bodyNode = ledgerSheetBodyRef.current;
       if (rowNode && bodyNode && typeof (rowNode as any).measureLayout === 'function') {
         try {
           (rowNode as any).measureLayout(
@@ -1415,6 +1471,19 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       if (pendingCompactMemoScrollRef.current?.memoId === memoId) {
         scheduleCompactMemoScrollSync();
       }
+    },
+    [scheduleCompactMemoScrollSync]
+  );
+
+  const scheduleSectionCollapseScroll = useCallback(
+    (sectionAnchorId: string) => {
+      pendingCompactMemoScrollRef.current = {
+        memoId: sectionAnchorId,
+        mode: 'collapse',
+        prevExpandedAbove: false,
+        createdAt: Date.now(),
+      };
+      scheduleCompactMemoScrollSync();
     },
     [scheduleCompactMemoScrollSync]
   );
@@ -3690,9 +3759,13 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           {isCompactAllMemoView ? (
             combinedTopMemos.length > 0 && (
               <View
+                ref={topBoardCardRef}
                 style={styles.topBoardCard}
                 onLayout={(e) => {
                   topBoardCardYRef.current = e.nativeEvent.layout.y;
+                  if (pendingCompactMemoScrollRef.current?.memoId === TOP_BOARD_SECTION_ANCHOR_ID) {
+                    scheduleCompactMemoScrollSync();
+                  }
                 }}
               >
                 <View style={styles.topBoardHeader}>
@@ -3802,11 +3875,15 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                   <TouchableOpacity
                     style={styles.topBoardFooterBtn}
                     onPress={() => {
-                      if (isPinnedExpanded && expandedCompactMemoId) {
+                      const willCollapse = isPinnedExpanded;
+                      if (willCollapse && expandedCompactMemoId) {
                         const hiddenItems = combinedTopMemos.slice(3);
                         if (hiddenItems.some(m => m.id === expandedCompactMemoId)) {
                           clearExpandedCompactMemo();
                         }
+                      }
+                      if (willCollapse) {
+                        scheduleSectionCollapseScroll(TOP_BOARD_SECTION_ANCHOR_ID);
                       }
                       setIsPinnedExpanded(prev => !prev);
                     }}
@@ -3826,7 +3903,16 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               {/* ⚡ 進行中之五大協作活動看板 (全家最高優先級，天然常駐首頁最上方，不佔用靜態置頂名額) */}
               {visibleCollabActivities.length > 0 && (
                 <>
-                  <View style={styles.listSectionHeader}>
+                  <View
+                    ref={collabSectionHeaderRef}
+                    style={styles.listSectionHeader}
+                    onLayout={(e) => {
+                      collabSectionHeaderYRef.current = e.nativeEvent.layout.y;
+                      if (pendingCompactMemoScrollRef.current?.memoId === COLLAB_SECTION_ANCHOR_ID) {
+                        scheduleCompactMemoScrollSync();
+                      }
+                    }}
+                  >
                     <Text style={[styles.listSectionHeaderText, isDark && { color: '#FCD34D' }]} maxFontSizeMultiplier={1.1}>
                       ⚡ 進行中協作 ({collabActivitiesList.length})
                     </Text>
@@ -3857,7 +3943,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                   {collabActivitiesList.length > 2 && (
                     <TouchableOpacity
                       style={[styles.pinnedCollapseBtn, isDark && styles.pinnedCollapseBtnDark]}
-                      onPress={() => setIsCollabExpanded(prev => !prev)}
+                      onPress={() => {
+                        if (isCollabExpanded) {
+                          scheduleSectionCollapseScroll(COLLAB_SECTION_ANCHOR_ID);
+                        }
+                        setIsCollabExpanded(prev => !prev);
+                      }}
                       activeOpacity={0.7}
                     >
                       <Text
@@ -3876,7 +3967,16 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               {/* 📌 常態置頂生活記事卡片清單 (慢箋藥單、日常備忘，享有獨立 5 筆全家配額，預設展開最新 2 筆) */}
               {visiblePinnedMemos.length > 0 && (
                 <>
-                  <View style={styles.listSectionHeader}>
+                  <View
+                    ref={pinnedSectionHeaderRef}
+                    style={styles.listSectionHeader}
+                    onLayout={(e) => {
+                      pinnedSectionHeaderYRef.current = e.nativeEvent.layout.y;
+                      if (pendingCompactMemoScrollRef.current?.memoId === PINNED_SECTION_ANCHOR_ID) {
+                        scheduleCompactMemoScrollSync();
+                      }
+                    }}
+                  >
                     <Text style={[styles.listSectionHeaderText, isDark && { color: '#FCD34D' }]} maxFontSizeMultiplier={1.1}>
                       📌 置頂記事 ({pinnedMemosList.length})
                     </Text>
@@ -3907,7 +4007,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                   {pinnedMemosList.length > 2 && (
                     <TouchableOpacity
                       style={[styles.pinnedCollapseBtn, isDark && styles.pinnedCollapseBtnDark]}
-                      onPress={() => setIsPinnedExpanded(prev => !prev)}
+                      onPress={() => {
+                        if (isPinnedExpanded) {
+                          scheduleSectionCollapseScroll(PINNED_SECTION_ANCHOR_ID);
+                        }
+                        setIsPinnedExpanded(prev => !prev);
+                      }}
                       activeOpacity={0.7}
                     >
                       <Text
